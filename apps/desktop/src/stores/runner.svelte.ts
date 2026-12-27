@@ -5,6 +5,7 @@
  */
 import { BackendError, type StreamEvent, type StreamRequest, backend } from "@/lib/ipc";
 import { refreshAll } from "@/lib/query";
+import { newRunId } from "@/lib/run-id";
 import { session } from "./session.svelte";
 
 export interface RunLine {
@@ -22,6 +23,10 @@ export interface Run {
   /** Why it failed, when it did not just exit with an error code. */
   error: string | null;
   exitCode: number | null;
+  /** The name to cancel it by. Null when it must not be stopped part-way. */
+  id: string | null;
+  /** The user asked to stop it and it has not ended yet. */
+  cancelling: boolean;
 }
 
 class Runner {
@@ -46,7 +51,11 @@ class Runner {
    */
   async start(title: string, commandLine: string, request: StreamRequest): Promise<boolean> {
     if (this.busy) return false;
-    const run: Run = { title, commandLine, lines: [], status: "running", error: null, exitCode: null };
+    // Changing an MCP server removes it and adds it again: stopping between
+    // the two would lose it, so that one has no name to cancel it by.
+    const id = request.cmd === "claude_manage" ? newRunId() : null;
+    const sent: StreamRequest = request.cmd === "claude_manage" ? { cmd: request.cmd, args: { ...request.args, runId: id } } : request;
+    const run: Run = { title, commandLine, lines: [], status: "running", error: null, exitCode: null, id, cancelling: false };
     this.current = run;
     const live = this.current;
 
@@ -75,7 +84,7 @@ class Runner {
     };
 
     try {
-      await backend.stream(request, onEvent);
+      await backend.stream(sent, onEvent);
     } catch (error) {
       live.status = "failed";
       live.error = error instanceof BackendError ? error.message : "The command could not be started.";
@@ -86,6 +95,19 @@ class Runner {
     }
     await refreshAll();
     return live.status === "succeeded";
+  }
+
+  /** Stops the running command, with everything it started. */
+  async cancel(): Promise<void> {
+    const run = this.current;
+    if (!run?.id || run.status !== "running" || run.cancelling) return;
+    run.cancelling = true;
+    try {
+      await backend.call("run_cancel", { id: run.id });
+    } catch (error) {
+      run.cancelling = false;
+      run.lines.push({ stream: "err", text: error instanceof BackendError ? error.message : "The command could not be stopped." });
+    }
   }
 
   dismiss(): void {

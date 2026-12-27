@@ -24,7 +24,7 @@ tracing = "0.1.44"
 
 [dev-dependencies]
 pretty_assertions = "1.4.1"
-tokio = { version = "1.54.1", features = ["rt", "macros", "sync", "time"] }
+tokio = { version = "1.54.1", features = ["rt", "macros", "sync", "time", "test-util"] }
 
 [[bin]]
 name = "reference-data"

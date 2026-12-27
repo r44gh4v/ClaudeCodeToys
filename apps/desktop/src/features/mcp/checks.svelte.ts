@@ -5,6 +5,7 @@
  * started by itself: it starts the servers.
  */
 import { BackendError, type EnvironmentId, type McpConnectionReport, backend } from "@/lib/ipc";
+import { newRunId } from "@/lib/run-id";
 
 function keyOf(environment: EnvironmentId, projectRoot: string | null): string {
   return `${environment}\u0000${projectRoot ?? ""}`;
@@ -15,6 +16,7 @@ class ConnectionChecks {
   /** The place a check is running for, if any. */
   running = $state<string | null>(null);
   error = $state<{ key: string; message: string } | null>(null);
+  private runId: string | null = null;
 
   latest(environment: EnvironmentId, projectRoot: string | null): McpConnectionReport | null {
     return this.reports[keyOf(environment, projectRoot)] ?? null;
@@ -34,13 +36,30 @@ class ConnectionChecks {
     const key = keyOf(environment, projectRoot);
     this.running = key;
     this.error = null;
+    const runId = newRunId();
+    this.runId = runId;
     try {
-      const report = await backend.call("mcp_check_connections", { environment, projectRoot });
+      const report = await backend.call("mcp_check_connections", { environment, projectRoot, runId });
       this.reports = { ...this.reports, [key]: report };
     } catch (error) {
-      this.error = { key, message: error instanceof BackendError ? error.message : "The check could not be run." };
+      // Stopped on request: there is nothing to report.
+      if (!(error instanceof BackendError && error.code === "CANCELLED")) {
+        this.error = { key, message: error instanceof BackendError ? error.message : "The check could not be run." };
+      }
     } finally {
       this.running = null;
+      this.runId = null;
+    }
+  }
+
+  /** Stops the running check, with the servers it started. */
+  async cancel(): Promise<void> {
+    const key = this.running;
+    if (key === null || this.runId === null) return;
+    try {
+      await backend.call("run_cancel", { id: this.runId });
+    } catch (error) {
+      this.error = { key, message: error instanceof BackendError ? error.message : "The check could not be stopped." };
     }
   }
 }

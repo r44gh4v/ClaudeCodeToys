@@ -210,9 +210,19 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![cct_call, cct_stream])
-        .run(tauri::generate_context!());
-    if let Err(error) = result {
-        eprintln!("ClaudeCodeToys could not start: {error}");
-        std::process::exit(1);
+        .build(tauri::generate_context!());
+    match result {
+        Ok(app) => app.run(|handle, event| {
+            // Commands still running are ended, with everything they started.
+            if let tauri::RunEvent::Exit = event
+                && let Some(state) = handle.try_state::<AppState>()
+            {
+                tauri::async_runtime::block_on(state.api.runs.shut_down());
+            }
+        }),
+        Err(error) => {
+            eprintln!("ClaudeCodeToys could not start: {error}");
+            std::process::exit(1);
+        }
     }
 }

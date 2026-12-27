@@ -19,7 +19,8 @@ pub enum StreamRequest {
     ClaudeManage(ClaudeManageArgs),
     /// Changes an MCP server that Claude Code keeps in its own records, by
     /// asking Claude Code to remove it and add the changed one. The stored
-    /// credentials stay in the backend throughout.
+    /// credentials stay in the backend throughout. It cannot be cancelled:
+    /// stopping between the two would lose the server.
     McpEdit(McpEditArgs),
 }
 
@@ -32,6 +33,10 @@ pub struct ClaudeManageArgs {
     /// Working directory inside the environment, for project-scoped actions.
     #[ts(optional = nullable)]
     pub cwd: Option<String>,
+    /// The caller's name for this run, to cancel it with `run_cancel`.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub run_id: Option<String>,
 }
 
 /// One message on a stream. `Exit` or `Failed` is always the last message.

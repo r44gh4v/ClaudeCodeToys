@@ -259,13 +259,16 @@ impl RegistryService {
             }
         }
 
+        let env_vars = self.environments.claude_env(env).await;
+        let env_vars = &env_vars;
         while !queue.is_empty() && crawl.commands < MAX_COMMANDS {
             let wave: Vec<Vec<String>> = queue.drain(..).collect();
             let results: Vec<(Vec<String>, Option<String>)> = stream::iter(wave)
                 .map(|path| async move {
                     let mut args: Vec<&str> = path.iter().map(String::as_str).collect();
                     args.push("--help");
-                    let spec = ProcessSpec::new(program, &args).timeout(HELP_TIMEOUT);
+                    let mut spec = ProcessSpec::new(program, &args).timeout(HELP_TIMEOUT);
+                    spec.env_vars.clone_from(env_vars);
                     let text = match self.runner.run(env, spec).await {
                         Ok(output) if !output.stdout.trim().is_empty() => Some(output.stdout),
                         // A few commands print their help on stderr.

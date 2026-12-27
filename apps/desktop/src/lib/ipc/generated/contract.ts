@@ -166,7 +166,11 @@ args: Array<string>,
 /**
  * Working directory inside the environment, for project-scoped actions.
  */
-cwd?: string | null, };
+cwd?: string | null, 
+/**
+ * The caller's name for this run, to cancel it with `run_cancel`.
+ */
+runId?: string | null, };
 
 export type CommandAssessment = { command: string, 
 /**
@@ -769,6 +773,15 @@ export type McpCheckLine = {
  * True for the error stream.
  */
 error: boolean, text: string, };
+
+/**
+ * What a connection check is asked about.
+ */
+export type McpConnectionArgs = { environment: EnvironmentId, projectRoot?: string | null, 
+/**
+ * The caller's name for this check, to cancel it with `run_cancel`.
+ */
+runId?: string | null, };
 
 /**
  * The result of asking Claude Code to connect to every server.
@@ -1461,6 +1474,9 @@ export interface Commands {
   /** Reads a preferences file. Nothing is stored: the result is shown to */
   /** the user, who then applies it with `prefs_set`. */
   prefs_import: { args: ImportPrefsArgs; result: ImportedPrefs };
+  /** Stops a running command or connection check, with everything it */
+  /** started. The id is the `run_id` it was started with. */
+  run_cancel: { args: IdArgs; result: null };
   /** The host and every usable WSL distribution. */
   environments_list: { args: RefreshArgs; result: Array<EnvironmentInfo> };
   /** Claude Code installations found in one environment. */
@@ -1548,7 +1564,7 @@ export interface Commands {
   /** Asks Claude Code to connect to every server and reads its answer */
   /** into a status per server. This starts local servers and contacts */
   /** remote ones, so it runs only when the user asks. */
-  mcp_check_connections: { args: SettingsQuery; result: McpConnectionReport };
+  mcp_check_connections: { args: McpConnectionArgs; result: McpConnectionReport };
   /** Installed plugins, their enablement and the known marketplaces. */
   plugins_list: { args: SettingsQuery; result: PluginsOverview };
   /** Runs every check and reports what needs attention. */
@@ -1599,6 +1615,7 @@ export const COMMAND_NAMES = [
   "reveal_path",
   "prefs_export",
   "prefs_import",
+  "run_cancel",
   "environments_list",
   "environment_status",
   "config_read",

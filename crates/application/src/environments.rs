@@ -21,11 +21,13 @@ pub struct EnvironmentService {
     clock: Arc<dyn Clock>,
     environments: RwLock<Option<Vec<EnvironmentInfo>>>,
     statuses: RwLock<HashMap<EnvironmentId, EnvironmentStatus>>,
+    /// The PATH of the user's shell in each probed environment.
+    search_paths: RwLock<HashMap<EnvironmentId, String>>,
 }
 
 impl EnvironmentService {
     pub fn new(probe: Arc<dyn EnvironmentProbe>, runner: Arc<dyn ProcessRunner>, fs: Arc<dyn EnvFs>, clock: Arc<dyn Clock>) -> Self {
-        Self { probe, runner, fs, clock, environments: RwLock::new(None), statuses: RwLock::new(HashMap::new()) }
+        Self { probe, runner, fs, clock, environments: RwLock::new(None), statuses: RwLock::new(HashMap::new()), search_paths: RwLock::default() }
     }
 
     /// The host and every WSL distribution. Listing never starts a distribution.
@@ -78,6 +80,10 @@ impl EnvironmentService {
         }
         let probed = self.probe.probe(&listed).await?;
         let environment = probed.environment;
+        match probed.search_path {
+            Some(path) => self.search_paths.write().await.insert(id.clone(), path),
+            None => self.search_paths.write().await.remove(id),
+        };
 
         let mut installations: Vec<Installation> = Vec::new();
         for found in probed.executables {
@@ -138,8 +144,23 @@ impl EnvironmentService {
         Ok((status.environment, installation))
     }
 
+    /// The variables every `claude` run gets, so that it sees what it would
+    /// in the user's terminal: the shell's PATH (for `node`, `npx` and the
+    /// like) and the configuration folder the app reads.
+    pub async fn claude_env(&self, env: &EnvironmentInfo) -> Vec<(String, String)> {
+        let mut vars = Vec::new();
+        if let Some(path) = self.search_paths.read().await.get(&env.id) {
+            vars.push(("PATH".to_owned(), path.clone()));
+        }
+        if env.config_dir_overridden {
+            vars.push(("CLAUDE_CONFIG_DIR".to_owned(), env.config_dir.clone()));
+        }
+        vars
+    }
+
     async fn read_version(&self, env: &EnvironmentInfo, path: &str) -> (Option<String>, Option<String>) {
-        let spec = ProcessSpec::new(path, &["--version"]).timeout(VERSION_TIMEOUT);
+        let mut spec = ProcessSpec::new(path, &["--version"]).timeout(VERSION_TIMEOUT);
+        spec.env_vars = self.claude_env(env).await;
         match self.runner.run(env, spec).await {
             Ok(output) if output.success() => match parse_version(&output.stdout) {
                 Some(version) => (Some(version), None),

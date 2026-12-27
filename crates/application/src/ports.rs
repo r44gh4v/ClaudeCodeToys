@@ -202,6 +202,9 @@ pub struct EnvironmentProbeResult {
     pub environment: EnvironmentInfo,
     /// Candidates in PATH order first, then well-known locations.
     pub executables: Vec<FoundExecutable>,
+    /// The PATH of the user's own shell, where it differs from the app's
+    /// (macOS, Linux and WSL). Claude Code is run with it.
+    pub search_path: Option<String>,
 }
 
 #[async_trait]

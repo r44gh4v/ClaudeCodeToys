@@ -15,6 +15,7 @@ cct-application = { version = "1.0.0", path = "../application" }
 cct-contracts = { version = "1.0.0", path = "../contracts" }
 cct-domain = { version = "1.0.0", path = "../domain" }
 dirs = "7.0.0"
+process-wrap = { version = "~11.0.0", default-features = false, features = ["tokio1", "creation-flags", "job-object", "kill-on-drop", "process-session"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
 thiserror = "2.0.21"

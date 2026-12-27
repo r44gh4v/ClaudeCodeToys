@@ -67,7 +67,7 @@ The app's data folder holds the database and the app's own files beside it: `the
 
 ### 2.3 Infrastructure
 
-`fs` (host files; WSL read through the network path and written from inside Linux), `process` (argument vectors, timeouts, output size caps, streaming), `probe` (operating system facts, WSL distributions, where `claude` is), `sqlite` (repositories and embedded migrations), `system` (clock, ids, opener), `appfiles` (`DataDirFiles`: the app's own files under the data folder, which `CCT_DATA_DIR` moves; a link inside the folder is not followed). `build_ports(data_dir)` assembles them, with the database at `data_dir/claudecodetoys.db`. The save dialog needs a window, so the desktop host supplies that one port itself; everywhere else it reports that it is unavailable.
+`fs` (host files; WSL read through the network path and written from inside Linux), `process` (argument vectors, timeouts, ending what a program started, output size caps, streaming), `probe` (operating system facts, WSL distributions, where `claude` is), `sqlite` (repositories and embedded migrations), `system` (clock, ids, opener), `appfiles` (`DataDirFiles`: the app's own files under the data folder, which `CCT_DATA_DIR` moves; a link inside the folder is not followed). `build_ports(data_dir)` assembles them, with the database at `data_dir/claudecodetoys.db`. The save dialog needs a window, so the desktop host supplies that one port itself; everywhere else it reports that it is unavailable.
 
 ### 2.4 Hosts
 

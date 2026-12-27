@@ -66,6 +66,12 @@ fn query() -> SettingsQuery {
     SettingsQuery { environment: EnvironmentId::host(), project_root: Some(ROOT.into()) }
 }
 
+/// The connection check of the same place `query` asks about, or another root.
+fn connection_query(root: Option<&str>) -> McpConnectionArgs {
+    let asked = query();
+    McpConnectionArgs { environment: asked.environment, project_root: root.map(str::to_owned).or(asked.project_root), run_id: None }
+}
+
 fn docs_query(kinds: &[DocKind]) -> DocsQuery {
     DocsQuery { environment: EnvironmentId::host(), project_root: Some(ROOT.into()), kinds: kinds.to_vec() }
 }
@@ -705,7 +711,7 @@ Notes: nothing to see - here\n";
 async fn a_connection_check_gives_a_masked_status_per_server() {
     let h = harness().await;
     h.runner.respond_with(CLAUDE, &["mcp", "list"], process_output(CHECK_OUTPUT, "a warning that mentions Bearer tok-SECRET-9\n", Some(0)));
-    let report = h.api.mcp_check_connections(query()).await.expect("check");
+    let report = h.api.mcp_check_connections(connection_query(None)).await.expect("check");
     assert_eq!(h.runner.calls.lock().expect("lock").last().map(|(_, args)| args.clone()), Some(vec!["mcp".to_owned(), "list".to_owned()]));
     assert_eq!(h.runner.cwds.lock().expect("lock").last().cloned().flatten().as_deref(), Some(ROOT), "it runs in the project, so its servers are included");
 
@@ -746,7 +752,7 @@ fn process_output(stdout: &str, stderr: &str, exit_code: Option<i32>) -> crate::
 async fn a_connection_check_that_hangs_keeps_what_was_printed() {
     let h = harness().await;
     h.runner.time_out_after(CLAUDE, &["mcp", "list"], "Looking over the servers\n\ndb: npx db-server - \u{2714} Connected\n");
-    let report = h.api.mcp_check_connections(query()).await.expect("check");
+    let report = h.api.mcp_check_connections(connection_query(None)).await.expect("check");
     assert!(report.timed_out);
     assert_eq!(report.exit_code, None);
     assert_eq!(report.servers.len(), 1);
@@ -756,17 +762,13 @@ async fn a_connection_check_that_hangs_keeps_what_was_printed() {
 #[tokio::test]
 async fn a_connection_check_runs_only_in_a_registered_project() {
     let h = harness().await;
-    let refused = h
-        .api
-        .mcp_check_connections(SettingsQuery { environment: EnvironmentId::host(), project_root: Some("/somewhere/else".into()) })
-        .await
-        .expect_err("refused");
+    let refused = h.api.mcp_check_connections(connection_query(Some("/somewhere/else"))).await.expect_err("refused");
     assert_eq!(refused.code, ErrorCode::InvalidInput);
     assert!(h.runner.calls.lock().expect("lock").iter().all(|(_, args)| args.first().is_none_or(|first| first != "mcp")), "nothing was run");
 
     // Without a project it runs where Claude Code is, for the user's own servers.
     h.runner.respond(CLAUDE, &["mcp", "list"], "No servers here.\n");
-    let report = h.api.mcp_check_connections(SettingsQuery { environment: EnvironmentId::host(), project_root: None }).await.expect("check");
+    let report = h.api.mcp_check_connections(McpConnectionArgs { project_root: None, ..connection_query(None) }).await.expect("check");
     assert!(report.servers.is_empty());
     assert_eq!(report.project_root, None);
     assert_eq!(
