@@ -427,3 +427,25 @@ fn command_prompt_is_not_offered_a_line_break() {
     assert_eq!(command_line(&argv, ShellKind::Cmd).map_err(|e| e.code), Err(ErrorCode::InvalidInput));
     assert!(command_line(&argv, ShellKind::Posix).is_ok());
 }
+
+#[tokio::test]
+async fn a_command_ends_with_one_last_word_and_runs_only_in_a_registered_project() {
+    let h = harness();
+    h.runner.respond(CLAUDE, &["plugin", "list"], "none\n");
+    let sent = events(&h.api, manage(&["plugin", "list"], "done")).await;
+    let endings = sent.iter().filter(|event| matches!(event, StreamEvent::Exit { .. } | StreamEvent::Failed { .. })).count();
+    assert_eq!(endings, 1, "{sent:?}");
+    assert!(matches!(sent.last(), Some(StreamEvent::Exit { .. })), "{sent:?}");
+
+    let calls = h.runner.call_count();
+    let elsewhere = StreamRequest::ClaudeManage(ClaudeManageArgs {
+        environment: EnvironmentId::host(),
+        args: vec!["plugin".into(), "list".into()],
+        cwd: Some("/work/not-registered".into()),
+        run_id: None,
+    });
+    let sent = events(&h.api, elsewhere).await;
+    assert_eq!(last_error(&sent), Some(ErrorCode::InvalidInput));
+    assert_eq!(sent.len(), 1, "nothing was started: {sent:?}");
+    assert_eq!(h.runner.call_count(), calls, "nothing was run");
+}

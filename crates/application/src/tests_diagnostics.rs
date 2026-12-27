@@ -413,3 +413,54 @@ async fn a_server_file_that_tells_nothing_is_not_counted_as_checked() {
         assert_eq!(passed(&unreadable), 0, "{file}");
     }
 }
+
+#[tokio::test]
+async fn a_settings_file_with_comments_and_a_skipped_bypass_warning_are_reported() {
+    let h = harness().await;
+    h.fs.put(&h.env, USER, "{\n  \"model\": \"opus\"\n}\n");
+    let quiet = report(&h).await;
+    assert!(found(&quiet, "settings.not-strict-json").is_empty() && found(&quiet, "permissions.skip-bypass-prompt").is_empty());
+
+    h.fs.put(&h.env, USER, "{\n  // mine\n  \"skipDangerousModePermissionPrompt\": true\n}\n");
+    let loud = report(&h).await;
+    assert_eq!(found(&loud, "settings.not-strict-json").len(), 1);
+    assert_eq!(found(&loud, "permissions.skip-bypass-prompt").len(), 1);
+}
+
+#[tokio::test]
+async fn a_large_instruction_file_an_unreadable_server_file_and_lost_plugin_files_are_reported() {
+    let h = harness().await;
+    let quiet = report(&h).await;
+    assert!(
+        found(&quiet, "instructions.large").is_empty() && found(&quiet, "mcp.invalid-json").is_empty() && found(&quiet, "plugins.files-missing").is_empty()
+    );
+
+    h.fs.put(&h.env, "/home/me/.claude/CLAUDE.md", &"Keep every change small.\n".repeat(2_000));
+    h.fs.put(&h.env, "/work/app/.mcp.json", "{ not json");
+    h.fs.put(
+        &h.env,
+        "/home/me/.claude/plugins/installed_plugins.json",
+        r#"{"version":2,"plugins":{"gone@market":[{"scope":"user","installPath":"/home/me/.claude/plugins/cache/gone"}]}}"#,
+    );
+    let loud = report(&h).await;
+    assert_eq!(found(&loud, "instructions.large").len(), 1);
+    assert_eq!(found(&loud, "mcp.invalid-json").len(), 1);
+    assert_eq!(found(&loud, "plugins.files-missing").len(), 1);
+}
+
+#[tokio::test]
+async fn the_sandbox_is_questioned_only_on_windows() {
+    let h = harness().await;
+    h.fs.put(&h.env, USER, r#"{ "sandbox": { "enabled": true } }"#);
+    assert!(found(&report(&h).await, "sandbox.unsupported-on-windows").is_empty());
+}
+
+#[tokio::test]
+async fn a_setting_the_installed_version_no_longer_reads_is_reported() {
+    let h = harness().await;
+    assert!(found(&report(&h).await, "settings.removed").is_empty());
+    h.fs.put(&h.env, USER, r#"{ "teammateDefaultModel": "sonnet" }"#);
+    let titles = titles(&report(&h).await, "settings.removed");
+    assert_eq!(titles.len(), 1);
+    assert!(titles[0].contains("teammateDefaultModel") && titles[0].contains("2.1.234"), "{titles:?}");
+}
