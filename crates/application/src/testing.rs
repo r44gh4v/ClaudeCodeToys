@@ -284,6 +284,8 @@ impl Drop for Abandoned {
     }
 }
 
+type Effect = Box<dyn Fn() + Send + Sync>;
+
 /// A process runner that answers from a script instead of running anything.
 #[derive(Default)]
 pub struct ScriptedRunner {
@@ -304,6 +306,8 @@ pub struct ScriptedRunner {
     hanging: Mutex<HashMap<(String, Vec<String>), String>>,
     /// (program, args) -> the error instead of a result.
     failures: Mutex<HashMap<(String, Vec<String>), PortError>>,
+    /// (program, args) -> what running it changes, as the real command would.
+    effects: Mutex<HashMap<(String, Vec<String>), Effect>>,
     /// How many runs that never end have been abandoned.
     pub abandoned: Arc<AtomicUsize>,
 }
@@ -318,6 +322,13 @@ impl ScriptedRunner {
             (program.to_owned(), args.iter().map(|a| (*a).to_owned()).collect()),
             ProcessOutput { exit_code: Some(0), stdout: stdout.to_owned(), stderr: String::new() },
         );
+    }
+
+    /// Answers as [`respond`](Self::respond) and also does `effect`, to stand
+    /// in for a command that changes files.
+    pub fn respond_and(&self, program: &str, args: &[&str], stdout: &str, effect: impl Fn() + Send + Sync + 'static) {
+        self.respond(program, args, stdout);
+        self.effects.lock().expect("lock").insert((program.to_owned(), args.iter().map(|a| (*a).to_owned()).collect()), Box::new(effect));
     }
 
     /// Answers with a full result: both streams and the exit code.
@@ -371,6 +382,9 @@ impl ProcessRunner for ScriptedRunner {
         }
         let scripted = self.responses.lock().expect("lock").get(&(spec.program.clone(), spec.args.clone())).cloned();
         if let Some(output) = scripted {
+            if let Some(effect) = self.effects.lock().expect("lock").get(&(spec.program.clone(), spec.args.clone())) {
+                effect();
+            }
             return Ok(output);
         }
         if let Some(stdout) = self.saved_help(&spec.args) {

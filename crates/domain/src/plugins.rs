@@ -42,9 +42,7 @@ pub struct Manifest {
 
 /// A name that can be part of `name@marketplace` on a command line.
 pub fn is_plugin_name(name: &str) -> bool {
-    name.len() <= MAX_NAME
-        && name.starts_with(|c: char| c.is_alphanumeric())
-        && name.chars().all(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '-'))
+    name.len() <= MAX_NAME && name.starts_with(|c: char| c.is_alphanumeric()) && name.chars().all(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
 fn clean(value: &str) -> Option<String> {
@@ -170,7 +168,8 @@ mod tests {
 
     #[test]
     fn a_plugin_root_applies_to_bare_folder_names() {
-        let manifest = parse_marketplace(r#"{"metadata":{"pluginRoot":"./all"},"plugins":[{"name":"a","source":"a"},{"name":"b","source":"./b"}]}"#).expect("manifest");
+        let manifest =
+            parse_marketplace(r#"{"metadata":{"pluginRoot":"./all"},"plugins":[{"name":"a","source":"a"},{"name":"b","source":"./b"}]}"#).expect("manifest");
         assert_eq!(manifest.plugins[0].folder.as_deref(), Some(&["all".to_owned(), "a".to_owned()][..]));
         assert_eq!(manifest.plugins[1].folder.as_deref(), Some(&["b".to_owned()][..]));
     }

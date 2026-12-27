@@ -34,6 +34,8 @@ mod feature_tests;
 #[cfg(test)]
 mod pipeline_tests;
 #[cfg(test)]
+mod tests_plugins;
+#[cfg(test)]
 mod tests_processes;
 
 pub use api::{AppApi, Ports};

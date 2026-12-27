@@ -108,6 +108,15 @@ fn app_files(repo_root: &Path) -> Arc<MemoryAppFiles> {
     files
 }
 
+const MARKETPLACE: &str = r#"{
+  "name": "claude-plugins-official",
+  "plugins": [
+    { "name": "formatter", "description": "Formats files after Claude edits them", "version": "1.4.0", "category": "code quality", "source": "./plugins/formatter" },
+    { "name": "release-helper", "description": "Drafts release notes from your commits", "version": "0.3.0", "source": "./plugins/release-helper", "dependencies": ["formatter"] },
+    { "name": "cloud-deploy", "description": "Deploys a preview of your site", "source": { "source": "github", "repo": "example/cloud-deploy" } }
+  ]
+}"#;
+
 fn wsl_env() -> EnvironmentInfo {
     EnvironmentInfo {
         id: EnvironmentId::wsl("Ubuntu"),
@@ -173,6 +182,9 @@ pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
     fs.put(&host, &format!("{plugin_dir}/.claude-plugin/plugin.json"), r#"{"name":"formatter","description":"Formats files after Claude edits them"}"#);
     fs.put(&host, &format!("{plugin_dir}/skills/format/SKILL.md"), "---\ndescription: Format files\n---\n");
     fs.put(&host, &format!("{plugin_dir}/hooks/hooks.json"), "{}");
+    let market = "/home/me/.claude/plugins/marketplaces/claude-plugins-official";
+    fs.put(&host, &format!("{market}/.claude-plugin/marketplace.json"), MARKETPLACE);
+    fs.put(&host, &format!("{market}/plugins/release-helper/skills/draft-notes/SKILL.md"), "---\ndescription: Draft release notes\n---\n");
 
     let models = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
     for session in 0..6u64 {
@@ -201,6 +213,21 @@ pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
     runner.respond(CLAUDE, &["mcp", "list"], MCP_LIST);
     // A source that never answers, to try cancelling a command.
     runner.hang_after(CLAUDE, &["plugin", "marketplace", "add", "example/never-answers"], "Fetching the marketplace\n");
+    // Installing and removing one catalogue plugin changes Claude Code's
+    // record of what is installed, as the real command does.
+    let records = "/home/me/.claude/plugins/installed_plugins.json";
+    let without = fs.text(&host, records).unwrap_or_default();
+    let with = without.replacen(
+        r#""plugins":{"#,
+        r#""plugins":{"release-helper@claude-plugins-official":[{"scope":"project","projectPath":"/work/app","installPath":"/home/me/.claude/plugins/marketplaces/claude-plugins-official/plugins/release-helper"}],"#,
+        1,
+    );
+    for (action, content, said) in [("install", with, "Installed release-helper\n"), ("uninstall", without, "Uninstalled release-helper\n")] {
+        let (fs, host) = (fs.clone(), host.clone());
+        runner.respond_and(CLAUDE, &["plugin", action, "release-helper@claude-plugins-official", "-s", "project"], said, move || {
+            fs.put(&host, records, &content);
+        });
+    }
 
     let api = AppApi::new(
         info,

@@ -117,6 +117,20 @@ raw?: JsonValue | null, };
 
 export type CapabilityKind = "cli-command" | "cli-option" | "cli-argument" | "setting" | "env-var" | "hook-event";
 
+/**
+ * A plugin that a downloaded marketplace lists.
+ */
+export type CatalogPlugin = { 
+/**
+ * `name@marketplace`.
+ */
+id: string, name: string, marketplace: string, description?: string | null, version?: string | null, category?: string | null, author?: string | null, dependencies: Array<string>, 
+/**
+ * Its files came with the marketplace, so the contents below are all
+ * of them. Otherwise only what the entry itself lists is known.
+ */
+downloaded: boolean, skills: Array<string>, agents: Array<string>, commands: Array<string>, hasHooks: boolean, hasMcpServers: boolean, };
+
 export type ChangeKind = "added" | "removed" | "changed";
 
 export type ChangePreview = { file: FileRef, 
@@ -911,6 +925,15 @@ detail?: string | null, };
 export type MergeKind = "override" | "concat" | "deep";
 
 /**
+ * A plugin that settings turn on and that is not installed here.
+ */
+export type MissingPlugin = { id: string, 
+/**
+ * The settings level that turns it on.
+ */
+scope: ConfigScope, };
+
+/**
  * Where a new document goes and what it starts with. Nothing is written
  * until the content is saved through the normal change flow.
  */
@@ -949,6 +972,8 @@ export type PathSeg = string | number;
 
 export type PathStyle = "windows" | "posix";
 
+export type PluginCatalog = { plugins: Array<CatalogPlugin>, notes: Array<string>, };
+
 export type PluginEnablement = { scope: ConfigScope, enabled: boolean, };
 
 export type PluginInfo = { 
@@ -957,9 +982,10 @@ export type PluginInfo = {
  */
 id: string, name: string, marketplace: string, version?: string | null, description?: string | null, 
 /**
- * Install scope recorded by Claude Code.
+ * One entry for each level and folder the plugin is installed for.
+ * The other fields describe the copy that counts in the chosen view.
  */
-installScope: string, installPath: string, lastUpdated?: string | null, 
+installs: Array<PluginInstall>, installPath: string, lastUpdated?: string | null, 
 /**
  * The installed files are present on disk.
  */
@@ -973,11 +999,33 @@ enabled?: boolean | null,
  */
 enablement: Array<PluginEnablement>, skills: number, agents: number, commands: number, hasHooks: boolean, hasMcpServers: boolean, };
 
+/**
+ * One record of an installed plugin.
+ */
+export type PluginInstall = { scope: ConfigScope, 
+/**
+ * The folder a project or local install belongs to.
+ */
+projectPath?: string | null, 
+/**
+ * That folder as the app knows it, when it is one of your projects.
+ * Changing the install needs this.
+ */
+projectRoot?: string | null, 
+/**
+ * It is in effect for the chosen project, or for every project.
+ */
+applies: boolean, 
+/**
+ * Installed only because another plugin needs it.
+ */
+automatic: boolean, version?: string | null, };
+
 export type PluginsOverview = { plugins: Array<PluginInfo>, marketplaces: Array<MarketplaceInfo>, 
 /**
  * Plugins named in settings that are not installed.
  */
-missing: Array<string>, notes: Array<string>, };
+missing: Array<MissingPlugin>, notes: Array<string>, };
 
 export type PrefEntry = { key: string, value: JsonValue, };
 
@@ -1558,6 +1606,8 @@ export interface Commands {
   mcp_check_connections: { args: McpConnectionArgs; result: McpConnectionReport };
   /** Installed plugins, their enablement and the known marketplaces. */
   plugins_list: { args: SettingsQuery; result: PluginsOverview };
+  /** What the downloaded marketplaces offer. */
+  plugins_catalog: { args: SettingsQuery; result: PluginCatalog };
   /** Runs every check and reports what needs attention. */
   diagnostics_run: { args: SettingsQuery; result: DiagnosticsReport };
   /** Token usage from local session transcripts. */
@@ -1646,6 +1696,7 @@ export const COMMAND_NAMES = [
   "mcp_plan_edit",
   "mcp_check_connections",
   "plugins_list",
+  "plugins_catalog",
   "diagnostics_run",
   "usage_summary",
   "profiles_list",
