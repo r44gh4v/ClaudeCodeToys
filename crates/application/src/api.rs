@@ -21,23 +21,24 @@ use crate::diagnostics::DiagnosticsService;
 use crate::documents::DocumentService;
 use crate::environments::EnvironmentService;
 use crate::history::HistoryService;
+use crate::knowledge::Knowledge;
 use crate::mcp::{CheckOutput, McpService, connection_outcome};
 use crate::plugins::PluginService;
 use crate::policy::check_file;
 use crate::ports::{
     AppFiles, Clock, EnvFs, EnvironmentProbe, FileSaver, HistoryRepo, IdGen, OutputChunk, OutputSink, PortError, PrefRepo, ProcessRunner, ProcessSpec,
-    ProfileRepo, ProjectRepo, RegistryRepo, SystemOpener,
+    ProfileRepo, ProjectRepo, ReferenceFetcher, RegistryRepo, SystemOpener,
 };
 use crate::preferences;
 use crate::profiles::ProfileService;
 use crate::projects::{ProjectService, registered_root};
-use crate::registry::{BundledKnowledge, RegistryService};
+use crate::reference::ReferenceService;
+use crate::registry::RegistryService;
 use crate::runs::Runs;
 use crate::settings::SettingsService;
 use crate::templates::TemplateService;
 use crate::themes::ThemeService;
 use crate::usage::UsageService;
-use crate::values::SettingValues;
 
 /// Largest export the app will write. Exports are small text files.
 const MAX_EXPORT_BYTES: usize = 4 * 1024 * 1024;
@@ -64,6 +65,8 @@ pub struct Ports {
     pub saver: Arc<dyn FileSaver>,
     /// The app's own files in its data folder: user themes and templates.
     pub app_files: Arc<dyn AppFiles>,
+    /// The one way out to the network, used only when the user allows it.
+    pub fetcher: Arc<dyn ReferenceFetcher>,
     pub history: Arc<dyn HistoryRepo>,
     pub prefs: Arc<dyn PrefRepo>,
     pub projects: Arc<dyn ProjectRepo>,
@@ -88,14 +91,14 @@ pub struct AppApi {
     pub diagnostics: Arc<DiagnosticsService>,
     pub themes: Arc<ThemeService>,
     pub templates: Arc<TemplateService>,
+    pub reference: Arc<ReferenceService>,
     pub runs: Runs,
 }
 
 impl AppApi {
     pub fn new(info: AppInfo, ports: Ports) -> Self {
         let environments = Arc::new(EnvironmentService::new(ports.probe.clone(), ports.runner.clone(), ports.fs.clone(), ports.clock.clone()));
-        let knowledge = BundledKnowledge::load();
-        let values = Arc::new(SettingValues::from_knowledge(&knowledge));
+        let knowledge = Arc::new(Knowledge::bundled());
         let config = Arc::new(ConfigService::new(
             environments.clone(),
             ports.fs.clone(),
@@ -103,7 +106,7 @@ impl AppApi {
             ports.history.clone(),
             ports.clock.clone(),
             ports.ids.clone(),
-            values,
+            knowledge.clone(),
         ));
         let history = Arc::new(HistoryService::new(config.clone(), ports.history.clone(), ports.clock.clone()));
         let registry = Arc::new(RegistryService::new(
@@ -113,7 +116,7 @@ impl AppApi {
             ports.registry.clone(),
             ports.clock.clone(),
             ports.ids.clone(),
-            knowledge,
+            knowledge.clone(),
         ));
         let settings = Arc::new(SettingsService::new(environments.clone(), config.clone(), registry.clone(), ports.projects.clone(), ports.fs.clone()));
         let projects = Arc::new(ProjectService::new(environments.clone(), ports.fs.clone(), ports.projects.clone(), ports.clock.clone(), ports.ids.clone()));
@@ -140,6 +143,7 @@ impl AppApi {
         ));
         let themes = Arc::new(ThemeService::new(ports.app_files.clone()));
         let templates = Arc::new(TemplateService::new(ports.app_files.clone()));
+        let reference = Arc::new(ReferenceService::new(knowledge, ports.fetcher.clone(), ports.app_files.clone(), ports.prefs.clone(), ports.clock.clone()));
         Self {
             info,
             ports,
@@ -157,6 +161,7 @@ impl AppApi {
             diagnostics,
             themes,
             templates,
+            reference,
             runs: Runs::default(),
         }
     }
@@ -165,6 +170,11 @@ impl AppApi {
     /// anything: the history retention the user chose is applied. A failure
     /// is logged and the app starts anyway.
     pub async fn start_up(&self) {
+        // A downloaded copy of the reference information is read from disk;
+        // nothing is fetched.
+        if let Err(error) = self.reference.apply_choice().await {
+            tracing::warn!(code = ?error.code, "the downloaded reference information was not used: {}", log_message(&error));
+        }
         match self.history.apply_retention(&*self.ports.prefs).await {
             Ok(0) => {}
             Ok(removed) => tracing::info!(removed, "changes older than the chosen retention were deleted from history"),
@@ -390,7 +400,19 @@ impl ApiHandler for AppApi {
     }
 
     async fn prefs_set(&self, args: PrefEntry) -> ApiResult<()> {
-        preferences::store(self.ports.prefs.as_ref(), &args).await
+        preferences::store(self.ports.prefs.as_ref(), &args).await?;
+        if args.key == cct_domain::preferences::REFERENCE_DOWNLOAD {
+            self.reference.apply_choice().await?;
+        }
+        Ok(())
+    }
+
+    async fn reference_status(&self, _: ()) -> ApiResult<ReferenceStatus> {
+        self.reference.status().await
+    }
+
+    async fn reference_update(&self, _: ()) -> ApiResult<ReferenceStatus> {
+        self.reference.update().await
     }
 
     async fn prefs_export(&self, _: ()) -> ApiResult<ExportedFile> {

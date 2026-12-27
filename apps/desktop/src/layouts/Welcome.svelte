@@ -23,7 +23,7 @@
   const promises = [
     { icon: Eye, title: "Risky changes are shown first", text: "A change that weakens protection shows exactly what will change and asks. Others save at once, with Undo." },
     { icon: Undo2, title: "Changes can be undone", text: "Each change to a configuration file is kept in History with the file as it was before." },
-    { icon: HardDrive, title: "Nothing leaves this computer", text: "No account and no tracking. The app makes no connections of its own." },
+    { icon: HardDrive, title: "Nothing leaves this computer", text: "No account and no tracking. The app makes no connections of its own unless you turn on downloading reference information and press Update." },
   ];
 
   // Enter should do the helpful thing, so focus starts on the main button.

@@ -10,6 +10,11 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 
 - Discovery of Claude Code installations on the host and in WSL distributions, with version and install method.
 - A registry of settings, command-line options, environment variables and hook events built from the installed CLI's help, reference data and the settings schema, with notices when a new CLI version changes them.
+- A notice about changes opens a list of what is new, changed and removed, with links to the setting or launch option.
+- A failed or slow look at Claude Code keeps the last good list of options instead of reporting everything removed, and the list is built again after the app is updated.
+- Environments and the installation in use are looked at again when you return to the window, or with Look again. On Windows, a fresh installation is found without restarting the app.
+- Newer reference information about Claude Code can be downloaded from Preferences. This is off until you turn it on.
+- Launch options has an input for each value a command takes, such as the name and address of an MCP server, and you can save a command under a name and use it again.
 - A single safe path for every configuration change: preview as a diff, confirmation for changes that weaken protection, history with undo, atomic writes, conflict detection, and preservation of formatting and unknown keys.
 - Pages: Overview, Settings, Launch options, Permissions, Hooks, Instructions, Skills and commands, Agents, MCP servers, Plugins, Projects, Environments, Profiles, History, Usage, Diagnostics, Appearance, Status line, Preferences.
 - Four themes (Workshop, Toybox, Terminal, High contrast) with light and dark modes, density and reduced-motion settings.

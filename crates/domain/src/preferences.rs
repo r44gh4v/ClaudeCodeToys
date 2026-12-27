@@ -14,6 +14,7 @@ use std::collections::HashSet;
 use serde_json::{Map, json};
 
 use crate::Json;
+use crate::redaction::{is_secret_key, looks_like_secret_value, redact_json, redact_text};
 
 /// Keyboard shortcuts: action id to key combination, or `null` for none.
 /// An action that is not named keeps its default.
@@ -25,6 +26,11 @@ pub const DASHBOARD: &str = "dashboard";
 /// The order of registered projects: environment id to a list of project ids.
 pub const PROJECT_ORDER: &str = "projects.order";
 
+/// Launch commands the user saved: a list of
+/// `{ name, command, options, arguments }`. It holds no credentials.
+pub const LAUNCH_SETUPS: &str = "launch.setups";
+/// Whether the user allows downloading reference information. Off until set.
+pub const REFERENCE_DOWNLOAD: &str = "reference.download";
 /// The keys a preferences file carries. The project order stays behind:
 /// project ids only mean something in the list they come from.
 pub const SHAREABLE: [&str; 3] = [SHORTCUTS, SIDEBAR, DASHBOARD];
@@ -63,6 +69,12 @@ pub enum PrefError {
     Repeated { what: String, name: String },
     #[error("The shortcut for {action} is not a key combination: {value}.")]
     BadCombination { action: String, value: String },
+    #[error("A saved command needs a name of its own, a command and its chosen values.")]
+    BadSetup,
+    #[error("\"{0}\" holds something that looks like a password or key, which is never saved. Leave that option out, or name an environment variable instead.")]
+    Secret(String),
+    #[error("{0} is either on or off.")]
+    NotASwitch(String),
 }
 
 /// Why a preferences file could not be read.
@@ -99,6 +111,8 @@ pub fn label(key: &str) -> &'static str {
         SIDEBAR => "The sidebar layout",
         DASHBOARD => "The Overview layout",
         PROJECT_ORDER => "The project order",
+        LAUNCH_SETUPS => "The saved commands",
+        REFERENCE_DOWNLOAD => "Downloading reference information",
         _ => "This preference",
     }
 }
@@ -114,6 +128,8 @@ pub fn check(key: &str, value: &Json) -> Result<(), PrefError> {
         SHORTCUTS => check_shortcuts(value),
         SIDEBAR | DASHBOARD => check_layout(key, value),
         PROJECT_ORDER => check_project_order(value),
+        LAUNCH_SETUPS => check_setups(value),
+        REFERENCE_DOWNLOAD => value.as_bool().map(drop).ok_or_else(|| PrefError::NotASwitch(label(key).to_owned())),
         _ => Ok(()),
     }
 }
@@ -146,6 +162,107 @@ fn check_layout(key: &str, value: &Json) -> Result<(), PrefError> {
         }
     }
     Ok(())
+}
+
+/// Most saved commands.
+const MAX_SETUPS: usize = 100;
+
+fn check_setups(value: &Json) -> Result<(), PrefError> {
+    let what = label(LAUNCH_SETUPS);
+    let list = value.as_array().ok_or_else(|| PrefError::NotAList(what.to_owned()))?;
+    if list.len() > MAX_SETUPS {
+        return Err(PrefError::TooLong { what: what.to_owned(), limit: MAX_SETUPS });
+    }
+    let mut names = HashSet::new();
+    for setup in list {
+        let name = setup.get("name").and_then(Json::as_str).filter(|name| !name.trim().is_empty() && name.chars().count() <= 80);
+        let command = setup.get("command").and_then(Json::as_str);
+        let (Some(name), Some(_)) = (name, command) else {
+            return Err(PrefError::BadSetup);
+        };
+        if !names.insert(name) {
+            return Err(PrefError::Repeated { what: what.to_owned(), name: quoted(name) });
+        }
+        if holds_secret(setup) {
+            return Err(PrefError::Secret(name.to_owned()));
+        }
+    }
+    Ok(())
+}
+
+/// Whether anything in a saved command looks like a credential: a value with
+/// the shape of one, or anything typed for an option or header named like one.
+fn holds_secret(value: &Json) -> bool {
+    match value {
+        Json::String(text) => text_holds_secret(text),
+        Json::Array(items) => {
+            // A flag and its value kept as two items: `--api-key`, `abc`.
+            items.windows(2).any(|pair| pair[0].as_str().is_some_and(names_a_secret) && pair[1].as_str().is_some_and(is_typed))
+                || items.iter().any(holds_secret)
+        }
+        Json::Object(map) => map.iter().any(|(key, child)| {
+            // Option ids read `opt:claude:--api-key`.
+            let option = key.rsplit(':').next().unwrap_or(key);
+            (is_secret_key(option) && child.as_str().is_some_and(is_typed)) || holds_secret(child)
+        }),
+        _ => false,
+    }
+}
+
+fn text_holds_secret(text: &str) -> bool {
+    let trimmed = text.trim();
+    // Settings and server definitions are typed as JSON inside one value.
+    if trimmed.starts_with(['{', '['])
+        && let Ok(parsed) = serde_json::from_str::<Json>(trimmed)
+    {
+        return redact_json(&parsed) != parsed || holds_secret(&parsed);
+    }
+    // A whole header: `X-Api-Key: abc`.
+    if let Some((name, value)) = trimmed.split_once(':')
+        && !name.contains(char::is_whitespace)
+        && is_secret_key(name)
+        && !value.starts_with("//")
+        && is_typed(value)
+    {
+        return true;
+    }
+    let words: Vec<&str> = text.split_whitespace().map(|word| word.trim_matches(['"', '\'', ',', ';'])).collect();
+    // Inside a longer text, only something shaped like a token counts, so that
+    // prose about a `--token` option or a password field can be saved.
+    if words.windows(2).any(|pair| names_a_secret(pair[0]) && is_typed(pair[1]) && looks_like_a_token(pair[1], 6)) {
+        return true;
+    }
+    // "Bearer" and "Basic" are ordinary words too: they are set aside unless a
+    // token follows, so that the masking below does not take the next word.
+    let mut parts: Vec<&str> = text.split(' ').collect();
+    for index in 0..parts.len() {
+        if matches!(parts[index], "Bearer" | "Basic")
+            && !parts[index + 1..].iter().find(|part| !part.is_empty()).is_some_and(|next| looks_like_a_token(next, 8))
+        {
+            parts[index] = "-";
+        }
+    }
+    let plain = parts.join(" ");
+    looks_like_secret_value(&plain) || redact_text(&plain) != plain
+}
+
+/// A flag (`--api-key`) or a header name (`X-Api-Key:`) whose value is a
+/// credential.
+fn names_a_secret(word: &str) -> bool {
+    let name = if word.starts_with('-') && !word.contains('=') { Some(word) } else { word.strip_suffix(':') };
+    name.is_some_and(is_secret_key)
+}
+
+/// Something written out, not a variable to read it from or another flag.
+fn is_typed(value: &str) -> bool {
+    let value = value.trim();
+    !value.is_empty() && !value.starts_with(['$', '-'])
+}
+
+/// At least `length` characters with a digit or a symbol, unlike a word.
+fn looks_like_a_token(word: &str, length: usize) -> bool {
+    let word = word.trim_matches(|c: char| matches!(c, '"' | '\'' | '.' | ',' | ';' | ':' | '!' | '?' | '(' | ')'));
+    word.len() >= length && word.chars().any(|c| !(c.is_alphabetic() || matches!(c, '-' | '\'' | '.' | '_' | '/')))
 }
 
 fn check_project_order(value: &Json) -> Result<(), PrefError> {
@@ -322,6 +439,46 @@ mod tests {
     use pretty_assertions::assert_eq;
 
     use super::*;
+
+    #[test]
+    fn saved_commands_need_a_name_and_keep_no_credentials() {
+        let save = |value: Json| check(LAUNCH_SETUPS, &value).map_err(|error| error.to_string());
+        let fine = json!([{ "name": "review", "command": "", "options": { "opt:claude:--model": "opus", "opt:claude:--max-output-tokens": "10" }, "arguments": { "prompt": "review it" } }]);
+        assert_eq!(save(fine), Ok(()));
+        assert!(save(json!([{ "name": " ", "command": "" }])).is_err());
+        assert!(save(json!([{ "name": "a", "command": "" }, { "name": "a", "command": "" }])).is_err());
+        for leak in [
+            json!({ "options": { "opt:claude:--api-key": "abc123" } }),
+            json!({ "arguments": { "json": "ghp_0123456789abcdefghij0123" } }),
+            json!({ "arguments": { "args": ["-e", "API_TOKEN=abc123456"] } }),
+            json!({ "options": { "opt:claude mcp add:--header": ["X-Api-Key: abc123def"] } }),
+            json!({ "arguments": { "args": ["--api-key", "abc123def"] } }),
+            json!({ "arguments": { "args": ["X-Api-Key:", "abc123def"] } }),
+            json!({ "arguments": { "args": "server --api-key abc123def" } }),
+            json!({ "arguments": { "args": "--header 'X-Api-Key: abc123def'" } }),
+            json!({ "options": { "opt:claude:--settings": "{\"env\":{\"API_KEY\":\"abc123def\"}}" } }),
+            json!({ "options": { "opt:claude:--mcp-config": "{\"mcpServers\":{\"a\":{\"headers\":{\"X-Trace\":\"abc123def\"}}}}" } }),
+            json!({ "arguments": { "prompt": "send Bearer abc123def456" } }),
+        ] {
+            let mut setup = json!({ "name": "leak", "command": "mcp add" });
+            setup.as_object_mut().expect("object").extend(leak.as_object().expect("object").clone());
+            let refused = save(json!([setup]));
+            assert!(refused.as_ref().is_err_and(|message| message.contains("password or key")), "{leak} {refused:?}");
+        }
+        for harmless in [
+            json!({ "arguments": { "prompt": "Write a Basic test for the parser" } }),
+            json!({ "arguments": { "prompt": "Basic checks for the Bearer handling, please" } }),
+            json!({ "arguments": { "prompt": "explain the --token option and the password: field" } }),
+            json!({ "arguments": { "args": ["--api-key", "${API_KEY}", "X-Api-Key: $KEY"] } }),
+            json!({ "options": { "opt:claude:--settings": "{\"env\":{\"API_KEY\":\"${API_KEY}\"}}" } }),
+        ] {
+            let mut setup = json!({ "name": "fine", "command": "mcp add" });
+            setup.as_object_mut().expect("object").extend(harmless.as_object().expect("object").clone());
+            assert_eq!(save(json!([setup])), Ok(()), "{harmless}");
+        }
+        assert_eq!(check(REFERENCE_DOWNLOAD, &json!(true)), Ok(()));
+        assert!(check(REFERENCE_DOWNLOAD, &json!("yes")).is_err());
+    }
 
     #[test]
     fn combinations_have_ordered_modifiers_and_one_key() {

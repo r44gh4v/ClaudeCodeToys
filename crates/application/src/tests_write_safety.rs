@@ -58,6 +58,7 @@ fn build(history: impl Fn(&Arc<MemoryFs>, &EnvironmentInfo) -> Arc<dyn HistoryRe
             opener: Arc::new(RecordingOpener::default()),
             saver,
             app_files: Arc::new(MemoryAppFiles::new()),
+            fetcher: Arc::new(FakeFetcher::default()),
             history: history(&fs, &env),
             prefs: Arc::new(MemoryPrefs::default()),
             projects: Arc::new(MemoryProjects::default()),

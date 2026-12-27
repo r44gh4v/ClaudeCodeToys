@@ -21,7 +21,7 @@ Let the user make the app itself work their way: change its keyboard shortcuts, 
 
 ### The page
 
-1. "Preferences" is in the sidebar's bottom group, after Appearance. It is made of sections, each one component listed in `PreferencesPage.svelte`: Keyboard shortcuts, Sidebar, Overview, Export and import. A new section is one component and one entry in that list; it then also appears in the row of links at the top of the page, which jump to each section.
+1. "Preferences" is in the sidebar's bottom group, after Appearance. It is made of sections, each one component listed in `PreferencesPage.svelte`: Keyboard shortcuts, Sidebar, Overview, Export and import, Reference information. A new section is one component and one entry in that list; it then also appears in the row of links at the top of the page, which jump to each section.
 2. `#/preferences?section=<id>` opens the page scrolled to that section. The Overview's "Arrange" button uses this.
 3. "Theme and colours" in the page header goes to Appearance, which keeps the theme, light or dark, density and motion. "Shortcuts and layout" in the header of Appearance comes back.
 
@@ -76,6 +76,10 @@ Let the user make the app itself work their way: change its keyboard shortcuts, 
 19. "Change order" on the Projects page (two or more projects) turns the list into one with move buttons; "Done" returns to it. Without a saved order the list is in the backend's order: favourites first, then most recently used, then by name. With one, the projects it names come first in that order and the others follow in the backend's order, so a project added later goes at the end. "Use the automatic order" removes the environment's saved order. Removing a project removes it from the saved order. The project menu in the top bar shows the same order.
 20. The order is kept per environment in the preference `projects.order`, as lists of project ids. It is a preference, not a column of the project records: it is how this app arranges its own list, like the sidebar and the Overview, it needs no database migration or contract change, and it is reset the same way, by removing the key.
 
+### Reference information
+
+A switch, off by default (preference `reference.download`), allows downloading newer reference information. The section says which copy is in use and when its pages were read, lists the addresses, and has an Update button that works only while the switch is on (`reference_status`, `reference_update`). Nothing is fetched at start or by turning the switch on. All pages must arrive and read properly, or what was in use stays. Turning the switch off deletes the copy. See [decision 0015](../../decisions/0015-reference-download-with-curl.md). Covered by `application/src/tests_reference.rs`, `infrastructure/src/fetch.rs` and the journey "allow downloading, update, and see what changed". The download from the real addresses was tried once on Linux; not yet on Windows, macOS or through the desktop window.
+
 ### Storage
 
 21. The arrangement is stored through the backend preferences, one key each:
@@ -108,7 +112,7 @@ Let the user make the app itself work their way: change its keyboard shortcuts, 
 - Preferences are app data in the app's own database. They are not Claude Code configuration and do not go through the change flow or History.
 - No preference read blocks the first frame for long: the sidebar's pages and the Overview's sections are drawn once the saved layout is known, which is one local call, so they do not jump about on start.
 - Every control is a button, a switch or a text box: the page works from the keyboard. After a move the focus stays with the item that moved and its new place is announced.
-- No network access. Sharing is by file.
+- Sharing is by file. The only network use on this page is the reference download above.
 
 ## Inputs and outputs
 

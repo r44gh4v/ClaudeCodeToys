@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import Search from "@lucide/svelte/icons/search";
   import InlineValue from "@/components/value/InlineValue.svelte";
   import { Button, Chip, CopyButton, EmptyState, ErrorState, Input, LoadingRows, Notice, Page, Row, Section, Segmented, StringList, Switch } from "@/design-system";
@@ -8,8 +9,11 @@
   import { router } from "@/navigation/router.svelte";
   import { useEnvironments } from "@/stores/context.svelte";
   import { session } from "@/stores/session.svelte";
+  import { type Typed, fill } from "./positionals";
+  import SavedSetups from "./SavedSetups.svelte";
+  import type { Setup } from "./setups";
 
-  const registry = useCommand("registry_get", () => ({ environment: session.environment, kinds: ["cli-command", "cli-option"] }), {
+  const registry = useCommand("registry_get", () => ({ environment: session.environment, kinds: ["cli-command", "cli-option", "cli-argument"] }), {
     staleTime: 5 * 60_000,
   });
   const environments = useEnvironments();
@@ -27,19 +31,35 @@
   let search = $state(router.location.query.q ?? "");
   let commandSearch = $state("");
   let onlyChosen = $state(false);
-  let prompt = $state("");
+  let typed = $state<Typed>({});
 
   // Chosen options for the current command: registry id -> value.
   let selections = $state<Record<string, JsonValue>>({});
-  $effect(() => {
-    void commandKey;
-    selections = {};
-    prompt = "";
-  });
-
   // The shell the command will be pasted into decides the quoting.
   let shellChoice = $state<ShellKind | null>(null);
   const shell = $derived<ShellKind>(shellChoice ?? (env?.os === "windows" ? "powershell" : "posix"));
+
+  // A saved command for another command is filled in once that one is shown.
+  let waiting: Setup | null = null;
+  function fillFrom(setup: Setup) {
+    selections = { ...setup.options };
+    typed = { ...setup.arguments };
+    if (setup.shell) shellChoice = setup.shell;
+  }
+  $effect(() => {
+    const key = commandKey;
+    untrack(() => {
+      selections = {};
+      typed = {};
+      if (waiting?.command === key) fillFrom(waiting);
+      waiting = null;
+    });
+  });
+  function use(setup: Setup) {
+    if (setup.command === commandKey) return fillFrom(setup);
+    waiting = setup;
+    router.navigate("launch", { command: setup.command || undefined });
+  }
 
   type Kind = "flag" | "flag-value" | "list" | "choice" | "number" | "text";
   function kindOf(entry: CapabilityEntry): Kind {
@@ -75,16 +95,24 @@
       .sort((a, b) => a.name.localeCompare(b.name)),
   );
 
+  // What the command takes by position. Without an installed Claude Code to
+  // ask, `claude` itself still takes a prompt.
+  const positionals = $derived(
+    command?.positionals?.length ? command.positionals : commandKey === "" ? [{ name: "prompt", required: false, repeatable: false }] : [],
+  );
+  const filled = $derived(fill(positionals, typed));
+  const argumentHelp = (name: string) =>
+    (registry.data?.entries ?? []).find((entry) => entry.kind === "cli-argument" && entry.name === name && entry.commandPath.join(" ") === commandKey)?.description;
+
   const composed = useCommand("cli_compose", () => ({
     environment: session.environment,
     commandPath,
     selections: Object.entries(selections).map(([id, value]) => ({ id, value })),
-    positionals: prompt.trim() ? [prompt.trim()] : [],
+    positionals: filled.values,
     shell,
   }));
 
   const helpSource = (entry: CapabilityEntry) => entry.sources.some((source) => source.kind === "cli-help");
-  const acceptsPrompt = $derived(commandKey === "" || (typeof command?.raw === "object" && command?.raw !== null && JSON.stringify(command.raw).includes("[prompt]")));
 </script>
 
 <Page
@@ -125,10 +153,36 @@
       <div class="flex items-start gap-2">
         <pre class="bg-sunken text-fg rounded-control min-h-9 min-w-0 flex-1 overflow-x-auto px-3 py-2 font-mono text-xs leading-5 whitespace-pre-wrap">{composed.data?.commandLine ?? `claude${commandKey ? ` ${commandKey}` : ""}`}</pre>
         <CopyButton text={composed.data?.commandLine ?? ""} label="Copy" variant="default" size="default" />
-        <Button variant="ghost" disabled={Object.keys(selections).length === 0 && !prompt} onclick={() => ((selections = {}), (prompt = ""))}>Clear</Button>
+        <Button variant="ghost" disabled={Object.keys(selections).length === 0 && filled.values.length === 0} onclick={() => ((selections = {}), (typed = {}))}>Clear</Button>
       </div>
-      {#if acceptsPrompt}
-        <Input bind:value={prompt} placeholder="Optional prompt to start with" aria-label="Prompt" />
+      {#each positionals as positional (positional.name)}
+        {const value = $derived(typed[positional.name])}
+        {const label = $derived(positional.name === "prompt" ? "Prompt" : positional.name)}
+        {const hint = $derived(positional.name === "prompt" ? "Optional prompt to start with" : `${positional.name}${positional.required ? " (needed)" : " (optional)"}`)}
+        {#if positional.repeatable}
+          <StringList
+            items={Array.isArray(value) ? value : []}
+            label={label}
+            mono
+            placeholder={hint}
+            empty={`No ${positional.name} yet. Add one or more.`}
+            onchange={(items) => (typed = { ...typed, [positional.name]: items })}
+          />
+        {:else}
+          <Input
+            value={typeof value === "string" ? value : ""}
+            oninput={(event) => (typed = { ...typed, [positional.name]: (event.currentTarget as HTMLInputElement).value })}
+            placeholder={hint}
+            aria-label={label}
+            title={argumentHelp(positional.name)}
+          />
+        {/if}
+      {/each}
+      {#if filled.missing.length > 0}
+        <p class="text-fg-muted text-xs">Still needed before the command will run: {filled.missing.join(", ")}.</p>
+      {/if}
+      {#if filled.gaps.length > 0}
+        <Notice tone="warning">Fill in {filled.gaps.join(", ")} too, or the values after it take its place.</Notice>
       {/if}
       {#each composed.data?.warnings ?? [] as warning (warning.code + warning.message)}
         <Notice tone={warning.severity === "danger" ? "danger" : warning.severity === "warning" ? "warning" : "info"}>{warning.message}</Notice>
@@ -137,6 +191,8 @@
         <Notice tone="warning">{composed.error.message}</Notice>
       {/if}
     </div>
+
+    <SavedSetups current={{ command: commandKey, options: selections, arguments: typed, shell }} onuse={use} />
 
     <div class="flex items-start gap-8">
       <nav aria-label="Commands" class="sticky top-36 hidden w-56 shrink-0 flex-col gap-2 lg:flex">

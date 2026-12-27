@@ -13,8 +13,8 @@ pub use cct_domain::jsondoc::{JsonEdit, JsonPath, PathSeg};
 pub use cct_domain::ownership::Owner;
 pub use cct_domain::pathutil::PathStyle;
 pub use cct_domain::registry::{
-    AcceptedValue, CapabilityEntry, CapabilityKind, ChangeKind, Confidence, DiscoveryNote, NoteLevel, RegistryChange, RegistryDiff, RegistrySnapshot,
-    SourceKind, SourceRef, SupportStatus, ValueSpec, ValueType,
+    AcceptedValue, CapabilityEntry, CapabilityKind, ChangeKind, Confidence, DiscoveryNote, NoteLevel, Positional, RegistryChange, RegistryDiff,
+    RegistrySnapshot, SourceKind, SourceRef, SupportStatus, ValueSpec, ValueType,
 };
 pub use cct_domain::scope::ConfigScope;
 pub use cct_domain::settings::{Contribution, EffectiveSettings, IgnoredValue, MergeKind, Resolution};
@@ -512,6 +512,20 @@ pub struct SettingsOverview {
 // ---------------------------------------------------------------------------
 // Capability registry
 // ---------------------------------------------------------------------------
+
+/// The reference information about Claude Code that is in use.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ReferenceStatus {
+    /// The user has turned downloading on.
+    pub allowed: bool,
+    /// A downloaded copy is in use instead of the one the app came with.
+    pub downloaded: bool,
+    /// When the pages in use were read, RFC 3339.
+    pub read_at: String,
+    /// Everything a download asks for.
+    pub addresses: Vec<String>,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

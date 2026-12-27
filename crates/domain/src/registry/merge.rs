@@ -119,6 +119,9 @@ fn combine(target: &mut CapabilityEntry, incoming: CapabilityEntry) {
         ($($field:ident),*) => { $( if primary.$field.is_none() { primary.$field = secondary.$field; } )* };
     }
     fill!(title, category, negates, env_var, setting_key, deprecated, introduced_in, removed_in, doc_url);
+    if primary.positionals.is_empty() {
+        primary.positionals = secondary.positionals;
+    }
     if primary.scopes.is_empty() {
         primary.scopes = secondary.scopes;
     }
@@ -298,7 +301,7 @@ mod tests {
     }
 
     fn snapshot(version: &str, entries: Vec<CapabilityEntry>) -> RegistrySnapshot {
-        RegistrySnapshot { cli_version: Some(version.to_owned()), created_at: NOW.to_owned(), entries, notes: Vec::new() }
+        RegistrySnapshot { cli_version: Some(version.to_owned()), data_stamp: String::new(), created_at: NOW.to_owned(), entries, notes: Vec::new() }
     }
 
     #[test]

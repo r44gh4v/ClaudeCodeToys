@@ -1,12 +1,37 @@
 <script lang="ts">
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import { Button, Chip, CopyButton, ErrorState, LoadingRows, Notice, Page, Row, Section } from "@/design-system";
-  import { BackendError, type EnvironmentInfo, type EnvironmentStatus, type InstallMethod, backend } from "@/lib/ipc";
+  import { BackendError, type EnvironmentInfo, type EnvironmentStatus, type InstallMethod, backend, toBackendError } from "@/lib/ipc";
   import { refresh } from "@/lib/query";
-  import { useEnvironments } from "@/stores/context.svelte";
+  import { useEnvironmentStatus, useEnvironments } from "@/stores/context.svelte";
+  import { lookAgain } from "@/stores/look-again";
   import { session } from "@/stores/session.svelte";
 
   const environments = useEnvironments();
+  // The one in use is also read through the shared query, which is renewed
+  // when the window comes back.
+  const current = useEnvironmentStatus();
+
+  let looking = $state(false);
+  async function lookEverywhere() {
+    looking = true;
+    let failed: BackendError | undefined;
+    try {
+      await lookAgain();
+    } catch (error) {
+      // What the one in use showed is no longer known to be current: its row
+      // says why, with a way to try again.
+      failed = toBackendError(error);
+    } finally {
+      looking = false;
+    }
+    statuses = {};
+    failures = failed ? { [session.environment]: failed } : {};
+    for (const env of environments.data ?? []) {
+      if (failed && env.id === session.environment) continue;
+      if (env.available && (!env.wsl || env.wsl.state === "running")) void check(env, true);
+    }
+  }
 
   // Status is checked per environment on request, because checking a
   // stopped WSL distribution starts it.
@@ -62,13 +87,19 @@
   title="Environments"
   description="Each place Claude Code can be installed has its own executable, version and configuration. Windows and each WSL distribution are separate."
 >
+  {#snippet actions()}
+    <Button variant="ghost" size="sm" disabled={looking} onclick={lookEverywhere}>
+      <RefreshCw class={looking ? "animate-spin" : ""} />
+      Look again
+    </Button>
+  {/snippet}
   {#if environments.isPending}
     <LoadingRows rows={3} label="Looking for environments" />
   {:else if environments.error}
     <ErrorState message={environments.error.message} detail={environments.error.detail} onretry={() => environments.refetch()} />
   {:else}
     {#each environments.data ?? [] as env (env.id)}
-      {const status = $derived(statuses[env.id])}
+      {const status = $derived((env.id === session.environment && current.data?.environment.id === env.id ? current.data : undefined) ?? statuses[env.id])}
       {const failure = $derived(failures[env.id])}
       {const active = $derived(env.id === session.environment)}
       <Section title={env.label} description={env.wsl ? `WSL ${env.wsl.version} distribution${env.wsl.isDefault ? ", default" : ""} · ${env.wsl.state}` : "This computer"}>
