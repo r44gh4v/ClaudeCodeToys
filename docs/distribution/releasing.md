@@ -11,7 +11,7 @@ Status, 2026-12-27: the release workflow has run once as a trial. It built the W
    - `bundle.homepage` in `apps/desktop/src-tauri/tauri.conf.json`.
 
    Both say `https://github.com/r44gh4v/ClaudeCodeToys`. If the repository gets another name, change both before building. The release workflow refuses to make a draft when they differ from the repository it runs in.
-2. **Let CI run once** on the repository. The actions in `.github/workflows/ci.yml` and `release.yml` are pinned to commit hashes.
+2. **Let CI run once** on the repository. The actions in the workflows are pinned to commit hashes.
 3. **Turn on the protections** in the repository settings: private vulnerability reporting, secret scanning with push protection, and branch protection for `main`. Then check that the [reporting form](https://github.com/r44gh4v/ClaudeCodeToys/security/advisories/new) opens: the security policy, the code of conduct and the issue form point there.
 
 ## Each release
@@ -25,7 +25,7 @@ Status, 2026-12-27: the release workflow has run once as a trial. It built the W
 
 ### 2. Build and try it on Windows
 
-1. `pnpm build`. It generates `THIRD_PARTY_NOTICES` for this machine's target, builds the release executable and makes the installer, `<target>/release/bundle/nsis/ClaudeCodeToys_<version>_x64-setup.exe`. The installer carries `LICENSE.txt`, `NOTICE.txt` and `THIRD_PARTY_NOTICES.txt`.
+1. `pnpm build`. It generates `THIRD_PARTY_NOTICES` for this machine's target, builds the release executable and makes the installer, `<target>/release/bundle/nsis/ClaudeCodeToys_<version>_x64-setup.exe` (x64 only; the release workflow builds the one for both chips). The installer carries `LICENSE.txt`, `NOTICE.txt` and `THIRD_PARTY_NOTICES.txt`.
 2. `pnpm release:try` installs it in Windows Sandbox for the current user, silently, starts the app, reads the install channel from the app's log, closes it, installs again over it, uninstalls, and lists what is left. It ends with `ok` or `FAIL` for each expectation, and keeps a screenshot of the app after it started. `pnpm release:try -- --channel winget` does the same with the switch the winget manifest uses, and expects the app to say `winget`. Windows Sandbox can register a WebView2 version whose files are gone after the host updated WebView2; the script then registers the version that is there and says so in its output.
 3. Optionally, install it on a real Windows machine and open About on the Appearance page: "Installed from" says "Downloaded installer", and "Updates" offers the releases page.
 
@@ -35,7 +35,8 @@ Status, 2026-12-27: the release workflow has run once as a trial. It built the W
 
 | File | What it is |
 |---|---|
-| `ClaudeCodeToys_<version>_<platform>_<arch>…` | Each installer that was built, renamed to say product, version, platform and architecture |
+| `ClaudeCodeToys_<version>_<platform>…` | Each installer that was built, renamed to say product, version, platform and architecture |
+| `PKGBUILD` | The Arch recipe, filled from the `.deb` files, when there are any |
 | `THIRD_PARTY_NOTICES.txt` | License texts of everything that ships, for every platform in the release |
 | `ClaudeCodeToys_<version>.cdx.json` | The same as a CycloneDX software bill of materials, with checksums and dependencies |
 | `RELEASE_NOTES.md` | The independence disclaimer, the changelog section, a table of the downloads, how to check a download, and a paragraph saying the builds are not signed |
@@ -59,9 +60,11 @@ Nothing is signed: there is no Windows code-signing certificate or Apple Develop
 Push the commit, then either push a tag `v<version>` or start **Actions, Release, Run workflow** on the commit. The workflow (`.github/workflows/release.yml`):
 
 1. checks that the versions agree (and match the tag), that the changelog has notes for the version, and that the repository address is this repository;
-2. builds on Windows (x64), macOS (Apple silicon, and Intel from the same runner) and Linux (x64, on Ubuntu 22.04 so the packages also run on older systems);
-3. gathers the files with `pnpm release:artifacts`, records build provenance for them, and
-4. creates a **draft** release `v<version>`. A draft is visible only to people who maintain the repository.
+2. runs `installers.yml`, which builds the Windows installer (x64 and ARM64 in one) and Store bundle, the universal macOS disk image and the Linux `.deb` and `.rpm` for x64 and ARM64, gathers them with `pnpm release:artifacts`, and installs, starts and removes each on a throwaway machine;
+3. records build provenance for the files, and
+4. creates a **draft** release `v<version>`. A draft is visible only to people who maintain the repository. The Store bundle is the run's `store-bundle` artifact, kept 30 days.
+
+To try the installers without a draft, start **Actions, Installers, Run workflow**.
 
 It never publishes, and it stops if a tag of that name already points at another commit.
 
@@ -81,25 +84,11 @@ pnpm release:manifests -- --release <that folder> --base-url https://github.com/
 
 It reads only local files and writes `packages/` in that folder. A manager whose file is missing is skipped, with the reason. The checksums must be the published files' own: a local build differs from the workflow's.
 
-**winget** (`packages/winget/manifests/r/r44gh4v/ClaudeCodeToys/<version>/`, three files):
+**Microsoft Store and winget**: see [microsoft-store.md](microsoft-store.md). winget installs the Store listing, so there is nothing else to do; the files in `packages/winget/` are not submitted.
 
-The plan is for winget to install from the Microsoft Store listing instead of a `microsoft/winget-pkgs` submission ([distribution-and-packaging.md](../specs/distribution-and-packaging.md#decided-not-yet-built)). These files are a template only and are not submitted.
+**Homebrew**: the tap `r44gh4v/homebrew-tap` has an "Update cask" workflow that reads the published release. Start it there.
 
-1. Check them on this computer: `winget validate --manifest <folder>`.
-2. Windows Sandbox has no winget (App Installer is not part of it), so a manifest cannot be installed there without first installing winget inside the sandbox. That has not been tried.
-
-**Homebrew** (`packages/homebrew/Casks/claudecodetoys.rb`):
-
-1. Create the tap repository `r44gh4v/homebrew-tap` once, with a `Casks` folder.
-2. Add the cask there. People install with `brew install --cask r44gh4v/tap/claudecodetoys`.
-3. On a Mac: `brew audit --cask --new r44gh4v/tap/claudecodetoys`, then install it and check that About says "Homebrew". Keep the cask's name: the app recognises a Homebrew install by the Caskroom folder named after it.
-
-**AUR** (`packages/aur/PKGBUILD` and `.SRCINFO`):
-
-1. An AUR account with an SSH key is needed once.
-2. `git clone ssh://aur@aur.archlinux.org/claudecodetoys-bin.git`, copy both files in, build and install with `makepkg -si` on Arch Linux, check that About says "Arch User Repository", then commit and push.
-
-**Microsoft Store**: separate, and not before version 1.0.0; see [microsoft-store.md](microsoft-store.md).
+**Arch**: the release already carries `PKGBUILD`. When the Arch User Repository accepts new accounts again: `git clone ssh://aur@aur.archlinux.org/claudecodetoys-bin.git`, copy in `packages/aur/PKGBUILD` and `.SRCINFO`, build with `makepkg -si`, check that About says "Arch package", then commit and push.
 
 ## What the scripts refuse
 

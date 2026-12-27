@@ -39,6 +39,8 @@ mod pipeline_tests;
 #[cfg(test)]
 mod tests_discovery;
 #[cfg(test)]
+mod tests_distribution;
+#[cfg(test)]
 mod tests_drafts;
 #[cfg(test)]
 mod tests_mcp_hooks;

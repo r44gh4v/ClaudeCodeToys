@@ -184,6 +184,9 @@ jobs:
       - name: npm packages that ship in the app
         run: pnpm --filter @cct/desktop audit --prod
 
+      - name: Licences of the npm packages that ship
+        run: node scripts/check-npm-licenses.mjs
+
   secrets:
     name: Secret scan
     runs-on: ubuntu-latest

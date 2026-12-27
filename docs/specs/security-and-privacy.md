@@ -25,6 +25,7 @@ The app edits files that can run code (hooks, MCP server commands, status lines)
 | S13 | Updates are verified before install | Planned with the updater | [update-management.md](update-management.md) |
 | S14 | A user theme can only set design tokens: it cannot load anything, run anything or style anything directly | The backend accepts only catalogue tokens with values of their kind, in the theme's own blocks, and sends the checked values as data; the interface builds the style rules from them and checks each value again | `cct_domain::theme` tests, including `@import`, `url()`, a stray `}`, comments, other selectors, unknown tokens and overlong values |
 | S15 | The app's own files (themes, templates) are read and written only inside its data folder | `AppFiles` port: relative paths of plain names, no `..`, no drive, no hidden or device names; a link inside the folder is not followed | `cct_domain::appdata` and `cct_infrastructure::appfiles` tests |
+| S16 | "Remove app data" deletes only the app's own places | A fixed list named after the app, worked out by the removing process itself; links are removed, never followed; a place overlapping Claude Code's is refused; the backend refuses it for a Store copy; an overlap is said before anything is offered, and what cannot be deleted after the app has closed is named in a system dialog | `cct_infrastructure::datadir` and `tests_distribution` |
 
 ## Data inventory
 
@@ -60,7 +61,7 @@ Network activity that can follow from using the app, all started by an explicit 
 | Action | What contacts the network | What is sent |
 |---|---|---|
 | **Update** under Reference information in Preferences, after turning downloading on (off by default) | `curl`, run by the app, for exactly: the settings reference, environment variables, command line and hooks pages under `https://code.claude.com/docs/en/`, and `https://www.schemastore.org/claude-code-settings.json`. https only, no redirects, 30 seconds and 2 MB per page | An ordinary page request. Nothing about the user or the setup |
-| Opening a documentation link, or the releases page from About | The user's browser | An ordinary page request |
+| Opening a documentation link, or the releases or privacy page from About | The user's browser | An ordinary page request |
 | Installing or updating a plugin, adding a marketplace, adding an MCP server | The `claude` command, run by the app with its output shown | Whatever Claude Code sends for that command |
 | Check connections on the MCP servers page, after confirmation | The `claude mcp list` command, which starts local servers and contacts remote ones | Whatever Claude Code and each server send |
 | Installing on Windows when the WebView2 runtime is missing (rare: Windows 11 and updated Windows 10 have it) | The installer, not the app: it downloads Microsoft's WebView2 bootstrapper, which downloads the runtime | Ordinary download requests to Microsoft |

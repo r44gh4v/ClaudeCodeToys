@@ -1,4 +1,4 @@
-## Template. `pnpm release:manifests` fills the {{...}} values and drops these ## lines; the
+## Template. `pnpm release:artifacts` attaches the filled PKGBUILD to the release, and `pnpm release:manifests` fills the {{...}} values and drops these ## lines; the
 ## filled PKGBUILD and .SRCINFO go to the AUR repository of claudecodetoys-bin. It repackages
 ## the .deb from the project's releases instead of building from source.
 # Maintainer: r44gh4v
@@ -7,7 +7,7 @@ pkgname=claudecodetoys-bin
 pkgver={{aurPkgver}}
 pkgrel=1
 pkgdesc='Desktop toolbox for Claude Code (independent, not affiliated with Anthropic)'
-arch=('x86_64')
+arch=('x86_64' 'aarch64')
 url='{{repository}}'
 license=('Apache-2.0')
 depends=('gtk3' 'webkit2gtk-4.1')
@@ -16,6 +16,8 @@ conflicts=('claudecodetoys')
 options=('!strip' '!debug')
 source_x86_64=("{{linuxAmd64DebUrl}}")
 sha256sums_x86_64=('{{linuxAmd64DebSha256}}')
+source_aarch64=("{{linuxArm64DebUrl}}")
+sha256sums_aarch64=('{{linuxArm64DebSha256}}')
 
 package() {
   # makepkg has already unpacked the .deb; its data archive holds the installed files.

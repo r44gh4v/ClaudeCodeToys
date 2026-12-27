@@ -23,7 +23,7 @@
     "contracts": "cargo run -q -p cct-contracts --bin export-bindings",
     "contracts:check": "pnpm contracts && git diff --exit-code -- apps/desktop/src/lib/ipc/generated",
     "layers:check": "node scripts/check-layers.mjs",
-    "deps:check": "cargo deny check && pnpm --filter @cct/desktop audit --prod",
+    "deps:check": "cargo deny check && pnpm --filter @cct/desktop audit --prod && node scripts/check-npm-licenses.mjs",
     "verify": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && pnpm check && pnpm lint && pnpm test && pnpm layers:check && pnpm test:scripts",
     "package:msix": "node scripts/package-msix.mjs",
     "package:msix:test": "node scripts/package-msix.mjs --test",

@@ -1,6 +1,6 @@
 ## Template. `pnpm release:manifests` fills the {{...}} values and drops these ## lines.
 ##
-## The installer is the same per-user NSIS installer as the direct download. /CHANNEL=winget
+## It carries both architectures. The installer is the same per-user NSIS installer as the direct download. /CHANNEL=winget
 ## makes it record that winget installed this copy, so the app leaves updating to winget
 ## (apps/desktop/src-tauri/windows/installer-hooks.nsh). winget adds its own /S for silent
 ## installs. ProductCode is the name of the entry the installer writes under
@@ -26,6 +26,9 @@ AppsAndFeaturesEntries:
     ProductCode: ClaudeCodeToys
 Installers:
   - Architecture: x64
+    InstallerUrl: {{windowsX64Url}}
+    InstallerSha256: {{windowsX64Sha256}}
+  - Architecture: arm64
     InstallerUrl: {{windowsX64Url}}
     InstallerSha256: {{windowsX64Sha256}}
 ManifestType: installer

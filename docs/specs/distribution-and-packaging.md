@@ -1,12 +1,12 @@
 # Distribution and packaging
 
-Status: accepted as a roadmap 2026-11-17. Since 2026-12-01 the Windows installer is built and was tried in Windows Sandbox (see "What was built and tried" below); a trial of the release workflow on 2026-12-27 built the macOS and Linux files too, which have not been installed anywhere; the package-manager templates have never run against a real release. Nothing is published or submitted except by a maintainer, following [distribution/releasing.md](../distribution/releasing.md).
+Status: accepted as a roadmap 2026-11-17, redesigned under [decision 0016](../decisions/0016-one-file-per-platform.md) on 2026-12-28. 64-bit only, x64 and ARM64; 1.0.0 is the first public release on every channel. The Windows x64 installer was built and tried in Windows Sandbox before the redesign (see "What was built and tried"); the combined installer, the universal disk image, the RPM and the ARM64 packages are built and tried only by [`installers.yml`](../../.github/workflows/installers.yml) on GitHub. Nothing is published or submitted except by a maintainer, following [distribution/releasing.md](../distribution/releasing.md).
 
 ## Principles
 
 1. Packaging is configuration and pipeline, not application code. The app learns how it was installed from one value, the install channel ([update-management.md](update-management.md)), and nothing else.
 2. One build per platform and architecture produces every format for that platform. Package-manager entries point at those artifacts; they are not separate builds unless the manager requires it.
-3. User data lives in the platform's app data directory, never in the install directory, so install, update, repair and uninstall cannot damage it. Uninstall leaves it in place and says where it is.
+3. All of the app's own data lives in one folder per platform, never in the install directory, so install, update and repair cannot damage it. Uninstall removes it where the platform can, and otherwise names it; About offers "Remove app data". No route ever touches Claude Code's files.
 4. Fewer channels done properly beat many done badly. A channel is added when someone will maintain it.
 
 ## Decisions before the first release
@@ -24,85 +24,67 @@ Until these are settled, builds are for testing only and are labelled as such.
 
 ## Platform plan
 
-Formats come from the Tauri bundler unless noted. `bundle.targets` in `apps/desktop/src-tauri/tauri.conf.json` lists the formats of every platform (`nsis`, `app`, `dmg`, `deb`); the bundler makes those that belong to the platform it runs on. The executable is named `ClaudeCodeToys` on every platform (`mainBinaryName`), as in the Store package.
+Formats come from the Tauri bundler unless noted. `bundle.targets` in `apps/desktop/src-tauri/tauri.conf.json` lists the formats of every platform (`nsis`, `app`, `dmg`, `deb`, `rpm`). The executable is named `ClaudeCodeToys` on every platform (`mainBinaryName`).
 
-`pnpm build` adds `apps/desktop/src-tauri/tauri.release.conf.json` to the configuration: before the build it generates `THIRD_PARTY_NOTICES` for the target being built, and it puts `LICENSE.txt`, `NOTICE.txt` and `THIRD_PARTY_NOTICES.txt` into every installer and package. It is kept out of the main configuration because the notices file is generated, and a missing file would stop every ordinary build.
+`pnpm build` adds `apps/desktop/src-tauri/tauri.release.conf.json`: before the build it generates `THIRD_PARTY_NOTICES` for the target being built, and it puts `LICENSE.txt`, `NOTICE.txt` and `THIRD_PARTY_NOTICES.txt` into every installer and package.
 
-### Windows
+| Supported | Floor |
+|---|---|
+| Windows 10 1809 or later (the Store package: 10 2004 or later) | x64 and ARM64 |
+| macOS 13.3 or later | Apple silicon and Intel |
+| Ubuntu 22.04, Debian 12, current Fedora and others with WebKitGTK 4.1 | glibc 2.35, x86-64 and ARM64 |
+| Claude Code in WSL | Use the Windows app |
 
-| Step | Artifact or channel | State |
+Not served: 32-bit systems, musl, NixOS, immutable distributions.
+
+| Platform | File | Notes |
 |---|---|---|
-| 1 | NSIS installer, per-user, x64 | **Built** by `pnpm build` and **tried** in Windows Sandbox (below). Installs into `%LOCALAPPDATA%\ClaudeCodeToys` and asks for no administrator rights. Downloads Microsoft's WebView2 bootstrapper only if the runtime is missing. Writes the `install-channel` marker beside the executable: `direct`, or the value of a `/CHANNEL=` switch (`apps/desktop/src-tauri/windows/installer-hooks.nsh`); the uninstaller removes it last, after the check for a running app that can still cancel the uninstall, so a cancelled uninstall leaves the marker in place. Over a newer version it refuses a silent install and, run by hand, offers only to remove the newer version first (`allowDowngrades: false`), since database migrations only go forward. English only. ARM64 is not built: it needs a build job of its own |
-| 1 | Portable zip | Not built. The executable alone would report `unknown`, which is safe; a zip with a `portable` marker is still to do |
-| 2 | winget manifest | **Template** in `packaging/winget/`: three files pointing at the NSIS installer, its SHA-256 and the `/CHANNEL=winget` switch, filled by `pnpm release:manifests`. A decision of 2026-12-05 replaces a `microsoft/winget-pkgs` submission with the Store listing, which winget installs from (see "Decided, not yet built"); this is a template only and is not submitted |
-| Later | MSI | **Decided 2026-12-01: not built.** winget and the Store do not need it; Tauri's MSI installs for all users and needs administrator rights; and a second Windows installer doubles the testing while giving users a choice they cannot judge. Reconsider if an organisation asks. Tauri's NSIS installer, run by hand, already looks for an MSI installation of the same app and removes it first, so the two could coexist later |
-| 2 | Microsoft Store | Prepared: an MSIX package built by `scripts/package-msix.mjs`, signed by the Store itself, so no certificate is needed. Registration, name reservation and upload are the maintainer's. See [distribution/microsoft-store.md](../distribution/microsoft-store.md) |
+| Windows | `..._windows-setup.exe` | Per-user NSIS installer holding both programs; the ARM64 one replaces the x64 one on an ARM64 PC (`windows/installer-hooks.nsh`). Writes the `install-channel` marker. Refuses to downgrade silently. No licence page |
+| Windows | `..._windows.msixbundle` | For the Microsoft Store, built by `scripts/package-msix.mjs --bundle`; a workflow artifact, never a release file. Needs `packaging/msix/identity.json`, which does not exist until a Store account does |
+| macOS | `..._macos_universal.dmg` | Ad-hoc signed, hardened runtime, not notarised |
+| Linux | `..._linux_amd64.deb`, `..._linux_arm64.deb`, `..._linux_x86_64.rpm`, `..._linux_aarch64.rpm` | Built in an `ubuntu:22.04` container on x64 and ARM64 runners |
+| Arch | `PKGBUILD` | Attached to the release by `pnpm release:artifacts`; repackages the `.deb` |
+| Homebrew | the project's tap, `r44gh4v/homebrew-tap` | Writes its own cask from the published release |
+| winget | the Store listing | `packaging/winget/` is kept unused until the listing is live |
 
-### macOS
+MSI, a portable zip, AppImage, Snap and Flatpak are not made. Flatpak waits until Tauri moves to GTK4, or is looked at again in mid-2027.
 
-| Step | Artifact or channel | State |
-|---|---|---|
-| 1 | `.app` in a DMG, Apple silicon and Intel as separate downloads | **Built once in a trial, never installed.** The release workflow builds both on an Apple silicon runner. A disk image has no installer to write a marker, so the release job compiles in `CCT_BUILD_CHANNEL=direct`; a marker inside the app would outrank Homebrew's signal |
-| 1 | Signing and notarisation | Not set up. Hardened runtime when it is. The app needs no special entitlements for its own work; it starts `claude` as a child process and reads files in the user's home folder, which prompts for folder access where macOS requires it |
-| 2 | Homebrew Cask in the project's own tap | **Template** in `packaging/homebrew/claudecodetoys.rb`. The main cask repository has notability rules a new project does not meet. The cask sets `auto_updates false` and the app detects its Caskroom entry |
-| Later | Mac App Store | The sandbox forbids starting an arbitrary `claude` binary and reading `~/.claude` without user-granted access. Treat as unlikely |
+Every release also carries `SHA256SUMS`, one CycloneDX SBOM and `THIRD_PARTY_NOTICES.txt` covering every target, and notes from `CHANGELOG.md`.
 
-### Linux
+## Data and leftovers
 
-| Step | Artifact or channel | State |
-|---|---|---|
-| 1 | `.deb` | **Built once in a trial, never installed.** The release workflow builds it on Ubuntu 22.04, so that it needs an older glibc and installs on more systems. No marker file is needed: the bundler writes the package type into the executable, which gives the `deb` channel. Depends on the distribution's WebKitGTK. `.rpm` is left out for now; listing `rpm` in `bundle.targets` adds it, and the app already reads its package type |
-| 2 | AUR `-bin` package | **Template** in `packaging/aur/`: a `PKGBUILD` and `.SRCINFO` that repackage the `.deb` and write the marker `aur` into `/usr/lib/ClaudeCodeToys/`. Published by whoever maintains it |
-| None | AppImage | **Not made.** It is not among the bundle targets, the release workflow and `pnpm release:artifacts` leave it out, and the app does not read an AppImage package type from the bundler. The `APPIMAGE` variable is still recognised, so a copy someone else repackaged reports `app-image` and is not sent to the releases page |
-| Later | Flatpak on Flathub | The sandbox hides `~/.claude` and the host's `claude` binary. It needs home-folder access and `flatpak-spawn --host`, which Flathub reviewers question. Decide after the first three formats have users |
+| Platform | Data folder | "Remove app data" also deletes | Uninstall |
+|---|---|---|---|
+| Windows installer | `%LOCALAPPDATA%\io.github.r44gh4v.claudecodetoys` | The `%APPDATA%` folder of earlier builds | Removes the program, shortcuts and registry keys; "Delete the application data" removes the folder |
+| Microsoft Store | the package's `LocalState` | Not offered | Windows removes everything |
+| Linux | `~/.local/share/io.github.r44gh4v.claudecodetoys` | `~/.cache/...` of the same name | `apt remove` or `dnf remove` removes the program |
+| macOS | `~/Library/Application Support/io.github.r44gh4v.claudecodetoys` | The web view's and system's folders under `~/Library` (Logs, Caches, WebKit, HTTPStorages, Preferences, Saved Application State) | Drag to the Bin; `brew uninstall --zap` |
 
-### All platforms
-
-- GitHub Releases is the origin for every artifact: installers, archives, `SHA256SUMS`, signatures when there are any, an SBOM and release notes.
-- Each artifact name carries product, version, platform and architecture: `ClaudeCodeToys_<version>_<platform>_<arch>` and the format's ending, such as `ClaudeCodeToys_1.0.0_windows_x64-setup.exe` or `ClaudeCodeToys_1.0.0_linux_amd64.deb`. The bundler names a file without the platform; `pnpm release:artifacts` adds it.
-- The release notes come from `CHANGELOG.md`.
-- One `THIRD_PARTY_NOTICES.txt` and one CycloneDX SBOM (`ClaudeCodeToys_<version>.cdx.json`) cover every platform in the release; the SBOM records which platforms each crate ships on.
-
-## Decided, not yet built
-
-Decided 2026-12-05. Where this differs from the tables above, the tables describe what exists today and this is what replaces it. The aim is the fewest channels and the least to maintain and leave behind.
-
-- 64-bit only, x64 and ARM64.
-- Windows: one Microsoft Store listing as an x64 and ARM64 bundle, which winget installs from, and one direct per-user installer for both. No `winget-pkgs` manifest and no licence click-through page.
-- macOS: one universal DMG and a Homebrew tap of the project's own.
-- Linux: a `.deb` and an `.rpm` per architecture and an AUR package. No AppImage or Snap. Flatpak waits until Tauri moves to GTK4, or is looked at again in mid-2027.
-- No self-updater in 1.0.x.
-- One data folder per system, fixed before 1.0.0, and a "Remove app data" control in About.
+A Windows folder from an earlier build (`%APPDATA%`) is copied into the data folder at start, and removed only once all of it is there; a link in it, or a failed copy, leaves the old folder in use. The removal deletes only places named after the app, never follows a link, and refuses any place that overlaps `~/.claude`, `~/.claude.json`, `CLAUDE_CONFIG_DIR`, `~/.local/bin/claude`, `~/.local/share` or `state/claude`, `~/.cache/claude` or `/usr/bin/claude`. A copy running with `CCT_DATA_DIR` offers no removal. The app closes its database on exit and deletes the copy taken before an upgrade after the next successful start.
 
 ## Predictable behaviour whatever the channel
 
 | Concern | Rule |
 |---|---|
-| Data location | Tauri's app data directory for the bundle identifier. The same on every channel for a platform |
-| Portable mode | Uses the same data directory. A truly self-contained portable mode (data beside the executable) is a later option, off by default |
-| First run | Identical on every channel, except the update-check question, which is asked only where self-update is possible |
+| Data location | One folder per platform (above), the same on every channel except the Store |
+| Portable mode | None |
+| First run | Identical on every channel |
 | Updates | Per channel, see [update-management.md](update-management.md) |
-| Uninstall | Removes program files only. The uninstaller, where the format has one, says where data remains. Exception: the Microsoft Store package, where Windows keeps the app's data in a per-app folder and removes it on uninstall |
+| Uninstall | See "Data and leftovers" |
 | Downgrade | Not supported across a database migration; see the rollback section of the update spec |
 | Single instance | Enforced by the app on every channel |
 
 ## Release pipeline
 
-Two workflows, kept separate so that building can never publish by accident.
+Building can never publish by accident: the workflows that build have a read-only token.
 
-**`ci.yml`**, on pushes to `main` and on every pull request. On Windows, macOS and Linux: Clippy and the Rust tests, contract drift included. On Linux only: format, type-check, frontend lint and tests, layer check, release script tests, browser journeys with the accessibility audit, dependency license and vulnerability checks, a secret scan and, on pull requests, the sign-off check.
+**`ci.yml`**, on pushes to `main` and on every pull request: Clippy and the Rust tests on Windows, macOS and Linux, and on Linux the frontend checks, release script tests, browser journeys, dependency checks, secret scan and sign-off check.
 
-**`release.yml`**, started only by hand by someone with permission, or by a version tag a maintainer pushes. Written 2026-12-01; run once, started by hand, as a trial on 2026-12-27 (every job passed; the draft was checked and deleted). It has not been started by a tag yet:
+**`installers.yml`**, on pull requests that touch packaging, when a person starts it, and as part of a release. It builds the Windows installer and Store bundle on Windows, the universal disk image on macOS and the Linux packages in Ubuntu 22.04 containers on both architectures; gathers the release files; then installs, starts and removes them on Windows x64 and ARM64, macOS on both chips, and Ubuntu, Debian, Fedora and Arch containers. The bundle uses the made-up identity until the real one is committed.
 
-1. **check**: the tag, `Cargo.toml`, `package.json` and `tauri.conf.json` agree on the version; `CHANGELOG.md` has notes for it (a section of its own when started by a tag); and the repository address in `Cargo.toml`, which the app links to, is the repository the workflow runs in. Done by `scripts/release-artifacts.mjs --check`, before anything is built.
-2. **build**, on Windows x64, macOS Apple silicon, macOS Intel and Linux x64: `tauri build` with the release configuration for each target. Only the macOS jobs set `CCT_BUILD_CHANNEL` (`direct`); the Windows installer writes its marker and each Linux package records its type.
-3. Signing (Windows, macOS, update signature) is not set up; the notes say the builds are unsigned. The places for it are listed in [releasing.md](../distribution/releasing.md).
-4. **gather**, with a read-only token: `scripts/release-artifacts.mjs` gathers the installers and writes `THIRD_PARTY_NOTICES.txt`, the SBOM, the notes and `SHA256SUMS`.
-5. **draft**, the only job that can write: build provenance is attested for the files and a **draft** release is created. A person reviews it and publishes it. The workflow stops if a tag of that name already points at another commit.
+**`release.yml`**, started only by hand, or by a version tag a maintainer pushes. It calls `installers.yml`, and only when everything there passed, records provenance and creates a **draft** release. A person reviews and publishes it.
 
-The same gathering runs locally with `pnpm release:artifacts` after `pnpm build`, which is how it was tried: on one machine it covers that machine's platform.
-
-Package-manager and store submissions are never automated. `scripts/fill-package-manifests.mjs` (`pnpm release:manifests`) fills the winget, Homebrew and AUR templates from a published release's `SHA256SUMS` and download address, reading local files only. `docs/distribution/` holds the checklists: [releasing.md](../distribution/releasing.md) for a release and the package managers, [microsoft-store.md](../distribution/microsoft-store.md) for the Store.
+Package-manager and store submissions are never automated. `pnpm release:manifests` fills the winget templates and the AUR's `.SRCINFO` from a published release's `SHA256SUMS`, reading local files only. The `ubuntu:22.04` containers outlast the retirement of the Ubuntu 22.04 runners in April 2027.
 
 ## What was built and tried
 
@@ -140,11 +122,11 @@ Semantic versioning. **One version number for the whole app and for every channe
 | Phase | Outcome | Blocked by |
 |---|---|---|
 | D0 | This document; install-channel model in the backend; CI workflow | Done |
-| D1 | Unsigned test installers built in CI for all three platforms and installed by hand once on each | Windows done locally (built, tried in Windows Sandbox). macOS and Linux built in CI; installing them by hand is still to do |
-| D2 | Release workflow producing a draft release with checksums, notices and SBOM | Done: a trial on 2026-12-27 produced a complete draft, which was deleted |
+| D1 | Unsigned installers built in CI for every platform and architecture, and installed there | `installers.yml`; a person installing on a Mac and a Linux desktop is still to do |
+| D2 | Release workflow producing a draft release with checksums, notices and SBOM | Done for the old file set: a trial on 2026-12-27. Not yet run with the new one |
 | D3 | Signed and notarised artifacts; update signing; self-update on `direct` | A decision on signing |
-| D4 | winget manifest, Homebrew tap, AUR package prepared and submitted by a maintainer | Templates and the filling script done; submission needs a published release |
-| DS | Microsoft Store: packaging prepared and tried in Windows Sandbox. Submission by the maintainer | App version 1.0.0, the first release; notices generator; the maintainer's Partner Center account |
+| D4 | Homebrew tap and AUR | A published release; AUR accounts opening |
+| DS | Microsoft Store | A Store account and identity, both the maintainer's |
 | D5 | Further channels on demand | Users |
 
 ## Acceptance criteria
@@ -154,5 +136,7 @@ Semantic versioning. **One version number for the whole app and for every channe
 3. Every published file has a checksum; signed formats verify with the platform's own tool.
 4. An install from each supported package manager reports that manager as its channel and offers no self-update.
 5. No workflow publishes a release or submits a package without a person starting it.
+6. Every installable file is installed, started and removed by `installers.yml`.
+7. No cleanup of the app's data can reach a Claude Code path (`crates/infrastructure/src/datadir.rs` tests).
 
-Where they stand, 2026-12-01: criterion 1 holds for Windows in Windows Sandbox for install, start and uninstall; updating over an older version needs a second release. Criterion 3 holds for checksums (`SHA256SUMS`); nothing is signed. Criterion 4 is met in code and tests (the winget switch was tried in the sandbox); no package manager has installed a real release yet. Criterion 5 holds by construction: the release workflow only creates a draft, and nothing submits packages. Criterion 2 is unchecked.
+Where they stand: 5 and 7 hold; 6 is as `installers.yml` last reported; 1 held for the Windows x64 installer of 2026-12-01; the rest wait for a release.
