@@ -58,6 +58,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - The app runs the `claude` your terminal runs, with your shell's `PATH` and configuration folder, on Linux and WSL, including installations made with a Node version manager. macOS is handled the same way but has not been run.
 - When the app's database cannot be used (damaged, written by a newer version, or not writable), a notice says so, and until it is solved no configuration file is saved and no Claude Code command that changes something is run. A database that is damaged, newer or cannot be upgraded can be set aside, kept, and a fresh one started.
 - When the app cannot start, a message says why instead of the app just closing, and a crash is written to `crash.log` in the log folder.
+- When the start-up failure is about the app's data folder, the message names the folder, and when writing there is refused it says to check that.
 - The Settings JSON view asks before showing a file that holds credentials, or a file too broken to read so that credentials cannot be ruled out. The Form view keeps credentials hidden.
 - A linked or junctioned Claude Code folder or project (also a mapped drive, or a folder under `/tmp` on macOS) works. A single linked file that leads outside those places opens read-only and says why. A link to a session, password or token file is not opened at all.
 - Applying a profile never empties a list or a group of settings because the profile holds an empty one.

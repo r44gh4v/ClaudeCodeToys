@@ -39,12 +39,25 @@ pub fn record_panics(log_dir: &'static OnceLock<PathBuf>, version: &'static str)
     }));
 }
 
+/// A start-up failure to do with the app's data folder, naming the folder.
+pub fn data_folder_error(folder: &Path, error: &str) -> String {
+    format!("The app's data folder {} could not be used: {error}", folder.display())
+}
+
 /// What to tell the user when the app cannot start, or `None` when they have
 /// been told already: on Windows a missing or damaged `WebView2` runtime is
 /// the usual reason, and the web view says so itself, with where to get it.
 pub fn startup_message(error: &str, windows: bool) -> Option<String> {
     let told = windows && error.to_lowercase().contains("webview");
-    (!told).then(|| format!("ClaudeCodeToys could not start. Starting it again may help.\n\nWhat went wrong: {}", redact_text(error)))
+    // Starting again does not help where writing is not allowed. The system's
+    // words are translated; its error numbers are not.
+    let refused: &[&str] = if windows { &["(os error 5)"] } else { &["(os error 13)", "(os error 30)"] };
+    let advice = if refused.iter().chain(&["readonly database"]).any(|sign| error.contains(sign)) {
+        "Check that the folder can be written to, then start it again."
+    } else {
+        "Starting it again may help."
+    };
+    (!told).then(|| format!("ClaudeCodeToys could not start. {advice}\n\nWhat went wrong: {}", redact_text(error)))
 }
 
 #[cfg(test)]
@@ -61,6 +74,16 @@ mod tests {
         assert!(text.contains("stopped at src/x.rs:4: bad value --api-key"), "{text}");
         assert!(!text.contains("9f8a7b6c5d"), "{text}");
         assert_eq!(text.lines().count(), 2);
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_written_to_is_named() {
+        for (windows, cause) in [(true, "Access is denied. (os error 5)"), (false, "Permission denied (os error 13)")] {
+            let error = data_folder_error(Path::new("/data/app"), cause);
+            let message = startup_message(&error, windows).expect("shown");
+            assert!(message.contains("/data/app") && message.contains("Check that the folder can be written to"), "{message}");
+            assert!(!message.contains("may help"), "{message}");
+        }
     }
 
     #[test]
