@@ -7,25 +7,61 @@
 
 use std::sync::Arc;
 
-use cct_contracts::dto::{ConfigScope, EnvironmentInfo, MarketplaceInfo, PluginEnablement, PluginInfo, PluginsOverview, SettingsQuery};
+use cct_contracts::dto::{
+    CatalogPlugin, ConfigScope, EnvironmentInfo, MarketplaceInfo, MissingPlugin, PluginCatalog, PluginEnablement, PluginInfo, PluginInstall, PluginsOverview,
+    SettingsQuery,
+};
 use cct_contracts::error::ApiResult;
 use cct_domain::jsondoc::parse_json;
-use cct_domain::pathutil::join;
+use cct_domain::pathutil::{is_absolute, is_within, join, same_path};
+use cct_domain::plugins::{
+    Declared, MAX_COMPONENTS, MAX_MANIFEST_BYTES, Manifest, ManifestPlugin, declared, dependencies, is_plugin_name, parse_marketplace, text as shown_text,
+};
+use cct_domain::redaction::redact_text;
 use cct_domain::scope::ClaudePaths;
 use serde_json::Value as Json;
 
 use crate::environments::EnvironmentService;
-use crate::ports::EnvFs;
+use crate::ports::{EnvFs, ProjectRepo};
 use crate::settings::SettingsService;
 
 pub struct PluginService {
     environments: Arc<EnvironmentService>,
     fs: Arc<dyn EnvFs>,
     settings: Arc<SettingsService>,
+    projects: Arc<dyn ProjectRepo>,
+}
+
+fn scope_of(record: &Json) -> ConfigScope {
+    match record.get("scope").and_then(Json::as_str) {
+        Some("project") => ConfigScope::Project,
+        Some("local") => ConfigScope::Local,
+        Some("managed") => ConfigScope::Managed,
+        _ => ConfigScope::User,
+    }
 }
 
 fn text(value: &Json, key: &str) -> Option<String> {
     value.get(key).and_then(Json::as_str).map(str::to_owned)
+}
+
+/// A kind of component a plugin brings.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Part {
+    Skills,
+    Agents,
+    Commands,
+}
+
+impl Part {
+    /// The default folder, which is also the manifest field.
+    fn key(self) -> &'static str {
+        match self {
+            Part::Skills => "skills",
+            Part::Agents => "agents",
+            Part::Commands => "commands",
+        }
+    }
 }
 
 /// Describes where a marketplace comes from in a few words.
@@ -36,14 +72,14 @@ fn source_summary(source: Option<&Json>) -> String {
     let kind = source.get("source").and_then(Json::as_str).unwrap_or("unknown");
     let detail = ["repo", "url", "path", "package"].iter().find_map(|key| source.get(*key).and_then(Json::as_str));
     match detail {
-        Some(detail) => format!("{kind}: {detail}"),
+        Some(detail) => redact_text(&format!("{kind}: {detail}")),
         None => kind.to_owned(),
     }
 }
 
 impl PluginService {
-    pub fn new(environments: Arc<EnvironmentService>, fs: Arc<dyn EnvFs>, settings: Arc<SettingsService>) -> Self {
-        Self { environments, fs, settings }
+    pub fn new(environments: Arc<EnvironmentService>, fs: Arc<dyn EnvFs>, settings: Arc<SettingsService>, projects: Arc<dyn ProjectRepo>) -> Self {
+        Self { environments, fs, settings, projects }
     }
 
     async fn read_json(&self, env: &EnvironmentInfo, path: &str) -> Option<Result<Json, String>> {
@@ -59,6 +95,11 @@ impl PluginService {
             .iter()
             .filter(|entry| !entry.name.starts_with('.') && if folders { entry.is_dir } else { entry.name.to_ascii_lowercase().ends_with(".md") })
             .count() as u32
+    }
+
+    /// The path with links followed, or as written when that fails.
+    async fn resolved(&self, env: &EnvironmentInfo, path: &str) -> String {
+        self.fs.resolve(env, path).await.unwrap_or_else(|_| path.to_owned())
     }
 
     async fn exists(&self, env: &EnvironmentInfo, path: &str) -> bool {
@@ -81,9 +122,56 @@ impl PluginService {
             None => Json::Null,
         };
 
+        // Claude Code records the folder it ran in with links followed, while a
+        // project keeps the path the user typed, so both are compared resolved.
+        let chosen = match query.project_root.as_deref() {
+            Some(root) => Some(self.resolved(&env, root).await),
+            None => None,
+        };
+        let mut known_projects = Vec::new();
+        for project in self.projects.list(Some(&env.id)).await? {
+            let real = self.resolved(&env, &project.path).await;
+            known_projects.push((project.path, real));
+        }
         for (id, records) in installed.get("plugins").and_then(Json::as_object).into_iter().flatten() {
-            // One record per install scope; the first is shown.
-            let Some(record) = records.as_array().and_then(|list| list.first()) else {
+            // One record for each level and folder it is installed for.
+            let mut copies: Vec<(&Json, PluginInstall)> = Vec::new();
+            for record in records.as_array().into_iter().flatten() {
+                let scope = scope_of(record);
+                let project_path = text(record, "projectPath");
+                let real = match project_path.as_deref() {
+                    Some(path) => Some(self.resolved(&env, path).await),
+                    None => None,
+                };
+                let is_real = |other: &str| real.as_deref().is_some_and(|real| same_path(style, real, other));
+                // The project registered under the recorded path wins over one that
+                // only leads to the same folder.
+                let registered = known_projects
+                    .iter()
+                    .find(|(typed, _)| project_path.as_deref().is_some_and(|path| same_path(style, path, typed)))
+                    .or_else(|| known_projects.iter().find(|(_, known)| is_real(known)));
+                let install = PluginInstall {
+                    scope,
+                    project_root: registered.map(|(typed, _)| typed.clone()),
+                    applies: matches!(scope, ConfigScope::User | ConfigScope::Managed) || chosen.as_deref().is_some_and(is_real),
+                    automatic: record.get("auto").and_then(Json::as_bool).unwrap_or(false),
+                    version: text(record, "version"),
+                    project_path,
+                };
+                copies.push((record, install));
+            }
+            let mut records = copies;
+            // The copy that counts here comes first: the narrowest level that applies.
+            records.sort_by_key(|(_, install)| {
+                let rank = match install.scope {
+                    ConfigScope::Local => 0,
+                    ConfigScope::Project => 1,
+                    ConfigScope::User => 2,
+                    ConfigScope::Managed => 3,
+                };
+                (!install.applies, rank, install.project_path.clone())
+            });
+            let Some(&(record, _)) = records.first() else {
                 continue;
             };
             let (name, marketplace) = id.rsplit_once('@').unwrap_or((id.as_str(), ""));
@@ -103,9 +191,9 @@ impl PluginService {
                 id: id.clone(),
                 name: name.to_owned(),
                 marketplace: marketplace.to_owned(),
-                version: text(record, "version").or_else(|| manifest.as_ref().and_then(|m| text(m, "version"))),
-                description: manifest.as_ref().and_then(|m| text(m, "description")),
-                install_scope: text(record, "scope").unwrap_or_else(|| "user".to_owned()),
+                version: text(record, "version").or_else(|| manifest.as_ref().and_then(|m| shown_text(m, "version"))),
+                description: manifest.as_ref().and_then(|m| shown_text(m, "description")),
+                installs: records.into_iter().map(|(_, install)| install).collect(),
                 last_updated: text(record, "lastUpdated").or_else(|| text(record, "installedAt")),
                 present,
                 enabled,
@@ -134,14 +222,218 @@ impl PluginService {
 
         // Turned on in settings but not installed: Claude Code skips these.
         for (id, value) in settings.effective.merged.get("enabledPlugins").and_then(Json::as_object).into_iter().flatten() {
-            if value.as_bool() == Some(true) && !overview.plugins.iter().any(|plugin| plugin.id == *id) {
-                overview.missing.push(id.clone());
+            let installed_here = overview.plugins.iter().any(|plugin| plugin.id == *id && plugin.installs.iter().any(|install| install.applies));
+            if value.as_bool() == Some(true) && !installed_here {
+                let scope = settings
+                    .layers
+                    .iter()
+                    .filter(|layer| layer.value.get("enabledPlugins").and_then(|map| map.get(id)).and_then(Json::as_bool) == Some(true))
+                    .map(|layer| layer.scope)
+                    .max()
+                    .unwrap_or(ConfigScope::User);
+                overview.missing.push(MissingPlugin { id: id.clone(), scope });
             }
         }
         if overview.plugins.iter().any(|plugin| plugin.enablement.iter().any(|e| e.scope == ConfigScope::Managed)) {
             overview.notes.push("Some plugins are turned on or off by your organisation and cannot be changed here.".to_owned());
         }
         Ok(overview)
+    }
+
+    /// A manifest file's text, when it is a plain file of a sensible size
+    /// that really lies inside `root`.
+    async fn manifest(&self, env: &EnvironmentInfo, root: &str, path: &str) -> Option<Result<String, String>> {
+        let stat = self.fs.stat(env, path).await.ok()?;
+        if !stat.exists {
+            return None;
+        }
+        if !stat.is_file || stat.size > MAX_MANIFEST_BYTES {
+            return Some(Err("it is not a file of a sensible size".to_owned()));
+        }
+        if !self.stays_inside(env, root, path).await {
+            return Some(Err("it leads outside the marketplace".to_owned()));
+        }
+        let bytes = self.fs.read(env, path).await.ok()??;
+        Some(Ok(String::from_utf8_lossy(&bytes).into_owned()))
+    }
+
+    /// Whether the path still lies inside `root` once links are followed.
+    async fn stays_inside(&self, env: &EnvironmentInfo, root: &str, path: &str) -> bool {
+        match (self.fs.resolve(env, root).await, self.fs.resolve(env, path).await) {
+            (Ok(root), Ok(path)) => is_within(env.path_style, &path, &root),
+            _ => false,
+        }
+    }
+
+    /// Names of the skill folders, or of the Markdown files, in a folder.
+    async fn names(&self, env: &EnvironmentInfo, root: &str, dir: &str, folders: bool) -> Vec<String> {
+        if !self.stays_inside(env, root, dir).await {
+            return Vec::new();
+        }
+        let mut names: Vec<String> = self
+            .fs
+            .list(env, dir)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|entry| !entry.name.starts_with('.') && entry.is_dir == folders)
+            .filter_map(|entry| if folders { Some(entry.name) } else { entry.name.strip_suffix(".md").map(str::to_owned) })
+            .take(MAX_COMPONENTS)
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// The names behind the paths a manifest declares. Without the plugin's
+    /// folder, only what the paths themselves say is known.
+    async fn declared_names(&self, env: &EnvironmentInfo, root: &str, plugin: &str, dir: Option<&str>, part: Part, declared: &Declared) -> Vec<String> {
+        let style = env.path_style;
+        let mut names = declared.names.clone();
+        for path in &declared.paths {
+            let last = path.last().map(String::as_str);
+            let file = last.and_then(|name| name.strip_suffix(".md")).filter(|_| part != Part::Skills);
+            let Some(dir) = dir else {
+                names.extend(if part == Part::Skills { last } else { file }.map(str::to_owned));
+                continue;
+            };
+            let full = join(style, dir, &path.iter().map(String::as_str).collect::<Vec<_>>());
+            if let Some(file) = file {
+                if self.exists(env, &full).await && self.stays_inside(env, root, &full).await {
+                    names.push(file.to_owned());
+                }
+            } else if part == Part::Skills && self.exists(env, &join(style, &full, &["SKILL.md"])).await {
+                if self.stays_inside(env, root, &full).await {
+                    names.push(last.unwrap_or(plugin).to_owned());
+                }
+            } else {
+                names.extend(self.names(env, root, &full, part == Part::Skills).await);
+            }
+        }
+        names
+    }
+
+    async fn catalog_entry(&self, env: &EnvironmentInfo, marketplace: &str, root: &str, entry: ManifestPlugin) -> CatalogPlugin {
+        let style = env.path_style;
+        let mut plugin = CatalogPlugin {
+            id: format!("{}@{marketplace}", entry.name),
+            name: entry.name,
+            marketplace: marketplace.to_owned(),
+            description: entry.description,
+            version: entry.version,
+            category: entry.category,
+            author: entry.author,
+            dependencies: entry.dependencies,
+            downloaded: false,
+            skills: Vec::new(),
+            agents: Vec::new(),
+            commands: Vec::new(),
+            has_hooks: entry.has_hooks,
+            has_mcp_servers: entry.has_mcp_servers,
+        };
+        let is_root = entry.folder.as_ref().is_some_and(Vec::is_empty);
+        let mut dir = None;
+        if let Some(parts) = &entry.folder {
+            let path = join(style, root, &parts.iter().map(String::as_str).collect::<Vec<_>>());
+            if self.exists(env, &path).await && self.stays_inside(env, root, &path).await {
+                dir = Some(path);
+            }
+        }
+        let mut own = None;
+        if let Some(dir) = &dir {
+            plugin.downloaded = true;
+            plugin.has_hooks |= self.exists(env, &join(style, dir, &["hooks", "hooks.json"])).await;
+            plugin.has_mcp_servers |= self.exists(env, &join(style, dir, &[".mcp.json"])).await;
+            if let Some(Ok(content)) = self.manifest(env, root, &join(style, dir, &[".claude-plugin", "plugin.json"])).await {
+                own = serde_json::from_str::<Json>(&content).ok();
+            }
+        }
+        if let Some(own) = &own {
+            plugin.description = plugin.description.or_else(|| shown_text(own, "description"));
+            // The plugin's own version is the one Claude Code goes by.
+            plugin.version = shown_text(own, "version").or(plugin.version);
+            if plugin.dependencies.is_empty() {
+                plugin.dependencies = dependencies(own);
+            }
+            plugin.has_hooks |= own.get("hooks").is_some();
+            plugin.has_mcp_servers |= own.get("mcpServers").is_some();
+        }
+
+        for (part, listed) in [(Part::Skills, entry.skills), (Part::Agents, entry.agents), (Part::Commands, entry.commands)] {
+            let manifest = own.as_ref().and_then(|own| declared(own, part.key()));
+            // Skills add to the default folder, unless the plugin is the whole
+            // marketplace and the entry picks some. Agents and commands named in
+            // plugin.json, or in the entry when there is none, replace it.
+            let default_folder = match part {
+                Part::Skills => !(is_root && listed.is_some()),
+                _ => manifest.is_none() && (own.is_some() || listed.is_none()),
+            };
+            let mut names = Vec::new();
+            if let Some(dir) = &dir
+                && default_folder
+            {
+                names = self.names(env, root, &join(style, dir, &[part.key()]), part == Part::Skills).await;
+            }
+            for field in [manifest, listed].iter().flatten() {
+                names.extend(self.declared_names(env, root, &plugin.name, dir.as_deref(), part, field).await);
+            }
+            names.sort();
+            names.dedup();
+            names.truncate(MAX_COMPONENTS);
+            match part {
+                Part::Skills => plugin.skills = names,
+                Part::Agents => plugin.agents = names,
+                Part::Commands => plugin.commands = names,
+            }
+        }
+        plugin
+    }
+
+    /// What the marketplaces Claude Code has downloaded offer.
+    pub async fn catalog(&self, query: &SettingsQuery) -> ApiResult<PluginCatalog> {
+        let env = self.environments.ready(&query.environment).await?;
+        let style = env.path_style;
+        let plugins_dir = ClaudePaths::new(&env).plugins_dir();
+        let mut catalog = PluginCatalog { plugins: Vec::new(), notes: Vec::new() };
+        let known = match self.read_json(&env, &join(style, &plugins_dir, &["known_marketplaces.json"])).await {
+            Some(Ok(known)) => known,
+            Some(Err(error)) => {
+                catalog.notes.push(format!("Claude Code's list of marketplaces could not be read: {error}"));
+                return Ok(catalog);
+            }
+            None => return Ok(catalog),
+        };
+        for (name, entry) in known.as_object().into_iter().flatten() {
+            if !is_plugin_name(name) {
+                continue;
+            }
+            // A marketplace added as a single file is recorded as that file.
+            let location =
+                text(entry, "installLocation").filter(|path| is_absolute(style, path)).unwrap_or_else(|| join(style, &plugins_dir, &["marketplaces", name]));
+            let (root, file) = if location.ends_with(".json") {
+                (cct_domain::pathutil::parent(style, &location).unwrap_or_else(|| location.clone()), location)
+            } else {
+                let file = join(style, &location, &[".claude-plugin", "marketplace.json"]);
+                (location, file)
+            };
+            let manifest: Result<Manifest, String> = match self.manifest(&env, &root, &file).await {
+                Some(Ok(content)) => parse_marketplace(&content),
+                Some(Err(error)) => Err(error),
+                None => Err("it has not been downloaded. Refresh the marketplace".to_owned()),
+            };
+            match manifest {
+                Ok(manifest) => {
+                    if manifest.skipped > 0 {
+                        catalog.notes.push(format!("{} entries of \"{name}\" are not shown: their names are missing, repeated or unsafe.", manifest.skipped));
+                    }
+                    for plugin in manifest.plugins {
+                        catalog.plugins.push(self.catalog_entry(&env, name, &root, plugin).await);
+                    }
+                }
+                Err(error) => catalog.notes.push(format!("The list of \"{name}\" could not be read: {error}.")),
+            }
+        }
+        catalog.plugins.sort_by_key(|plugin| (plugin.name.to_lowercase(), plugin.marketplace.to_lowercase()));
+        Ok(catalog)
     }
 }
 

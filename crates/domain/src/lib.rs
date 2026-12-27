@@ -17,6 +17,7 @@ pub mod mcp_health;
 pub mod ownership;
 pub mod pathutil;
 pub mod permissions;
+pub mod plugins;
 pub mod preferences;
 pub mod redaction;
 pub mod registry;

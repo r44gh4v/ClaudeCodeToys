@@ -125,7 +125,7 @@ impl AppApi {
         let projects = Arc::new(ProjectService::new(environments.clone(), ports.fs.clone(), ports.projects.clone(), ports.clock.clone(), ports.ids.clone()));
         let documents = Arc::new(DocumentService::new(environments.clone(), ports.fs.clone(), ports.projects.clone(), config.clone()));
         let mcp = Arc::new(McpService::new(environments.clone(), ports.fs.clone(), config.clone(), settings.clone(), ports.projects.clone()));
-        let plugins = Arc::new(PluginService::new(environments.clone(), ports.fs.clone(), settings.clone()));
+        let plugins = Arc::new(PluginService::new(environments.clone(), ports.fs.clone(), settings.clone(), ports.projects.clone()));
         let usage = Arc::new(UsageService::new(environments.clone(), ports.fs.clone(), ports.clock.clone()));
         let profiles = Arc::new(ProfileService::new(
             environments.clone(),
@@ -206,6 +206,7 @@ impl AppApi {
         if !only_reads(&args.args) {
             self.require_database()?;
         }
+        check_plugin_scope(&args.args, args.cwd.as_deref())?;
         let (env, installation) = self.environments.active_claude(&args.environment).await?;
         if let Some(cwd) = &args.cwd {
             let registered = self.ports.projects.list(Some(&env.id)).await?;
@@ -417,6 +418,27 @@ fn only_reads(args: &[String]) -> bool {
         words.as_slice(),
         ["plugin" | "plugins", "marketplace", "list", ..] | ["plugin" | "plugins", "list" | "details" | "validate", ..] | ["mcp", "get" | "list", ..]
     )
+}
+
+/// A plugin command for a project or local level acts on the folder it runs
+/// in, so it needs one; the organisation's level is never changed.
+fn check_plugin_scope(args: &[String], cwd: Option<&str>) -> ApiResult<()> {
+    if !matches!(args.first().map(String::as_str), Some("plugin" | "plugins")) {
+        return Ok(());
+    }
+    let mut words = args.iter().map(String::as_str);
+    while let Some(word) = words.next() {
+        let scope = match word {
+            "-s" | "--scope" => words.next(),
+            _ => word.strip_prefix("--scope=").or_else(|| word.strip_prefix("-s")),
+        };
+        match scope.map(|scope| scope.trim_start_matches('=')) {
+            Some("managed") => return Err(ApiError::blocked("Plugins your organisation manages cannot be changed here.")),
+            Some("project" | "local") if cwd.is_none() => return Err(ApiError::invalid("Choose the project this is for.")),
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 impl ApiHandler for AppApi {
@@ -677,6 +699,10 @@ impl ApiHandler for AppApi {
 
     async fn plugins_list(&self, args: SettingsQuery) -> ApiResult<PluginsOverview> {
         self.plugins.overview(&args).await
+    }
+
+    async fn plugins_catalog(&self, args: SettingsQuery) -> ApiResult<PluginCatalog> {
+        self.plugins.catalog(&args).await
     }
 
     async fn diagnostics_run(&self, args: SettingsQuery) -> ApiResult<DiagnosticsReport> {

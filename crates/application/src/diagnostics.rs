@@ -528,7 +528,7 @@ impl DiagnosticsService {
             return;
         };
         let route = Some("plugins".to_owned());
-        for id in &plugins.missing {
+        for id in plugins.missing.iter().map(|missing| &missing.id) {
             report.add(
                 "plugins.enabled-not-installed",
                 Severity::Warning,

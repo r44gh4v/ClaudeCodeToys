@@ -229,6 +229,8 @@ define_api! {
     // ---- Plugins ------------------------------------------------------------
     /// Installed plugins, their enablement and the known marketplaces.
     plugins_list => PluginsList(SettingsQuery) -> PluginsOverview;
+    /// What the downloaded marketplaces offer.
+    plugins_catalog => PluginsCatalog(SettingsQuery) -> PluginCatalog;
 
     // ---- Diagnostics --------------------------------------------------------
     /// Runs every check and reports what needs attention.
