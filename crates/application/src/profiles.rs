@@ -150,7 +150,7 @@ fn mask_credentials(value: &Json) -> Json {
 }
 
 /// How many values of `value` hold a credential.
-fn credentials_in(value: &Json) -> usize {
+pub(crate) fn credentials_in(value: &Json) -> usize {
     fn count(original: &Json, masked: &Json) -> usize {
         match (original, masked) {
             (Json::String(text), Json::String(masked)) => usize::from(masked == MASK && text != MASK),
@@ -165,7 +165,7 @@ fn credentials_in(value: &Json) -> usize {
 /// Removes every credential from a settings value, dropping the keys, and
 /// the objects and lists that held nothing else. A hook or status line that
 /// would lose part of what it runs goes as a whole.
-fn without_secrets(value: &Json) -> Json {
+pub(crate) fn without_secrets(value: &Json) -> Json {
     fn strip(original: &Json, masked: &Json) -> Option<Json> {
         match (original, masked) {
             (Json::String(_), Json::String(text)) if text == MASK => None,

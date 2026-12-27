@@ -13,8 +13,9 @@
 use std::sync::Arc;
 
 use cct_contracts::dto::{
-    ChangeRequest, EnvironmentInfo, FileChange, FileHandle, FileRef, McpApproval, McpCheckArgs, McpCheckLine, McpEditArgs, McpOverview, McpScope, McpServer,
-    McpServerHealth, Owner, SettingsQuery,
+    ChangeRequest, ConfigScope, EnvironmentInfo, ExportedFile, FileChange, FileHandle, FileRef, McpApproval, McpCheckArgs, McpCheckLine, McpCopyArgs,
+    McpCopyPlan, McpEditArgs, McpExportArgs, McpImport, McpImportedServer, McpOverview, McpRejection, McpScope, McpServer, McpServerHealth, Owner,
+    SettingsQuery,
 };
 use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_domain::jsondoc::{JsonEdit, PathSeg, parse_json};
@@ -307,8 +308,132 @@ pub fn check_entry(name: &str, scope: McpScope, entry: &Json) -> Vec<String> {
                 }
             }
         }
+        if ["command", "url", "args"]
+            .iter()
+            .any(|field| entry.get(*field).is_some_and(|value| with_references(name, &serde_json::json!({ *field: value })).0.get(*field) != Some(value)))
+        {
+            problems.push(
+                "The program, address or arguments hold a credential in a file that is shared with the project. Write it as a reference such as ${MY_TOKEN}."
+                    .to_owned(),
+            );
+        }
     }
     problems
+}
+
+/// Values that say nothing: switches and small numbers.
+fn is_harmless(text: &str) -> bool {
+    matches!(text, "true" | "false") || (text.len() <= 6 && text.chars().all(|c| c.is_ascii_digit()))
+}
+
+fn variable_name(text: &str) -> String {
+    let name: String = text.trim_start_matches('-').chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' }).collect();
+    if name.starts_with(|c: char| c.is_ascii_digit()) { format!("VAR_{name}") } else { name }
+}
+
+/// The names given to the values that were taken out, one for each value.
+#[derive(Default)]
+struct References(Vec<(String, String)>);
+
+impl References {
+    fn name(&mut self, wanted: &str, value: &str) -> String {
+        let wanted = variable_name(wanted);
+        let mut name = wanted.clone();
+        let mut number = 1;
+        while self.0.iter().any(|(taken, held)| *taken == name && held != value) {
+            number += 1;
+            name = format!("{wanted}_{number}");
+        }
+        if !self.0.iter().any(|(taken, _)| *taken == name) {
+            self.0.push((name.clone(), value.to_owned()));
+        }
+        format!("${{{name}}}")
+    }
+
+    /// An `env` or `headers` value. Anything that is not already a reference
+    /// is taken out: a value need not look like a credential to be one.
+    fn member(&mut self, key: &str, text: &str) -> String {
+        if text.is_empty() || (is_reference(text) && redact_text(text) == text) || (is_harmless(text) && !is_secret_key(key)) {
+            return text.to_owned();
+        }
+        match text.split_once(' ') {
+            Some((scheme @ ("Bearer" | "Basic" | "Token"), _)) => format!("{scheme} {}", self.name(key, text)),
+            _ => self.name(key, text),
+        }
+    }
+
+    /// A text of which `shown` is the masked form.
+    fn text(&mut self, wanted: &str, text: &str, shown: &str) -> String {
+        if shown == text {
+            return text.to_owned();
+        }
+        if shown != MASK {
+            return shown.replace(MASK, &self.name(wanted, text));
+        }
+        match text.split_once('=') {
+            Some((flag, value)) if is_secret_key(flag.trim_start_matches('-')) => {
+                if value.starts_with('$') {
+                    text.to_owned()
+                } else {
+                    format!("{flag}={}", self.name(flag, value))
+                }
+            }
+            _ if text.starts_with('$') => text.to_owned(),
+            _ => self.name(wanted, text),
+        }
+    }
+}
+
+/// The entry with every credential written as a reference to an environment
+/// variable, and the names of those variables. This is what may be put in a
+/// file that others read.
+pub fn with_references(server: &str, entry: &Json) -> (Json, Vec<String>) {
+    fn walk(server: &str, entry: &Json, shown: &Json, references: &mut References) -> Json {
+        let (Json::Object(map), Json::Object(shown)) = (entry, shown) else {
+            return entry.clone();
+        };
+        let fallback = format!("{server}_SECRET");
+        let mut out = serde_json::Map::new();
+        for (key, value) in map {
+            let masked = shown.get(key).unwrap_or(value);
+            let next = match (key.as_str(), value) {
+                ("env" | "headers", Json::Object(members)) => Json::Object(
+                    members
+                        .iter()
+                        .map(|(name, member)| {
+                            (name.clone(), member.as_str().map_or_else(|| member.clone(), |text| Json::String(references.member(name, text))))
+                        })
+                        .collect(),
+                ),
+                ("args", Json::Array(items)) => {
+                    let mut flag = None;
+                    let next = items
+                        .iter()
+                        .zip(masked.as_array().into_iter().flatten())
+                        .map(|(item, masked)| {
+                            let (Some(text), Some(masked)) = (item.as_str(), masked.as_str()) else {
+                                return item.clone();
+                            };
+                            let wanted = flag.take().unwrap_or(fallback.as_str());
+                            if text.starts_with('-') {
+                                flag = Some(text);
+                            }
+                            Json::String(references.text(wanted, text, masked))
+                        })
+                        .collect();
+                    Json::Array(next)
+                }
+                (_, Json::String(text)) => Json::String(references.text(&fallback, text, masked.as_str().unwrap_or(MASK))),
+                (_, Json::Object(_)) => walk(server, value, masked, references),
+                _ => value.clone(),
+            };
+            out.insert(key.clone(), next);
+        }
+        Json::Object(out)
+    }
+    let mut references = References::default();
+    let next = walk(server, entry, &mask_entry(entry), &mut references);
+    (next, references.0.into_iter().map(|(name, _)| name).collect())
 }
 
 fn server(name: &str, scope: McpScope, entry: &Json, source: &str) -> McpServer {
@@ -334,6 +459,7 @@ fn server(name: &str, scope: McpScope, entry: &Json, source: &str) -> McpServer 
         config: masked,
         source: source.to_owned(),
         approval: McpApproval::NotNeeded,
+        rejected_in: Vec::new(),
         shadowed_by: None,
         problems: check_entry(name, scope, entry),
     }
@@ -350,6 +476,22 @@ fn servers_in(container: Option<&Json>, scope: McpScope, source: &str) -> Vec<Mc
 fn names(value: Option<&Json>) -> Vec<String> {
     value.and_then(Json::as_array).map(|items| items.iter().filter_map(Json::as_str).map(str::to_owned).collect()).unwrap_or_default()
 }
+
+/// What copying a server comes to. `entry` holds what is to be written, real
+/// credentials included when the destination is private; it never leaves the
+/// backend.
+pub struct PlannedCopy {
+    pub plan: McpCopyPlan,
+    pub entry: Json,
+    pub root: Option<String>,
+    pub to_root: Option<String>,
+}
+
+/// A server as it is stored, and the project's file when it lives there.
+type Stored = (Option<Json>, Option<(FileRef, Option<String>)>);
+
+const EXPORT_KIND: &str = "claudecodetoys.mcp";
+const MAX_IMPORT_BYTES: usize = 256 * 1024;
 
 /// The entry for a project inside `~/.claude.json`. Keys use forward
 /// slashes; on Windows the drive letter's case varies.
@@ -439,8 +581,24 @@ impl McpService {
         let switched_off = names(project_state.and_then(|state| state.get("disabledMcpServers")));
 
         let all_scopes: Vec<(String, McpScope)> = servers.iter().map(|s| (s.name.clone(), s.scope)).collect();
+        let record_rejected = names(project_state.and_then(|state| state.get("disabledMcpjsonServers")));
         for item in &mut servers {
             if item.scope == McpScope::Project {
+                item.rejected_in = overview
+                    .layers
+                    .iter()
+                    .filter(|layer| names(layer.value.get("disabledMcpjsonServers")).contains(&item.name))
+                    .map(|layer| match layer.scope {
+                        ConfigScope::User => McpRejection::User,
+                        ConfigScope::Project => McpRejection::Project,
+                        ConfigScope::Local => McpRejection::Local,
+                        ConfigScope::Managed => McpRejection::Managed,
+                    })
+                    .collect();
+                item.rejected_in.dedup();
+                if record_rejected.contains(&item.name) {
+                    item.rejected_in.push(McpRejection::ClaudeRecord);
+                }
                 item.approval = if rejected.contains(&item.name) {
                     McpApproval::Rejected
                 } else if approves_all || approved.contains(&item.name) {
@@ -450,6 +608,7 @@ impl McpService {
                 };
             } else if switched_off.contains(&item.name) {
                 item.approval = McpApproval::Rejected;
+                item.rejected_in = vec![McpRejection::ClaudeRecord];
             }
             // The same name in a higher-precedence place replaces this entry.
             item.shadowed_by = all_scopes.iter().filter(|(name, scope)| *name == item.name && *scope > item.scope).map(|(_, scope)| *scope).max();
@@ -462,6 +621,154 @@ impl McpService {
         Ok(McpOverview { servers, project_file, approves_all_project_servers: approves_all, managed_only, notes })
     }
 
+    /// Reads one server from where its level keeps it. The project's file
+    /// must be one that can be changed.
+    async fn stored(&self, env: &EnvironmentInfo, root: Option<&str>, scope: McpScope, name: &str) -> ApiResult<Stored> {
+        let paths = ClaudePaths::new(env);
+        let need_project = || ApiError::invalid("Choose a project first.");
+        let entry_in = |container: Option<&Json>| container.and_then(|value| value.get("mcpServers")).and_then(|servers| servers.get(name)).cloned();
+        Ok(match scope {
+            McpScope::Managed => {
+                return Err(ApiError::new(ErrorCode::PermissionDenied, Owner::Managed.read_only_reason().unwrap_or_default()));
+            }
+            McpScope::Project => {
+                let root = root.ok_or_else(need_project)?;
+                let state = self.config.read(&FileRef { environment: env.id.clone(), path: paths.project_mcp_file(root) }).await?;
+                if !state.writable {
+                    return Err(ApiError::new(
+                        ErrorCode::PermissionDenied,
+                        state.read_only_reason.unwrap_or_else(|| "This file cannot be changed here.".to_owned()),
+                    ));
+                }
+                let value = if state.exists {
+                    Some(parse_json(&state.text).map_err(|error| ApiError::invalid(format!("The project's .mcp.json is not valid JSON: {error}")))?.value)
+                } else {
+                    None
+                };
+                (entry_in(value.as_ref()), Some((state.file, state.revision)))
+            }
+            McpScope::User => (entry_in(self.read_json(env, &paths.global_config_file()).await.as_ref()), None),
+            McpScope::Local => {
+                let root = root.ok_or_else(need_project)?;
+                let global = self.read_json(env, &paths.global_config_file()).await;
+                (entry_in(global.as_ref().and_then(|global| project_entry(global, env, root))), None)
+            }
+        })
+    }
+
+    async fn root_of(&self, env: &EnvironmentInfo, root: Option<&String>) -> ApiResult<Option<String>> {
+        Ok(match root {
+            Some(root) => Some(registered_root(&*self.projects, env, root).await?),
+            None => None,
+        })
+    }
+
+    /// Problems with a server that is about to be added, a taken name included.
+    pub async fn check(&self, args: &McpCheckArgs) -> ApiResult<Vec<String>> {
+        let env = self.environments.ready(&args.environment).await?;
+        let root = self.root_of(&env, args.project_root.as_ref()).await?;
+        let mut problems = check_entry(&args.name, args.scope, &args.config);
+        if args.scope != McpScope::Managed && self.stored(&env, root.as_deref(), args.scope, &args.name).await?.0.is_some() {
+            problems.push(format!("A server called \"{}\" is already there. Choose another name, or change that one.", args.name));
+        }
+        Ok(problems)
+    }
+
+    /// Works out what copying or moving a server comes to.
+    pub async fn copy(&self, args: &McpCopyArgs) -> ApiResult<PlannedCopy> {
+        let env = self.environments.ready(&args.environment).await?;
+        let root = self.root_of(&env, args.project_root.as_ref()).await?;
+        let to_root = self.root_of(&env, args.to_project_root.as_ref()).await?;
+        if args.to_scope == McpScope::Managed {
+            return Err(ApiError::new(ErrorCode::PermissionDenied, Owner::Managed.read_only_reason().unwrap_or_default()));
+        }
+        let same_folder = args.to_scope == McpScope::User || root == to_root;
+        if args.scope == args.to_scope && same_folder {
+            return Err(ApiError::invalid("The server is already there."));
+        }
+        let (original, source_file) = self.stored(&env, root.as_deref(), args.scope, &args.name).await?;
+        let original = original.ok_or_else(|| ApiError::not_found("That server is no longer there. Refresh the list and try again."))?;
+        let (taken, target_file) = self.stored(&env, to_root.as_deref(), args.to_scope, &args.name).await?;
+        if taken.is_some() {
+            return Err(ApiError::invalid(format!("A server called \"{}\" is already there. Nothing was copied.", args.name)));
+        }
+
+        let mut plan = McpCopyPlan { change: None, remove: None, references: Vec::new() };
+        let mut entry = original;
+        if let Some((file, base_revision)) = target_file {
+            let (next, references) = with_references(&args.name, &entry);
+            if args.remove_source && !references.is_empty() {
+                return Err(ApiError::invalid(
+                    "Moving it would lose values that may not be written into a shared file. Copy it, set the variables, then remove the original.",
+                ));
+            }
+            if !cct_domain::redaction::secret_strings(&next).is_empty() {
+                return Err(ApiError::invalid(
+                    "This server holds a credential the app cannot replace with a reference, so it is not copied into a shared file.",
+                ));
+            }
+            entry = next;
+            plan.references = references;
+            let path = vec![PathSeg::Key("mcpServers".to_owned()), PathSeg::Key(args.name.clone())];
+            plan.change =
+                Some(ChangeRequest { file, base_revision, change: FileChange::JsonEdits { edits: vec![JsonEdit::Set { path, value: entry.clone() }] } });
+        }
+        if let Some((file, base_revision)) = source_file.filter(|_| args.remove_source) {
+            let path = vec![PathSeg::Key("mcpServers".to_owned()), PathSeg::Key(args.name.clone())];
+            plan.remove = Some(ChangeRequest { file, base_revision, change: FileChange::JsonEdits { edits: vec![JsonEdit::Remove { path }] } });
+        }
+        Ok(PlannedCopy { plan, entry, root, to_root })
+    }
+
+    pub async fn export(&self, args: &McpExportArgs) -> ApiResult<ExportedFile> {
+        let query = SettingsQuery { environment: args.environment.clone(), project_root: args.project_root.clone() };
+        let env = self.environments.ready(&args.environment).await?;
+        let root = self.root_of(&env, args.project_root.as_ref()).await?;
+        let names: Vec<String> =
+            self.overview(&query).await?.servers.into_iter().filter(|server| server.scope == args.scope).map(|server| server.name).collect();
+        let mut servers = serde_json::Map::new();
+        let mut left_out = 0;
+        for name in names {
+            let entry = if args.scope == McpScope::Managed {
+                return Err(ApiError::new(ErrorCode::PermissionDenied, Owner::Managed.read_only_reason().unwrap_or_default()));
+            } else {
+                self.stored(&env, root.as_deref(), args.scope, &name).await?.0
+            };
+            if let Some(entry) = entry {
+                let (entry, references) = with_references(&name, &entry);
+                left_out += references.len();
+                servers.insert(name, entry);
+            }
+        }
+        if servers.is_empty() {
+            return Err(ApiError::invalid("There are no servers at that level to export."));
+        }
+        let document = serde_json::json!({ "kind": EXPORT_KIND, "formatVersion": 1, "mcpServers": servers });
+        let mut text = serde_json::to_string_pretty(&document).map_err(|error| ApiError::invalid(error.to_string()))?;
+        text.push('\n');
+        Ok(ExportedFile { name: "mcp-servers.json".to_owned(), text, left_out: u32::try_from(left_out).unwrap_or(u32::MAX) })
+    }
+
+    /// Reads a file of servers, or a `.mcp.json`. Nothing is saved.
+    pub fn import(text: &str) -> ApiResult<McpImport> {
+        if text.len() > MAX_IMPORT_BYTES {
+            return Err(ApiError::invalid("That file is too large to be a list of servers."));
+        }
+        let value = parse_json(text).map_err(|error| ApiError::invalid(format!("That file is not valid JSON: {error}")))?.value;
+        let listed = value.get("mcpServers").and_then(Json::as_object).filter(|servers| !servers.is_empty());
+        let listed = listed.ok_or_else(|| ApiError::invalid("There are no servers in that file."))?;
+        let mut notes = Vec::new();
+        let mut servers = Vec::new();
+        for (name, entry) in listed {
+            let (config, references) = with_references(name, entry);
+            if &config != entry {
+                notes.push(format!("\"{name}\" reads these from your environment, so set them: {}.", references.join(", ")));
+            }
+            servers.push(McpImportedServer { name: name.clone(), config });
+        }
+        Ok(McpImport { servers, notes })
+    }
+
     /// Finds a server as it is stored and works out what an edit makes of
     /// it. Refuses a server the user does not own, an edit that changes
     /// nothing, and a result that would not be a valid server.
@@ -471,37 +778,9 @@ impl McpService {
             Some(root) => Some(registered_root(&*self.projects, &env, root).await?),
             None => None,
         };
-        let paths = ClaudePaths::new(&env);
-        let need_project = || ApiError::invalid("Choose a project first.");
         let gone = || ApiError::not_found("That server is no longer there. Refresh the list and try again.");
-        let entry_in = |container: Option<&Json>| container.and_then(|value| value.get("mcpServers")).and_then(|servers| servers.get(&edit.name)).cloned();
-
-        let mut project_file = None;
-        let original = match edit.scope {
-            McpScope::Managed => {
-                return Err(ApiError::new(ErrorCode::PermissionDenied, Owner::Managed.read_only_reason().unwrap_or_default()));
-            }
-            McpScope::Project => {
-                let root = root.as_deref().ok_or_else(need_project)?;
-                let state = self.config.read(&FileRef { environment: env.id.clone(), path: paths.project_mcp_file(root) }).await?;
-                if !state.writable {
-                    return Err(ApiError::new(
-                        ErrorCode::PermissionDenied,
-                        state.read_only_reason.unwrap_or_else(|| "This file cannot be changed here.".to_owned()),
-                    ));
-                }
-                let value = parse_json(&state.text).map_err(|error| ApiError::invalid(format!("The project's .mcp.json is not valid JSON: {error}")))?.value;
-                project_file = Some((state.file, state.revision));
-                entry_in(Some(&value))
-            }
-            McpScope::User => entry_in(self.read_json(&env, &paths.global_config_file()).await.as_ref()),
-            McpScope::Local => {
-                let root = root.as_deref().ok_or_else(need_project)?;
-                let global = self.read_json(&env, &paths.global_config_file()).await;
-                entry_in(global.as_ref().and_then(|global| project_entry(global, &env, root)))
-            }
-        }
-        .ok_or_else(gone)?;
+        let (original, project_file) = self.stored(&env, root.as_deref(), edit.scope, &edit.name).await?;
+        let original = original.ok_or_else(gone)?;
 
         let next = apply_edit(&original, edit)?;
         if next == original {
@@ -530,10 +809,6 @@ impl McpService {
     /// An entry with its credentials masked, for a command line that is shown.
     pub fn masked(entry: &Json) -> Json {
         mask_entry(entry)
-    }
-
-    pub fn check(args: &McpCheckArgs) -> Vec<String> {
-        check_entry(&args.name, args.scope, &args.config)
     }
 }
 
