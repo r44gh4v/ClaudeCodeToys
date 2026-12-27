@@ -3,11 +3,11 @@
  * holds empty entries, and putting back an earlier version that the app
  * would not accept as an edit.
  */
-import { expect, openPage, reviewDialog, SAMPLE_SECRET, test, USER_SETTINGS } from "./fixtures";
+import { type Backend, expect, openPage, reviewDialog, SAMPLE_SECRET, test, USER_SETTINGS } from "./fixtures";
 
 const WEBSITE_SETTINGS = "/work/website/.claude/settings.json";
 
-async function save(backend: import("./fixtures").Backend, path: string, text: string) {
+async function save(backend: Backend, path: string, text: string) {
   const state = await backend.call<{ revision: string }>("config_read", { environment: "host", path });
   await backend.call("config_commit", {
     request: { file: { environment: "host", path }, baseRevision: state.revision, change: { kind: "replaceText", text } },

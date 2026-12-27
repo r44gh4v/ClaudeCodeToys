@@ -572,7 +572,7 @@ async fn undo_all_shows_what_changed_since_and_refuses_to_act_on_a_stale_view() 
     // The edit is not lost: the undo recorded it as the content it replaced.
     let removal = entries(&h).await.into_iter().find(|entry| entry.file.path == edited && entry.kind == HistoryKind::Restored).expect("recorded");
     let record = h.history.get(&removal.id).await.expect("get").expect("record");
-    assert_eq!(record.before.as_deref(), Some("# Edited afterwards\n"));
+    assert_eq!(record.before.as_deref(), Some("# Edited afterwards\r\n"));
 }
 
 #[tokio::test]
