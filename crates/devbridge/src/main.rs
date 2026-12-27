@@ -9,10 +9,12 @@
 //! ```text
 //! cargo run -p cct-devbridge            # real machine, separate dev database
 //! cargo run -p cct-devbridge -- --fake  # in-memory sample data, touches nothing
+//! cargo run -p cct-devbridge -- --fake --windows  # the sample computer runs Windows
 //! cargo run -p cct-devbridge -- --fake --channel winget  # as if winget had installed it
 //! ```
 
 mod fake;
+mod windows;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -35,6 +37,8 @@ use tokio_stream::wrappers::UnboundedReceiverStream;
 
 struct Options {
     fake: bool,
+    /// With `fake`: the sample computer runs Windows.
+    windows: bool,
     port: u16,
     data_dir: PathBuf,
     /// Where to write the address and token for the Vite dev server.
@@ -47,6 +51,7 @@ struct Options {
 fn parse_options(repo_root: &std::path::Path) -> Options {
     let mut options = Options {
         fake: false,
+        windows: false,
         port: 1421,
         data_dir: repo_root.join("target").join("dev-data"),
         handoff: repo_root.join("apps").join("desktop").join(".dev-bridge.json"),
@@ -56,6 +61,7 @@ fn parse_options(repo_root: &std::path::Path) -> Options {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--fake" => options.fake = true,
+            "--windows" => options.windows = true,
             "--port" => options.port = args.next().and_then(|p| p.parse().ok()).unwrap_or(options.port),
             "--data-dir" => {
                 if let Some(dir) = args.next() {
@@ -132,12 +138,16 @@ async fn stream(State(bridge): State<Bridge>, Json(request): Json<StreamRequest>
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
-fn app_info(data_dir: &std::path::Path, fake: bool, channel: InstallChannel) -> AppInfo {
+fn app_info(data_dir: &std::path::Path, fake: bool, windows: bool, channel: InstallChannel) -> AppInfo {
     AppInfo {
         name: "ClaudeCodeToys".to_owned(),
         version: format!("{}-dev{}", env!("CARGO_PKG_VERSION"), if fake { "+fake" } else { "" }),
         contract_version: CONTRACT_VERSION.to_owned(),
-        os: if fake { cct_contracts::dto::OsFamily::Linux } else { cct_infrastructure::probe::host_environment().os },
+        os: match (fake, windows) {
+            (false, _) => cct_infrastructure::probe::host_environment().os,
+            (true, false) => cct_contracts::dto::OsFamily::Linux,
+            (true, true) => cct_contracts::dto::OsFamily::Windows,
+        },
         data_dir: data_dir.to_string_lossy().into_owned(),
         log_dir: data_dir.join("logs").to_string_lossy().into_owned(),
         debug_build: true,
@@ -151,14 +161,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
     let options = parse_options(&repo_root);
 
-    let api = if options.fake {
-        fake::build(app_info(&options.data_dir, true, options.channel), &repo_root).await
+    let api = if options.fake && options.windows {
+        windows::build(app_info(&options.data_dir, true, true, options.channel), &repo_root).await
+    } else if options.fake {
+        fake::build(app_info(&options.data_dir, true, false, options.channel), &repo_root).await
     } else {
         let (ports, outcome) = cct_infrastructure::build_ports(&options.data_dir).await?;
         if let cct_infrastructure::OpenOutcome::Degraded { reason, .. } = outcome {
             tracing::warn!(%reason, "database unavailable, using memory");
         }
-        AppApi::new(app_info(&options.data_dir, false, options.channel), ports)
+        AppApi::new(app_info(&options.data_dir, false, false, options.channel), ports)
     };
     api.start_up().await;
 

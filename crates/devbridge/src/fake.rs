@@ -1,5 +1,6 @@
 //! Sample data for `--fake` mode: a complete backend that touches nothing
-//! on the real machine. UI tests run against it on every platform.
+//! on the real machine. UI tests run against it on every platform. The
+//! computer it pretends to be runs Linux; `windows` holds a Windows one.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -93,7 +94,7 @@ const FIX_ISSUE_TEMPLATE: &str = "---\nname: fix-issue\ndescription: Fix a repor
 
 /// The app's data folder as a user might have it: one theme copied in by
 /// hand that works, one that is refused, and a template of their own.
-fn app_files(repo_root: &Path) -> Arc<MemoryAppFiles> {
+pub(crate) fn app_files(repo_root: &Path) -> Arc<MemoryAppFiles> {
     let files = Arc::new(MemoryAppFiles::new());
     // Harbour is Workshop with its green accent turned blue, comments and all,
     // to show that a hand-written file is read as long as it only sets tokens.
@@ -256,19 +257,33 @@ pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
         });
     }
 
+    let api = assemble(info, fs, runner, FixedProbe::new(vec![host, wsl], &[CLAUDE]), app_files(repo_root), repo_root);
+    let _ = api.projects_add(AddProjectArgs { environment: EnvironmentId::host(), path: "/work/app".to_owned(), name: Some("App".to_owned()) }).await;
+    api
+}
+
+/// The backend around sample files and scripted programs.
+pub(crate) fn assemble(
+    info: AppInfo,
+    fs: Arc<MemoryFs>,
+    runner: Arc<ScriptedRunner>,
+    probe: FixedProbe,
+    files: Arc<MemoryAppFiles>,
+    repo_root: &Path,
+) -> AppApi {
     let api = AppApi::new(
         info,
         Ports {
             fs,
             runner,
-            probe: Arc::new(FixedProbe::new(vec![host, wsl], &[CLAUDE])),
+            probe: Arc::new(probe),
             // Real time, so "5 minutes ago" reads correctly in the UI.
             clock: Arc::new(cct_infrastructure::system::SystemClock),
             ids: Arc::new(SequentialIds::default()),
             opener: Arc::new(RecordingOpener::default()),
             saver: Arc::new(RecordingSaver::default()),
             window: Arc::new(cct_application::testing::RecordingWindow::default()),
-            app_files: app_files(repo_root),
+            app_files: files,
             store: Arc::new(FakeStore::default()),
             fetcher: Arc::new(FakeFetcher::sample(&repo_root.to_string_lossy())),
             history: Arc::new(MemoryHistory::default()),
@@ -280,6 +295,5 @@ pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
     );
     let api = api.with_host(Arc::new(SampleHost));
     api.reference.accept_short_pages();
-    let _ = api.projects_add(AddProjectArgs { environment: EnvironmentId::host(), path: "/work/app".to_owned(), name: Some("App".to_owned()) }).await;
     api
 }
