@@ -11,6 +11,8 @@ use serde_json::Value as Json;
 pub const MAX_MANIFEST_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_PLUGINS: usize = 2000;
 const MAX_DEPENDENCIES: usize = 50;
+/// Skills, agents or commands listed for one plugin.
+pub const MAX_COMPONENTS: usize = 100;
 const MAX_NAME: usize = 128;
 const MAX_TEXT: usize = 600;
 
@@ -26,10 +28,21 @@ pub struct ManifestPlugin {
     pub dependencies: Vec<String>,
     /// The plugin's folder inside the marketplace, when it lives there.
     pub folder: Option<Vec<String>>,
-    /// Names of the skill folders the entry lists itself.
-    pub skills: Vec<String>,
+    /// The components the entry declares itself, outside the default folders.
+    pub skills: Option<Declared>,
+    pub agents: Option<Declared>,
+    pub commands: Option<Declared>,
     pub has_hooks: bool,
     pub has_mcp_servers: bool,
+}
+
+/// What a `skills`, `agents` or `commands` field declares.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Declared {
+    /// Paths relative to the plugin, already checked to stay inside it.
+    pub paths: Vec<Vec<String>>,
+    /// Command names given as the keys of a map.
+    pub names: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -51,7 +64,8 @@ fn clean(value: &str) -> Option<String> {
     (!text.is_empty()).then(|| text.to_owned())
 }
 
-fn text(value: &Json, key: &str) -> Option<String> {
+/// A text field fit to show: trimmed, capped and without control characters.
+pub fn text(value: &Json, key: &str) -> Option<String> {
     value.get(key).and_then(Json::as_str).and_then(clean)
 }
 
@@ -63,6 +77,24 @@ pub fn relative_folder(path: &str) -> Option<Vec<String>> {
     }
     let parts: Vec<String> = path.split('/').filter(|part| !part.is_empty() && *part != ".").map(str::to_owned).collect();
     (!parts.iter().any(|part| part == "..")).then_some(parts)
+}
+
+/// The component field `key` of a marketplace entry or a `plugin.json`, or
+/// `None` when it is absent. It holds a path, a list of paths or, for
+/// commands, a map from name to definition.
+pub fn declared(value: &Json, key: &str) -> Option<Declared> {
+    let mut found = Declared::default();
+    let paths: Vec<&str> = match value.get(key)? {
+        Json::String(path) => vec![path],
+        Json::Array(paths) => paths.iter().filter_map(Json::as_str).collect(),
+        Json::Object(map) => {
+            found.names = map.keys().filter_map(|name| clean(name)).take(MAX_COMPONENTS).collect();
+            Vec::new()
+        }
+        _ => Vec::new(),
+    };
+    found.paths = paths.into_iter().take(MAX_COMPONENTS).filter_map(relative_folder).collect();
+    Some(found)
 }
 
 /// The dependencies a marketplace entry or a `plugin.json` declares.
@@ -100,14 +132,6 @@ fn entry(value: &Json, root: &[String]) -> Option<ManifestPlugin> {
         Some(author) => text(author, "name"),
         None => None,
     };
-    let skills = value
-        .get("skills")
-        .and_then(Json::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|path| relative_folder(path.as_str()?)?.pop().and_then(|name| clean(&name)))
-        .take(MAX_DEPENDENCIES)
-        .collect();
     Some(ManifestPlugin {
         name,
         description: text(value, "description"),
@@ -116,7 +140,9 @@ fn entry(value: &Json, root: &[String]) -> Option<ManifestPlugin> {
         author,
         dependencies: dependencies(value),
         folder,
-        skills,
+        skills: declared(value, "skills"),
+        agents: declared(value, "agents"),
+        commands: declared(value, "commands"),
         has_hooks: value.get("hooks").is_some(),
         has_mcp_servers: value.get("mcpServers").is_some(),
     })
@@ -160,7 +186,8 @@ mod tests {
         assert_eq!(a.folder.as_deref(), Some(&["plugins".to_owned(), "a".to_owned()][..]));
         assert_eq!(a.dependencies, ["b", "c@other ^2"]);
         assert_eq!((a.author.as_deref(), a.version.as_deref()), (Some("Ann"), Some("1.0.0")));
-        assert_eq!(a.skills, ["one"]);
+        assert_eq!(a.skills.as_ref().expect("skills").paths, [["skills", "one"]]);
+        assert!(a.agents.is_none() && a.commands.is_none());
         assert!(a.has_mcp_servers && !a.has_hooks);
         assert_eq!(manifest.plugins[1].folder, None);
         assert_eq!(manifest.skipped, 0);
@@ -172,6 +199,15 @@ mod tests {
             parse_marketplace(r#"{"metadata":{"pluginRoot":"./all"},"plugins":[{"name":"a","source":"a"},{"name":"b","source":"./b"}]}"#).expect("manifest");
         assert_eq!(manifest.plugins[0].folder.as_deref(), Some(&["all".to_owned(), "a".to_owned()][..]));
         assert_eq!(manifest.plugins[1].folder.as_deref(), Some(&["b".to_owned()][..]));
+    }
+
+    #[test]
+    fn component_fields_take_a_path_a_list_or_a_map() {
+        let value: Json = serde_json::from_str(r#"{"agents":"./a/x.md","commands":{"about":{},"status":{}},"skills":["./s/","../out",7]}"#).expect("json");
+        assert_eq!(declared(&value, "agents").expect("agents").paths, [["a", "x.md"]]);
+        assert_eq!(declared(&value, "commands").expect("commands").names, ["about", "status"]);
+        assert_eq!(declared(&value, "skills").expect("skills").paths, [["s"]]);
+        assert_eq!(declared(&value, "outputStyles"), None);
     }
 
     #[test]
@@ -188,7 +224,7 @@ mod tests {
         assert_eq!(names, ["ok", "abs", "drive"]);
         assert!(manifest.plugins.iter().all(|p| p.folder.is_none()));
         assert_eq!(manifest.plugins[0].description.as_deref(), Some("one [31mtwo"));
-        assert!(manifest.plugins[0].skills.is_empty());
+        assert!(manifest.plugins[0].skills.as_ref().is_some_and(|skills| skills.paths.is_empty()));
         assert_eq!(manifest.skipped, 7);
         assert!(parse_marketplace(&"[".repeat(100_000)).is_err());
         assert!(parse_marketplace("{}").is_err());

@@ -14,7 +14,9 @@ use cct_contracts::dto::{
 use cct_contracts::error::ApiResult;
 use cct_domain::jsondoc::parse_json;
 use cct_domain::pathutil::{is_absolute, is_within, join, same_path};
-use cct_domain::plugins::{MAX_MANIFEST_BYTES, Manifest, ManifestPlugin, dependencies, is_plugin_name, parse_marketplace};
+use cct_domain::plugins::{
+    Declared, MAX_COMPONENTS, MAX_MANIFEST_BYTES, Manifest, ManifestPlugin, declared, dependencies, is_plugin_name, parse_marketplace, text as shown_text,
+};
 use cct_domain::redaction::redact_text;
 use cct_domain::scope::ClaudePaths;
 use serde_json::Value as Json;
@@ -41,6 +43,25 @@ fn scope_of(record: &Json) -> ConfigScope {
 
 fn text(value: &Json, key: &str) -> Option<String> {
     value.get(key).and_then(Json::as_str).map(str::to_owned)
+}
+
+/// A kind of component a plugin brings.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Part {
+    Skills,
+    Agents,
+    Commands,
+}
+
+impl Part {
+    /// The default folder, which is also the manifest field.
+    fn key(self) -> &'static str {
+        match self {
+            Part::Skills => "skills",
+            Part::Agents => "agents",
+            Part::Commands => "commands",
+        }
+    }
 }
 
 /// Describes where a marketplace comes from in a few words.
@@ -76,6 +97,11 @@ impl PluginService {
             .count() as u32
     }
 
+    /// The path with links followed, or as written when that fails.
+    async fn resolved(&self, env: &EnvironmentInfo, path: &str) -> String {
+        self.fs.resolve(env, path).await.unwrap_or_else(|_| path.to_owned())
+    }
+
     async fn exists(&self, env: &EnvironmentInfo, path: &str) -> bool {
         self.fs.stat(env, path).await.map(|stat| stat.exists).unwrap_or(false)
     }
@@ -96,28 +122,45 @@ impl PluginService {
             None => Json::Null,
         };
 
-        let known_projects = self.projects.list(Some(&env.id)).await?;
+        // Claude Code records the folder it ran in with links followed, while a
+        // project keeps the path the user typed, so both are compared resolved.
+        let chosen = match query.project_root.as_deref() {
+            Some(root) => Some(self.resolved(&env, root).await),
+            None => None,
+        };
+        let mut known_projects = Vec::new();
+        for project in self.projects.list(Some(&env.id)).await? {
+            let real = self.resolved(&env, &project.path).await;
+            known_projects.push((project.path, real));
+        }
         for (id, records) in installed.get("plugins").and_then(Json::as_object).into_iter().flatten() {
             // One record for each level and folder it is installed for.
-            let mut records: Vec<(&Json, PluginInstall)> = records
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|record| {
-                    let scope = scope_of(record);
-                    let project_path = text(record, "projectPath");
-                    let folder_is = |other: &str| project_path.as_deref().is_some_and(|path| same_path(style, path, other));
-                    let install = PluginInstall {
-                        scope,
-                        project_root: known_projects.iter().find(|known| folder_is(&known.path)).map(|known| known.path.clone()),
-                        applies: matches!(scope, ConfigScope::User | ConfigScope::Managed) || query.project_root.as_deref().is_some_and(folder_is),
-                        automatic: record.get("auto").and_then(Json::as_bool).unwrap_or(false),
-                        version: text(record, "version"),
-                        project_path,
-                    };
-                    (record, install)
-                })
-                .collect();
+            let mut copies: Vec<(&Json, PluginInstall)> = Vec::new();
+            for record in records.as_array().into_iter().flatten() {
+                let scope = scope_of(record);
+                let project_path = text(record, "projectPath");
+                let real = match project_path.as_deref() {
+                    Some(path) => Some(self.resolved(&env, path).await),
+                    None => None,
+                };
+                let is_real = |other: &str| real.as_deref().is_some_and(|real| same_path(style, real, other));
+                // The project registered under the recorded path wins over one that
+                // only leads to the same folder.
+                let registered = known_projects
+                    .iter()
+                    .find(|(typed, _)| project_path.as_deref().is_some_and(|path| same_path(style, path, typed)))
+                    .or_else(|| known_projects.iter().find(|(_, known)| is_real(known)));
+                let install = PluginInstall {
+                    scope,
+                    project_root: registered.map(|(typed, _)| typed.clone()),
+                    applies: matches!(scope, ConfigScope::User | ConfigScope::Managed) || chosen.as_deref().is_some_and(is_real),
+                    automatic: record.get("auto").and_then(Json::as_bool).unwrap_or(false),
+                    version: text(record, "version"),
+                    project_path,
+                };
+                copies.push((record, install));
+            }
+            let mut records = copies;
             // The copy that counts here comes first: the narrowest level that applies.
             records.sort_by_key(|(_, install)| {
                 let rank = match install.scope {
@@ -148,8 +191,8 @@ impl PluginService {
                 id: id.clone(),
                 name: name.to_owned(),
                 marketplace: marketplace.to_owned(),
-                version: text(record, "version").or_else(|| manifest.as_ref().and_then(|m| text(m, "version"))),
-                description: manifest.as_ref().and_then(|m| text(m, "description")),
+                version: text(record, "version").or_else(|| manifest.as_ref().and_then(|m| shown_text(m, "version"))),
+                description: manifest.as_ref().and_then(|m| shown_text(m, "description")),
                 installs: records.into_iter().map(|(_, install)| install).collect(),
                 last_updated: text(record, "lastUpdated").or_else(|| text(record, "installedAt")),
                 present,
@@ -235,9 +278,37 @@ impl PluginService {
             .into_iter()
             .filter(|entry| !entry.name.starts_with('.') && entry.is_dir == folders)
             .filter_map(|entry| if folders { Some(entry.name) } else { entry.name.strip_suffix(".md").map(str::to_owned) })
-            .take(100)
+            .take(MAX_COMPONENTS)
             .collect();
         names.sort();
+        names
+    }
+
+    /// The names behind the paths a manifest declares. Without the plugin's
+    /// folder, only what the paths themselves say is known.
+    async fn declared_names(&self, env: &EnvironmentInfo, root: &str, plugin: &str, dir: Option<&str>, part: Part, declared: &Declared) -> Vec<String> {
+        let style = env.path_style;
+        let mut names = declared.names.clone();
+        for path in &declared.paths {
+            let last = path.last().map(String::as_str);
+            let file = last.and_then(|name| name.strip_suffix(".md")).filter(|_| part != Part::Skills);
+            let Some(dir) = dir else {
+                names.extend(if part == Part::Skills { last } else { file }.map(str::to_owned));
+                continue;
+            };
+            let full = join(style, dir, &path.iter().map(String::as_str).collect::<Vec<_>>());
+            if let Some(file) = file {
+                if self.exists(env, &full).await && self.stays_inside(env, root, &full).await {
+                    names.push(file.to_owned());
+                }
+            } else if part == Part::Skills && self.exists(env, &join(style, &full, &["SKILL.md"])).await {
+                if self.stays_inside(env, root, &full).await {
+                    names.push(last.unwrap_or(plugin).to_owned());
+                }
+            } else {
+                names.extend(self.names(env, root, &full, part == Part::Skills).await);
+            }
+        }
         names
     }
 
@@ -253,36 +324,66 @@ impl PluginService {
             author: entry.author,
             dependencies: entry.dependencies,
             downloaded: false,
-            skills: entry.skills,
+            skills: Vec::new(),
             agents: Vec::new(),
             commands: Vec::new(),
             has_hooks: entry.has_hooks,
             has_mcp_servers: entry.has_mcp_servers,
         };
-        let Some(parts) = entry.folder else { return plugin };
-        let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
-        let dir = join(style, root, &parts);
-        if !self.exists(env, &dir).await || !self.stays_inside(env, root, &dir).await {
-            return plugin;
+        let is_root = entry.folder.as_ref().is_some_and(Vec::is_empty);
+        let mut dir = None;
+        if let Some(parts) = &entry.folder {
+            let path = join(style, root, &parts.iter().map(String::as_str).collect::<Vec<_>>());
+            if self.exists(env, &path).await && self.stays_inside(env, root, &path).await {
+                dir = Some(path);
+            }
         }
-        plugin.downloaded = true;
-        if plugin.skills.is_empty() {
-            plugin.skills = self.names(env, root, &join(style, &dir, &["skills"]), true).await;
+        let mut own = None;
+        if let Some(dir) = &dir {
+            plugin.downloaded = true;
+            plugin.has_hooks |= self.exists(env, &join(style, dir, &["hooks", "hooks.json"])).await;
+            plugin.has_mcp_servers |= self.exists(env, &join(style, dir, &[".mcp.json"])).await;
+            if let Some(Ok(content)) = self.manifest(env, root, &join(style, dir, &[".claude-plugin", "plugin.json"])).await {
+                own = serde_json::from_str::<Json>(&content).ok();
+            }
         }
-        plugin.agents = self.names(env, root, &join(style, &dir, &["agents"]), false).await;
-        plugin.commands = self.names(env, root, &join(style, &dir, &["commands"]), false).await;
-        plugin.has_hooks |= self.exists(env, &join(style, &dir, &["hooks", "hooks.json"])).await;
-        plugin.has_mcp_servers |= self.exists(env, &join(style, &dir, &[".mcp.json"])).await;
-        if let Some(Ok(text_)) = self.manifest(env, root, &join(style, &dir, &[".claude-plugin", "plugin.json"])).await
-            && let Ok(own) = serde_json::from_str::<Json>(&text_)
-        {
-            plugin.description = plugin.description.or_else(|| text(&own, "description"));
-            plugin.version = plugin.version.or_else(|| text(&own, "version"));
+        if let Some(own) = &own {
+            plugin.description = plugin.description.or_else(|| shown_text(own, "description"));
+            // The plugin's own version is the one Claude Code goes by.
+            plugin.version = shown_text(own, "version").or(plugin.version);
             if plugin.dependencies.is_empty() {
-                plugin.dependencies = dependencies(&own);
+                plugin.dependencies = dependencies(own);
             }
             plugin.has_hooks |= own.get("hooks").is_some();
             plugin.has_mcp_servers |= own.get("mcpServers").is_some();
+        }
+
+        for (part, listed) in [(Part::Skills, entry.skills), (Part::Agents, entry.agents), (Part::Commands, entry.commands)] {
+            let manifest = own.as_ref().and_then(|own| declared(own, part.key()));
+            // Skills add to the default folder, unless the plugin is the whole
+            // marketplace and the entry picks some. Agents and commands named in
+            // plugin.json, or in the entry when there is none, replace it.
+            let default_folder = match part {
+                Part::Skills => !(is_root && listed.is_some()),
+                _ => manifest.is_none() && (own.is_some() || listed.is_none()),
+            };
+            let mut names = Vec::new();
+            if let Some(dir) = &dir
+                && default_folder
+            {
+                names = self.names(env, root, &join(style, dir, &[part.key()]), part == Part::Skills).await;
+            }
+            for field in [manifest, listed].iter().flatten() {
+                names.extend(self.declared_names(env, root, &plugin.name, dir.as_deref(), part, field).await);
+            }
+            names.sort();
+            names.dedup();
+            names.truncate(MAX_COMPONENTS);
+            match part {
+                Part::Skills => plugin.skills = names,
+                Part::Agents => plugin.agents = names,
+                Part::Commands => plugin.commands = names,
+            }
         }
         plugin
     }
@@ -293,8 +394,13 @@ impl PluginService {
         let style = env.path_style;
         let plugins_dir = ClaudePaths::new(&env).plugins_dir();
         let mut catalog = PluginCatalog { plugins: Vec::new(), notes: Vec::new() };
-        let Some(Ok(known)) = self.read_json(&env, &join(style, &plugins_dir, &["known_marketplaces.json"])).await else {
-            return Ok(catalog);
+        let known = match self.read_json(&env, &join(style, &plugins_dir, &["known_marketplaces.json"])).await {
+            Some(Ok(known)) => known,
+            Some(Err(error)) => {
+                catalog.notes.push(format!("Claude Code's list of marketplaces could not be read: {error}"));
+                return Ok(catalog);
+            }
+            None => return Ok(catalog),
         };
         for (name, entry) in known.as_object().into_iter().flatten() {
             if !is_plugin_name(name) {

@@ -35,9 +35,14 @@ export function lockedReason(install: PluginInstall): string | null {
   return null;
 }
 
+/** Who a copy is for, with its folder when it belongs to one. */
+export function copyTarget(install: PluginInstall): string {
+  const folder = install.scope === "user" || install.scope === "managed" ? null : (install.projectRoot ?? install.projectPath);
+  return folder ? `${levelLabels[install.scope]} (${folder})` : levelLabels[install.scope];
+}
+
 export function installLabel(install: PluginInstall): string {
-  const base = `Installed for ${levelLabels[install.scope]}`;
-  return install.scope === "user" || install.scope === "managed" || !install.projectPath ? base : `${base} (${install.projectPath})`;
+  return `Installed for ${copyTarget(install)}`;
 }
 
 /** The highest settings level above `level` that also turns the plugin on or off. */

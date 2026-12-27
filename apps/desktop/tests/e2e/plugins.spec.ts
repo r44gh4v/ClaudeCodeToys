@@ -1,5 +1,5 @@
 /** A plugin is found in a marketplace, installed for a project and removed there. */
-import { expect, openPage, test } from "./fixtures";
+import { USER_SETTINGS, expect, openPage, test } from "./fixtures";
 
 test("browse, install for this project, then uninstall it there", async ({ app, backend }) => {
   await backend.call("prefs_set", { key: "session", value: { environment: "host", projects: {}, advanced: false } });
@@ -27,4 +27,24 @@ test("browse, install for this project, then uninstall it there", async ({ app, 
   await expect(removing).toContainText("claude plugin uninstall release-helper@claude-plugins-official -s project");
   await removing.getByRole("button", { name: "Close" }).first().click();
   await expect(app.getByRole("button", { name: "Install release-helper" })).toBeVisible();
+});
+
+test("turning a plugin off for this project writes the project's settings only", async ({ app, backend }) => {
+  const projects = await backend.call<{ id: string; path: string }[]>("projects_list", { environment: "host" });
+  const project = projects.find((item) => item.path === "/work/app");
+  await backend.call("prefs_set", { key: "session", value: { environment: "host", projects: { host: project?.id }, advanced: false } });
+  await app.reload();
+  await openPage(app, "Plugins");
+  const mine = await backend.file(USER_SETTINGS);
+  const projectValue = async () => (JSON.parse(await backend.file("/work/app/.claude/settings.json")) as { enabledPlugins?: Record<string, boolean> }).enabledPlugins?.["formatter@claude-plugins-official"];
+
+  await app.getByRole("radio", { name: "This project" }).click();
+  const toggle = app.getByRole("switch", { name: "Turn formatter on or off" });
+  await toggle.click();
+  await expect.poll(projectValue).toBe(false);
+  expect(await backend.file(USER_SETTINGS)).toBe(mine);
+
+  await expect(toggle).not.toBeChecked();
+  await toggle.click();
+  await expect.poll(projectValue).toBe(true);
 });

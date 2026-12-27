@@ -34,6 +34,7 @@
   import {
     type Level,
     contentsSummary,
+    copyTarget,
     decidedAbove,
     installLabel,
     isInstalledAt,
@@ -305,7 +306,7 @@
     <DialogHeader>
       <DialogTitle>Uninstall "{removing?.plugin.name}"?</DialogTitle>
       <DialogDescription>
-        Claude Code removes the copy installed for {removing ? levelLabels[removing.install.scope] : ""}, and what it added there. You can install it again later.
+        Claude Code removes the copy installed for {removing ? copyTarget(removing.install) : ""}, and what it added there. You can install it again later.
       </DialogDescription>
     </DialogHeader>
     <DialogFooter>

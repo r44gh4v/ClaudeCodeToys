@@ -110,3 +110,79 @@ async fn a_plugin_command_needs_its_folder_and_never_the_organisations_level() {
         assert!(matches!(&events[..], [StreamEvent::Failed { error }] if error.code == expected), "{args:?}: {events:?}");
     }
 }
+
+#[tokio::test]
+async fn a_project_reached_through_a_link_owns_the_copies_recorded_at_its_target() {
+    let h = harness().await;
+    put(&h, "/data/app/CLAUDE.md", "x");
+    put(&h, "/home/me/code/app/CLAUDE.md", "x");
+    h.fs.link("/home/me/code/app", "/data/app");
+    add_project(&h, "/home/me/code/app").await;
+    put(&h, &format!("{PLUGINS}/installed_plugins.json"), r#"{"plugins":{"a@m":[{"scope":"project","projectPath":"/data/app","installPath":"/p/a"}]}}"#);
+    put(&h, "/home/me/code/app/.claude/settings.json", r#"{"enabledPlugins":{"a@m":true}}"#);
+
+    let overview = h.api.plugins_list(view(Some("/home/me/code/app"))).await.expect("plugins");
+    let copy = &overview.plugins[0].installs[0];
+    assert!(copy.applies);
+    assert_eq!(copy.project_root.as_deref(), Some("/home/me/code/app"), "the path the command is allowed to run in");
+    assert!(overview.missing.is_empty(), "{:?}", overview.missing);
+}
+
+/// Puts one marketplace, with its list of plugins, where Claude Code keeps it.
+fn marketplace(h: &Harness, listing: &str) -> String {
+    let market = format!("{PLUGINS}/marketplaces/m");
+    put(h, &format!("{PLUGINS}/known_marketplaces.json"), &format!(r#"{{"m":{{"installLocation":"{market}"}}}}"#));
+    put(h, &format!("{market}/.claude-plugin/marketplace.json"), listing);
+    market
+}
+
+#[tokio::test]
+async fn the_catalogue_follows_the_component_paths_a_plugin_declares() {
+    let h = harness().await;
+    let market = marketplace(
+        &h,
+        r#"{"plugins":[
+            {"name":"own","source":"./own","commands":["./extra/ship.md"],"agents":"./custom/absent.md"},
+            {"name":"far","source":{"source":"github","repo":"o/r"},"commands":["./custom/deploy.md","./more/"],"skills":["./skills/draft"]}]}"#,
+    );
+    let own = format!("{market}/own");
+    put(
+        &h,
+        &format!("{own}/.claude-plugin/plugin.json"),
+        r#"{"commands":["./custom/deploy.md","./custom/more/"],"agents":["./custom/reviewer.md"],"skills":["./extra-skills/"]}"#,
+    );
+    for file in ["commands/ignored.md", "agents/ignored.md", "custom/deploy.md", "custom/more/undo.md", "custom/reviewer.md", "extra/ship.md"] {
+        put(&h, &format!("{own}/{file}"), "x");
+    }
+    put(&h, &format!("{own}/skills/one/SKILL.md"), "x");
+    put(&h, &format!("{own}/extra-skills/two/SKILL.md"), "x");
+
+    let catalog = h.api.plugins_catalog(view(None)).await.expect("catalogue");
+    let [far, own] = &catalog.plugins[..] else { panic!("{:?}", catalog.plugins) };
+    assert_eq!(own.commands, ["deploy", "ship", "undo"]);
+    assert_eq!(own.agents, ["reviewer"]);
+    assert_eq!(own.skills, ["one", "two"]);
+    assert_eq!((&far.commands[..], &far.skills[..]), (&["deploy".to_owned()][..], &["draft".to_owned()][..]));
+}
+
+#[tokio::test]
+async fn text_from_a_downloaded_plugin_is_capped_and_cleaned() {
+    let h = harness().await;
+    let market = marketplace(&h, r#"{"plugins":[{"name":"a","source":"./a"}]}"#);
+    let long = "x".repeat(100_000);
+    put(&h, &format!("{market}/a/.claude-plugin/plugin.json"), &format!(r#"{{"description":"\u001b{long}","version":"1\n2"}}"#));
+
+    let catalog = h.api.plugins_catalog(view(None)).await.expect("catalogue");
+    let description = catalog.plugins[0].description.as_deref().expect("description");
+    assert!(description.len() <= 600 && !description.chars().any(char::is_control), "{}", description.len());
+    assert_eq!(catalog.plugins[0].version.as_deref(), Some("1 2"));
+}
+
+#[tokio::test]
+async fn a_damaged_list_of_marketplaces_is_reported() {
+    let h = harness().await;
+    put(&h, &format!("{PLUGINS}/known_marketplaces.json"), r#"{"m":{"#);
+    let catalog = h.api.plugins_catalog(view(None)).await.expect("catalogue");
+    assert!(catalog.plugins.is_empty());
+    assert!(catalog.notes.iter().any(|note| note.contains("list of marketplaces could not be read")), "{:?}", catalog.notes);
+}

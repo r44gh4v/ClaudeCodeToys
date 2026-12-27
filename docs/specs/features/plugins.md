@@ -19,7 +19,7 @@ Show which Claude Code plugins and marketplaces are installed, whether each plug
 ## Functional requirements
 
 1. `plugins_list` reads `installed_plugins.json` and `known_marketplaces.json` in the plugins folder of the configuration directory, and the settings layers for the chosen environment and project.
-2. Each installed plugin shows name, marketplace, version, description (from the plugin's manifest), last update, and counts: skill folders, agent files, command files, whether a hooks file and an MCP file exist. Every install record is listed with its level (user, project, local, managed), its project folder, its version and whether it was added only as a dependency. The row's own version and contents are those of the copy that counts in the chosen view.
+2. Each installed plugin shows name, marketplace, version, description (from the plugin's manifest), last update, and counts: skill folders, agent files, command files in the default folders, whether a hooks file and an MCP file exist. Every install record is listed with its level (user, project, local, managed), its project folder (matched to your projects with links followed), its version and whether it was added only as a dependency. The row's own version and contents are those of the copy that counts in the chosen view.
 3. A plugin whose install folder is missing is marked "Files missing".
 4. Enablement: `enabled` is the effective value of `enabledPlugins.<id>`; `enablement` lists every settings file that sets it. The switch shows on unless the effective value is `false`.
 5. With a project chosen, a control picks the level that installing and the switch act on: only you (user), this project, or only you in this project (local). The switch writes `enabledPlugins.<id>` in that level's settings file through the change flow. When a higher level also sets the plugin, a chip says which, because the switch may not change the result.
@@ -41,7 +41,7 @@ Show which Claude Code plugins and marketplaces are installed, whether each plug
 
    Project and local commands run in that project's folder. A copy whose folder is not one of your projects cannot be updated or removed until you add it, and a managed copy cannot be changed; the page says so.
 
-11. `plugins_catalog` reads `.claude-plugin/marketplace.json` of every known marketplace from where Claude Code downloaded it. Each entry shows name, marketplace, description, version, category, author, dependencies, and the names of its skills, agents and commands and whether it has hooks or MCP servers. A plugin downloaded only at install time shows what its entry lists and says the rest is not known yet. The list is searchable and shows at most 50 matches at once.
+11. `plugins_catalog` reads `.claude-plugin/marketplace.json` of every known marketplace from where Claude Code downloaded it. Each entry shows name, marketplace, description, version, category, author, dependencies, and the names of its skills, agents and commands (from the default folders and from the paths the entry or `plugin.json` declares, following which of the two replaces the default) and whether it has hooks or MCP servers. A plugin downloaded only at install time shows what its entry lists and says the rest is not known yet. The list is searchable and shows at most 50 matches at once.
 
 ### The allow-list
 
