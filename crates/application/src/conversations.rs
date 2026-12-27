@@ -4,6 +4,7 @@
 //! and model found in a bounded part of its start and end. Nothing else is
 //! taken from the file, and no message text is kept, shown or logged.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -14,7 +15,7 @@ use cct_domain::pathutil::{PathStyle, is_absolute, join};
 use cct_domain::scope::ClaudePaths;
 use futures::stream::{self, StreamExt};
 
-use crate::cli::command_line;
+use crate::cli::{command_line, single_quoted};
 use crate::environments::EnvironmentService;
 use crate::ports::EnvFs;
 
@@ -26,6 +27,8 @@ const READ_CONCURRENCY: usize = 4;
 
 struct Transcript {
     id: String,
+    /// The name of the folder under `projects` that holds it.
+    folder: String,
     path: String,
     size: u64,
     modified: Option<SystemTime>,
@@ -36,16 +39,14 @@ fn resume_command(id: &str, folder: &str, shell: ShellKind, style: PathStyle) ->
     if !is_session_id(id) || !is_absolute(style, folder) {
         return None;
     }
-    let change: &[&str] = match shell {
-        ShellKind::Posix => &["cd", folder],
-        ShellKind::PowerShell => &["Set-Location", "-LiteralPath", folder],
-        ShellKind::Cmd => &["cd", "/d", folder],
-    };
-    let change = command_line(&change.iter().map(|part| (*part).to_owned()).collect::<Vec<_>>(), shell).ok()?;
+    let change = |parts: &[&str]| command_line(&parts.iter().map(|part| (*part).to_owned()).collect::<Vec<_>>(), shell).ok();
     Some(match shell {
-        // Without the check a missing folder would resume somewhere else.
-        ShellKind::PowerShell => format!("{change}; if ($?) {{ claude --resume {id} }}"),
-        ShellKind::Posix | ShellKind::Cmd => format!("{change} && claude --resume {id}"),
+        // `Set-Location` is not a program, so the quoting meant for programs
+        // would end up in the path. Stopping on failure keeps a missing folder
+        // from resuming somewhere else.
+        ShellKind::PowerShell => format!("Set-Location -LiteralPath {} -ErrorAction Stop; claude --resume {id}", single_quoted(folder)),
+        ShellKind::Posix => format!("{} && claude --resume {id}", change(&["cd", folder])?),
+        ShellKind::Cmd => format!("{} && claude --resume {id}", change(&["cd", "/d", folder])?),
     })
 }
 
@@ -61,28 +62,35 @@ impl ConversationService {
 
     /// Every `<projects>/<folder>/<session>.jsonl`. Subagent transcripts sit
     /// one level deeper and cannot be resumed.
-    async fn transcripts(&self, env: &EnvironmentInfo) -> Vec<Transcript> {
+    async fn transcripts(&self, env: &EnvironmentInfo) -> ApiResult<(Vec<Transcript>, u32)> {
         let style = env.path_style;
         let root = ClaudePaths::new(env).transcripts_dir();
         let mut found = Vec::new();
-        for project in self.fs.list(env, &root).await.unwrap_or_default().into_iter().filter(|entry| entry.is_dir) {
+        let mut unreadable = 0_u32;
+        for project in self.fs.list(env, &root).await?.into_iter().filter(|entry| entry.is_dir) {
             let dir = join(style, &root, &[&project.name]);
-            for entry in self.fs.list(env, &dir).await.unwrap_or_default() {
+            let Ok(entries) = self.fs.list(env, &dir).await else {
+                unreadable += 1;
+                continue;
+            };
+            for entry in entries {
                 let Some(id) = entry.name.strip_suffix(".jsonl").filter(|_| !entry.is_dir) else { continue };
                 let path = join(style, &dir, &[&entry.name]);
-                if let Ok(stat) = self.fs.stat(env, &path).await
-                    && stat.is_file
-                {
-                    found.push(Transcript { id: id.to_owned(), path, size: stat.size, modified: stat.modified });
+                match self.fs.stat(env, &path).await {
+                    Ok(stat) if stat.is_file => {
+                        found.push(Transcript { id: id.to_owned(), folder: project.name.clone(), path, size: stat.size, modified: stat.modified });
+                    }
+                    Ok(_) => {}
+                    Err(_) => unreadable += 1,
                 }
             }
         }
-        found
+        Ok((found, unreadable))
     }
 
-    async fn facts(&self, env: &EnvironmentInfo, path: &str) -> ConversationFacts {
-        match self.fs.read_ends(env, path, HEAD_BYTES, TAIL_BYTES).await {
-            Ok((head, tail)) => conversation_facts(&String::from_utf8_lossy(&head), &String::from_utf8_lossy(&tail)),
+    async fn facts(&self, env: &EnvironmentInfo, transcript: &Transcript) -> ConversationFacts {
+        match self.fs.read_ends(env, &transcript.path, HEAD_BYTES, TAIL_BYTES).await {
+            Ok((head, tail)) => conversation_facts(&String::from_utf8_lossy(&head), &String::from_utf8_lossy(&tail), &transcript.folder),
             Err(_) => ConversationFacts::default(),
         }
     }
@@ -91,8 +99,12 @@ impl ConversationService {
     /// opened.
     pub async fn list(&self, query: &ConversationsQuery) -> ApiResult<ConversationList> {
         let env = self.environments.ready(&query.environment).await?;
-        let mut found = self.transcripts(&env).await;
+        let (mut found, unreadable) = self.transcripts(&env).await?;
         found.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.id.cmp(&b.id)));
+        // A copied project folder holds the same conversations again, and a
+        // session is resumed by its id: the latest copy stands for both.
+        let mut seen = HashSet::new();
+        found.retain(|transcript| seen.insert(transcript.id.clone()));
         let total = u32::try_from(found.len()).unwrap_or(u32::MAX);
         found.truncate(query.limit.clamp(1, MAX_LISTED) as usize);
 
@@ -100,7 +112,7 @@ impl ConversationService {
             .map(|transcript| {
                 let env = &env;
                 async move {
-                    let facts = self.facts(env, &transcript.path).await;
+                    let facts = self.facts(env, &transcript).await;
                     let resume = facts.cwd.as_deref().and_then(|folder| resume_command(&transcript.id, folder, query.shell, env.path_style));
                     ConversationInfo {
                         id: transcript.id,
@@ -115,7 +127,7 @@ impl ConversationService {
             .buffered(READ_CONCURRENCY)
             .collect()
             .await;
-        Ok(ConversationList { items, total })
+        Ok(ConversationList { items, total, unreadable })
     }
 }
 
@@ -131,7 +143,16 @@ mod tests {
             Some("cd '/work/my app' && claude --resume 0b8f2c1e-1111")
         );
         let windows = resume_command(id, r"C:\work\my app", ShellKind::PowerShell, PathStyle::Windows).expect("command");
-        assert_eq!(windows, r"Set-Location -LiteralPath 'C:\work\my app'; if ($?) { claude --resume 0b8f2c1e-1111 }");
+        assert_eq!(windows, r"Set-Location -LiteralPath 'C:\work\my app' -ErrorAction Stop; claude --resume 0b8f2c1e-1111");
+        // Characters a program needs quoting for stay plain for the cmdlet.
+        assert_eq!(
+            resume_command(id, r"C:\work\R&D ^ notes", ShellKind::PowerShell, PathStyle::Windows).as_deref(),
+            Some(r"Set-Location -LiteralPath 'C:\work\R&D ^ notes' -ErrorAction Stop; claude --resume 0b8f2c1e-1111")
+        );
+        assert_eq!(
+            resume_command(id, r"C:\work\R&D notes", ShellKind::Cmd, PathStyle::Windows).as_deref(),
+            Some(r#"cd /d ^"C:\work\R^&D notes^" && claude --resume 0b8f2c1e-1111"#)
+        );
         // A transcript can say anything: no command for what cannot be passed on safely.
         assert_eq!(resume_command("a;b", "/work", ShellKind::Posix, PathStyle::Posix), None);
         assert_eq!(resume_command(id, "relative", ShellKind::Posix, PathStyle::Posix), None);

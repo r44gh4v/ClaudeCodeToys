@@ -146,6 +146,36 @@ async fn conversations_are_listed_without_a_word_of_them() {
     assert_eq!((one.items.len(), one.total), (1, 2));
 }
 
+async fn conversations(h: &Harness) -> Result<ConversationList, cct_contracts::error::ApiError> {
+    h.api.conversations_list(ConversationsQuery { environment: EnvironmentId::host(), shell: ShellKind::Posix, limit: 50 }).await
+}
+
+#[tokio::test]
+async fn a_conversation_copied_into_another_folder_is_listed_once() {
+    let h = harness();
+    let text = transcript("/work/old", "model-a", 0);
+    h.fs.put(&h.env, "/home/me/.claude/projects/-work-old/aaaa-1111.jsonl", &text);
+    h.fs.put(&h.env, "/home/me/.claude/projects/-work-new/aaaa-1111.jsonl", &format!("{text}{{}}\n"));
+    let list = conversations(&h).await.expect("list");
+    assert_eq!((list.items.len(), list.total), (1, 1));
+    assert_eq!(list.items[0].size_bytes, (text.len() + 3) as f64, "the copy written last");
+}
+
+#[tokio::test]
+async fn conversations_that_cannot_be_read_are_not_reported_as_none() {
+    let h = harness();
+    let root = "/home/me/.claude/projects";
+    h.fs.put(&h.env, &format!("{root}/-work-app/aaaa-1111.jsonl"), &transcript("/work/app", "model-a", 0));
+    h.fs.put(&h.env, &format!("{root}/-work-locked/bbbb-2222.jsonl"), &transcript("/work/locked", "model-a", 0));
+
+    h.fs.fail_lists_of(&format!("{root}/-work-locked"));
+    let list = conversations(&h).await.expect("list");
+    assert_eq!((list.total, list.unreadable), (1, 1));
+
+    h.fs.fail_lists_of(root);
+    assert_eq!(conversations(&h).await.expect_err("refused").code, ErrorCode::PermissionDenied);
+}
+
 #[tokio::test]
 async fn profiles_are_compared_with_credentials_masked() {
     let h = harness();

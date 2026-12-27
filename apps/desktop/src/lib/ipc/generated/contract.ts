@@ -310,7 +310,12 @@ export type ConversationList = { items: Array<ConversationInfo>,
 /**
  * How many there are, listed or not.
  */
-total: number, };
+total: number, 
+/**
+ * Project folders and files that could not be looked at, so their
+ * conversations are missing.
+ */
+unreadable: number, };
 
 export type ConversationsQuery = { environment: EnvironmentId, 
 /**

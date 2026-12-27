@@ -867,6 +867,9 @@ pub struct ConversationList {
     pub items: Vec<ConversationInfo>,
     /// How many there are, listed or not.
     pub total: u32,
+    /// Project folders and files that could not be looked at, so their
+    /// conversations are missing.
+    pub unreadable: u32,
 }
 
 // ---------------------------------------------------------------------------

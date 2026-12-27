@@ -303,7 +303,7 @@ fn quote(arg: &str, shell: ShellKind) -> String {
 
 /// A literal PowerShell string. PowerShell reads the typographic single
 /// quotes as quotes too.
-fn single_quoted(text: &str) -> String {
+pub(crate) fn single_quoted(text: &str) -> String {
     let mut out = String::from("'");
     for c in text.chars() {
         out.push(c);

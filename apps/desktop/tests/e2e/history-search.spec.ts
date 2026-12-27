@@ -2,7 +2,7 @@
  * Finding things again: older changes, search, the Overview, past
  * conversations and comparing profiles.
  */
-import { type Backend, SAMPLE_SECRET, USER_SETTINGS, expect, openPage, test, writeOutside } from "./fixtures";
+import { type Backend, SAMPLE_SECRET, USER_SETTINGS, expect, openPage, test, writeOutside, failing } from "./fixtures";
 
 async function change(backend: Backend, key: string, value: unknown) {
   const state = await backend.call<{ revision: string }>("config_read", { environment: "host", path: USER_SETTINGS });
@@ -75,7 +75,44 @@ test("picking a flag in search filters the Launch options page that is already o
   await app.keyboard.press("Control+k");
   await app.getByRole("dialog").getByRole("combobox").fill("--model");
   await app.getByRole("option", { name: /^--model/ }).first().click();
-  await expect(app.getByRole("searchbox", { name: /Search|Filter/ }).first()).toHaveValue("--model");
+  const filter = app.getByRole("searchbox", { name: /Search|Filter/ }).first();
+  await expect(filter).toHaveValue("--model");
+
+  // Asking for the same flag again, after clearing the box, filters again.
+  await filter.fill("");
+  await app.keyboard.press("Control+k");
+  await app.getByRole("dialog").getByRole("combobox").fill("--model");
+  await app.getByRole("option", { name: /^--model/ }).first().click();
+  await expect(filter).toHaveValue("--model");
+});
+
+test("a project whose folder is gone cannot be chosen in the top bar", async ({ app, backend }) => {
+  await backend.call("projects_add", { environment: "host", path: "/work/website", name: null });
+  await app.route("**/__cct/call", async (route) => {
+    if ((route.request().postDataJSON() as { cmd: string }).cmd !== "projects_list") return route.fallback();
+    const reply = (await (await route.fetch()).json()) as { ok: { exists: boolean }[] };
+    await route.fulfill({ json: { ok: reply.ok.map((project) => ({ ...project, exists: false })) } });
+  });
+  await app.reload();
+  await app.getByRole("button", { name: /Project:/ }).click();
+  const item = app.getByRole("menuitem", { name: /website/ });
+  await expect(item).toContainText("Folder not found");
+  await expect(item).toBeDisabled();
+});
+
+test("the Overview says when its history and checks cannot be read", async ({ app }) => {
+  await failing(app, "history_list");
+  await failing(app, "diagnostics_run");
+  await app.reload();
+  await expect(app.getByText("Diagnostics could not be checked.", { exact: false })).toBeVisible();
+  await expect(app.getByText("No answer to history_list.").first()).toBeVisible();
+  await expect(app.getByText("Could not be read from History.")).toBeVisible();
+});
+
+test("Projects says when folders cannot be suggested", async ({ app }) => {
+  await failing(app, "projects_discover");
+  await openPage(app, "Projects");
+  await expect(app.getByText("No answer to projects_discover.", { exact: false })).toBeVisible();
 });
 
 test("the Overview shows a broken server and the profile applied last", async ({ app, backend }) => {

@@ -4,7 +4,7 @@
 -->
 <script lang="ts">
   import MessagesSquare from "@lucide/svelte/icons/messages-square";
-  import { Button, CopyButton, EmptyState, ErrorState, LoadingRows, Page, Row, Section, Segmented } from "@/design-system";
+  import { Button, CopyButton, EmptyState, ErrorState, LoadingRows, Notice, Page, Row, Section, Segmented } from "@/design-system";
   import { compact, count, dateTime, relativeTime } from "@/lib/format";
   import type { ShellKind } from "@/lib/ipc";
   import { useCommand } from "@/lib/query";
@@ -52,7 +52,7 @@
     <LoadingRows rows={4} label="Looking for conversations" />
   {:else if list.error}
     <ErrorState message={list.error.message} detail={list.error.detail} onretry={() => list.refetch()} />
-  {:else if list.data && list.data.items.length === 0}
+  {:else if list.data && list.data.items.length === 0 && list.data.unreadable === 0}
     <div class="bg-surface rounded-surface border-[length:var(--border-w)]">
       <EmptyState
         icon={MessagesSquare}
@@ -61,8 +61,14 @@
       />
     </div>
   {:else if list.data}
+    {#if list.data.unreadable > 0}
+      <Notice tone="warning" title="Some conversations could not be read">
+        {list.data.unreadable === 1 ? "One folder or file" : `${count(list.data.unreadable)} folders or files`} under Claude Code's projects folder could not be opened, so this list may be incomplete.
+        Check that your user account can read them.
+      </Notice>
+    {/if}
     <Section title="Recent" description={`${count(list.data.items.length)} of ${count(list.data.total)} shown, the latest first.`}>
-      {#each list.data.items as item (`${item.project ?? ""}/${item.id}`)}
+      {#each list.data.items as item (item.id)}
         {const name = $derived(item.project ? folderName(item.project) : "Folder not known")}
         <Row title={name}>
           {#snippet meta()}

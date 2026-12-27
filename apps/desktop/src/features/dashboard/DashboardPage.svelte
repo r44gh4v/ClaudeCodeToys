@@ -19,6 +19,7 @@
   import { session } from "@/stores/session.svelte";
   import ChangesDialog from "./ChangesDialog.svelte";
   import { changeTitle } from "./changes";
+  import { furtherFindings, wasUndone } from "./attention";
 
   // The sections in the order chosen on the Preferences page, without the
   // hidden ones. Nothing is drawn until the saved layout is known.
@@ -59,6 +60,14 @@
   const applied = useCommand("history_list", () => ({ environment: session.environment, path: null, feature: "profiles", limit: 1 }), {
     enabled: () => showing("extensions"),
   });
+  // An undo is a History entry of its own, so the apply alone does not say
+  // whether the file still holds the profile.
+  const restores = useCommand(
+    "history_list",
+    () => ({ environment: session.environment, path: applied.data?.[0]?.file.path ?? null, feature: "history", limit: 50 }),
+    { enabled: () => showing("extensions") && applied.data?.[0] !== undefined },
+  );
+  const undone = $derived(applied.data?.[0] !== undefined && wasUndone(applied.data[0], restores.data ?? []));
   const documentCount = (kind: "skill" | "agent") => (documents.data?.items ?? []).filter((item) => item.kind === kind).length;
   const brokenServers = $derived((servers.data?.servers ?? []).filter((server) => server.problems.length > 0));
 
@@ -108,9 +117,13 @@
         action: { label: "Show the setting", run: () => router.navigate("settings", { key: resolution.key }) },
       });
     }
-    // What Diagnostics found. Settings files are reported above, so the rest of
-    // the settings findings are only counted.
-    const findings = (diagnostics.data?.findings ?? []).filter((finding) => finding.severity !== "info");
+    // What Diagnostics found beyond what is said above. Other settings findings
+    // are only counted.
+    const findings = furtherFindings(diagnostics.data?.findings ?? [], {
+      notInstalled: status.data?.installations.length === 0,
+      invalidFile: (settings.data?.layers ?? []).some((layer) => layer.parseProblem),
+      ignoredKeys: ignored.slice(0, 3).map((resolution) => resolution.key),
+    });
     const listed = findings.filter((finding) => finding.area !== "Settings").slice(0, 4);
     for (const finding of listed) {
       const [path = "", search = ""] = (finding.route ?? "diagnostics").split("?");
@@ -121,10 +134,11 @@
         action: { label: finding.actionLabel ?? "Show", run: () => router.navigate(path, Object.fromEntries(new URLSearchParams(search))) },
       });
     }
-    if (findings.length > listed.length) {
+    const unlisted = findings.length - listed.length;
+    if (unlisted > 0) {
       items.push({
         tone: "info",
-        title: findings.length === 1 ? "Diagnostics found 1 problem" : `Diagnostics found ${findings.length} problems`,
+        title: `Diagnostics found ${unlisted} ${items.length > 0 ? "more " : ""}${unlisted === 1 ? "problem" : "problems"}`,
         body: "Each is explained on the Diagnostics page.",
         action: { label: "Open Diagnostics", run: () => router.navigate("diagnostics") },
       });
@@ -337,7 +351,7 @@
         {#if applied.error}
           <span class="text-danger-fg text-xs">Could not be read from History.</span>
         {:else if applied.data?.[0]}
-          <span class="text-fg-muted text-xs">{applied.data[0].summary}, {relativeTime(applied.data[0].at)}</span>
+          <span class="text-fg-muted text-xs">{applied.data[0].summary}, {relativeTime(applied.data[0].at)}{undone ? ". Undone since" : ""}</span>
         {:else}
           <span class="text-fg-subtle text-xs">None is recorded in History.</span>
         {/if}

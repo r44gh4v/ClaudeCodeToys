@@ -56,6 +56,8 @@ pub struct MemoryFs {
     failing_writes: Mutex<Vec<String>>,
     /// Paths whose removal fails, likewise.
     failing_removals: Mutex<Vec<String>>,
+    /// Folders that cannot be listed.
+    failing_lists: Mutex<Vec<String>>,
     /// Symbolic links: path -> target.
     links: Mutex<HashMap<String, String>>,
     /// How often resolving a path went through a link: in a WSL
@@ -144,6 +146,10 @@ impl MemoryFs {
         self.failing_writes.lock().expect("lock").push(path.to_owned());
     }
 
+    pub fn fail_lists_of(&self, path: &str) {
+        self.failing_lists.lock().expect("lock").push(path.to_owned());
+    }
+
     pub fn fail_removals_of(&self, path: &str) {
         self.failing_removals.lock().expect("lock").push(path.to_owned());
     }
@@ -152,6 +158,7 @@ impl MemoryFs {
     pub fn stop_failing(&self) {
         self.failing_writes.lock().expect("lock").clear();
         self.failing_removals.lock().expect("lock").clear();
+        self.failing_lists.lock().expect("lock").clear();
     }
 
     pub fn removed_dirs(&self) -> Vec<String> {
@@ -270,6 +277,9 @@ impl EnvFs for MemoryFs {
 
     async fn list(&self, env: &EnvironmentInfo, dir: &str) -> PortResult<Vec<DirEntry>> {
         let dir = normalize(env.path_style, dir);
+        if self.failing_lists.lock().expect("lock").contains(&dir) {
+            return Err(PortError::PermissionDenied(format!("cannot read {dir}")));
+        }
         let files = self.files.lock().expect("lock");
         let dirs = self.dirs.lock().expect("lock");
         let mut entries: BTreeMap<String, bool> = BTreeMap::new();
