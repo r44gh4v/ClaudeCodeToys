@@ -65,7 +65,7 @@
   {:else}
     <ul aria-label={label} class="flex flex-col gap-1.5">
       {#each keys as key (key)}
-        {@const secret = secretKeys.includes(key)}
+        {const secret = $derived(secretKeys.includes(key))}
         <li class="flex items-center gap-2">
           <code class="text-fg bg-sunken rounded-control flex h-8 w-2/5 min-w-0 items-center truncate px-2.5 text-xs" title={key}>{key}</code>
           <Input

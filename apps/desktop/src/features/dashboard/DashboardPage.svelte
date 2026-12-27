@@ -204,9 +204,9 @@
       <div class="p-4"><ErrorState message={settings.error.message} detail={settings.error.detail} onretry={() => settings.refetch()} /></div>
     {:else}
       {#each (["user", "project", "local", "managed"] as const) as scope (scope)}
-        {@const layers = (settings.data?.layers ?? []).filter((layer) => layer.scope === scope)}
-        {@const present = layers.filter((layer) => layer.exists)}
-        {@const count = layerKeys(scope)}
+        {const layers = $derived((settings.data?.layers ?? []).filter((layer) => layer.scope === scope))}
+        {const present = $derived(layers.filter((layer) => layer.exists))}
+        {const count = $derived(layerKeys(scope))}
         <Row title={scopeMeta[scope].label} description={scopeMeta[scope].affects} muted={present.length === 0}>
           {#snippet leading()}
             <ScopeStack contributors={present.length > 0 ? [scope] : []} winner={present.length > 0 ? scope : null} />

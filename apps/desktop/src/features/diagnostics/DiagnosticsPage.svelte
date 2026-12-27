@@ -78,12 +78,12 @@
     </section>
 
     {#each groups as group (group.severity)}
-      {@const members = findings.filter((finding) => finding.severity === group.severity)}
+      {const members = $derived(findings.filter((finding) => finding.severity === group.severity))}
       {#if members.length > 0}
         <Section title={group.title}>
           {#snippet aside()}<span class="text-fg-subtle text-xs tabular-nums">{members.length}</span>{/snippet}
           {#each members as finding, index (`${finding.id}-${index}`)}
-            {@const link = href(finding)}
+            {const link = $derived(href(finding))}
             <div class="flex items-start gap-3 px-4 py-3">
               <group.icon class={cn("mt-0.5 size-4 shrink-0", group.tone)} aria-hidden="true" />
               <div class="min-w-0 flex-1">

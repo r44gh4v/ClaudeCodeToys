@@ -125,7 +125,7 @@
 
     <Section title="By model" description="Which models answered. Background requests can use a different model from the one you chose.">
       {#each usage.data.models as model (model.model)}
-        {@const value = sum(model.tokens)}
+        {const value = $derived(sum(model.tokens))}
         <div class="grid grid-cols-[14rem_1fr_auto] items-center gap-4 px-4 py-2.5">
           <code class="text-fg truncate text-xs" title={model.model}>{model.model}</code>
           <div class="bg-sunken h-2 rounded-r-[4px]" aria-hidden="true">

@@ -61,7 +61,7 @@
     </p>
   {/if}
   {#each groups as group (group)}
-    {@const items = itemsOf(group)}
+    {const items = $derived(itemsOf(group))}
     {#if items.length > 0}
       <div>
         <h3 class="text-fg-subtle px-4 pt-3 pb-1 text-xs font-medium tracking-wide uppercase">{groupNames[group]}</h3>

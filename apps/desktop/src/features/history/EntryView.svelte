@@ -66,8 +66,8 @@
 {:else if detail.error}
   <ErrorState message={detail.error.message} detail={detail.error.detail} onretry={() => detail.refetch()} />
 {:else if detail.data}
-  {@const entry = detail.data.entry}
-  {@const batch = entry.batch}
+  {const entry = $derived(detail.data.entry)}
+  {const batch = $derived(entry.batch)}
   {const restore = $derived(detail.data.restorePreview)}
   <div class="flex flex-col gap-4">
     {#if batch}

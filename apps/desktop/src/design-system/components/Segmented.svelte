@@ -43,7 +43,7 @@
   class={cn("bg-sunken rounded-control inline-flex gap-0.5 p-0.5", className)}
 >
   {#each options as option (option.value)}
-    {@const selected = option.value === value}
+    {const selected = $derived(option.value === value)}
     <button
       type="button"
       role="radio"

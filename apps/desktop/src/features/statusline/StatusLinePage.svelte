@@ -266,7 +266,7 @@
 
       <div class="flex min-h-0 flex-col gap-4 overflow-y-auto pr-1">
         {#each shape.fields as field (field.key)}
-          {@const id = `statusline-${field.key}`}
+          {const id = $derived(`statusline-${field.key}`)}
           {#if field.kind === "boolean"}
             <div class="flex items-start gap-3">
               <div class="min-w-0 flex-1">
