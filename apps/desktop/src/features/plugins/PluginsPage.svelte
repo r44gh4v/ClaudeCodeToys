@@ -119,8 +119,8 @@
   {:else if plugins.error}
     <ErrorState message={plugins.error.message} detail={plugins.error.detail} onretry={() => plugins.refetch()} />
   {:else if plugins.data}
-    {#if userLayer && !userLayer.writable}
-      <Notice tone="info" title="Plugins cannot be turned on or off here">{userLayer.readOnlyReason ?? "Your user settings file cannot be changed here."}</Notice>
+    {#if levelLayer && !levelLayer.writable}
+      <Notice tone="info" title="Plugins cannot be turned on or off here">{levelLayer.readOnlyReason ?? "That settings file cannot be changed here."}</Notice>
     {/if}
     {#each plugins.data.notes as note (note)}<Notice tone="info">{note}</Notice>{/each}
     {#each plugins.data.missing as missing (missing.id)}
