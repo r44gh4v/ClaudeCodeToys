@@ -29,7 +29,7 @@ The app works entirely on your computer. It has no telemetry, and it makes no ne
 | Platform | State |
 |---|---|
 | Windows 11 | Developed here. Backend and frontend tests pass. A development build of the desktop app has loaded its pages against trial folders, saved and undone a change, and exported and imported a profile. User themes, document templates, preferences, the status line page, the MCP connection check, renaming or duplicating a skill with other files, Undo all and deleting history have only been tried in a browser |
-| WSL2 | Discovery from Windows verified. Writing into a distribution is implemented, not yet tried for real |
+| WSL2 | Discovery, saving and links tried from Windows against Ubuntu |
 | macOS | Implemented. Builds and passes the automated tests on GitHub's machines; the app has never been opened on a Mac |
 | Linux | Implemented. Builds and passes the automated tests on GitHub's machines; the app has never been opened on a native Linux system |
 

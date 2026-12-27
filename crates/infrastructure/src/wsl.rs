@@ -88,11 +88,7 @@ pub(crate) trait Distro: Sync {
 /// The error a failed program inside a distribution stands for.
 pub(crate) fn failure(program: &str, output: &ProcessOutput) -> PortError {
     let said = output.stderr.trim();
-    if said.contains("Permission denied") {
-        PortError::PermissionDenied(said.to_owned())
-    } else {
-        PortError::Io(format!("{program} failed: {said}"))
-    }
+    if said.contains("Permission denied") { PortError::PermissionDenied(said.to_owned()) } else { PortError::Io(format!("{program} failed: {said}")) }
 }
 
 /// Saves `content` to `path` in one process. With `expected`, only while the

@@ -330,7 +330,16 @@ impl EnvFs for MemoryFs {
             let modified = Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(stamp));
             let read_only =
                 !self.share_hides_permissions.load(Ordering::SeqCst) && self.modes.lock().expect("lock").get(&key).is_some_and(|mode| mode & 0o222 == 0);
-            return Ok(FileStat { exists: true, is_dir: false, is_file, size: bytes.len() as u64, read_only, modified, is_link: self.links.lock().expect("lock").contains_key(&normalize(env.path_style, path)), link_target: None });
+            return Ok(FileStat {
+                exists: true,
+                is_dir: false,
+                is_file,
+                size: bytes.len() as u64,
+                read_only,
+                modified,
+                is_link: self.links.lock().expect("lock").contains_key(&normalize(env.path_style, path)),
+                link_target: None,
+            });
         }
         // A link whose target holds nothing leads nowhere.
         let link = self.links.lock().expect("lock").get(&normalize(env.path_style, path)).cloned();

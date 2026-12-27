@@ -68,6 +68,11 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - The Plugins page lets you search what your marketplaces offer, with what each plugin contains and needs, and install it for yourself or for a project. Every installed copy is listed with its level, and updating or removing acts on that copy.
 - A marketplace that cannot be read says what to do: its list file is not valid (with where it is), or its folder on this computer is gone.
 - A skill that keeps other files in its folder can be renamed and duplicated. Every file goes with it, and a renamed, copied or restored file keeps its permissions on macOS, Linux and WSL.
+- In WSL, linked instruction files, settings files and skill folders are seen as the distribution sees them, and a link that leads nowhere is shown as broken.
+- Saving in WSL is much faster, and a message says that something is being saved while it runs.
+- Settings does not wait for Claude Code to be read before it is shown, and the Launch options page says why the first look takes a while.
+- Environments says when a distribution is stopped and that it shows what was found last time, and Check connections names where the servers are started.
+- Save can be pressed while the cursor is still in a field of a skill, command or agent.
 - History shows the files changed by one operation as one change, with "Undo all" to take them back together.
 - History can be searched by file or description, and older changes beyond the first 300 can be shown. Deleting history says how many steps go in each environment.
 - History can be deleted, by age or entirely, and you can choose how long changes are kept (30 days, 90 days or a year; applied when the app starts). Until you choose, everything is kept. Deleted content is overwritten; your files are not touched. Deleting all of it also removes the copies of the app's database made before an upgrade; a database you set aside is kept.

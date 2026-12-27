@@ -227,9 +227,15 @@ printf '#!/bin/sh\n' > home/.claude/skills/review/scripts/go.sh; chmod 750 home/
     println!("duplicate a skill of two files: {:?}", started.elapsed());
 
     let started = Instant::now();
-    api.docs_rename(RenameDocArgs { environment: trial.env.id.clone(), project_root: None, kind: DocKind::Skill, source: skill("second"), name: "third".into() })
-        .await
-        .expect("rename");
+    api.docs_rename(RenameDocArgs {
+        environment: trial.env.id.clone(),
+        project_root: None,
+        kind: DocKind::Skill,
+        source: skill("second"),
+        name: "third".into(),
+    })
+    .await
+    .expect("rename");
     println!("rename it: {:?}", started.elapsed());
 
     let state = api.config_read(FileRef { environment: trial.env.id.clone(), path: skill("third") }).await.expect("read");

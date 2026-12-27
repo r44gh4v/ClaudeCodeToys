@@ -18,11 +18,14 @@ fn env() -> EnvironmentInfo {
     }
 }
 
+/// The program, its arguments and its input.
+type Call = (String, Vec<String>, Option<Vec<u8>>);
+
 /// A distribution that records what it is asked to run and answers the same
 /// way every time.
 #[derive(Default)]
 struct FakeDistro {
-    calls: Mutex<Vec<(String, Vec<String>, Option<Vec<u8>>)>>,
+    calls: Mutex<Vec<Call>>,
     exit_code: i32,
     stdout: String,
     fails: bool,
