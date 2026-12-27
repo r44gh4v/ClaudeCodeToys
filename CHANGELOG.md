@@ -24,9 +24,14 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - A profile can be exported to a file and shared, and a profile file imported. An imported profile opens for checking first; credentials in it are left out (a hook or status line with one in its command is left out whole), and nothing is applied until you choose to. To share your current settings, start a profile from them and export it.
 - Deleting a profile can be undone from the message that confirms it.
 - An MCP server can be changed after it is added. Credentials it already has stay hidden and are kept; you name only what to add, replace or remove.
+- An MCP server can be copied or moved between your own entries and projects. A shared project file only ever receives references such as `${API_KEY}` in place of credentials.
+- Values given to an MCP server with `-H`, `--header`, `-e` or `--env` are hidden like its variables and headers, and are never written into a shared or exported file.
+- MCP servers and hooks can be exported to a file without credentials, and imported after you have seen them.
 - Anything you cannot change (built in, from a plugin, set by your organisation, kept by Claude Code) is marked as such and says why.
 - Projects can be renamed in the app; the folder is not touched.
 - All hooks can be switched off and on from the Hooks page.
+- Ready-made hooks: a notification or sound when Claude Code is waiting for you, and formatting changed files with the project's Prettier. You see the command before adding it.
+- The Hooks page also lists the hooks that plugins, skills and agents bring, and says which entries Claude Code cannot use.
 - A welcome on first run that says what the app is, what it found on this computer and why it is safe to try.
 - Hooks that already exist and run commands able to destroy data are marked on the Hooks page and reported by Diagnostics.
 - The app records how it was installed and shows how updates reach that kind of installation. It will only ever update itself where it owns its own files.
@@ -76,6 +81,8 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - New settings files, temporary files written during a save and the app's database can be read only by their owner on macOS, Linux and WSL.
 - The command line copied for Command Prompt or PowerShell can no longer run a second command or lose quotes when an argument holds special characters.
 - If changing an MCP server fails or gets no answer, the server is added back as it was; when even that fails, you are shown what it was, with credentials masked.
+- Approving a project server now works when another settings file had turned it off, and says why when it cannot be approved here.
+- Adding an MCP server is refused when one of that name is already there, instead of replacing it.
 - A credential that follows its name, as in `--api-key VALUE` or `x-api-key: VALUE`, is masked wherever commands and settings are shown, also when nothing about the value gives it away. Adding an MCP server shows its command line with the credentials masked, and masks them in what Claude Code prints.
 - A credential typed inside a hook command is masked in the list of hooks, in the review before saving and in History. The forms for changing a hook or the status line hide such a command until you ask to see it. A password or token inside a web address is masked too, including the address and arguments of an MCP server.
 - A user theme can only set design tokens. It cannot import style sheets, load web addresses, style elements directly or run anything. The app reads and writes its own files only inside its data folder and does not follow links or junctions there.

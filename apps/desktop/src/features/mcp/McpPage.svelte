@@ -6,6 +6,7 @@
   import Plug from "@lucide/svelte/icons/plug";
   import Plus from "@lucide/svelte/icons/plus";
   import Trash2 from "@lucide/svelte/icons/trash-2";
+  import Files from "@lucide/svelte/icons/copy";
   import RawFileEditor from "@/components/RawFileEditor.svelte";
   import {
     Button,
@@ -36,7 +37,10 @@
   import { useProjects } from "@/stores/context.svelte";
   import { runner } from "@/stores/runner.svelte";
   import { session } from "@/stores/session.svelte";
+  import CopyServerDialog from "./CopyServerDialog.svelte";
+  import McpTransfer from "./McpTransfer.svelte";
   import { connectionChecks } from "./checks.svelte";
+  import { approvalOf } from "./decide";
   import { explain, healthFor, healthLabels, howItStarts, startPlan, summary, unlisted } from "./health";
 
   const projects = useProjects();
@@ -61,6 +65,17 @@
   async function decide(server: McpServer, approve: boolean) {
     if (!localLayer) return;
     const [add, remove] = approve ? ["enabledMcpjsonServers", "disabledMcpjsonServers"] : ["disabledMcpjsonServers", "enabledMcpjsonServers"];
+    const summary = `${approve ? "Approved" : "Rejected"} the project server "${server.name}"`;
+    // Any level that lists it as turned off wins over an approval, so each is changed first.
+    for (const scope of approve ? approvalOf(server.rejectedIn).unreject.filter((place) => place !== "local") : []) {
+      const layer = settings.data?.layers.find((item) => item.scope === scope);
+      if (!layer) continue;
+      const saved = await changes.apply(
+        { file: layer.file, baseRevision: layer.revision ?? null, change: { kind: "jsonEdits", edits: [{ op: "arrayRemove", path: ["disabledMcpjsonServers"], value: server.name }] } },
+        { feature: "mcp", summary, review: true, confirmLabel: "Turn back on" },
+      );
+      if (!saved) return;
+    }
     await changes.apply(
       {
         file: localLayer.file,
@@ -73,9 +88,16 @@
           ],
         },
       },
-      { feature: "mcp", summary: `${approve ? "Approved" : "Rejected"} the project server "${server.name}"` },
+      { feature: "mcp", summary },
     );
   }
+
+  /** Claude Code forgets its own choices for this project and asks again. */
+  async function askAgain() {
+    await runner.run("Forgetting the choices for this project's servers", ["mcp", "reset-project-choices"], { cwd: project?.path });
+  }
+
+  let copying = $state<McpServer | null>(null);
 
   let removing = $state<McpServer | null>(null);
   async function remove(server: McpServer) {
@@ -138,40 +160,49 @@
     return config;
   }
 
-  async function add() {
-    if (pairPending) {
-      problems = [unfinishedPair];
-      return;
-    }
-    const config = buildConfig();
-    const serverName = name.trim();
-    checking = true;
-    try {
-      problems = await backend.call("mcp_check", { name: serverName, scope: target, config });
-    } catch (error) {
-      problems = [error instanceof BackendError ? error.message : "The server could not be checked."];
-      return;
-    } finally {
-      checking = false;
-    }
-    if (problems.length > 0) return;
+  /** Adds a server after the backend has checked it. */
+  async function addServer(serverName: string, scope: McpScope, config: JsonValue): Promise<{ problems: string[]; added: boolean }> {
+    const found = await backend.call("mcp_check", { name: serverName, scope, config, environment: session.environment, projectRoot: project?.path ?? null });
+    if (found.length > 0) return { problems: found, added: false };
+
 
     let added: boolean;
-    if (target === "project") {
+    if (scope === "project") {
       const file = mcp.data?.projectFile;
-      if (!file) return;
+      if (!file) return { problems: [], added: false };
       added = await changes.apply(
         { file: file.file, baseRevision: file.revision ?? null, change: { kind: "jsonEdits", edits: [{ op: "set", path: ["mcpServers", serverName], value: config }] } },
         { feature: "mcp", summary: `Added the MCP server "${serverName}"`, review: true, confirmLabel: "Add server" },
       );
     } else {
       dialogOpen = false;
-      added = await runner.run(`Adding ${serverName}`, ["mcp", "add-json", serverName, JSON.stringify(config), "-s", target], { cwd: project?.path });
-      if (!added) reopen = () => (dialogOpen = true);
+      added = await runner.run(`Adding ${serverName}`, ["mcp", "add-json", serverName, JSON.stringify(config), "-s", scope], { cwd: project?.path });
     }
-    if (added) {
+    return { problems: [], added };
+  }
+
+  async function add() {
+    if (pairPending) {
+      problems = [unfinishedPair];
+      return;
+    }
+    const scope = target;
+    let result: { problems: string[]; added: boolean };
+    checking = true;
+    try {
+      result = await addServer(name.trim(), scope, buildConfig());
+    } catch (error) {
+      problems = [error instanceof BackendError ? error.message : "The server could not be added."];
+      return;
+    } finally {
+      checking = false;
+    }
+    problems = result.problems;
+    if (result.added) {
       dialogOpen = false;
       clearAdd();
+    } else if (scope !== "project" && result.problems.length === 0) {
+      reopen = () => (dialogOpen = true);
     }
   }
 
@@ -329,6 +360,7 @@
     >
       {#if checkRunning}<LoaderCircle class="animate-spin" /> Checking…{:else}<Activity /> Check connections{/if}
     </Button>
+    <McpTransfer projectRoot={project?.path ?? null} add={addServer} />
     <Button onclick={openDialog}><Plus /> Add server</Button>
   {/snippet}
 
@@ -433,16 +465,25 @@
               {#if health && health !== "missing" && explain(health) && !(health.health === "notChecked" && server.approval !== "not-needed" && server.approval !== "approved")}
                 <p class={["mt-1 text-xs", health.health === "failed" ? "text-danger-fg" : "text-fg-muted"]}>{explain(health)}</p>
               {/if}
+              {#if server.scope === "project" && approvalOf(server.rejectedIn).blocked}
+                <p class="text-fg-muted mt-1 text-xs">{approvalOf(server.rejectedIn).blocked}</p>
+              {:else if server.scope !== "project" && server.approval === "rejected"}
+                <p class="text-fg-muted mt-1 text-xs">Turned off from inside Claude Code. To turn it on again, type /mcp in a session in this project.</p>
+              {/if}
               {#each server.problems as problem (problem)}
                 <p class="text-warning-fg mt-1 text-xs">{problem}</p>
               {/each}
             </div>
             <div class="flex shrink-0 items-center gap-1">
               {#if server.scope === "project" && localLayer}
-                {#if server.approval !== "approved"}<Button variant="outline" size="sm" disabled={changes.busy} onclick={() => decide(server, true)}>Approve</Button>{/if}
+                {#if approvalOf(server.rejectedIn).askAgain}
+                  <Button variant="outline" size="sm" disabled={runner.busy} title="Claude Code forgets what you chose for this project's servers and asks again" onclick={askAgain}>Ask me again</Button>
+                {/if}
+                {#if server.approval !== "approved"}<Button variant="outline" size="sm" disabled={changes.busy || approvalOf(server.rejectedIn).blocked !== null} onclick={() => decide(server, true)}>Approve</Button>{/if}
                 {#if server.approval !== "rejected"}<Button variant="ghost" size="sm" disabled={changes.busy} onclick={() => decide(server, false)}>Turn off</Button>{/if}
               {/if}
               {#if server.owner !== "managed"}
+                <Button variant="ghost" size="icon-sm" aria-label={`Copy or move ${server.name}`} title="Copy or move" disabled={runner.busy} onclick={() => (copying = server)}><Files /></Button>
                 <Button variant="ghost" size="icon-sm" aria-label={`Change ${server.name}`} title="Change" disabled={runner.busy} onclick={() => openEdit(server)}><Pencil /></Button>
                 <Button variant="ghost" size="icon-sm" aria-label={`Remove ${server.name}`} title="Remove" onclick={() => (removing = server)}><Trash2 /></Button>
               {/if}
@@ -463,6 +504,8 @@
     {/if}
   {/if}
 </Page>
+
+<CopyServerDialog server={copying} onclose={() => (copying = null)} />
 
 <Dialog bind:open={() => dialogOpen, (open) => (open ? (dialogOpen = true) : void closeAdd())}>
   <DialogContent class="flex max-h-[88vh] flex-col sm:max-w-xl">

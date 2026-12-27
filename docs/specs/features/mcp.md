@@ -1,0 +1,41 @@
+# MCP servers
+
+Status: describes the feature as built.
+
+Code: `apps/desktop/src/features/mcp`; `crates/application/src/mcp.rs` and the MCP parts of `api.rs`.
+
+## Purpose
+
+Show every MCP server Claude Code would load for you and a project, and add, change, remove, approve, copy and share them without ever showing a stored credential.
+
+## Functional requirements
+
+1. Servers are read from your entries and per-project entries in `~/.claude.json`, the project's `.mcp.json` and the organisation's file. Values of variables and headers are masked, also when they are given to the program with `-H`, `--header`, `-e` or `--env`.
+2. A project server is approved or turned off through the local settings file. Approving also takes the name out of the other settings files that turn it off, each after a review. When your organisation turns it off, the app says so. When Claude Code's own record does, the app offers `claude mcp reset-project-choices`, which makes Claude Code ask again about every server of the project.
+3. A server of yours that was turned off inside Claude Code cannot be turned on here, because Claude Code has no command for it; the card says to use `/mcp`.
+4. Adding refuses a name already taken at the chosen level. A shared file never receives a credential written out: the form, a change, a copy and an import refuse it or write a `${VARIABLE}` reference.
+5. A change to a server, and how a kept one is removed and added again, is described in [security.md](../../architecture/security.md#changing-an-mcp-server).
+6. A server can be copied or moved between your entries, one project's entries and a project's `.mcp.json`. Its values stay in the backend. A copy into a shared file has references, listed before the review, in place of every variable and header value other than `true`, `false` and short numbers, and of every credential. The same goes for a value given to the program with `-H`, `--header`, `-e` or `--env`. Only a value that is wholly `$NAME` or `${NAME}`, optionally after `Bearer`, `Basic` or `Token`, is kept as a reference. A copy is refused when a credential would remain. Moving is refused when that would lose values. A copy to a private level runs `claude mcp add-json`, and a move removes the original only after that succeeded.
+7. The servers of one level can be exported to a file with references in place of values, also from a file that is read-only; an export is refused when a credential would remain. A file of servers, or a `.mcp.json`, can be imported: the servers are listed with references in place of credentials and each is added by the user.
+8. The connection check is described in [status-line.md](status-line.md).
+
+## Data contracts
+
+`mcp_list`, `mcp_check`, `mcp_plan_edit`, `mcp_plan_copy`, `mcp_export`, `mcp_import`, and the streams `mcpEdit` and `mcpCopy`.
+
+## Acceptance criteria and testing
+
+| Criterion | Covered by |
+|---|---|
+| 1 | `mcp.rs` masking tests |
+| 2 | `tests_mcp_hooks::a_turned_off_project_server_says_where`; `features/mcp/decide.test.ts`; journey "approving a server turned off in your own settings turns it back on" |
+| 4 | `tests_mcp_hooks::a_taken_name_is_refused_at_the_level_it_is_taken`, `a_shared_file_may_not_hold_a_credential_anywhere` |
+| 6 | `tests_mcp_hooks` (copying, `a_value_given_to_a_header_or_variable_flag_is_not_shared`); journey "a server is copied into the project's shared file" |
+| 7 | `tests_mcp_hooks::exported_servers_leave_credentials_out_and_read_back`; journey "servers from a file are listed without credentials and added" |
+
+## Not built
+
+- Logs of a server, and signing in to one.
+- Turning a server you keep on or off.
+
+Adding and copying have not been run against a real `claude`.
