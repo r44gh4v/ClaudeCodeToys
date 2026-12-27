@@ -491,11 +491,12 @@ fn value_flag(text: &str) -> Option<(Takes, Option<(&str, &str)>)> {
         if let Some(value) = rest.strip_prefix('=') {
             return Some((takes, Some((&text[..=flag.len()], value))));
         }
-        // `-HName: value` and `-eNAME=value`.
+        // `-HName: value` and `-eNAME=value`. Small letters after `-e` belong to a
+        // flag of its own, such as `-endpoint=address`.
         let attached = !flag.starts_with("--")
             && match takes {
                 Takes::Header => rest.contains(':'),
-                Takes::Env => rest.split_once('=').is_some_and(|(name, _)| is_variable_word(name)),
+                Takes::Env => rest.split_once('=').is_some_and(|(name, _)| is_variable_word(name) && !name.contains(|c: char| c.is_ascii_lowercase())),
             };
         if attached {
             return Some((takes, Some((flag, rest))));

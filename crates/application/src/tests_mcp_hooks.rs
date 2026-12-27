@@ -354,6 +354,13 @@ async fn a_value_given_to_a_header_or_variable_flag_is_not_shared() {
         }
     }
 
+    // Other flags that begin with the same letter keep their plain values.
+    let plain = json!({ "command": "server", "args": ["-endpoint=https://api.example.com", "-env=prod"] });
+    let (api, _, _) = harness(&[(GLOBAL, json!({ "mcpServers": { "db": plain } }).to_string())]).await;
+    let export = McpExportArgs { environment: EnvironmentId::host(), project_root: None, scope: McpScope::User };
+    let exported = api.mcp_export(export).await.expect("export").text;
+    assert!(exported.contains("-endpoint=https://api.example.com") && exported.contains("-env=prod"), "{exported}");
+
     // Nor do they reach the window, in the list or in the command that is shown.
     let args = ["run", "-e", "MY_THING=zzsecret6", "-e", "OTHER=zzsecret7", "--header", "X-Auth: zzsecret3", "img"];
     let entry = json!({ "command": "docker", "args": args });
