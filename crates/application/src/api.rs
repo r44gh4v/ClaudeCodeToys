@@ -432,7 +432,7 @@ fn mask_account(line: &str) -> String {
 }
 
 /// Reads the JSON `claude auth status` prints. Only whether it is signed in
-/// and how are taken from it; an answer of another shape is shown masked.
+/// and how are taken from it: nothing else it prints is passed on.
 fn read_auth_status(output: &ProcessOutput) -> AuthStatus {
     let parsed: Option<serde_json::Value> = serde_json::from_str(output.stdout.trim()).ok();
     let signed_in = parsed.as_ref().and_then(|value| value.get("loggedIn")).and_then(serde_json::Value::as_bool);
@@ -443,10 +443,9 @@ fn read_auth_status(output: &ProcessOutput) -> AuthStatus {
             .and_then(serde_json::Value::as_str)
             .filter(|method| *method != "none" && method.len() < 40 && method.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)))
             .map(str::to_owned);
-        return AuthStatus { signed_in: Some(signed_in), method, output: Vec::new() };
+        return AuthStatus { signed_in: Some(signed_in), method };
     }
-    let lines = output.stdout.lines().chain(output.stderr.lines()).filter(|line| !line.trim().is_empty()).take(20).map(mask_account).collect();
-    AuthStatus { signed_in: None, method: None, output: lines }
+    AuthStatus { signed_in: None, method: None }
 }
 
 /// The name Claude Code's commands give a level it keeps itself.

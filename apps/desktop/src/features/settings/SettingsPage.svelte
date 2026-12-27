@@ -136,7 +136,7 @@
     );
   }
 
-  const outdated = $derived(editable ? outdatedSettings(items, status.data?.activeVersion ?? null) : []);
+  const outdated = $derived(editable && overview.data ? outdatedSettings(items, overview.data, scope, status.data?.activeVersion ?? null) : []);
 
   /** Several removals or moves in one file, shown together and saved as one change. */
   function batch(edits: JsonEdit[], summary: string, confirmLabel: string) {
@@ -260,9 +260,15 @@
     {:else}
       {#if outdated.length > 0}
         <Notice tone="warning" title={outdated.length === 1 ? "A setting in this file is outdated" : "Some settings in this file are outdated"}>
-          {outdated.map((item) => `${item.key} no longer does anything`).join(". ")}.
+          {outdated.map((item) => item.why).join(". ")}.
           {#snippet actions()}
-            <Button variant="outline" size="sm" onclick={() => batch(resetEdits(outdated), "Removed settings that no longer work", "Update file")}>Review the update…</Button>
+            <Button variant="outline" size="sm" onclick={() =>
+                batch(
+                  outdated.flatMap((item) => item.edits),
+                  "Updated outdated settings",
+                  "Update file",
+                )}>Review the update…</Button
+            >
           {/snippet}
         </Notice>
       {/if}

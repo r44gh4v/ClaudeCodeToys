@@ -9,7 +9,7 @@ use cct_contracts::stream::{ClaudeUpdateArgs, StreamEvent, StreamRequest};
 use pretty_assertions::assert_eq;
 
 use crate::api::{AppApi, Ports};
-use crate::ports::ProcessOutput;
+use crate::ports::{EnvFs, ProcessOutput};
 use crate::testing::*;
 
 const CLAUDE: &str = "/home/me/.local/bin/claude";
@@ -23,6 +23,7 @@ struct Harness {
     env: EnvironmentInfo,
     runner: Arc<ScriptedRunner>,
     store: Arc<FakeStore>,
+    fetcher: Arc<FakeFetcher>,
 }
 
 async fn harness() -> Harness {
@@ -38,6 +39,7 @@ async fn harness() -> Harness {
     let probe = FixedProbe::new(vec![env.clone()], &[CLAUDE]);
     *probe.search_path.lock().expect("lock") = Some("/usr/bin".into());
     let store = Arc::new(FakeStore::default());
+    let fetcher = Arc::new(FakeFetcher::sample(&format!("{}/../..", env!("CARGO_MANIFEST_DIR"))));
     let api = AppApi::new(
         AppInfo {
             name: "ClaudeCodeToys".into(),
@@ -60,7 +62,7 @@ async fn harness() -> Harness {
             window: Arc::new(RecordingWindow::default()),
             app_files: Arc::new(MemoryAppFiles::new()),
             store: store.clone(),
-            fetcher: Arc::new(FakeFetcher::default()),
+            fetcher: fetcher.clone(),
             history: Arc::new(MemoryHistory::default()),
             prefs: Arc::new(MemoryPrefs::default()),
             projects: Arc::new(MemoryProjects::default()),
@@ -69,7 +71,7 @@ async fn harness() -> Harness {
         },
     );
     api.projects_add(AddProjectArgs { environment: EnvironmentId::host(), path: ROOT.into(), name: None }).await.expect("project");
-    Harness { api, fs, env, runner, store }
+    Harness { api, fs, env, runner, store, fetcher }
 }
 
 fn query() -> SettingsQuery {
@@ -273,6 +275,37 @@ async fn a_plugin_hooks_file_that_does_not_parse_is_reported() {
     assert_eq!(found(&report(&h).await, "hooks.malformed").len(), 1, "a settings file has its own finding");
 }
 
+#[tokio::test]
+async fn a_deprecated_variable_in_settings_is_reported() {
+    let h = harness().await;
+    let page = "# Variables\n\n## Variables\n\n| Variable | Purpose |\n| :-- | :-- |\n| `OLD_NAME` | Deprecated, use the new name |\n";
+    h.fetcher.answer("https://code.claude.com/docs/en/env-vars.md", Ok(page.as_bytes().to_vec()));
+    h.api.reference.accept_short_pages();
+    h.api.prefs_set(PrefEntry { key: "reference.download".into(), value: true.into() }).await.expect("preference");
+    h.api.reference_update(()).await.expect("reference");
+    h.fs.put(&h.env, USER, r#"{"env":{"DEBUG":"1"}}"#);
+    assert!(found(&report(&h).await, "env.outdated").is_empty());
+    h.fs.put(&h.env, USER, r#"{"env":{"OLD_NAME":"1"}}"#);
+    assert_eq!(titles(&report(&h).await, "env.outdated"), vec!["The variable OLD_NAME is outdated"]);
+}
+
+#[tokio::test]
+async fn a_value_outside_a_list_of_choices_is_pointed_out() {
+    let h = harness().await;
+    h.fs.put(&h.env, USER, r#"{"permissions":{"defaultMode":"plan"}}"#);
+    assert!(found(&report(&h).await, "settings.unlisted-value").is_empty());
+    h.fs.put(&h.env, USER, r#"{"permissions":{"defaultMode":"turbo"}}"#);
+    assert_eq!(found(&report(&h).await, "settings.unlisted-value").len(), 1);
+}
+
+#[tokio::test]
+async fn a_search_path_without_git_is_pointed_out() {
+    let h = harness().await;
+    assert!(found(&report(&h).await, "programs.git-missing").is_empty());
+    h.fs.remove_file(&h.env, "/usr/bin/git").await.expect("remove");
+    assert_eq!(found(&report(&h).await, "programs.git-missing").len(), 1);
+}
+
 async fn auth(h: &Harness, exit_code: i32, stdout: &str) -> AuthStatus {
     h.runner.respond_with(CLAUDE, &["auth", "status"], ProcessOutput { exit_code: Some(exit_code), stdout: stdout.into(), stderr: String::new() });
     h.api.claude_auth_status(EnvArgs { environment: EnvironmentId::host(), refresh: false }).await.expect("status")
@@ -282,13 +315,11 @@ async fn auth(h: &Harness, exit_code: i32, stdout: &str) -> AuthStatus {
 async fn the_sign_in_status_carries_no_account_details() {
     let h = harness().await;
     let signed_in = auth(&h, 0, r#"{"loggedIn":true,"authMethod":"claude.ai","email":"me@example.com","orgName":"Example"}"#).await;
-    assert_eq!(signed_in, AuthStatus { signed_in: Some(true), method: Some("claude.ai".into()), output: Vec::new() });
+    assert_eq!(signed_in, AuthStatus { signed_in: Some(true), method: Some("claude.ai".into()) });
     let signed_out = auth(&h, 1, r#"{"loggedIn":false,"authMethod":"none"}"#).await;
-    assert_eq!(signed_out, AuthStatus { signed_in: Some(false), method: None, output: Vec::new() });
+    assert_eq!(signed_out, AuthStatus { signed_in: Some(false), method: None });
     let unreadable = auth(&h, 0, "Signed in as me@example.com with sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789\n").await;
-    assert_eq!(unreadable.signed_in, None);
-    let text = unreadable.output.join("\n");
-    assert!(text.starts_with("Signed in as") && !text.contains("example.com") && !text.contains("sk-ant"), "{text}");
+    assert_eq!(unreadable, AuthStatus { signed_in: None, method: None }, "nothing it printed is passed on");
 }
 
 #[tokio::test]

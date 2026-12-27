@@ -581,9 +581,6 @@ pub struct AuthStatus {
     /// How it is signed in, in Claude Code's own short name.
     #[ts(optional = nullable)]
     pub method: Option<String>,
-    /// What the command printed, only when it could not be read, with
-    /// credentials and e-mail addresses masked.
-    pub output: Vec<String>,
 }
 
 // ---------------------------------------------------------------------------

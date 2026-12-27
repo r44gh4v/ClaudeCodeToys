@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { CapabilityEntry, JsonValue } from "@/lib/ipc";
+import type { CapabilityEntry, JsonValue, SettingsOverview } from "@/lib/ipc";
 import { type SettingItem, globalRows, outdatedSettings, resetEdits } from "./model";
 
 function item(key: string, here: JsonValue | undefined, entry: Partial<CapabilityEntry> | null = {}): SettingItem {
@@ -25,23 +25,45 @@ describe("reset", () => {
 });
 
 describe("outdated settings", () => {
+  const overview = (...values: JsonValue[]) =>
+    ({ layers: values.map((value, index) => ({ scope: (["user", "project", "local"] as const)[index], value })) }) as unknown as SettingsOverview;
   const items = [
     item("gone", true, { removedIn: "2.1.257" }),
     item("unset", undefined, { removedIn: "2.0.0" }),
     item("old", false, { deprecated: "Going away." }),
+    item("keybindingFlavor", "readline", null),
     item("mystery", 1, null),
   ];
-  const offered = (installed: string | null) => outdatedSettings(items, installed).map((found) => found.key);
+  const offered = (installed: string | null) => outdatedSettings(items, overview({}), "user", installed).map((found) => found.key);
 
   it("offers only what the installed version no longer reads", () => {
-    expect(offered("2.1.257")).toEqual(["gone"]);
-    expect(offered("2.2.0")).toEqual(["gone"]);
+    expect(offered("2.1.261")).toEqual(["gone", "keybindingFlavor"]);
+    expect(offered("2.1.260")).toEqual(["gone"]);
     expect(offered("2.1.100")).toEqual([]);
   });
 
   it("says nothing when the installed version is not known", () => {
     expect(offered(null)).toEqual([]);
     expect(offered("latest")).toEqual([]);
+  });
+
+  const edits = (here: boolean, installed: string, ...others: JsonValue[]) =>
+    outdatedSettings([item("includeCoAuthoredBy", here)], overview({ includeCoAuthoredBy: here }, ...others), "user", installed).flatMap((found) => found.edits);
+
+  it("moves a turned-off co-author line to attribution", () => {
+    expect(edits(false, "2.1.300")).toEqual([
+      { op: "set", path: ["attribution", "commit"], value: "" },
+      { op: "set", path: ["attribution", "pr"], value: "" },
+      { op: "remove", path: ["includeCoAuthoredBy"] },
+    ]);
+    expect(edits(true, "2.1.300")).toEqual([{ op: "remove", path: ["includeCoAuthoredBy"] }]);
+  });
+
+  it("leaves it where updating could change what happens", () => {
+    expect(edits(false, "2.0.0")).toEqual([]);
+    expect(edits(false, "2.1.300", { attribution: { commit: "x" } })).toEqual([]);
+    expect(edits(false, "2.1.300", { includeCoAuthoredBy: true })).toEqual([]);
+    expect(edits(true, "2.1.300", { includeCoAuthoredBy: false })).toEqual([]);
   });
 });
 

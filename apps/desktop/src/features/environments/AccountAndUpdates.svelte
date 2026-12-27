@@ -48,14 +48,13 @@
     if (!status) return "Asks Claude Code whether you are signed in. Your sign-in file is not read.";
     if (status.signedIn === true) return status.method ? `Signed in (${status.method}).` : "Signed in.";
     if (status.signedIn === false) return "Not signed in. Run claude in a terminal to sign in.";
-    return "Claude Code's answer could not be read. It is shown below.";
+    return "Claude Code's answer could not be read. Run claude auth status in a terminal to see it.";
   });
 </script>
 
 <Row title="Sign-in">
   {#snippet meta()}
     <span class="text-fg-muted text-xs" role="status">{summary}</span>
-    {#if status && status.output.length > 0}<pre class="text-fg-muted w-full overflow-auto text-xs">{status.output.join("\n")}</pre>{/if}
   {/snippet}
   {#snippet control()}
     <Button variant="outline" size="sm" disabled={checking} onclick={check}>{checking ? "Checking…" : "Check sign-in"}</Button>

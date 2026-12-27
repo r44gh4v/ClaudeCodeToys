@@ -44,7 +44,7 @@ Show every setting Claude Code reads, the value each settings file holds, the va
 14. The `env` editor suggests the variables the registry knows, and finds them by name or description. The filter also finds the `env` row by a variable's name or description.
 15. **Compare files** shows every set key with its value in each file, optionally only where they differ; a value holding a credential is masked.
 16. **Reset this file** and **Reset** beside a group remove the settings the app knows from the file as one change, always reviewed first. Unknown keys stay.
-17. A setting removed in the installed version or an earlier one is offered for removal, as one reviewed change. When the installed version is not known, nothing is offered. Deprecated settings still work and are left alone.
+17. A setting the installed version no longer reads (removed, or without effect, as `keybindingFlavor` from 2.1.261) is offered for removal. `includeCoAuthoredBy` is offered as a move to `attribution` (`false` becomes empty `commit` and `pr` text, only when no file sets `attribution`; `true` is removed), and not at all when another file holds the other value. All of it is one reviewed change. When the installed version is not known, nothing is offered. Other deprecated settings still work and are left alone.
 18. In the Managed view every organisation file is listed and each can be read as JSON.
 
 ## Non-functional requirements

@@ -75,3 +75,20 @@ test("a search that matches nothing says so", async ({ app }) => {
   await app.getByRole("searchbox", { name: "Filter settings" }).fill("no such setting anywhere");
   await expect(app.getByText("No settings match")).toBeVisible();
 });
+
+test("update outdated settings after seeing what changes", async ({ app, backend }) => {
+  const original = await backend.file(USER_SETTINGS);
+  const outdated = { ...(JSON.parse(original) as object), includeCoAuthoredBy: false, keybindingFlavor: "readline", attribution: undefined };
+  await writeOutside(backend, USER_SETTINGS, JSON.stringify(outdated, null, 2));
+
+  await openPage(app, "Settings");
+  await app.getByRole("button", { name: "Review the update…" }).click();
+  const review = reviewDialog(app);
+  await expect(review).toContainText("attribution");
+  await review.getByRole("button", { name: /^Update file|anyway/ }).click();
+  await expect(async () => expect(await backend.file(USER_SETTINGS)).not.toContain("includeCoAuthoredBy")).toPass();
+  const written = JSON.parse(await backend.file(USER_SETTINGS)) as Record<string, unknown>;
+  expect(written.attribution).toEqual({ commit: "", pr: "" });
+  expect(written.keybindingFlavor).toBeUndefined();
+  await writeOutside(backend, USER_SETTINGS, original);
+});

@@ -204,21 +204,70 @@ function versionNumbers(text: string): number[] | null {
   return parts.length === 3 && parts.every((part) => /^\d+$/.test(part)) ? parts.map(Number) : null;
 }
 
-/** Whether the installed version is one that no longer has it. An unknown version proves nothing. */
-function goneBy(removedIn: string, installed: string | null): boolean {
-  const [removed, current] = [versionNumbers(removedIn), installed === null ? null : versionNumbers(installed)];
-  if (!removed || !current) return false;
-  const differs = current.findIndex((part, index) => part !== removed[index]);
-  return differs === -1 || current[differs]! > removed[differs]!;
+/** Whether the installed version is that one or later. An unknown version proves nothing. */
+function atLeast(installed: string | null, since: string): boolean {
+  const [wanted, current] = [versionNumbers(since), installed === null ? null : versionNumbers(installed)];
+  if (!wanted || !current) return false;
+  const differs = current.findIndex((part, index) => part !== wanted[index]);
+  return differs === -1 || current[differs]! > wanted[differs]!;
+}
+
+/** One setting worth updating: what to tell the user, and the edits that do it. */
+export interface Outdated {
+  key: string;
+  why: string;
+  edits: JsonEdit[];
+}
+
+/*
+ * Two facts the reference information does not carry in a form a program can
+ * read. Both are presentation hints: nothing changes without a review.
+ */
+const NO_EFFECT_SINCE: Record<string, string> = { keybindingFlavor: "2.1.261" };
+/** `includeCoAuthoredBy` was replaced by `attribution` in this version. */
+const ATTRIBUTION_SINCE = "2.0.62";
+
+/**
+ * Moves `includeCoAuthoredBy` to `attribution`, only where that cannot change
+ * what happens: another file saying otherwise would start or stop counting.
+ */
+function coAuthorUpdate(item: SettingItem, others: readonly SettingsLayerInfo[]): Outdated | null {
+  const here = item.here;
+  if (typeof here !== "boolean") return null;
+  const disagrees = others.some((layer) => {
+    const value = valueAt(layer.value, item.path);
+    return value !== undefined && value !== here;
+  });
+  if (disagrees) return null;
+  const remove: JsonEdit = { op: "remove", path: item.path };
+  if (here) return { key: item.key, why: `${item.key} only repeats the default, and "attribution" has replaced it`, edits: [remove] };
+  return {
+    key: item.key,
+    why: `${item.key} has been replaced by "attribution", which can say the same`,
+    edits: [{ op: "set", path: ["attribution", "commit"], value: "" }, { op: "set", path: ["attribution", "pr"], value: "" }, remove],
+  };
 }
 
 /**
- * Settings in this file that the installed Claude Code no longer reads. A
- * deprecated setting still works, so it is left alone: removing it could change
- * what happens, and no source says what would replace it value for value.
+ * Settings in this file that are worth updating for the installed Claude Code:
+ * those it no longer reads, and one with a replacement that says the same.
+ * Other deprecated settings still work and are left alone.
  */
-export function outdatedSettings(items: readonly SettingItem[], installed: string | null): SettingItem[] {
-  return items.filter((item) => item.here !== undefined && !!item.entry?.removedIn && goneBy(item.entry.removedIn, installed));
+export function outdatedSettings(items: readonly SettingItem[], overview: SettingsOverview, scope: ScopeView, installed: string | null): Outdated[] {
+  const layer = layerFor(overview, scope);
+  if (!layer) return [];
+  const others = overview.layers.filter((other) => other !== layer);
+  const attributionSet = overview.layers.some((each) => valueAt(each.value, ["attribution"]) !== undefined);
+
+  return items.flatMap((item) => {
+    if (item.here === undefined) return [];
+    const gone = item.entry?.removedIn ?? NO_EFFECT_SINCE[item.key];
+    if (gone && atLeast(installed, gone)) return [{ key: item.key, why: `${item.key} no longer does anything`, edits: [{ op: "remove" as const, path: item.path }] }];
+    if (item.key !== "includeCoAuthoredBy" || !atLeast(installed, ATTRIBUTION_SINCE)) return [];
+    // With `attribution` already written, what it says is what counts.
+    if (item.here === false && attributionSet) return [];
+    return coAuthorUpdate(item, others) ?? [];
+  });
 }
 
 export interface CompareRow {

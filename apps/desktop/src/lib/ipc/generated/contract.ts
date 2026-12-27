@@ -73,12 +73,7 @@ signedIn?: boolean | null,
 /**
  * How it is signed in, in Claude Code's own short name.
  */
-method?: string | null, 
-/**
- * What the command printed, only when it could not be read, with
- * credentials and e-mail addresses masked.
- */
-output: Array<string>, };
+method?: string | null, };
 
 /**
  * Names a change that touched several files.
