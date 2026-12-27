@@ -273,9 +273,10 @@ fn quote(arg: &str, shell: ShellKind) -> String {
         && arg.chars().all(|c| {
             c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/' | ':' | '=' | '+') || (matches!(c, '@' | ',') && shell != ShellKind::PowerShell)
         });
-    // PowerShell splits a bare `-name.rest` in two.
-    let split = shell == ShellKind::PowerShell && arg.starts_with('-') && arg.contains(['.', ':']);
-    if plain && !split {
+    // PowerShell splits a bare `-name.rest` in two, and drops a bare `--` when
+    // it starts a script, such as the `claude.ps1` that npm installs.
+    let changed = shell == ShellKind::PowerShell && (arg == "--" || (arg.starts_with('-') && arg.contains(['.', ':'])));
+    if plain && !changed {
         return arg.to_owned();
     }
     match shell {
@@ -438,6 +439,12 @@ mod tests {
     fn a_value_that_looks_like_an_option_follows_two_dashes() {
         let composed = compose(&root_entries(), &args(Vec::new(), &["name", "npx", "-y", "--flag"], ShellKind::Posix)).expect("composes");
         assert_eq!(composed.argv, ["claude", "name", "npx", "--", "-y", "--flag"]);
+    }
+
+    #[test]
+    fn powershell_is_handed_the_two_dashes_in_quotes() {
+        let composed = compose(&root_entries(), &args(Vec::new(), &["files", "npx", "-y"], ShellKind::PowerShell)).expect("composes");
+        assert_eq!(composed.command_line, "claude files npx '--' -y");
     }
 
     #[test]
