@@ -74,8 +74,10 @@
     return result;
   });
 
-  // A rule holding a credential stays hidden until asked for.
+  // A rule holding a credential stays hidden until asked for, in the file or
+  // the project's combined view where it was asked for.
   let revealedRules = $state<string[]>([]);
+  const place = $derived(layer ? `${layer.file.environment}:${layer.file.path}` : `${session.environment}:${session.projectId}:effective`);
 
   const reports = useCommand("permissions_explain", () => ({ rules: shown.map(({ rule, list }) => ({ rule, list })) }), {
     enabled: () => shown.length > 0,
@@ -120,7 +122,8 @@
     if (!layer) return;
     await changes.apply(
       { file: layer.file, baseRevision: layer.revision ?? null, change: { kind: "jsonEdits", edits: [{ op: "arrayRemove", path: ["permissions", entry.list], value: entry.rule }] } },
-      { feature: "permissions", summary: `Removed the ${entry.list} rule ${entry.rule}` },
+      // The summary is shown on screen, so it never names a rule that was hidden.
+      { feature: "permissions", summary: entry.hidden ? `Removed ${entry.list === "deny" ? "a" : "an"} ${entry.list} rule that holds a credential` : `Removed the ${entry.list} rule ${entry.rule}` },
     );
   }
 
@@ -220,7 +223,7 @@
           <p class="text-fg-subtle px-4 py-3">{scope === "effective" ? group.empty.replace(" at this level", "") : group.empty}</p>
         {/if}
         {#each members as entry (entry.rule)}
-          {const id = $derived(`${layer?.file.path ?? scope}:${entry.list}:${entry.rule}`)}
+          {const id = $derived(`${place}:${entry.list}:${entry.rule}`)}
           {const hidden = $derived(entry.hidden && !revealedRules.includes(id))}
           {const report = $derived(hidden ? undefined : reportFor(entry))}
           <div class="flex items-start gap-3 px-4 py-2.5">

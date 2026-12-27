@@ -22,6 +22,7 @@
   } from "@/design-system";
   import { cn } from "@/lib/cn";
   import { type ConfigScope, type FileRef, type JsonValue, backend } from "@/lib/ipc";
+  import { session } from "@/stores/session.svelte";
   import type { ScopeView, SettingItem } from "./model";
 
   interface Props {
@@ -61,9 +62,10 @@
   const contributors = $derived([...new Set((item.resolution?.contributions ?? []).map((contribution) => contribution.scope))]);
   const ignoredScopes = $derived((item.resolution?.ignored ?? []).map((ignored) => ignored.scope));
 
-  // A value holding a credential stays hidden until asked for, one file at a time.
+  // A value holding a credential stays hidden until asked for, one file (or
+  // one project's combined view) at a time.
   const MASK = "••••••••";
-  const place = $derived(`${file?.environment}:${file?.path ?? scope}#${item.key}`);
+  const place = $derived(`${file ? `${file.environment}:${file.path}` : `${session.environment}:${session.projectId}:effective`}#${item.key}`);
   let revealed = $state<string | null>(null);
   const credentials = $derived(scope === "effective" ? item.credentials.effective : item.credentials.here);
   const concealed = $derived(revealed !== place && shownValue !== undefined && credentials.length > 0);
