@@ -20,7 +20,7 @@ use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_domain::jsondoc::{JsonEdit, PathSeg, parse_json};
 use cct_domain::mcp_health::{parse_mcp_list, strip_terminal_codes};
 use cct_domain::pathutil::PathStyle;
-use cct_domain::redaction::{MASK, is_secret_key, looks_like_secret_value, redact_text};
+use cct_domain::redaction::{MASK, is_secret_key, looks_like_secret_value, redact_args, redact_text};
 use cct_domain::scope::{ClaudePaths, global_config_project_key};
 use serde_json::Value as Json;
 
@@ -63,20 +63,11 @@ fn mask_entry(entry: &Json) -> Json {
                     .collect(),
             ),
             (_, Json::String(text)) if is_secret_key(key) || looks_like_secret_value(text) => Json::String(MASK.to_owned()),
-            ("args", Json::Array(items)) => Json::Array(
-                items
-                    .iter()
-                    .map(|item| match item.as_str() {
-                        Some(text)
-                            if looks_like_secret_value(text) || text.split_once('=').is_some_and(|(name, _)| is_secret_key(name.trim_start_matches('-'))) =>
-                        {
-                            Json::String(MASK.to_owned())
-                        }
-                        Some(text) => Json::String(redact_text(text)),
-                        None => item.clone(),
-                    })
-                    .collect(),
-            ),
+            ("args", Json::Array(items)) => {
+                let texts: Vec<&str> = items.iter().filter_map(Json::as_str).collect();
+                let mut shown = redact_args(&texts).into_iter();
+                Json::Array(items.iter().map(|item| if item.is_string() { shown.next().map_or(Json::Null, Json::String) } else { item.clone() }).collect())
+            }
             (_, Json::Object(_)) => mask_entry(value),
             (_, Json::String(text)) => Json::String(redact_text(text)),
             _ => value.clone(),
@@ -86,15 +77,42 @@ fn mask_entry(entry: &Json) -> Json {
     Json::Object(masked)
 }
 
+/// The texts of `entry` that are shown as nothing but a mask, to be masked
+/// wherever a command repeats them.
+fn hidden_values(entry: &Json, shown: &Json, out: &mut Vec<String>) {
+    match (entry, shown) {
+        (Json::String(text), Json::String(masked)) if masked == MASK && text != MASK => out.push(text.clone()),
+        (Json::Array(items), Json::Array(masked)) => items.iter().zip(masked).for_each(|(item, masked)| hidden_values(item, masked, out)),
+        (Json::Object(map), Json::Object(masked)) => {
+            map.iter().filter_map(|(key, value)| Some((value, masked.get(key)?))).for_each(|(value, masked)| hidden_values(value, masked, out));
+        }
+        _ => {}
+    }
+}
+
+/// The arguments of a `claude` command as they may be shown, and the
+/// credentials among them. A server's entry given as JSON is masked as the
+/// server list shows it.
+pub fn masked_command(args: &[String]) -> (Vec<String>, Vec<String>) {
+    let mut shown = redact_args(args);
+    let mut hidden = Vec::new();
+    for (arg, shown) in args.iter().zip(&mut shown) {
+        match serde_json::from_str::<Json>(arg) {
+            Ok(entry @ Json::Object(_)) => {
+                let masked = mask_entry(&entry);
+                hidden_values(&entry, &masked, &mut hidden);
+                *shown = masked.to_string();
+            }
+            _ if shown == MASK => hidden.push(arg.clone()),
+            _ => {}
+        }
+    }
+    (shown, hidden)
+}
+
 /// One text as the list shows it: masked when it is, or holds, a credential.
 fn shown_text(key: &str, text: &str) -> String {
-    let masked = mask_entry(&serde_json::json!({ key: [text] }));
-    let wrapped = if key == "args" { masked } else { mask_entry(&serde_json::json!({ key: text })) };
-    match wrapped.get(key) {
-        Some(Json::Array(items)) => items.first().and_then(Json::as_str).unwrap_or(MASK).to_owned(),
-        Some(Json::String(text)) => text.clone(),
-        _ => MASK.to_owned(),
-    }
+    mask_entry(&serde_json::json!({ key: text })).get(key).and_then(Json::as_str).unwrap_or(MASK).to_owned()
 }
 
 /// The stored entry of a server together with what an edit makes of it.
@@ -132,13 +150,17 @@ pub fn apply_edit(original: &Json, edit: &McpEditArgs) -> ApiResult<Json> {
         entry.insert("url".to_owned(), Json::String(resolve("url", url.trim()).ok_or_else(|| hidden("The address"))?));
     }
     if let Some(args) = &edit.args {
-        let mut kept: Vec<&str> = stored.get("args").and_then(Json::as_array).map(|items| items.iter().filter_map(Json::as_str).collect()).unwrap_or_default();
+        let stored_args: Vec<&str> =
+            stored.get("args").and_then(Json::as_array).map(|items| items.iter().filter_map(Json::as_str).collect()).unwrap_or_default();
+        // How an argument is shown depends on the one before it, so the
+        // stored list is masked as a whole.
+        let mut kept: Vec<(String, &str)> = redact_args(&stored_args).into_iter().zip(stored_args.iter().copied()).collect();
         let mut next = Vec::with_capacity(args.len());
         for arg in args {
             if arg.contains(MASK) {
                 // The stored argument that was shown this way, each used once.
-                let position = kept.iter().position(|candidate| shown_text("args", candidate) == *arg).ok_or_else(|| hidden("An argument"))?;
-                next.push(Json::String(kept.remove(position).to_owned()));
+                let position = kept.iter().position(|(shown, _)| shown == arg).ok_or_else(|| hidden("An argument"))?;
+                next.push(Json::String(kept.remove(position).1.to_owned()));
             } else {
                 next.push(Json::String(arg.clone()));
             }
@@ -595,7 +617,7 @@ mod tests {
         assert_eq!(apply_edit(&stored, &edit(&[], &[])).expect("edit"), stored);
 
         // The arguments come back as they were shown, with one changed and one added.
-        let shown: Vec<String> = stored["args"].as_array().expect("args").iter().map(|arg| shown_text("args", arg.as_str().expect("text"))).collect();
+        let shown = server("s", McpScope::User, &stored, "x").args;
         assert_eq!(shown[2], MASK, "the token is not shown");
         let mut args = shown.clone();
         args[3] = "changed".into();
