@@ -68,7 +68,7 @@ pub fn compose(entries: &[CapabilityEntry], args: &ComposeArgs) -> ApiResult<Com
         argv.push(positional.clone());
     }
 
-    let command_line = argv.iter().map(|arg| quote(arg, args.shell)).collect::<Vec<_>>().join(" ");
+    let command_line = command_line(&argv, args.shell)?;
     Ok(ComposedCommand { argv, command_line, warnings })
 }
 
@@ -150,42 +150,90 @@ fn push_option(argv: &mut Vec<String>, entry: &CapabilityEntry, value: &Json) ->
     Ok(())
 }
 
-/// Quotes one argument so the given shell passes it through unchanged.
-pub fn quote(arg: &str, shell: ShellKind) -> String {
-    let plain = !arg.is_empty() && arg.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/' | ':' | '=' | '@' | '+' | ','));
-    if plain {
+/// The line to type in `shell` to run `argv`, with every argument arriving
+/// as it is here.
+pub fn command_line(argv: &[String], shell: ShellKind) -> ApiResult<String> {
+    if shell == ShellKind::Cmd && argv.iter().any(|arg| arg.contains(['\n', '\r'])) {
+        return Err(ApiError::invalid("Command Prompt cannot take a line break inside an argument. Choose another shell, or write the text on one line."));
+    }
+    let line = argv.iter().map(|arg| quote(arg, shell)).collect::<Vec<_>>().join(" ");
+    // Windows PowerShell and newer versions hand arguments to programs
+    // differently. Asking for the old way, for this line only, makes the
+    // quoting above come out the same in both.
+    if shell == ShellKind::PowerShell && argv.iter().any(|arg| needs_own_quotes(arg)) {
+        return Ok(format!("& {{ $PSNativeCommandArgumentPassing = 'Legacy'; {line} }}"));
+    }
+    Ok(line)
+}
+
+/// Arguments PowerShell would not pass on as they are: it drops an empty
+/// one, loses the quotes inside one, and leaves `&` or `|` bare for a
+/// batch file such as an npm `claude.cmd`.
+fn needs_own_quotes(arg: &str) -> bool {
+    arg.is_empty() || arg.contains(['"', '&', '|', '<', '>', '^']) || (arg.ends_with('\\') && arg.contains(char::is_whitespace))
+}
+
+/// The argument between double quotes, as Windows programs split their
+/// command line. A quote inside is written twice rather than with a
+/// backslash, so that `cmd` sees quotes in pairs when a batch file reads
+/// the line a second time.
+fn windows_quote(arg: &str) -> String {
+    let mut out = String::from("\"");
+    let mut backslashes = 0usize;
+    for c in arg.chars() {
+        // Backslashes before a quote are doubled.
+        if c == '\\' {
+            backslashes += 1;
+            continue;
+        }
+        let times = if c == '"' { 2 } else { 1 };
+        out.push_str(&"\\".repeat(backslashes * times));
+        out.extend(std::iter::repeat_n(c, times));
+        backslashes = 0;
+    }
+    out.push_str(&"\\".repeat(backslashes * 2));
+    out.push('"');
+    out
+}
+
+/// Quotes one argument so the given shell passes it through unchanged. A
+/// whole line comes from [`command_line`].
+fn quote(arg: &str, shell: ShellKind) -> String {
+    // `@` and `,` mean something to PowerShell, so there they are quoted.
+    let plain = !arg.is_empty()
+        && arg.chars().all(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/' | ':' | '=' | '+') || (matches!(c, '@' | ',') && shell != ShellKind::PowerShell)
+        });
+    // PowerShell splits a bare `-name.rest` in two.
+    let split = shell == ShellKind::PowerShell && arg.starts_with('-') && arg.contains(['.', ':']);
+    if plain && !split {
         return arg.to_owned();
     }
     match shell {
         ShellKind::Posix => format!("'{}'", arg.replace('\'', r"'\''")),
-        ShellKind::PowerShell => format!("'{}'", arg.replace('\'', "''")),
-        ShellKind::Cmd => {
-            // Backslashes before a quote are doubled, the quote is escaped,
-            // and percent signs are doubled so they are not expanded.
-            let mut out = String::from("\"");
-            let mut backslashes = 0usize;
-            for c in arg.chars() {
-                match c {
-                    '\\' => backslashes += 1,
-                    '"' => {
-                        out.push_str(&"\\".repeat(backslashes * 2 + 1));
-                        out.push('"');
-                        backslashes = 0;
-                    }
-                    '%' => {
-                        out.push_str(&"\\".repeat(backslashes));
-                        out.push_str("%%");
-                        backslashes = 0;
-                    }
-                    other => {
-                        out.push_str(&"\\".repeat(backslashes));
-                        out.push(other);
-                        backslashes = 0;
-                    }
+        ShellKind::PowerShell => {
+            let text = if needs_own_quotes(arg) { windows_quote(arg) } else { arg.to_owned() };
+            // PowerShell reads the typographic single quotes as quotes too.
+            let mut out = String::from("'");
+            for c in text.chars() {
+                out.push(c);
+                if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201a}' | '\u{201b}') {
+                    out.push(c);
                 }
             }
-            out.push_str(&"\\".repeat(backslashes * 2));
-            out.push('"');
+            out.push('\'');
+            out
+        }
+        // Inside quotes `cmd` still acts on `%`, and quotes can be unbalanced
+        // by the argument, so every character it reads is escaped with `^`.
+        ShellKind::Cmd => {
+            let mut out = String::new();
+            for c in windows_quote(arg).chars() {
+                if matches!(c, '(' | ')' | '%' | '!' | '^' | '"' | '<' | '>' | '&' | '|') {
+                    out.push('^');
+                }
+                out.push(c);
+            }
             out
         }
     }
@@ -317,8 +365,10 @@ mod tests {
         assert_eq!(quote("it's here", ShellKind::Posix), r"'it'\''s here'");
         assert_eq!(quote("it's here", ShellKind::PowerShell), "'it''s here'");
         assert_eq!(quote("$HOME; rm -rf /", ShellKind::Posix), "'$HOME; rm -rf /'");
-        assert_eq!(quote(r#"say "hi" 100%"#, ShellKind::Cmd), r#""say \"hi\" 100%%""#);
-        assert_eq!(quote(r"C:\dir with space\", ShellKind::Cmd), r#""C:\dir with space\\""#);
+        assert_eq!(quote(r#"say "hi" 100%"#, ShellKind::Cmd), r#"^"say ^"^"hi^"^" 100^%^""#);
+        assert_eq!(quote(r"C:\dir with space\", ShellKind::Cmd), r#"^"C:\dir with space\\^""#);
+        assert_eq!(quote("@notes", ShellKind::PowerShell), "'@notes'");
+        assert_eq!(quote("it\u{2019}s", ShellKind::PowerShell), "'it\u{2019}\u{2019}s'");
         assert_eq!(quote("", ShellKind::Posix), "''");
     }
 }
