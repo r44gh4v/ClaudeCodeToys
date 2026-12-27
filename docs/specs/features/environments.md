@@ -106,7 +106,7 @@ The page shows a failed check per environment with a retry.
 8. WSL paths map to the share, and WSL commands use `--exec` with no shell.
 9. Settings paths follow the environment: Windows paths, WSL paths, and the configuration-folder override.
 10. Switching environment shows that environment's own settings.
-11. A write into a WSL distribution keeps ownership and mode and replaces the file atomically.
+11. A write into a WSL distribution keeps ownership and mode, checks the written size and replaces the file atomically.
 12. A stopped distribution that is not the active environment is not started by listing or by opening the page.
 
 ## Testing

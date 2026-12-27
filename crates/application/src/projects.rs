@@ -71,14 +71,17 @@ impl ProjectService {
             return Err(ApiError::invalid("Choose a folder using its full path."));
         }
         let path = normalize(style, path);
-        if parent(style, &path).is_none() {
+        // A link is judged by where it leads.
+        let real = self.fs.resolve(&env, &path).await?;
+        if parent(style, &path).is_none() || parent(style, &real).is_none() {
             return Err(ApiError::invalid("A whole drive or the filesystem root cannot be registered as a project."));
         }
         let same = |a: &str, b: &str| match style {
             PathStyle::Windows => a.eq_ignore_ascii_case(b),
             PathStyle::Posix => a == b,
         };
-        if same(&path, &normalize(style, &env.home)) {
+        let real_home = self.fs.resolve(&env, &env.home).await?;
+        if same(&path, &normalize(style, &env.home)) || same(&real, &real_home) {
             return Err(ApiError::invalid("Your home folder cannot be registered as a project. Choose the folder of a specific project."));
         }
         let stat = self.fs.stat(&env, &path).await?;

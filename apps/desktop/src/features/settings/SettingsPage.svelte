@@ -167,6 +167,8 @@
           <button type="button" class="text-fg font-medium underline underline-offset-2" onclick={() => router.replaceQuery({ view: "raw" })}>Fix it as JSON</button>
         {/snippet}
       </Notice>
+    {:else if layer && !layer.writable && view === "form"}
+      <Notice tone="info" title="Read-only">{layer.readOnlyReason ?? "This file cannot be changed here."}</Notice>
     {:else if layer && !layer.exists}
       <Notice tone="info">
         <code class="text-xs break-all">{layer.file.path}</code> does not exist yet. It is created the first time you change a setting here.

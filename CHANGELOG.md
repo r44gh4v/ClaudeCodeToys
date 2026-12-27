@@ -52,9 +52,15 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - A running plugin or MCP command, and a running connection check, can be cancelled. Cancelling, running out of time and quitting the app also end the processes the command started, inside WSL too. A change to an existing MCP server is the exception: it is allowed to finish, and quitting waits for it.
 - The app runs the `claude` your terminal runs, with your shell's `PATH` and configuration folder, on Linux and WSL, including installations made with a Node version manager. macOS is handled the same way but has not been run.
 - The Settings JSON view asks before showing a file that holds credentials, or a file too broken to read so that credentials cannot be ruled out. The Form view keeps credentials hidden.
+- A linked or junctioned Claude Code folder or project (also a mapped drive, or a folder under `/tmp` on macOS) works. A single linked file that leads outside those places opens read-only and says why. A link to a session, password or token file is not opened at all.
+- Applying a profile never empties a list or a group of settings because the profile holds an empty one.
+- A save either happens completely or not at all. A change made by another program just before the save stops it, a save that fails leaves no entry in History, and a file set to read-only is shown as such and left alone.
+- A save keeps a text file's line endings. A file with the same key written twice in one object, or too large to open again, is not rewritten.
+- An earlier version with a problem (comments, invalid JSON, a value out of range) can be put back after a confirmation, and History can save a copy of the version from before a change wherever you choose. A copy that holds what looks like a password or token is written only after you confirm it, and on macOS and Linux every such copy is readable only by you.
 
 ### Security
 
+- New settings files, temporary files written during a save and the app's database can be read only by their owner on macOS, Linux and WSL.
 - The command line copied for Command Prompt or PowerShell can no longer run a second command or lose quotes when an argument holds special characters.
 - If changing an MCP server fails or gets no answer, the server is added back as it was; when even that fails, you are shown what it was, with credentials masked.
 - A credential typed inside a hook command is masked in the list of hooks, in the review before saving and in History. The form for changing a hook shows the command as it is stored. A password or token inside a web address is masked too, including the address and arguments of an MCP server.
@@ -70,6 +76,5 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - The desktop app has run on Windows only: a development build has loaded its pages, except Status line and Preferences, and a save and an undo were performed there against trial folders. A Microsoft Store test package of the release build installs and starts in Windows Sandbox. No installer has been published.
 - The app has not been opened on macOS or native Linux yet. It builds and passes its automated tests there. Writing into WSL is implemented but unverified.
 - The MCP connection check has been tested only against made-up `claude mcp list` output.
-- The History page does not show a restore's value warnings unless the review opens for another reason.
 - There is no updater. The Windows installer has been tried only in Windows Sandbox, and no macOS or Linux installer has been built. The automated interface tests run in a browser against sample data, not yet against the desktop window.
 - A skill folder holding a file that is not text, a file over 4 MB, a link, a key file or JSON with comments, or more than 200 files, 8 levels or 8 MB, cannot be renamed or duplicated in the app.

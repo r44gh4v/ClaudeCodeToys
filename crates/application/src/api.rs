@@ -23,7 +23,7 @@ use crate::environments::EnvironmentService;
 use crate::history::HistoryService;
 use crate::mcp::{CheckOutput, McpService, connection_outcome};
 use crate::plugins::PluginService;
-use crate::policy::check_access;
+use crate::policy::check_file;
 use crate::ports::{
     AppFiles, Clock, EnvFs, EnvironmentProbe, FileSaver, HistoryRepo, IdGen, OutputChunk, OutputSink, PortError, PrefRepo, ProcessRunner, ProcessSpec,
     ProfileRepo, ProjectRepo, RegistryRepo, SystemOpener,
@@ -443,9 +443,12 @@ impl ApiHandler for AppApi {
         let projects = self.ports.projects.list(Some(&env.id)).await?;
         // Folders are revealed too; allow a project root or anything the
         // file policy allows.
-        let is_project_root = projects.iter().any(|p| p.path == resolved);
+        let mut is_project_root = false;
+        for project in &projects {
+            is_project_root = is_project_root || self.ports.fs.resolve(&env, &project.path).await? == resolved;
+        }
         if !is_project_root {
-            check_access(&env, &projects, &resolved)?;
+            check_file(self.ports.fs.as_ref(), &env, &projects, &args.path, &resolved).await?;
         }
         let host_path = match env.id.wsl_distro() {
             Some(distro) => wsl_to_unc(distro, &resolved),
@@ -678,6 +681,12 @@ impl ApiHandler for AppApi {
         ProfileService::import(&args.text)
     }
 
+    async fn history_export(&self, args: HistoryExportArgs) -> ApiResult<SavedExport> {
+        let (name, text) = self.history.earlier_version(&args.id, args.confirmed).await?;
+        // An earlier version is unmasked and may hold tokens.
+        Ok(SavedExport { path: self.ports.saver.save_text(&name, &text, true).await? })
+    }
+
     async fn export_save(&self, args: SaveExportArgs) -> ApiResult<SavedExport> {
         // The dialog decides the folder. The name is only a suggestion, and
         // must not be able to point anywhere by itself.
@@ -689,7 +698,7 @@ impl ApiHandler for AppApi {
         if args.text.len() > MAX_EXPORT_BYTES {
             return Err(ApiError::invalid("That is too large to save as one file."));
         }
-        Ok(SavedExport { path: self.ports.saver.save_text(name, &args.text).await? })
+        Ok(SavedExport { path: self.ports.saver.save_text(name, &args.text, false).await? })
     }
 
     async fn cli_compose(&self, args: ComposeArgs) -> ApiResult<ComposedCommand> {

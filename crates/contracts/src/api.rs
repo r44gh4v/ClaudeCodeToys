@@ -137,6 +137,9 @@ define_api! {
     /// Deletes recorded changes older than a number of days, or all of them.
     /// They can no longer be undone. The files themselves are not touched.
     history_purge => HistoryPurge(PurgeHistoryArgs) -> PurgeResult;
+    /// Saves the version from before a change, exactly as it was, where the
+    /// user points in the system's save dialog.
+    history_export => HistoryExport(HistoryExportArgs) -> SavedExport;
 
     // ---- Settings ------------------------------------------------------------
     /// Every settings layer and the effective values with their origin.
