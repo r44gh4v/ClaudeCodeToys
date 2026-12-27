@@ -525,6 +525,7 @@ dependencies = [
 name = "cct-devbridge"
 version = "1.0.0"
 dependencies = [
+ "async-trait",
  "axum",
  "cct-application",
  "cct-contracts",

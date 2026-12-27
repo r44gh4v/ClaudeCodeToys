@@ -129,6 +129,22 @@ fn wsl_env() -> EnvironmentInfo {
     }
 }
 
+/// Stands in for the desktop host: it names places and removes nothing.
+struct SampleHost;
+
+#[async_trait::async_trait]
+impl cct_application::ports::AppHost for SampleHost {
+    fn removal_list(&self) -> Result<Vec<String>, String> {
+        Ok(vec!["/home/me/.local/share/io.github.r44gh4v.claudecodetoys".to_owned()])
+    }
+    async fn remove_app_data(&self) -> cct_application::ports::PortResult<()> {
+        Ok(())
+    }
+    fn third_party_notices(&self) -> Option<String> {
+        None
+    }
+}
+
 pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
     let host = linux_env();
     let wsl = wsl_env();
@@ -257,6 +273,7 @@ pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
             profiles: Arc::new(MemoryProfiles::default()),
         },
     );
+    let api = api.with_host(Arc::new(SampleHost));
     api.reference.accept_short_pages();
     let _ = api.projects_add(AddProjectArgs { environment: EnvironmentId::host(), path: "/work/app".to_owned(), name: Some("App".to_owned()) }).await;
     api
