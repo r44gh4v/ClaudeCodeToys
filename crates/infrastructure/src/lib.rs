@@ -6,6 +6,7 @@
 
 pub mod appfiles;
 pub mod crash;
+pub mod datadir;
 pub mod fetch;
 pub mod fs;
 pub mod probe;
