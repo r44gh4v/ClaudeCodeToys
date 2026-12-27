@@ -26,8 +26,9 @@ use crate::documents::DocumentService;
 use crate::environments::EnvironmentService;
 use crate::plugins::PluginService;
 use crate::ports::EnvFs;
-use crate::profiles::{credentials_in, mask_credentials, without_secrets};
+use crate::profiles::{credentials_in, without_secrets};
 use crate::settings::SettingsService;
+use cct_domain::redaction::mask_credentials;
 
 const EXPORT_KIND: &str = "claudecodetoys.hooks";
 const MAX_IMPORT_BYTES: usize = 256 * 1024;

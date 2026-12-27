@@ -30,6 +30,11 @@ export interface SettingItem {
   /** The value Claude Code ends up using. */
   effective: JsonValue | undefined;
   state: RowState;
+  /**
+   * Where `here` and `effective` hold a credential, as the backend found
+   * them: "" for the value itself, otherwise the rest of the path below it.
+   */
+  credentials: { here: string[]; effective: string[] };
   /** Why the value is not honoured where it is set. */
   ignoredReason: string | null;
   /** Other words that should find the row, such as the variables it can hold. */
@@ -83,6 +88,20 @@ function valueInScope(overview: SettingsOverview, scope: ScopeView, path: string
   return valueAt(layerFor(overview, scope)?.value, path);
 }
 
+function below(paths: readonly string[], key: string): string[] {
+  return paths.flatMap((path) => {
+    if (path === key) return [""];
+    if (path.startsWith(`${key}.`)) return [path.slice(key.length + 1)];
+    return path.startsWith(`${key}[`) ? [path.slice(key.length)] : [];
+  });
+}
+
+function credentialsOf(overview: SettingsOverview, scope: ScopeView, key: string): SettingItem["credentials"] {
+  // Managed settings can be several files.
+  const here = overview.layers.filter((layer) => layer.scope === scope).flatMap((layer) => layer.secretKeys);
+  return { here: below(here, key), effective: below(overview.effectiveSecretKeys, key) };
+}
+
 function stateOf(scope: ScopeView, here: JsonValue | undefined, effective: JsonValue | undefined, resolution: Resolution | undefined): RowState {
   if (scope !== "effective" && resolution?.ignored.some((ignored) => ignored.scope === scope)) return "ignored";
   if (scope === "effective") {
@@ -119,6 +138,7 @@ export function buildItems(entries: readonly CapabilityEntry[], overview: Settin
       here,
       effective,
       state: stateOf(scope, here, effective, resolution),
+      credentials: credentialsOf(overview, scope, entry.name),
       ignoredReason: resolution?.ignored.find((ignored) => scope === "effective" || ignored.scope === scope)?.reason ?? null,
     });
   }
@@ -146,6 +166,7 @@ export function buildItems(entries: readonly CapabilityEntry[], overview: Settin
         here,
         effective,
         state: stateOf(scope, here, effective, resolution),
+        credentials: credentialsOf(overview, scope, key),
         ignoredReason: null,
       });
     }
@@ -284,10 +305,8 @@ export function compareRows(entries: readonly CapabilityEntry[], overview: Setti
   for (const scope of scopes) {
     for (const item of buildItems(entries, overview, scope)) {
       if (item.here === undefined) continue;
-      const secretKeys = overview.layers.filter((layer) => layer.scope === scope).flatMap((layer) => layer.secretKeys);
-      const hidden = secretKeys.some((secret) => secret === item.key || secret.startsWith(`${item.key}.`) || secret.startsWith(`${item.key}[`));
       const row = rows.get(item.key) ?? { key: item.key, cells: {}, differs: false };
-      row.cells[scope] = { value: item.here, hidden };
+      row.cells[scope] = { value: item.here, hidden: item.credentials.here.length > 0 };
       rows.set(item.key, row);
     }
   }

@@ -155,7 +155,8 @@ pub fn parse_marketplace(content: &str) -> Result<Manifest, String> {
         return Err("it is too large".to_owned());
     }
     // The strict parser limits how deeply values may nest.
-    let value: Json = serde_json::from_str(content.trim_start_matches('\u{feff}')).map_err(|error| error.to_string())?;
+    let value: Json = serde_json::from_str(content.trim_start_matches('\u{feff}'))
+        .map_err(|error| format!("it is not valid JSON (line {}, column {})", error.line(), error.column()))?;
     let listed = value.get("plugins").and_then(Json::as_array).ok_or("it has no list of plugins")?;
     let root = value.get("metadata").and_then(|m| m.get("pluginRoot")).and_then(Json::as_str).and_then(relative_folder).unwrap_or_default();
     let mut manifest = Manifest::default();

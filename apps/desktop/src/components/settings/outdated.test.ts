@@ -14,6 +14,7 @@ function item(key: string, here: JsonValue | undefined, entry: Partial<Capabilit
     here,
     effective: here,
     state: "set-here",
+    credentials: { here: [], effective: [] },
     ignoredReason: null,
   };
 }

@@ -99,7 +99,9 @@ impl SettingsService {
 
         let rules = self.registry.scope_rules();
         let global_values = self.global_values(&env, &paths, &rules).await;
-        Ok(SettingsOverview { environment: env.id.clone(), project_root, effective: resolve_settings(&resolvable, &rules), layers, global_values })
+        let effective = resolve_settings(&resolvable, &rules);
+        let effective_secret_keys = secret_paths(&effective.merged);
+        Ok(SettingsOverview { environment: env.id.clone(), project_root, effective_secret_keys, effective, layers, global_values })
     }
 
     /// The settings Claude Code keeps in `~/.claude.json`. Only the named keys

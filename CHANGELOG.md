@@ -61,6 +61,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - A Status line page to set up, change or turn off the command that prints Claude Code's custom status line, with a warning and a required confirmation for commands that can destroy data.
 - Diagnostics warns when the status line in effect runs a command that can destroy data.
 - The Plugins page lets you search what your marketplaces offer, with what each plugin contains and needs, and install it for yourself or for a project. Every installed copy is listed with its level, and updating or removing acts on that copy.
+- A marketplace that cannot be read says what to do: its list file is not valid (with where it is), or its folder on this computer is gone.
 - A skill that keeps other files in its folder can be renamed and duplicated. Every file goes with it, and a renamed, copied or restored file keeps its permissions on macOS, Linux and WSL.
 - History shows the files changed by one operation as one change, with "Undo all" to take them back together.
 - History can be deleted, by age or entirely, and you can choose how long changes are kept (30 days, 90 days or a year; applied when the app starts). Until you choose, everything is kept. Deleted content is overwritten; your files are not touched. Deleting all of it also removes the copies of the app's database made before an upgrade; a database you set aside is kept.
@@ -73,7 +74,9 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - A running plugin or MCP command, and a running connection check, can be cancelled. Cancelling, running out of time and quitting the app also end the processes the command started, inside WSL too. A change to an existing MCP server is the exception: it is allowed to finish, and quitting waits for it.
 - The app runs the `claude` your terminal runs, with your shell's `PATH` and configuration folder, on Linux and WSL, including installations made with a Node version manager. macOS is handled the same way but has not been run.
 - When the app's database cannot be used (damaged, written by a newer version, or not writable), a notice says so, and until it is solved no configuration file is saved and no Claude Code command that changes something is run. A database that is damaged, newer or cannot be upgraded can be set aside, kept, and a fresh one started.
+- The welcome stays closed while the database cannot be used, so it does not cover the notice that explains why.
 - When the app cannot start, a message says why instead of the app just closing, and a crash is written to `crash.log` in the log folder.
+- When the start-up failure is about the app's data folder, the message names the folder, and when writing there is refused it says to check that.
 - The Settings JSON view asks before showing a file that holds credentials, or a file too broken to read so that credentials cannot be ruled out. The Form view keeps credentials hidden.
 - A linked or junctioned Claude Code folder or project (also a mapped drive, or a folder under `/tmp` on macOS) works. A single linked file that leads outside those places opens read-only and says why. A link to a session, password or token file is not opened at all.
 - Applying a profile never empties a list or a group of settings because the profile holds an empty one.
@@ -96,6 +99,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - Adding an MCP server is refused when one of that name is already there, instead of replacing it.
 - A credential that follows its name, as in `--api-key VALUE` or `x-api-key: VALUE`, is masked wherever commands and settings are shown, also when nothing about the value gives it away. Adding an MCP server shows its command line with the credentials masked, and masks them in what Claude Code prints.
 - A credential typed inside a hook command is masked in the list of hooks, in the review before saving and in History. The forms for changing a hook or the status line hide such a command until you ask to see it. A password or token inside a web address is masked too, including the address and arguments of an MCP server.
+- A credential typed inside any setting, such as the status line command or a permission rule, is hidden on the Settings and Permissions pages until you ask to see it, and the Settings JSON view and the project's `.mcp.json` opened as text ask before showing a file that holds one, also when it is only in a comment. Showing it in the "In effect" view holds for that project only.
 - A credential written in backticks, brackets or bold, as in instruction files, is masked too.
 - A user theme can only set design tokens. It cannot import style sheets, load web addresses, style elements directly or run anything. The app reads and writes its own files only inside its data folder and does not follow links or junctions there.
 - A shortcut that comes from an imported file or a hand-edited value cannot take keys that this computer keeps for editing text or for the system (for example Ctrl+Y or Ctrl+C); such shortcuts are left out and shown as left out in the import preview.

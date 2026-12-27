@@ -94,5 +94,5 @@ There is none: no analytics, crash reporting or usage reporting. If any is ever 
 
 1. Each requirement S1 to S11 has at least one automated test or a configuration file that enforces it, named in the table.
 2. `pnpm layers:check` lists the shipped crates and fails if a networking crate appears.
-3. A seeded credential placed in every kind of file the app reads never appears in any API response other than an explicit raw-file read of that file, nor in logs. Not met in full: the interface receives the stored command of a hook or the status line, and shows it in a form only when asked.
+3. A seeded credential placed in every kind of file the app reads never appears in any API response other than an explicit raw-file read of that file, nor in logs. Not met in full: the interface receives stored settings and commands so that they can be edited. A value the app recognises as holding a credential is shown on screen only when asked: in the hook and status line forms, the settings form, the permission rules, the settings JSON view and the project's `.mcp.json` opened as text. A file opened as text is judged by its text as well as its values, so a credential in a comment or under a repeated key counts.
 4. `PRIVACY.md` contains no statement that is not backed by a row in this document.

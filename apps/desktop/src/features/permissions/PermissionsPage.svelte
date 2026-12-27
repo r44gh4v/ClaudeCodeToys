@@ -37,6 +37,8 @@
     list: RuleList;
     /** Scopes that contain the rule (several in the combined view). */
     scopes: ConfigScope[];
+    /** It holds a credential. */
+    hidden: boolean;
   }
 
   const lists: { list: RuleList; title: string; description: string; empty: string }[] = [
@@ -45,10 +47,11 @@
     { list: "allow", title: "Allowed without asking", description: "Claude does these without stopping to ask.", empty: "Nothing is pre-approved at this level." },
   ];
 
-  function rulesIn(value: JsonValue | undefined, list: RuleList): string[] {
+  /** The rules of one list, each with its place in the file. */
+  function rulesIn(value: JsonValue | undefined, list: RuleList): { rule: string; index: number }[] {
     const permissions = typeof value === "object" && value !== null && !Array.isArray(value) ? value.permissions : undefined;
     const rules = typeof permissions === "object" && permissions !== null && !Array.isArray(permissions) ? permissions[list] : undefined;
-    return Array.isArray(rules) ? rules.filter((rule): rule is string => typeof rule === "string") : [];
+    return Array.isArray(rules) ? rules.flatMap((rule, index) => (typeof rule === "string" ? [{ rule, index }] : [])) : [];
   }
 
   const shown = $derived.by((): ShownRule[] => {
@@ -57,18 +60,24 @@
     const layers = scope === "effective" ? overview.data.layers.filter((item) => item.exists && !item.parseProblem) : overview.data.layers.filter((item) => item.scope === scope);
     for (const { list } of lists) {
       for (const item of layers) {
-        for (const rule of rulesIn(item.value, list)) {
+        for (const { rule, index } of rulesIn(item.value, list)) {
+          const hidden = item.secretKeys.includes(`permissions.${list}[${index}]`);
           const existing = result.find((entry) => entry.rule === rule && entry.list === list);
           if (existing) {
             if (!existing.scopes.includes(item.scope)) existing.scopes.push(item.scope);
           } else {
-            result.push({ rule, list, scopes: [item.scope] });
+            result.push({ rule, list, scopes: [item.scope], hidden });
           }
         }
       }
     }
     return result;
   });
+
+  // A rule holding a credential stays hidden until asked for, in the file or
+  // the project's combined view where it was asked for.
+  let revealedRules = $state<string[]>([]);
+  const place = $derived(layer ? `${layer.file.environment}:${layer.file.path}` : `${session.environment}:${session.projectId}:effective`);
 
   const reports = useCommand("permissions_explain", () => ({ rules: shown.map(({ rule, list }) => ({ rule, list })) }), {
     enabled: () => shown.length > 0,
@@ -113,7 +122,8 @@
     if (!layer) return;
     await changes.apply(
       { file: layer.file, baseRevision: layer.revision ?? null, change: { kind: "jsonEdits", edits: [{ op: "arrayRemove", path: ["permissions", entry.list], value: entry.rule }] } },
-      { feature: "permissions", summary: `Removed the ${entry.list} rule ${entry.rule}` },
+      // The summary is shown on screen, so it never names a rule that was hidden.
+      { feature: "permissions", summary: entry.hidden ? `Removed ${entry.list === "deny" ? "a" : "an"} ${entry.list} rule that holds a credential` : `Removed the ${entry.list} rule ${entry.rule}` },
     );
   }
 
@@ -213,10 +223,15 @@
           <p class="text-fg-subtle px-4 py-3">{scope === "effective" ? group.empty.replace(" at this level", "") : group.empty}</p>
         {/if}
         {#each members as entry (entry.rule)}
-          {const report = $derived(reportFor(entry))}
+          {const id = $derived(`${place}:${entry.list}:${entry.rule}`)}
+          {const hidden = $derived(entry.hidden && !revealedRules.includes(id))}
+          {const report = $derived(hidden ? undefined : reportFor(entry))}
           <div class="flex items-start gap-3 px-4 py-2.5">
             <div class="min-w-0 flex-1">
-              <code class="text-fg text-xs break-all">{entry.rule}</code>
+              <code class="text-fg text-xs break-all">{hidden ? "••••••••" : entry.rule}</code>
+              {#if hidden}
+                <Button variant="outline" size="sm" class="ml-2" aria-label="Show the rule, including the credential" onclick={() => (revealedRules = [...revealedRules, id])}>Show</Button>
+              {/if}
               {#if report}
                 <p class="text-fg-muted mt-0.5">{report.explanation}</p>
                 {#each report.analysis.notes as note (note)}<p class="text-fg-subtle mt-0.5 text-xs">{note}</p>{/each}
@@ -232,7 +247,7 @@
               </div>
             </div>
             {#if editable}
-              <Button variant="ghost" size="icon-sm" aria-label={`Remove the rule ${entry.rule}`} disabled={changes.busy} onclick={() => remove(entry)}><X /></Button>
+              <Button variant="ghost" size="icon-sm" aria-label={hidden ? "Remove the hidden rule" : `Remove the rule ${entry.rule}`} disabled={changes.busy} onclick={() => remove(entry)}><X /></Button>
             {/if}
           </div>
         {/each}
@@ -242,7 +257,7 @@
     {#if modeItems.length > 0}
       <Section title="How sessions start" description="The permission mode a new session begins in, and related switches.">
         {#each modeItems as item (`${layer?.file.path ?? scope}:${item.key}`)}
-          <SettingRow {item} {scope} file={layer?.file} {editable} secretKeys={layer?.secretKeys ?? []} onchange={change} />
+          <SettingRow {item} {scope} file={layer?.file} {editable} onchange={change} />
         {/each}
       </Section>
     {/if}
@@ -260,7 +275,7 @@
         <EmptyState title="No sandbox settings found" description="Your version of Claude Code does not report any." />
       {/if}
       {#each sandboxItems as item (`${layer?.file.path ?? scope}:${item.key}`)}
-        <SettingRow {item} {scope} file={layer?.file} {editable} secretKeys={layer?.secretKeys ?? []} onchange={change} />
+        <SettingRow {item} {scope} file={layer?.file} {editable} onchange={change} />
       {/each}
     </Section>
   {/if}

@@ -623,7 +623,12 @@ parseProblem?: ParseProblem | null,
 /**
  * JSON that only parses with comments or trailing commas.
  */
-lenient: boolean, writable: boolean, 
+lenient: boolean, 
+/**
+ * The text as written holds what looks like a credential, so it is shown
+ * on screen only when asked for.
+ */
+holdsCredentials: boolean, writable: boolean, 
 /**
  * Why the file cannot be edited here, when it cannot.
  */
@@ -1498,7 +1503,8 @@ owner: Owner, file: FileRef, exists: boolean, revision?: string | null,
  */
 value: JsonValue, parseProblem?: ParseProblem | null, lenient: boolean, writable: boolean, readOnlyReason?: string | null, 
 /**
- * Dotted keys whose values are credentials and should be masked.
+ * Dotted keys whose values hold a credential and should be hidden
+ * until asked for. List members are written `key[0]`.
  */
 secretKeys: Array<string>, };
 
@@ -1507,6 +1513,10 @@ export type SettingsOverview = { environment: EnvironmentId, projectRoot?: strin
  * Lowest precedence first. Managed drop-in files follow the base file.
  */
 layers: Array<SettingsLayerInfo>, effective: EffectiveSettings, 
+/**
+ * The same as a layer's `secret_keys`, for the combined value.
+ */
+effectiveSecretKeys: Array<string>, 
 /**
  * Values of the settings Claude Code keeps in `~/.claude.json`, by name.
  * Shown, never changed here; anything that looks like a credential is masked.

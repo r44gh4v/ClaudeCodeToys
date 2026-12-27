@@ -250,7 +250,7 @@
     {:else if view === "raw" && layer}
       {#each files as item (item.file.path)}
         {#if files.length > 1}<h2 class="text-fg text-sm break-all">{item.file.path}</h2>{/if}
-        <RawFileEditor file={item.file} feature="settings" summary={`Edited ${scopeMeta[item.scope].label.toLowerCase()} settings as JSON`} template={"{\n  \n}\n"} />
+        <RawFileEditor file={item.file} revealed={layerKey !== null && revealed === layerKey} feature="settings" summary={`Edited ${scopeMeta[item.scope].label.toLowerCase()} settings as JSON`} template={"{\n  \n}\n"} />
       {/each}
     {:else if groups.length === 0 && globals.length === 0}
       <EmptyState
@@ -297,7 +297,7 @@
                   {/if}
                 {/snippet}
                 {#each members as item (`${layer?.file.path ?? scope}:${item.key}`)}
-                  <SettingRow {item} {scope} file={layer?.file} {editable} {secretKeys} suggestions={item.key === "env" ? variables : undefined} highlighted={item.key === focusKey} onchange={change} />
+                  <SettingRow {item} {scope} file={layer?.file} {editable} suggestions={item.key === "env" ? variables : undefined} highlighted={item.key === focusKey} onchange={change} />
                 {/each}
               </Section>
             </div>
