@@ -90,7 +90,11 @@
         body: `${added} new, ${removed} removed and ${notice.diff.changes.length - added - removed} changed options and settings were found.`,
         action: {
           label: "Mark as read",
-          run: () => void backend.call("registry_acknowledge", { id: notice.id }).then(() => refreshAll()),
+          run: () =>
+            void backend
+              .call("registry_acknowledge", { id: notice.id })
+              .then(() => refreshAll())
+              .catch(() => toast.error("That could not be marked as read.")),
         },
       });
     }
