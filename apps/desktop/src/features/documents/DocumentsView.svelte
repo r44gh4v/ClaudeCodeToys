@@ -230,6 +230,8 @@
     const { mode, item } = acting;
     const target = { environment: session.environment, projectRoot: project?.path ?? null, kind: item.kind, source: item.file.path, name: actingName.trim() };
     working = true;
+    // Moving a folder can take seconds in WSL; the outcome replaces this.
+    let notice: string | number | undefined;
     try {
       if (mode === "duplicate") {
         const copy = await backend.call("docs_copy", { ...target, scope: actingScope });
@@ -239,19 +241,23 @@
           router.replaceQuery({ file: undefined });
         } else {
           // A skill with other files in its folder is copied whole, at once.
+          notice = toast.loading("Copying…");
           const copied = await backend.call("docs_copy_folder", { ...target, scope: actingScope });
           await refreshAll();
           router.replaceQuery({ file: copied.file.path });
           toast.success(`Copied as "${target.name}", with all ${copied.files} files`, {
+            id: notice,
             description: "Everything in the skill's folder was copied as one change.",
             action: { label: "Undo", onClick: () => void changes.undoBatch(copied.batch) },
           });
         }
       } else {
+        notice = toast.loading("Renaming…");
         const renamed = await backend.call("docs_rename", target);
         await refreshAll();
         router.replaceQuery({ file: renamed.file.path });
         toast.success(`Renamed to "${target.name}"`, {
+          id: notice,
           description: item.kind === "skill" ? "Every file in its folder moved with it; empty folders stay where they were. History keeps every step." : "History keeps the old file, so you can bring it back.",
           action: {
             label: "Undo",
@@ -263,7 +269,7 @@
       }
       acting = null;
     } catch (error) {
-      toast.error(error instanceof BackendError ? error.message : mode === "duplicate" ? "That could not be copied." : "That could not be renamed.");
+      toast.error(error instanceof BackendError ? error.message : mode === "duplicate" ? "That could not be copied." : "That could not be renamed.", { id: notice });
     } finally {
       working = false;
     }
