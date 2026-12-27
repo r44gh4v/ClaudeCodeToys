@@ -1,0 +1,363 @@
+# Builds the installers for every system and architecture, gathers the release files, and installs,
+# starts and removes each one on a throwaway machine. It publishes nothing and has no right to:
+# release.yml calls it and makes the draft release from its result.
+#
+# Runs when a change touches packaging, when a person starts it (Actions, Installers, Run
+# workflow), and as the first part of a release.
+#
+# Nothing is signed yet: there is no Windows certificate, Apple Developer ID or update key
+# (docs/specs/distribution-and-packaging.md). Signing steps go into the build jobs when there is.
+name: Installers
+
+on:
+  workflow_call:
+    outputs:
+      version:
+        value: ${{ jobs.check.outputs.version }}
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/installers.yml"
+      - ".github/workflows/release.yml"
+      - "apps/desktop/src-tauri/**"
+      - "packaging/**"
+      - "scripts/**"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  check:
+    name: One version, notes and address
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Release script tests
+        run: node --test "scripts/**/*.test.mjs"
+
+      # Cargo.toml, package.json and tauri.conf.json must hold one version, equal to the tag when
+      # there is one; a tagged release also needs its own section in CHANGELOG.md; and the
+      # repository address the app links to must be this repository.
+      - name: Check before building anything
+        id: check
+        env:
+          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          STRICT: ${{ github.ref_type == 'tag' && '--strict' || '' }}
+          # A pull request from a fork is checked against the project's own address.
+          REPOSITORY_URL: ${{ github.server_url }}/${{ github.event.pull_request.base.repo.full_name || github.repository }}
+        run: node scripts/release-artifacts.mjs --check --expect-repository "$REPOSITORY_URL" $STRICT
+
+  # One installer for x64 and ARM64, and the Microsoft Store bundle from the same two programs.
+  windows:
+    name: Build (Windows x64 and ARM64)
+    needs: check
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: 1.100.0
+          targets: x86_64-pc-windows-msvc,aarch64-pc-windows-msvc
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build the ARM64 program
+        run: pnpm --filter @cct/desktop tauri build --config src-tauri/tauri.release.conf.json --target aarch64-pc-windows-msvc --no-bundle
+
+      - name: Mark it as installed by the installer
+        run: node scripts/stamp-bundle-type.mjs target/aarch64-pc-windows-msvc/release/ClaudeCodeToys.exe
+
+      - name: Build the installer for both
+        env:
+          CCT_REQUIRE_ARM64: "1"
+        run: pnpm --filter @cct/desktop tauri build --config src-tauri/tauri.release.conf.json --target x86_64-pc-windows-msvc --bundles nsis
+
+      # Without the identity Partner Center gives, the bundle is made with a made-up one, which
+      # shows that it can be made; the Store would refuse it.
+      - name: Build the Store bundle
+        shell: bash
+        run: |
+          identity=""
+          [ -f packaging/msix/identity.json ] || identity=--test
+          node scripts/package-msix.mjs --bundle $identity
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bundles-windows
+          path: target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+          retention-days: 3
+
+      # Not a release file: it is unsigned until the Store signs it.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: store-bundle
+          path: target/msix/*.msixbundle
+          if-no-files-found: error
+          retention-days: 30
+
+  macos:
+    name: Build (macOS universal)
+    needs: check
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: 1.100.0
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - run: pnpm install --frozen-lockfile
+
+      # A disk image has no installer that could write the install-channel marker, so the
+      # macOS app carries its channel from the build. Windows and Linux builds leave it unset:
+      # the Windows installer writes the marker, and each Linux package records its own type.
+      - name: Build the disk image
+        env:
+          CCT_BUILD_CHANNEL: direct
+        run: pnpm --filter @cct/desktop tauri build --config src-tauri/tauri.release.conf.json --target universal-apple-darwin
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bundles-macos
+          path: target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          retention-days: 3
+
+  linux:
+    name: Build (Linux ${{ matrix.arch }})
+    needs: check
+    runs-on: ${{ matrix.os }}
+    # An older Ubuntu, so the packages need an older glibc and install on more systems.
+    container: ubuntu:22.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            os: ubuntu-24.04
+          - arch: arm64
+            os: ubuntu-24.04-arm
+    steps:
+      # The container has no sudo, git or curl.
+      - name: Install what the build needs
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl wget git file xz-utils build-essential pkg-config libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev xdg-utils
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: 1.100.0
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build the packages
+        run: pnpm --filter @cct/desktop tauri build --config src-tauri/tauri.release.conf.json --bundles deb,rpm
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bundles-linux-${{ matrix.arch }}
+          path: |
+            target/release/bundle/deb/*.deb
+            target/release/bundle/rpm/*.rpm
+          if-no-files-found: error
+          retention-days: 3
+
+  # Runs third-party actions and the packages' own code, so it has the read-only token.
+  gather:
+    name: Gather the release files
+    needs: [check, windows, macos, linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # cargo metadata and pnpm list describe what ships, for the notices and the SBOM.
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: 1.100.0
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - run: pnpm install --frozen-lockfile
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bundles-*
+          path: bundles
+
+      - name: Gather the release files
+        env:
+          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          STRICT: ${{ github.ref_type == 'tag' && '--strict' || '' }}
+        run: node scripts/release-artifacts.mjs --from bundles $STRICT
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: release/${{ needs.check.outputs.version }}/
+          if-no-files-found: error
+          retention-days: 3
+
+  try-windows:
+    name: Install and remove (${{ matrix.os }})
+    needs: [check, gather]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            machine: "8664"
+          - os: windows-11-arm
+            machine: "AA64"
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: release
+
+      - name: Install, start and uninstall
+        shell: pwsh
+        env:
+          MACHINE: ${{ matrix.machine }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Start-Process "release/ClaudeCodeToys_$($env:VERSION)_windows-setup.exe" '/S' -Wait
+          $dir = "$env:LOCALAPPDATA\ClaudeCodeToys"
+          $exe = "$dir\ClaudeCodeToys.exe"
+          if ((Get-Content -Raw "$dir\install-channel").Trim() -ne 'direct') { throw 'wrong channel marker' }
+          $bytes = [IO.File]::ReadAllBytes($exe)
+          $machine = '{0:X4}' -f [BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 0x3c) + 4)
+          if ($machine -ne $env:MACHINE) { throw "installed a $machine program on a $($env:MACHINE) computer" }
+          if ([Text.Encoding]::ASCII.GetString($bytes) -notmatch '__TAURI_BUNDLE_TYPE_VAR_NSS') { throw 'the program is not marked as installed by the installer' }
+          $app = Start-Process $exe -PassThru
+          Start-Sleep -Seconds 20
+          $data = "$env:LOCALAPPDATA\io.github.r44gh4v.claudecodetoys"
+          if (-not (Select-String -Path "$data\logs\*" -Pattern 'channel="?direct' -Quiet)) { throw 'the app did not log its start' }
+          if ($app.HasExited) { throw "the app exited with code $($app.ExitCode)" }
+          Stop-Process -Id $app.Id -Force
+          Start-Sleep -Seconds 3
+          Start-Process "$dir\uninstall.exe" '/S' -Wait
+          Start-Sleep -Seconds 15
+          if (Test-Path $exe) { throw 'the program is still there' }
+          if (Test-Path 'HKCU:\Software\r44gh4v\ClaudeCodeToys') { throw 'the installer registry key is still there' }
+          if (Test-Path "$env:APPDATA\io.github.r44gh4v.claudecodetoys") { throw 'data was written to the roaming folder' }
+
+  try-macos:
+    name: Open (${{ matrix.os }})
+    needs: [check, gather]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15-intel]
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: release
+
+      - name: Check the signature and architectures, start and remove
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          set -euo pipefail
+          mnt="$RUNNER_TEMP/mnt"
+          hdiutil attach "release/ClaudeCodeToys_${VERSION}_macos_universal.dmg" -nobrowse -mountpoint "$mnt"
+          cp -R "$mnt/ClaudeCodeToys.app" /Applications/
+          hdiutil detach "$mnt"
+          app=/Applications/ClaudeCodeToys.app
+          codesign --verify --deep --strict "$app"
+          lipo "$app/Contents/MacOS/ClaudeCodeToys" -verify_arch arm64 x86_64
+          "$app/Contents/MacOS/ClaudeCodeToys" & pid=$!
+          sleep 30
+          kill -0 $pid
+          grep -rE 'channel="?direct' "$HOME/Library/Application Support/io.github.r44gh4v.claudecodetoys/logs"
+          kill $pid
+          rm -rf "$app"
+          test ! -e ~/.claude.json
+
+  try-linux:
+    name: Install and remove (${{ matrix.image }}, ${{ matrix.os }})
+    needs: [check, gather]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        image: ["ubuntu:22.04", "debian:13", "fedora:latest"]
+        include:
+          # The official Arch image is x86-64 only.
+          - os: ubuntu-24.04
+            image: "archlinux:latest"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: release
+
+      - name: Install, start and remove
+        env:
+          IMAGE: ${{ matrix.image }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: docker run --rm -v "$PWD/release:/release" -v "$PWD/scripts/ci:/ci:ro" "$IMAGE" sh /ci/smoke-linux.sh /release "$VERSION"
