@@ -62,6 +62,20 @@ thirdParty: string | null, privacyUrl: string, };
 export type AssessCommandsArgs = { commands: Array<string>, };
 
 /**
+ * Whether Claude Code says it is signed in. Only asked when the user asks;
+ * nothing of it is stored.
+ */
+export type AuthStatus = { 
+/**
+ * Unknown when the answer could not be read.
+ */
+signedIn?: boolean | null, 
+/**
+ * How it is signed in, in Claude Code's own short name.
+ */
+method?: string | null, };
+
+/**
  * Names a change that touched several files.
  */
 export type BatchArgs = { batch: string, };
@@ -215,6 +229,8 @@ cwd?: string | null,
  * The caller's name for this run, to cancel it with `run_cancel`.
  */
 runId?: string | null, };
+
+export type ClaudeUpdateArgs = { environment: EnvironmentId, };
 
 export type CommandAssessment = { command: string, 
 /**
@@ -1500,7 +1516,12 @@ layers: Array<SettingsLayerInfo>, effective: EffectiveSettings,
 /**
  * The same as a layer's `secret_keys`, for the combined value.
  */
-effectiveSecretKeys: Array<string>, };
+effectiveSecretKeys: Array<string>, 
+/**
+ * Values of the settings Claude Code keeps in `~/.claude.json`, by name.
+ * Shown, never changed here; anything that looks like a credential is masked.
+ */
+globalValues: JsonValue, };
 
 export type SettingsQuery = { environment: EnvironmentId, 
 /**
@@ -1558,7 +1579,7 @@ export type StreamEvent = { "type": "started", commandLine: string, } | { "type"
 /**
  * A long-running operation the frontend can start and watch.
  */
-export type StreamRequest = { "cmd": "claude_manage", "args": ClaudeManageArgs } | { "cmd": "mcp_edit", "args": McpEditArgs } | { "cmd": "mcp_copy", "args": McpCopyArgs };
+export type StreamRequest = { "cmd": "claude_manage", "args": ClaudeManageArgs } | { "cmd": "mcp_edit", "args": McpEditArgs } | { "cmd": "mcp_copy", "args": McpCopyArgs } | { "cmd": "claude_update", "args": ClaudeUpdateArgs };
 
 /**
  * How official a capability is.
@@ -1812,6 +1833,9 @@ export interface Commands {
   environments_list: { args: RefreshArgs; result: Array<EnvironmentInfo> };
   /** Claude Code installations found in one environment. */
   environment_status: { args: EnvArgs; result: EnvironmentStatus };
+  /** Runs `claude auth status`, only when the user asks. It reads no */
+  /** credential file and nothing of the answer is kept. */
+  claude_auth_status: { args: EnvArgs; result: AuthStatus };
   /** Reads a configuration file. */
   config_read: { args: FileRef; result: FileState };
   /** Shows what a change would do without writing anything. */
@@ -1988,6 +2012,7 @@ export const COMMAND_NAMES = [
   "app_licenses",
   "environments_list",
   "environment_status",
+  "claude_auth_status",
   "config_read",
   "config_preview",
   "config_commit",

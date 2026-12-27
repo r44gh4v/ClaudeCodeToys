@@ -31,6 +31,10 @@ use crate::ports::{EnvFs, ProjectRepo};
 use crate::projects::registered_root;
 use crate::settings::SettingsService;
 
+/// Part of the note about a server file that could not be read or parsed, by
+/// which Diagnostics knows that not every server was looked at.
+pub(crate) const UNREAD: &str = " could not be read, so the servers in it are not listed";
+
 pub struct McpService {
     environments: Arc<EnvironmentService>,
     fs: Arc<dyn EnvFs>,
@@ -646,9 +650,17 @@ impl McpService {
         Self { environments, fs, config, settings, projects }
     }
 
-    async fn read_json(&self, env: &EnvironmentInfo, path: &str) -> Option<Json> {
-        let bytes = self.fs.read(env, path).await.ok()??;
-        parse_json(&String::from_utf8_lossy(&bytes)).ok().map(|parsed| parsed.value)
+    /// `None` when there is no such file. The error is the note to show for a
+    /// file that is there but tells nothing.
+    async fn read_json(&self, env: &EnvironmentInfo, path: &str) -> Result<Option<Json>, String> {
+        let note = |problem: String| format!("{path}{UNREAD}: {problem}");
+        let Some(bytes) = self.fs.read(env, path).await.map_err(|error| note(error.to_string()))? else {
+            return Ok(None);
+        };
+        // The parser's own wording would read as the project file's finding.
+        parse_json(&String::from_utf8_lossy(&bytes))
+            .map(|parsed| Some(parsed.value))
+            .map_err(|error| note(error.to_string().replacen("the file is not valid JSON", "it does not parse", 1)))
     }
 
     pub async fn overview(&self, query: &SettingsQuery) -> ApiResult<McpOverview> {
@@ -663,7 +675,10 @@ impl McpService {
 
         // User-wide and per-project entries kept by Claude Code itself.
         let global_path = paths.global_config_file();
-        let global = self.read_json(&env, &global_path).await;
+        let global = self.read_json(&env, &global_path).await.unwrap_or_else(|note| {
+            notes.push(note);
+            None
+        });
         servers.extend(servers_in(global.as_ref(), McpScope::User, &global_path));
         let project_state = match (&global, &root) {
             (Some(global), Some(root)) => project_entry(global, &env, root),
@@ -693,7 +708,10 @@ impl McpService {
 
         // Organisation policy.
         let managed_path = paths.managed_mcp_file();
-        let managed = self.read_json(&env, &managed_path).await;
+        let managed = self.read_json(&env, &managed_path).await.unwrap_or_else(|note| {
+            notes.push(note);
+            None
+        });
         let managed_only = managed.is_some();
         servers.extend(servers_in(managed.as_ref(), McpScope::Managed, &managed_path));
         if managed_only {
@@ -777,10 +795,10 @@ impl McpService {
                 };
                 (entry_in(value.as_ref()), Some((state.file, state.revision)))
             }
-            McpScope::User => (entry_in(self.read_json(env, &paths.global_config_file()).await.as_ref()), None),
+            McpScope::User => (entry_in(self.read_json(env, &paths.global_config_file()).await.map_err(ApiError::unsupported)?.as_ref()), None),
             McpScope::Local => {
                 let root = root.ok_or_else(need_project)?;
-                let global = self.read_json(env, &paths.global_config_file()).await;
+                let global = self.read_json(env, &paths.global_config_file()).await.map_err(ApiError::unsupported)?;
                 (entry_in(global.as_ref().and_then(|global| project_entry(global, env, root))), None)
             }
         })

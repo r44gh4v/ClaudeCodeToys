@@ -60,6 +60,10 @@ impl Found<'_> {
         let mut lines = Vec::new();
         if let Some((_, text)) = main {
             let mut line = redact_text(text);
+            // With `args` no shell splits the command, so a path with spaces is one program.
+            if self.handler.contains_key("args") && line.contains(char::is_whitespace) && !line.contains('"') {
+                line = format!("\"{line}\"");
+            }
             for arg in redact_args(&self.args()) {
                 line.push(' ');
                 if arg.is_empty() || arg.contains(char::is_whitespace) {

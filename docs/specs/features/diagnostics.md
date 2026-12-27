@@ -32,7 +32,7 @@ Run one pass over what the other features already know and turn it into findings
    | Settings | `settings.invalid-json` | Danger | A settings file does not parse |
    | Settings | `settings.not-strict-json` | Warning | A settings file has comments or trailing commas |
    | Settings | `settings.ignored-here` | Warning | A value is set in a file Claude Code ignores it from |
-   | Settings | `settings.removed`, `settings.deprecated` | Warning | A key in use is marked removed or deprecated in the registry |
+   | Settings | `settings.removed`, `settings.deprecated` | Warning | A key in use is marked deprecated in the registry, or was removed in the installed version or an earlier one |
    | Settings | `settings.unrecognised` | Info | A top-level key in a file is described by no source |
    | Settings | `settings.cleanup-zero` | Danger | `cleanupPeriodDays` is 0 in effect |
    | Permissions | `sandbox.unsupported-on-windows` | Warning | The sandbox is on in effect and the environment is Windows |
@@ -49,8 +49,25 @@ Run one pass over what the other features already know and turn it into findings
    | MCP servers | `mcp.server-problem`, `mcp.pending-approval` | Warning, info | A server entry has a problem, or a project server awaits approval |
    | Plugins | `plugins.enabled-not-installed`, `plugins.files-missing` | Warning | A plugin is switched on but not installed, or its folder is gone |
 
+   Further checks:
+
+   | Area | Finding id | Severity | Raised when |
+   |---|---|---|---|
+   | Installation | `install.version-not-allowed` | Warning | The installed version is outside `requiredMinimumVersion` or `requiredMaximumVersion` |
+   | Settings | `settings.bad-value`, `settings.unlisted-value` | Warning, info | A value in any settings file has the wrong type or range, or is not in its list of choices (the rules a save is held to) |
+   | Settings | `env.outdated` | Warning | A variable in an `env` setting is deprecated, or was removed in the installed version or an earlier one |
+   | Settings | `env.shared-credential` | Warning | The project's shared settings hold a credential in `env` |
+   | Settings | `settings.read-only` | Info | A user, project or local file cannot be written |
+   | Missing programs | `programs.missing` | Warning | A hook, the status line or a local MCP server names a program that is not there. Only folders are looked into; nothing runs. No finding when it cannot be told: a shell builtin, a variable, a relative path, a tool Git Bash brings, or an unknown `PATH` |
+   | Missing programs | `programs.git-missing` | Info | Git is not on the `PATH` |
+   | Skills and agents | `skills.broken-link`, `skills.unknown-reference` | Warning | A skill links to a file that is not there, or an agent asks for a skill that is not there |
+   | Hooks | `hooks.malformed` | Warning | An entry Claude Code cannot use |
+   | This app | `app.database` | Danger | The app's database cannot be used |
+   | Any | `diagnostics.check-failed` | Warning | A group of checks could not run; its checks are then not listed as run |
+
 5. Routes are page paths with a query, for example `settings?scope=user&key=<key>`, `settings?scope=<level>&view=raw`, `permissions`, `hooks`, `statusline`, `skills?file=<path>`, `agents?file=<path>`, `instructions?file=<path>`, `mcp`, `plugins`, `environments`.
 6. The page shows a verdict first: everything looks right, a count of things needing attention (danger and warning), or "Nothing is wrong" when there are only notes. Then findings grouped as "Fix these", "Worth a look" and "Good to know", each with a button to its route, then the list of checks.
+When MCP servers are configured, the page also points to Check connections on the MCP servers page, without raising a finding.
 7. "Check again" runs the checks again. "Copy report" copies the findings as plain text: severity, area, title, detail.
 8. The page re-runs when the environment or project changes, and when the window regains focus after 30 seconds.
 
@@ -79,10 +96,10 @@ Environments, Settings, the capability registry, Documents, MCP servers, Plugins
 
 ## Edge cases
 
-- The check list has 15 names on the host and 16 for a WSL environment.
+- The list of checks names only those that ran.
+- Programs are looked up on the `PATH` of the user's shell. On macOS and Linux it is unknown when the login shell could not be asked, and then nothing is reported missing.
 - Without a project, project-level files are not looked at.
 - The same finding id can occur several times, once per rule, file or server.
-- If the document, MCP or plugin overview fails, that group raises no findings and its checks are still listed as run.
 - A route is built by joining text. A file path that holds `&`, `+`, `%` or `#` is not encoded and may not open the intended file.
 - The destructive-hook finding covers only handlers whose text matches a destructive pattern; a hook that only reaches the network is not reported here.
 
@@ -91,7 +108,7 @@ Environments, Settings, the capability registry, Documents, MCP servers, Plugins
 | Situation | Behaviour |
 |---|---|
 | Environment cannot be reached, or settings or registry cannot be read | The whole run fails with that error; the page shows it with a retry |
-| Document, MCP or plugin overview fails | Skipped silently, as above |
+| A group of checks fails | A `diagnostics.check-failed` warning; its checks are not listed as run |
 | Unregistered project root | `INVALID_INPUT` from the settings step |
 
 ## Security implications
@@ -119,6 +136,7 @@ Environments, Settings, the capability registry, Documents, MCP servers, Plugins
 |---|---|
 | 1, 2, 3 | `feature_tests::diagnostics_find_real_problems_and_stay_quiet_otherwise` |
 | 4 | No test of the condition. The test above asserts the finding is absent, in a Linux setup where the sandbox is off |
+| Further checks | `tests_diagnostics.rs` (one raising and one quiet case each), `diagnostics/programs.rs` and `checks.rs` tests; journey in `settings-diagnostics.spec.ts` |
 | 5 | `feature_tests::destructive_hook_commands_are_flagged_wherever_they_already_exist` |
 | 6 | `application/src/diagnostics.rs::findings_never_carry_a_token` |
 | 7 | Journey "diagnose: findings are explained and lead to the page that fixes them" |
@@ -134,4 +152,4 @@ Nothing tests that a route opens the right setting or file, or the behaviour whe
 - Hiding or acknowledging a finding.
 - A saved history of reports, or export to a file. The report is copied as text.
 - Checks that need the network or a running process: connection tests for MCP servers, authentication, update availability.
-- A check that the app's own database or data folder is healthy.
+- A check of the app's data folder.

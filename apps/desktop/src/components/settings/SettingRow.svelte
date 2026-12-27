@@ -34,11 +34,13 @@
     editable: boolean;
     /** Briefly highlight the row (arrived from search). */
     highlighted?: boolean;
+    /** Known names, for a map such as environment variables. */
+    suggestions?: readonly { name: string; description: string }[];
     /** May return a promise that settles when the save attempt is over. */
     onchange: (item: SettingItem, value: JsonValue | undefined) => unknown;
   }
 
-  let { item, scope, file, editable, highlighted = false, onchange }: Props = $props();
+  let { item, scope, file, editable, highlighted = false, suggestions, onchange }: Props = $props();
 
   const entry = $derived(item.entry);
   const kind = $derived(editorKind(entry?.value, entry?.understood ?? false));
@@ -99,6 +101,7 @@
             draftKey={place}
             disabled={!editable || !allowedHere || scope === "effective"}
             secretKeys={revealed === place ? [] : credentials}
+            {suggestions}
             onchange={(value) => onchange(item, value)}
           />
         {/if}

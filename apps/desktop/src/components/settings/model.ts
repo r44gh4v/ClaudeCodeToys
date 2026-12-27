@@ -4,7 +4,7 @@
  */
 import { isPlainObject, valueAt } from "@/components/value/describe";
 import { titleFromKey } from "@/lib/format";
-import type { CapabilityEntry, ConfigScope, JsonValue, Resolution, SettingsLayerInfo, SettingsOverview } from "@/lib/ipc";
+import type { CapabilityEntry, ConfigScope, JsonEdit, JsonValue, Resolution, SettingsLayerInfo, SettingsOverview } from "@/lib/ipc";
 
 export type ScopeView = ConfigScope | "effective";
 
@@ -37,6 +37,8 @@ export interface SettingItem {
   credentials: { here: string[]; effective: string[] };
   /** Why the value is not honoured where it is set. */
   ignoredReason: string | null;
+  /** Other words that should find the row, such as the variables it can hold. */
+  alsoFoundBy?: readonly string[];
 }
 
 const OTHER = "Other";
@@ -192,6 +194,123 @@ export function matchesSearch(item: SettingItem, query: string): boolean {
     item.key.toLowerCase().includes(needle) ||
     item.title.toLowerCase().includes(needle) ||
     item.description.toLowerCase().includes(needle) ||
-    (item.entry?.envVar?.toLowerCase().includes(needle) ?? false)
+    (item.entry?.envVar?.toLowerCase().includes(needle) ?? false) ||
+    (item.alsoFoundBy?.some((word) => word.toLowerCase().includes(needle)) ?? false)
   );
+}
+
+/** Settings Claude Code keeps in its own file that the filters let through. The linked one always shows. */
+export function globalRows(
+  entries: readonly CapabilityEntry[],
+  values: JsonValue,
+  { search, onlySet, focusKey }: { search: string; onlySet: boolean; focusKey: string | null },
+): CapabilityEntry[] {
+  const needle = search.trim().toLowerCase();
+  return entries.filter((entry) => {
+    if (entry.kind !== "setting" || !entry.globalConfig) return false;
+    if (entry.name === focusKey) return true;
+    if (onlySet && valueAt(values, [entry.name]) === undefined) return false;
+    return !needle || `${entry.name} ${entry.title ?? ""} ${entry.description}`.toLowerCase().includes(needle);
+  });
+}
+
+/** Removes every setting these rows hold in the file, keeping keys the app does not know. */
+export function resetEdits(items: readonly SettingItem[]): JsonEdit[] {
+  return items.filter((item) => item.entry !== null && item.here !== undefined).map((item) => ({ op: "remove", path: item.path }));
+}
+
+/** The three numbers of a version, or null when it is not one. */
+function versionNumbers(text: string): number[] | null {
+  const parts = text.trim().replace(/^v/, "").split(/[.+-]/).slice(0, 3);
+  return parts.length === 3 && parts.every((part) => /^\d+$/.test(part)) ? parts.map(Number) : null;
+}
+
+/** Whether the installed version is that one or later. An unknown version proves nothing. */
+function atLeast(installed: string | null, since: string): boolean {
+  const [wanted, current] = [versionNumbers(since), installed === null ? null : versionNumbers(installed)];
+  if (!wanted || !current) return false;
+  const differs = current.findIndex((part, index) => part !== wanted[index]);
+  return differs === -1 || current[differs]! > wanted[differs]!;
+}
+
+/** One setting worth updating: what to tell the user, and the edits that do it. */
+export interface Outdated {
+  key: string;
+  why: string;
+  edits: JsonEdit[];
+}
+
+/*
+ * Two facts the reference information does not carry in a form a program can
+ * read. Both are presentation hints: nothing changes without a review.
+ */
+const NO_EFFECT_SINCE: Record<string, string> = { keybindingFlavor: "2.1.261" };
+/** `includeCoAuthoredBy` was replaced by `attribution` in this version. */
+const ATTRIBUTION_SINCE = "2.0.62";
+
+/**
+ * Moves `includeCoAuthoredBy` to `attribution`, only where that cannot change
+ * what happens: another file saying otherwise would start or stop counting.
+ */
+function coAuthorUpdate(item: SettingItem, others: readonly SettingsLayerInfo[]): Outdated | null {
+  const here = item.here;
+  if (typeof here !== "boolean") return null;
+  const disagrees = others.some((layer) => {
+    const value = valueAt(layer.value, item.path);
+    return value !== undefined && value !== here;
+  });
+  if (disagrees) return null;
+  const remove: JsonEdit = { op: "remove", path: item.path };
+  if (here) return { key: item.key, why: `${item.key} only repeats the default, and "attribution" has replaced it`, edits: [remove] };
+  return {
+    key: item.key,
+    why: `${item.key} has been replaced by "attribution", which can say the same`,
+    edits: [{ op: "set", path: ["attribution", "commit"], value: "" }, { op: "set", path: ["attribution", "pr"], value: "" }, remove],
+  };
+}
+
+/**
+ * Settings in this file that are worth updating for the installed Claude Code:
+ * those it no longer reads, and one with a replacement that says the same.
+ * Other deprecated settings still work and are left alone.
+ */
+export function outdatedSettings(items: readonly SettingItem[], overview: SettingsOverview, scope: ScopeView, installed: string | null): Outdated[] {
+  const layer = layerFor(overview, scope);
+  if (!layer) return [];
+  const others = overview.layers.filter((other) => other !== layer);
+  const attributionSet = overview.layers.some((each) => valueAt(each.value, ["attribution"]) !== undefined);
+
+  return items.flatMap((item) => {
+    if (item.here === undefined) return [];
+    const gone = item.entry?.removedIn ?? NO_EFFECT_SINCE[item.key];
+    if (gone && atLeast(installed, gone)) return [{ key: item.key, why: `${item.key} no longer does anything`, edits: [{ op: "remove" as const, path: item.path }] }];
+    if (item.key !== "includeCoAuthoredBy" || !atLeast(installed, ATTRIBUTION_SINCE)) return [];
+    // With `attribution` already written, what it says is what counts.
+    if (item.here === false && attributionSet) return [];
+    return coAuthorUpdate(item, others) ?? [];
+  });
+}
+
+export interface CompareRow {
+  key: string;
+  /** What each level holds; a value with a credential in it is only marked. */
+  cells: Partial<Record<ConfigScope, { value: JsonValue; hidden: boolean }>>;
+  differs: boolean;
+}
+
+/** Every setting some file holds, with what each level says about it. */
+export function compareRows(entries: readonly CapabilityEntry[], overview: SettingsOverview): CompareRow[] {
+  const rows = new Map<string, CompareRow>();
+  const scopes: ConfigScope[] = ["managed", "user", "project", "local"];
+  for (const scope of scopes) {
+    for (const item of buildItems(entries, overview, scope)) {
+      if (item.here === undefined) continue;
+      const row = rows.get(item.key) ?? { key: item.key, cells: {}, differs: false };
+      row.cells[scope] = { value: item.here, hidden: item.credentials.here.length > 0 };
+      rows.set(item.key, row);
+    }
+  }
+  return [...rows.values()]
+    .map((row) => ({ ...row, differs: new Set(Object.values(row.cells).map((cell) => JSON.stringify(cell.value))).size > 1 }))
+    .sort((a, b) => a.key.localeCompare(b.key));
 }

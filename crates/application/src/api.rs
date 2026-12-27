@@ -12,11 +12,11 @@ use crate::mcp::masked_command;
 use cct_contracts::ApiHandler;
 use cct_contracts::dto::*;
 use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
-use cct_contracts::stream::{ClaudeManageArgs, StreamEvent, StreamRequest};
+use cct_contracts::stream::{ClaudeManageArgs, ClaudeUpdateArgs, StreamEvent, StreamRequest};
 use cct_domain::distribution::InstallChannel;
 use cct_domain::pathutil::wsl_to_unc;
 use cct_domain::permissions::{analyse_rule, explain_rule};
-use cct_domain::redaction::{mask_secrets_in_line, redact_text};
+use cct_domain::redaction::{MASK, mask_secrets_in_line, redact_text};
 
 use crate::cli;
 use crate::config::ConfigService;
@@ -30,7 +30,7 @@ use crate::plugins::PluginService;
 use crate::policy::check_file;
 use crate::ports::{
     AppFiles, AppHost, AppWindow, Clock, EnvFs, EnvironmentProbe, FileSaver, HistoryRepo, IdGen, NoHost, OutputChunk, OutputSink, PortError, PrefRepo,
-    ProcessRunner, ProcessSpec, ProfileRepo, ProjectRepo, ReferenceFetcher, RegistryRepo, Store, SystemOpener,
+    ProcessOutput, ProcessRunner, ProcessSpec, ProfileRepo, ProjectRepo, ReferenceFetcher, RegistryRepo, Store, SystemOpener,
 };
 use crate::preferences;
 use crate::profiles::ProfileService;
@@ -54,6 +54,11 @@ const MANAGE_TIMEOUT: Duration = Duration::from_secs(600);
 /// The same for each step of an MCP server edit, which only rewrites Claude
 /// Code's own records and cannot be cancelled.
 pub(crate) const MCP_EDIT_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long `claude update` may take.
+/// Long, because reaching it stops the update part-way.
+const UPDATE_TIMEOUT: Duration = Duration::from_secs(1800);
+/// How long `claude auth status` may take.
+const AUTH_TIMEOUT: Duration = Duration::from_secs(30);
 /// Lines of a connection check kept. A few per server is normal.
 const MCP_CHECK_MAX_LINES: usize = 2000;
 
@@ -168,6 +173,10 @@ impl AppApi {
             documents.clone(),
             mcp.clone(),
             plugins.clone(),
+            hooks.clone(),
+            knowledge.clone(),
+            ports.fs.clone(),
+            ports.store.clone(),
             ports.clock.clone(),
         ));
         let themes = Arc::new(ThemeService::new(ports.app_files.clone()));
@@ -223,6 +232,8 @@ impl AppApi {
             }
             StreamRequest::McpEdit(args) => self.runs.uncancellable(self.mcp_edit(args, emit)).await,
             StreamRequest::McpCopy(args) => self.runs.uncancellable(self.mcp_copy(args, emit)).await,
+            // Stopping a package manager part-way can leave claude unable to start.
+            StreamRequest::ClaudeUpdate(args) => self.runs.uncancellable(self.claude_update(args, emit)).await,
         };
         match outcome {
             Ok(code) => emit(StreamEvent::Exit { code, success: code == Some(0) }),
@@ -246,6 +257,31 @@ impl AppApi {
         let (shown, _) = masked_command(&args.args);
         emit(StreamEvent::Started { command_line: format!("claude {}", shown.join(" ")) });
         self.run_claude(&env, installation.path, args.args, args.cwd, MANAGE_TIMEOUT, emit).await
+    }
+
+    /// `claude update`, with its output shown. Not on the allow-list of
+    /// [`check_manage_args`]: it has a button of its own.
+    async fn claude_update(&self, args: ClaudeUpdateArgs, emit: &(dyn Fn(StreamEvent) + Send + Sync)) -> ApiResult<Option<i32>> {
+        self.require_database()?;
+        let (env, installation) = self.environments.active_claude(&args.environment).await?;
+        emit(StreamEvent::Started { command_line: "claude update".to_owned() });
+        let mask = |event: StreamEvent| match event {
+            StreamEvent::Stdout { line } => emit(StreamEvent::Stdout { line: mask_account(&line) }),
+            StreamEvent::Stderr { line } => emit(StreamEvent::Stderr { line: mask_account(&line) }),
+            other => emit(other),
+        };
+        let code = self.run_claude(&env, installation.path, vec!["update".to_owned()], None, UPDATE_TIMEOUT, &mask).await;
+        // The version may have changed; a status that cannot be read now is read later.
+        let _ = self.environments.status(&args.environment, true).await;
+        code
+    }
+
+    async fn auth_status(&self, args: EnvArgs) -> ApiResult<AuthStatus> {
+        let (env, installation) = self.environments.active_claude(&args.environment).await?;
+        let env_vars = self.environments.claude_env(&env).await;
+        let cwd = Some(env.home.clone()).filter(|home| !home.is_empty());
+        let spec = ProcessSpec { program: installation.path, args: vec!["auth".to_owned(), "status".to_owned()], cwd, env_vars, timeout: AUTH_TIMEOUT };
+        Ok(read_auth_status(&self.ports.runner.run(&env, spec).await?))
     }
 
     /// A command that changes Claude Code's files is refused like a save is:
@@ -381,6 +417,38 @@ impl AppApi {
         }
         removed
     }
+}
+
+/// Credentials and e-mail addresses masked: what `claude` prints about the
+/// account never leaves the backend whole.
+fn mask_account(line: &str) -> String {
+    redact_text(line)
+        .split(' ')
+        .map(|word| {
+            // `package@2.1.3` is a version, not an address.
+            let version = |text: &str| text.split('.').take(2).all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()));
+            let email = word.split_once('@').is_some_and(|(name, rest)| !name.is_empty() && rest.contains('.') && !version(rest));
+            if email { MASK } else { word }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Reads the JSON `claude auth status` prints. Only whether it is signed in
+/// and how are taken from it: nothing else it prints is passed on.
+fn read_auth_status(output: &ProcessOutput) -> AuthStatus {
+    let parsed: Option<serde_json::Value> = serde_json::from_str(output.stdout.trim()).ok();
+    let signed_in = parsed.as_ref().and_then(|value| value.get("loggedIn")).and_then(serde_json::Value::as_bool);
+    if let Some(signed_in) = signed_in {
+        let method = parsed
+            .as_ref()
+            .and_then(|value| value.get("authMethod"))
+            .and_then(serde_json::Value::as_str)
+            .filter(|method| *method != "none" && method.len() < 40 && method.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)))
+            .map(str::to_owned);
+        return AuthStatus { signed_in: Some(signed_in), method };
+    }
+    AuthStatus { signed_in: None, method: None }
 }
 
 /// The name Claude Code's commands give a level it keeps itself.
@@ -615,6 +683,10 @@ impl ApiHandler for AppApi {
 
     async fn environment_status(&self, args: EnvArgs) -> ApiResult<EnvironmentStatus> {
         self.environments.status(&args.environment, args.refresh).await
+    }
+
+    async fn claude_auth_status(&self, args: EnvArgs) -> ApiResult<AuthStatus> {
+        self.auth_status(args).await
     }
 
     async fn config_read(&self, args: FileRef) -> ApiResult<FileState> {
