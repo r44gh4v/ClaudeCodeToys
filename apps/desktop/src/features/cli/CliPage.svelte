@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import Search from "@lucide/svelte/icons/search";
+  import { toast } from "svelte-sonner";
   import InlineValue from "@/components/value/InlineValue.svelte";
   import { Button, Chip, CopyButton, EmptyState, ErrorState, Input, LoadingRows, Notice, Page, Row, Section, Segmented, StringList, Switch } from "@/design-system";
   import { cn } from "@/lib/cn";
@@ -152,7 +153,8 @@
     <div class="bg-surface rounded-surface shadow-raised sticky top-0 z-10 flex flex-col gap-2 border-[length:var(--border-w)] p-3">
       <div class="flex items-start gap-2">
         <pre class="bg-sunken text-fg rounded-control min-h-9 min-w-0 flex-1 overflow-x-auto px-3 py-2 font-mono text-xs leading-5 whitespace-pre-wrap">{composed.data?.commandLine ?? `claude${commandKey ? ` ${commandKey}` : ""}`}</pre>
-        <CopyButton text={composed.data?.commandLine ?? ""} label="Copy" variant="default" size="default" />
+        <!-- Nothing to copy while the command is being built or could not be. -->
+        <CopyButton text={composed.data?.commandLine ?? ""} label="Copy" variant="default" size="default" disabled={!composed.data} />
         <Button variant="ghost" disabled={Object.keys(selections).length === 0 && filled.values.length === 0} onclick={() => ((selections = {}), (typed = {}))}>Clear</Button>
       </div>
       {#each positionals as positional (positional.name)}
@@ -291,7 +293,7 @@
             This builds a command for you to run in your own terminal. ClaudeCodeToys does not start Claude Code sessions.
             {#if command.docUrl}
               {const url = $derived(command.docUrl)}
-              <button type="button" class="text-brand-fg hover:underline" onclick={() => void backend.call("open_external", { url })}>Open the CLI reference</button>
+              <button type="button" class="text-brand-fg hover:underline" onclick={() => void backend.call("open_external", { url }).catch(() => toast.error("The browser could not be opened.", { description: url }))}>Open the CLI reference</button>
             {/if}
           </p>
         {/if}

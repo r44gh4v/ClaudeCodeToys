@@ -832,6 +832,19 @@ pub struct SavedExport {
     pub path: Option<String>,
 }
 
+/// What the page tells the desktop window, which decides whether closing it
+/// needs a question.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum WindowReport {
+    /// Whether closing now would lose typed text. Sent whenever it changes.
+    Unsaved { unsaved: bool },
+    /// The page received the request to close and is about to ask the user.
+    CloseReceived,
+    /// The user chose to discard what was typed: close the window.
+    Close,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveProfileArgs {

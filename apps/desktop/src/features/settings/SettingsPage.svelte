@@ -93,9 +93,9 @@
   const hiddenAdvanced = $derived(session.advanced ? 0 : items.length - visible.length);
 
   async function change(item: SettingItem, value: JsonValue | undefined) {
-    if (!layer) return;
+    if (!layer) return false;
     const edit: JsonEdit = value === undefined ? { op: "remove", path: item.path } : { op: "set", path: item.path, value };
-    await changes.apply(
+    return changes.apply(
       { file: layer.file, baseRevision: layer.revision ?? null, change: { kind: "jsonEdits", edits: [edit] } },
       {
         feature: "settings",
@@ -214,8 +214,8 @@
           {#each groups as [category, members] (category)}
             <div id={categoryId(category)} class="scroll-mt-4">
               <Section title={category}>
-                {#each members as item (item.key)}
-                  <SettingRow {item} {scope} {editable} secretKeys={layer?.secretKeys ?? []} highlighted={item.key === focusKey} onchange={change} />
+                {#each members as item (`${layer?.file.path ?? scope}:${item.key}`)}
+                  <SettingRow {item} {scope} file={layer?.file} {editable} secretKeys={layer?.secretKeys ?? []} highlighted={item.key === focusKey} onchange={change} />
                 {/each}
               </Section>
             </div>

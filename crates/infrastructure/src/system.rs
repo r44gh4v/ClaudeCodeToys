@@ -99,6 +99,14 @@ pub fn channel_signals(
 /// the development bridge. The desktop host supplies the real one.
 pub struct NoSaver;
 
+/// Stands in where there is no window, such as the development bridge. The
+/// desktop host supplies the real one.
+pub struct NoWindow;
+
+impl cct_application::ports::AppWindow for NoWindow {
+    fn report(&self, _report: cct_contracts::dto::WindowReport) {}
+}
+
 #[async_trait]
 impl cct_application::ports::FileSaver for NoSaver {
     async fn save_text(&self, _suggested_name: &str, _text: &str, _private: bool) -> PortResult<Option<String>> {

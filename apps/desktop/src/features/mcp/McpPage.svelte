@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import Activity from "@lucide/svelte/icons/activity";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import Pencil from "@lucide/svelte/icons/pencil";
@@ -32,6 +33,7 @@
   import { dateTime, relativeTime } from "@/lib/format";
   import { useCommand } from "@/lib/query";
   import { changes } from "@/stores/changes.svelte";
+  import { drafts } from "@/stores/drafts.svelte";
   import { useProjects } from "@/stores/context.svelte";
   import { runner } from "@/stores/runner.svelte";
   import { session } from "@/stores/session.svelte";
@@ -123,6 +125,15 @@
   let pairs = $state<Record<string, string>>({});
   let problems = $state<string[]>([]);
   let checking = $state(false);
+  let pairPending = $state(false);
+  /** A command that failed: its dialog comes back once the output is closed. */
+  let reopen = $state<(() => void) | null>(null);
+  $effect(() => {
+    if (runner.current !== null || !reopen) return;
+    reopen();
+    reopen = null;
+  });
+  const unfinishedPair = "Press Add to include the name and value you typed, or clear those boxes.";
 
   const targets = $derived(
     (["user", "project", "local"] as const).map((scope) => ({
@@ -154,6 +165,7 @@
     const found = await backend.call("mcp_check", { name: serverName, scope, config, environment: session.environment, projectRoot: project?.path ?? null });
     if (found.length > 0) return { problems: found, added: false };
 
+
     let added: boolean;
     if (scope === "project") {
       const file = mcp.data?.projectFile;
@@ -170,10 +182,15 @@
   }
 
   async function add() {
+    if (pairPending) {
+      problems = [unfinishedPair];
+      return;
+    }
+    const scope = target;
     let result: { problems: string[]; added: boolean };
     checking = true;
     try {
-      result = await addServer(name.trim(), target, buildConfig());
+      result = await addServer(name.trim(), scope, buildConfig());
     } catch (error) {
       problems = [error instanceof BackendError ? error.message : "The server could not be added."];
       return;
@@ -183,11 +200,9 @@
     problems = result.problems;
     if (result.added) {
       dialogOpen = false;
-      name = "";
-      command = "";
-      argsText = "";
-      url = "";
-      pairs = {};
+      clearAdd();
+    } else if (scope !== "project" && result.problems.length === 0) {
+      reopen = () => (dialogOpen = true);
     }
   }
 
@@ -230,6 +245,10 @@
   async function saveEdit() {
     const server = editing;
     if (!server) return;
+    if (pairPending) {
+      editProblem = unfinishedPair;
+      return;
+    }
     const args = lines(editArgs);
     const request = {
       environment: session.environment,
@@ -252,13 +271,58 @@
         if (saved) editing = null;
       } else {
         editing = null;
-        await runner.start(`Changing ${server.name}`, `claude mcp remove ${server.name} -s ${server.scope}`, { cmd: "mcp_edit", args: request });
+        const changed = await runner.start(`Changing ${server.name}`, `claude mcp remove ${server.name} -s ${server.scope}`, { cmd: "mcp_edit", args: request });
+        // Opened again with what was typed, not from the stored server.
+        if (!changed) reopen = () => (editing = server);
       }
     } catch (error) {
       editProblem = error instanceof BackendError ? error.message : "The server could not be changed.";
     } finally {
       saving = false;
     }
+  }
+
+  // An open form is unsaved input: leaving or closing the window asks first.
+  function clearAdd() {
+    name = "";
+    command = "";
+    argsText = "";
+    url = "";
+    pairs = {};
+  }
+  const addForm = {
+    dirty: () => dialogOpen && (pairPending || [name, command, argsText, url].some((text) => text.trim() !== "") || Object.keys(pairs).length > 0),
+    label: () => "the new MCP server",
+    discard: () => {
+      dialogOpen = false;
+      clearAdd();
+    },
+  };
+  const editForm = {
+    dirty: () =>
+      editing !== null &&
+      (pairPending ||
+        editCommand !== (editing.command ?? "") ||
+        editArgs !== editing.args.join("\n") ||
+        editUrl !== (editing.url ?? "") ||
+        Object.keys(editSet).length + editRemove.length > 0),
+    label: () => "the changes to an MCP server",
+    discard: () => (editing = null),
+  };
+  onMount(() => {
+    const stopAdd = drafts.guard(addForm);
+    const stopEdit = drafts.guard(editForm);
+    return () => {
+      stopAdd();
+      stopEdit();
+    };
+  });
+  // Escape or a click beside a dialog is easy to do by accident.
+  async function closeAdd() {
+    if (await drafts.confirmClose(addForm)) dialogOpen = false;
+  }
+  async function closeEdit() {
+    if (await drafts.confirmClose(editForm)) editing = null;
   }
 
   // Connection check. It starts local servers and contacts remote ones, so
@@ -443,7 +507,7 @@
 
 <CopyServerDialog server={copying} onclose={() => (copying = null)} />
 
-<Dialog bind:open={dialogOpen}>
+<Dialog bind:open={() => dialogOpen, (open) => (open ? (dialogOpen = true) : void closeAdd())}>
   <DialogContent class="flex max-h-[88vh] flex-col sm:max-w-xl">
     <form
       class="flex min-h-0 flex-col gap-4"
@@ -490,7 +554,7 @@
           </div>
           <div class="flex flex-col gap-1.5">
             <Label>Environment variables</Label>
-            <KeyValueList entries={pairs} label="Environment variables" secretKeys={Object.keys(pairs)} empty="None." onchange={(next) => (pairs = next)} />
+            <KeyValueList entries={pairs} label="Environment variables" secretKeys={Object.keys(pairs)} empty="None." bind:pending={pairPending} onchange={(next) => (pairs = next)} />
           </div>
         {:else}
           <div class="flex flex-col gap-1.5">
@@ -499,7 +563,7 @@
           </div>
           <div class="flex flex-col gap-1.5">
             <Label>Headers</Label>
-            <KeyValueList entries={pairs} label="Headers" secretKeys={Object.keys(pairs)} keyPlaceholder="Authorization" valuePlaceholder={"Bearer ${TOKEN}"} empty="None." onchange={(next) => (pairs = next)} />
+            <KeyValueList entries={pairs} label="Headers" secretKeys={Object.keys(pairs)} keyPlaceholder="Authorization" valuePlaceholder={"Bearer ${TOKEN}"} empty="None." bind:pending={pairPending} onchange={(next) => (pairs = next)} />
           </div>
         {/if}
 
@@ -521,7 +585,7 @@
   </DialogContent>
 </Dialog>
 
-<Dialog open={editing !== null} onOpenChange={(open) => !open && (editing = null)}>
+<Dialog bind:open={() => editing !== null, (open) => !open && void closeEdit()}>
   <DialogContent class="flex max-h-[88vh] flex-col sm:max-w-xl">
     {#if editing}
       <form
@@ -586,6 +650,7 @@
               secretKeys={Object.keys(editSet)}
               keyPlaceholder={editRemote ? "Authorization" : undefined}
               empty="None."
+              bind:pending={pairPending}
               onchange={(next) => (editSet = next)}
             />
           </div>

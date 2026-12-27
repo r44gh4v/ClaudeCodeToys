@@ -1,0 +1,68 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ChangeRequest, JsonEdit } from "@/lib/ipc";
+
+const call = vi.fn();
+const toast = { success: vi.fn(), info: vi.fn(), warning: vi.fn(), error: vi.fn() };
+vi.mock("@/lib/ipc", () => ({
+  BackendError: class extends Error {},
+  backend: { call: (...args: unknown[]) => call(...args) as unknown },
+}));
+vi.mock("@/lib/query", () => ({ refreshAll: vi.fn() }));
+vi.mock("svelte-sonner", () => ({ toast }));
+
+const { changes } = await import("./changes.svelte");
+
+const file = { environment: "host", path: "/s.json" };
+const request = (baseRevision: string, ...edits: JsonEdit[]): ChangeRequest => ({ file, baseRevision, change: { kind: "jsonEdits", edits } });
+const set = (key: string): JsonEdit => ({ op: "set", path: [key], value: true });
+const preview = { unchanged: false, problems: [], requiresConfirmation: false, reformatted: false, createsFile: false };
+const committed = () => call.mock.calls.filter(([cmd]) => cmd === "config_commit").map(([, args]) => (args as { request: ChangeRequest }).request.baseRevision);
+
+describe("saving changes", () => {
+  let revision: number;
+
+  beforeEach(() => {
+    revision = 1;
+    call.mockReset();
+    toast.info.mockReset();
+    call.mockImplementation(async (cmd: string) => {
+      if (cmd === "config_preview") return preview;
+      if (cmd === "config_commit") return { revision: `r${++revision}` };
+      return undefined;
+    });
+  });
+
+  it("queues two quick changes to one file and moves the second on to the new content", async () => {
+    const both = [changes.apply(request("r1", set("a")), { feature: "t" }), changes.apply(request("r1", set("b")), { feature: "t" })];
+    expect(changes.busy).toBe(true);
+    await Promise.all(both);
+    expect(committed()).toEqual(["r1", "r2"]);
+    expect(changes.busy).toBe(false);
+  });
+
+  it("does not move on a change to the same place, which could undo the first", async () => {
+    await Promise.all([changes.apply(request("r1", set("a")), { feature: "t" }), changes.apply(request("r1", set("a")), { feature: "t" })]);
+    expect(committed()).toEqual(["r1", "r1"]);
+  });
+
+  it("says so when an asked-for change is already in place", async () => {
+    call.mockResolvedValue({ ...preview, unchanged: true });
+    await changes.apply(request("r1", set("a")), { feature: "t", review: true });
+    expect(toast.info).toHaveBeenCalledWith("Already set, nothing to change");
+  });
+
+  it.each([
+    ["the change is all that happened", false, false],
+    ["the file changed afterwards", true, true],
+  ])("undo when %s", async (_, changedSince, asks) => {
+    call.mockImplementation(async (cmd: string) =>
+      cmd === "history_detail" ? { changedSince, currentRevision: "r9", restorePreview: preview } : undefined,
+    );
+    const undone = changes.undo("h1");
+    await vi.waitFor(() => expect(changes.pending !== null || call.mock.calls.some(([cmd]) => cmd === "history_restore")).toBe(true));
+    expect(changes.pending !== null).toBe(asks);
+    changes.settle(false);
+    await undone;
+    expect(call.mock.calls.some(([cmd]) => cmd === "history_restore")).toBe(!asks);
+  });
+});

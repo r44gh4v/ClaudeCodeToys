@@ -392,6 +392,9 @@ pub struct HistoryDetail {
     /// Revision the restore preview was computed against.
     #[ts(optional = nullable)]
     pub current_revision: Option<String>,
+    /// The file is no longer as this change left it, so undoing the change
+    /// would take later edits with it.
+    pub changed_since: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]

@@ -41,6 +41,7 @@
   import { refresh, useCommand } from "@/lib/query";
   import { useEnvironments, useProjects } from "@/stores/context.svelte";
   import { preferences } from "@/stores/preferences.svelte";
+  import { drafts } from "@/stores/drafts.svelte";
   import { session } from "@/stores/session.svelte";
 
   const projects = useProjects();
@@ -91,7 +92,7 @@
     try {
       const project = await backend.call("projects_add", { environment: session.environment, path: folder, name: null });
       await refresh("projects_list", "projects_discover");
-      session.setProject(project.id);
+      if (await drafts.confirmLeave()) session.setProject(project.id);
       path = "";
       toast.success(`Added ${project.name}`, { description: "It is now the active project." });
     } catch (error) {
@@ -116,6 +117,10 @@
   }
 
   async function remove(project: Project) {
+    if (session.projectId === project.id && !(await drafts.confirmLeave())) {
+      removing = null;
+      return;
+    }
     try {
       await backend.call("projects_remove", { id: project.id });
       if (session.projectId === project.id) session.setProject(null);
@@ -134,7 +139,8 @@
     }
   }
 
-  function select(project: Project) {
+  async function select(project: Project) {
+    if (!(await drafts.confirmLeave())) return;
     session.setProject(project.id);
     void backend.call("projects_update", { id: project.id, name: null, favorite: null, touch: true }).then(() => refresh("projects_list"));
   }

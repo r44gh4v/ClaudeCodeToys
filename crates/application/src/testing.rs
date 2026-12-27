@@ -10,14 +10,14 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use cct_contracts::dto::{
     DatabaseProblem, DatabaseStatus, EnvKind, EnvironmentId, EnvironmentInfo, HistoryEntry, HistoryQuery, OsFamily, PathStyle, PrefEntry, Profile, Project,
-    RegistryChangeNotice,
+    RegistryChangeNotice, WindowReport,
 };
 use cct_domain::pathutil::{is_within, normalize, parent};
 use cct_domain::registry::RegistrySnapshot;
 
 use crate::ports::{
-    AppFiles, Clock, DirEntry, EnvFs, EnvironmentProbe, EnvironmentProbeResult, FileSaver, FileStat, FoundExecutable, HistoryRecord, HistoryRepo, IdGen,
-    OutputChunk, OutputSink, PortError, PortResult, PrefRepo, ProcessOutput, ProcessRunner, ProcessSpec, ProfileRepo, ProjectRepo, ReferenceFetcher,
+    AppFiles, AppWindow, Clock, DirEntry, EnvFs, EnvironmentProbe, EnvironmentProbeResult, FileSaver, FileStat, FoundExecutable, HistoryRecord, HistoryRepo,
+    IdGen, OutputChunk, OutputSink, PortError, PortResult, PrefRepo, ProcessOutput, ProcessRunner, ProcessSpec, ProfileRepo, ProjectRepo, ReferenceFetcher,
     RegistryRepo, Store, SystemOpener,
 };
 
@@ -541,6 +541,18 @@ impl SystemOpener for RecordingOpener {
 }
 
 // ---------------------------------------------------------------------------
+
+/// A window that remembers what it was told.
+#[derive(Default)]
+pub struct RecordingWindow {
+    pub reports: Mutex<Vec<WindowReport>>,
+}
+
+impl AppWindow for RecordingWindow {
+    fn report(&self, report: WindowReport) {
+        self.reports.lock().expect("lock").push(report);
+    }
+}
 
 /// A save dialog that always chooses `/exports/<name>`, or closes without
 /// choosing when `cancel` is set, and remembers what it was given.

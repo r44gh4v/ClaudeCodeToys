@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { onMount } from "svelte";
+  import { createQuery, keepPreviousData } from "@tanstack/svelte-query";
   import Copy from "@lucide/svelte/icons/copy";
   import Pencil from "@lucide/svelte/icons/pencil";
   import Plus from "@lucide/svelte/icons/plus";
@@ -33,15 +35,17 @@
     Textarea,
     scopeMeta,
   } from "@/design-system";
-  import type { ConfigScope, JsonValue } from "@/lib/ipc";
+  import { type BackendError, type CommandResult, type ConfigScope, type JsonValue, backend } from "@/lib/ipc";
   import { useCommand } from "@/lib/query";
   import { router } from "@/navigation/router.svelte";
   import { changes } from "@/stores/changes.svelte";
+  import { drafts } from "@/stores/drafts.svelte";
   import { useProjects } from "@/stores/context.svelte";
   import { session } from "@/stores/session.svelte";
   import { layerFor } from "@/components/settings/model";
   import HookExtras from "./HookExtras.svelte";
-  import { type Handler, type HandlerKind, type HookDraft, appendHook, draftOf, isEditable, isRecord, removeHook, replaceHook } from "./model";
+  import { type Handler, type HandlerKind, type HookDraft, appendHook, draftOf, isEditable, isRecord, locateHook, removeHook, replaceHook } from "./model";
+  import { assessInBatches } from "./assess";
 
   const projects = useProjects();
   const project = $derived(projects.data?.find((item) => item.id === session.projectId));
@@ -103,7 +107,15 @@
     return null;
   }
   const texts = $derived([...new Set(shown.map((hook) => bodyOf(hook.handler)).filter((text): text is string => text !== null))]);
-  const assessed = useCommand("hooks_assess", () => ({ commands: texts }), { enabled: () => texts.length > 0, keepPrevious: true });
+  const assessed = createQuery<CommandResult<"hooks_assess">, BackendError>(() => {
+    const commands = texts;
+    return {
+      queryKey: ["hooks_assess", { commands }],
+      queryFn: () => assessInBatches(commands, (batch) => backend.request("hooks_assess", { commands: batch })),
+      enabled: commands.length > 0,
+      placeholderData: keepPreviousData,
+    };
+  });
   const assessmentFor = (text: string | null) => assessed.data?.find((item) => item.command === text) ?? null;
   // Only what runs as a command can be dangerous to run.
   const warningFor = (handler: Handler) => (typeof handler.command === "string" ? (assessmentFor(handler.command)?.warning ?? null) : null);
@@ -167,6 +179,26 @@
   const textLabel = $derived(newType === "command" ? "Command to run" : newType === "prompt" ? "Prompt" : "Address to send to");
   const dialogTitle = $derived(editing ? "Change a hook" : copiedFrom ? "Duplicate a hook" : "Add a hook");
 
+  /** The form as it was opened, to tell whether anything in it was changed. */
+  let opened = $state("");
+  const formNow = () => JSON.stringify([newEvent, newMatcher, newType, newText, String(newTimeout ?? "")]);
+  const form = { dirty: () => dialogOpen && formNow() !== opened, label: () => "the hook you were writing", discard: () => (dialogOpen = false) };
+  onMount(() => drafts.guard(form));
+  // Escape or a click beside the dialog is easy to do by accident.
+  async function close() {
+    if (await drafts.confirmClose(form)) dialogOpen = false;
+  }
+
+  // The files are read again while the form is open, so the hook being
+  // changed is looked for anew: another program may have moved or edited it.
+  const target = $derived(editing ? locateHook(groupsOf(editing.event), editing) : null);
+  let submitting = $state(false);
+  const lost = $derived(editing !== null && target === null && !submitting);
+  function addInstead() {
+    copiedFrom = editing?.handler ?? null;
+    editing = null;
+  }
+
   // A stored text that holds a credential is shown in the form only on request.
   let revealed = $state(false);
   const source = $derived(editing?.handler ?? copiedFrom);
@@ -179,6 +211,7 @@
     newMatcher = "";
     newText = "";
     newTimeout = "";
+    opened = formNow();
     dialogOpen = true;
   }
 
@@ -192,6 +225,7 @@
     newType = draft.kind;
     newText = draft.text;
     newTimeout = draft.timeout === null ? "" : String(draft.timeout);
+    opened = formNow();
     revealed = false;
     dialogOpen = true;
   }
@@ -204,10 +238,17 @@
 
   async function submit() {
     if (!layer || !newText.trim()) return;
-    const saved = editing
-      ? await saveEvent(editing.event, replaceHook(groupsOf(editing.event), editing, draft()), `Changed a ${editing.event} hook`, "Save hook")
-      : await saveEvent(newEvent, appendHook(groupsOf(newEvent), draft(), copiedFrom ?? undefined), `Added a ${newEvent} hook`, "Add hook");
-    if (saved) dialogOpen = false;
+    if (editing && !target) return;
+    submitting = true;
+    try {
+      const saved =
+        editing && target
+          ? await saveEvent(editing.event, replaceHook(groupsOf(editing.event), target, draft()), `Changed a ${editing.event} hook`, "Save hook")
+          : await saveEvent(newEvent, appendHook(groupsOf(newEvent), draft(), copiedFrom ?? undefined), `Added a ${newEvent} hook`, "Add hook");
+      if (saved) dialogOpen = false;
+    } finally {
+      submitting = false;
+    }
   }
 </script>
 
@@ -231,6 +272,12 @@
       <Notice tone="warning" title="The list of hook events could not be loaded">
         Hooks are still shown, but the app cannot tell which event names Claude Code knows, and a new hook cannot be given an event until this loads.
         <Button variant="outline" size="sm" class="ml-2" onclick={() => registry.refetch()}>Try again</Button>
+      </Notice>
+    {/if}
+    {#if assessed.error}
+      <Notice tone="warning" title="The hook commands could not be shown">
+        {assessed.error.message}
+        <Button variant="outline" size="sm" class="ml-2" onclick={() => assessed.refetch()}>Try again</Button>
       </Notice>
     {/if}
     {#if editable}
@@ -314,7 +361,7 @@
   {/if}
 </Page>
 
-<Dialog bind:open={dialogOpen}>
+<Dialog bind:open={() => dialogOpen, (open) => (open ? (dialogOpen = true) : void close())}>
   <DialogContent class="sm:max-w-lg">
     <form
       class="flex flex-col gap-4"
@@ -384,9 +431,16 @@
         <Input id="hook-timeout" bind:value={newTimeout} type="number" min="1" class="w-32 tabular-nums" />
       </div>
 
+      {#if lost}
+        <Notice tone="warning" title="This hook changed on disk while you were editing">
+          Another program changed or removed it, so your version cannot be saved over it.
+          <Button type="button" variant="outline" size="sm" class="ml-2" onclick={addInstead}>Add mine as a new hook</Button>
+        </Notice>
+      {/if}
+
       <DialogFooter>
         <Button type="button" variant="outline" onclick={() => (dialogOpen = false)}>Cancel</Button>
-        <Button type="submit" disabled={!newText.trim() || changes.busy}>{editing ? "Review and save" : "Review and add"}</Button>
+        <Button type="submit" disabled={!newText.trim() || changes.busy || lost}>{editing ? "Review and save" : "Review and add"}</Button>
       </DialogFooter>
     </form>
   </DialogContent>

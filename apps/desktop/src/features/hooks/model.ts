@@ -76,6 +76,23 @@ function groupFor(matcher: string, handler: Handler): JsonValue {
   return trimmed ? { matcher: trimmed, hooks: [handler] } : { hooks: [handler] };
 }
 
+/**
+ * Where a handler is now, in a list that another program may have changed:
+ * in its old place if that still holds it, else wherever the same handler
+ * with the same matcher is. Null when it was changed or removed.
+ */
+export function locateHook(groups: readonly JsonValue[], was: HookPosition & { matcher: string; handler: Handler }): HookPosition | null {
+  const wanted = JSON.stringify(was.handler);
+  const holds = (at: HookPosition) => matcherOf(groups[at.groupIndex]) === was.matcher && JSON.stringify(handlersOf(groups[at.groupIndex])?.[at.handlerIndex]) === wanted;
+  if (holds(was)) return { groupIndex: was.groupIndex, handlerIndex: was.handlerIndex };
+  for (const [groupIndex, group] of groups.entries()) {
+    for (const handlerIndex of (handlersOf(group) ?? []).keys()) {
+      if (holds({ groupIndex, handlerIndex })) return { groupIndex, handlerIndex };
+    }
+  }
+  return null;
+}
+
 /** The event's list with one more hook, in a group of its own. */
 export function appendHook(groups: readonly JsonValue[], draft: HookDraft, base?: Handler): JsonValue[] {
   return [...groups, groupFor(draft.matcher, handlerFrom(draft, base))];

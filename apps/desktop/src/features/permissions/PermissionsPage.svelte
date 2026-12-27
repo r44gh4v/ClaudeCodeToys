@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import Plus from "@lucide/svelte/icons/plus";
   import ShieldAlert from "@lucide/svelte/icons/shield-alert";
   import X from "@lucide/svelte/icons/x";
@@ -9,6 +10,7 @@
   import { useCommand } from "@/lib/query";
   import { router } from "@/navigation/router.svelte";
   import { changes } from "@/stores/changes.svelte";
+  import { drafts } from "@/stores/drafts.svelte";
   import { useEnvironments, useProjects } from "@/stores/context.svelte";
   import { session } from "@/stores/session.svelte";
   import SettingRow from "@/components/settings/SettingRow.svelte";
@@ -79,7 +81,11 @@
   }
 
   // Adding a rule: explained as it is typed.
-  let draftRule = $state("");
+  // What is typed belongs to the file it was typed for.
+  let typed = $state({ path: "", text: "" });
+  const draftRule = $derived(typed.path === (layer?.file.path ?? "") ? typed.text : "");
+  const setRule = (text: string) => (typed = { path: layer?.file.path ?? "", text });
+  onMount(() => drafts.guard({ dirty: () => draftRule.trim() !== "", label: () => "the rule you were adding", discard: () => setRule("") }));
   let draftList = $state<RuleList>("allow");
   let explainedDraft = $state("");
   $effect(() => {
@@ -100,7 +106,7 @@
       { file: layer.file, baseRevision: layer.revision ?? null, change: { kind: "jsonEdits", edits: [{ op: "arrayAdd", path: ["permissions", draftList], value: rule }] } },
       { feature: "permissions", summary: `Added the ${draftList} rule ${rule}` },
     );
-    if (saved) draftRule = "";
+    if (saved) setRule("");
   }
 
   async function remove(entry: ShownRule) {
@@ -120,8 +126,8 @@
   const sandboxUnsupported = $derived(env?.os === "windows");
 
   async function change(item: SettingItem, value: JsonValue | undefined) {
-    if (!layer) return;
-    await changes.apply(
+    if (!layer) return false;
+    return changes.apply(
       {
         file: layer.file,
         baseRevision: layer.revision ?? null,
@@ -174,7 +180,7 @@
           }}
         >
           <Segmented label="What the rule does" value={draftList} options={listOptions} onchange={(list) => (draftList = list)} />
-          <Input bind:value={draftRule} placeholder="Bash(npm run test *)" aria-label="Rule" spellcheck={false} autocomplete="off" class="min-w-64 flex-1 font-mono text-xs" />
+          <Input bind:value={() => draftRule, setRule} placeholder="Bash(npm run test *)" aria-label="Rule" spellcheck={false} autocomplete="off" class="min-w-64 flex-1 font-mono text-xs" />
           <Button type="submit" disabled={!draftRule.trim() || changes.busy || preview?.analysis.valid === false}><Plus /> Add rule</Button>
         </form>
         {#if preview}
@@ -235,8 +241,8 @@
 
     {#if modeItems.length > 0}
       <Section title="How sessions start" description="The permission mode a new session begins in, and related switches.">
-        {#each modeItems as item (item.key)}
-          <SettingRow {item} {scope} {editable} secretKeys={layer?.secretKeys ?? []} onchange={change} />
+        {#each modeItems as item (`${layer?.file.path ?? scope}:${item.key}`)}
+          <SettingRow {item} {scope} file={layer?.file} {editable} secretKeys={layer?.secretKeys ?? []} onchange={change} />
         {/each}
       </Section>
     {/if}
@@ -253,8 +259,8 @@
       {#if sandboxItems.length === 0}
         <EmptyState title="No sandbox settings found" description="Your version of Claude Code does not report any." />
       {/if}
-      {#each sandboxItems as item (item.key)}
-        <SettingRow {item} {scope} {editable} secretKeys={layer?.secretKeys ?? []} onchange={change} />
+      {#each sandboxItems as item (`${layer?.file.path ?? scope}:${item.key}`)}
+        <SettingRow {item} {scope} file={layer?.file} {editable} secretKeys={layer?.secretKeys ?? []} onchange={change} />
       {/each}
     </Section>
   {/if}

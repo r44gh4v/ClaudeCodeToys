@@ -5,8 +5,28 @@
  * refetched when the window regains focus, which is how changes made by
  * Claude Code or a text editor show up without any polling.
  */
-import { QueryClient, createQuery, keepPreviousData } from "@tanstack/svelte-query";
+import { QueryClient, createQuery, focusManager, keepPreviousData } from "@tanstack/svelte-query";
 import { BackendError, type CommandArgs, type CommandName, type CommandResult, backend } from "@/lib/ipc";
+
+// The library only listens for the page being hidden. Switching from an
+// editor or a terminal back to a visible window does not hide anything.
+focusManager.setEventListener((setFocused) => {
+  if (typeof window === "undefined") return;
+  const focus = () => setFocused(true);
+  const blur = () => setFocused(false);
+  const visibility = () => setFocused(document.visibilityState !== "hidden");
+  window.addEventListener("focus", focus);
+  window.addEventListener("blur", blur);
+  document.addEventListener("visibilitychange", visibility);
+  return () => {
+    window.removeEventListener("focus", focus);
+    window.removeEventListener("blur", blur);
+    document.removeEventListener("visibilitychange", visibility);
+  };
+});
+
+/** Results read from files that other programs write: read again on every return to the window. */
+const READ_FROM_FILES: readonly CommandName[] = ["config_read", "settings_overview", "docs_list", "mcp_list", "plugins_list", "history_list", "history_detail"];
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -36,6 +56,7 @@ export function useCommand<K extends CommandName>(cmd: K, args: () => CommandArg
       queryFn: () => backend.request(cmd, current),
       enabled: options.enabled?.() ?? true,
       staleTime: options.staleTime,
+      refetchOnWindowFocus: READ_FROM_FILES.includes(cmd) ? "always" : true,
       placeholderData: options.keepPrevious ? keepPreviousData : undefined,
     };
   });
