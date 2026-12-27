@@ -198,7 +198,7 @@
       />
     {:else}
       {#each ordered as project (project.id)}
-        {@const active = project.id === session.projectId}
+        {const active = $derived(project.id === session.projectId)}
         <Row title={project.name} class={cn(active && "bg-selected")}>
           {#snippet meta()}
             <code class="text-fg-muted text-xs break-all">{project.path}</code>

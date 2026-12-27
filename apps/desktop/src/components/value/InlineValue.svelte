@@ -70,8 +70,8 @@
 {#if kind === "switch"}
   <Switch aria-label={label} bind:checked={() => shown === true, (checked) => void onchange(checked)} {disabled} />
 {:else if kind === "choice"}
-  {@const options = spec?.accepted ?? []}
-  {@const current = typeof value === "string" ? value : UNSET}
+  {const options = $derived(spec?.accepted ?? [])}
+  {const current = $derived(typeof value === "string" ? value : UNSET)}
   <Select
     type="single"
     bind:value={() => current, (next) => void onchange(next === UNSET ? undefined : next)}

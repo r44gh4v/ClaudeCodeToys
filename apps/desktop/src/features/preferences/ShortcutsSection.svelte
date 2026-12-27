@@ -61,7 +61,7 @@
       <h3 class="text-fg-subtle px-4 pt-3 pb-1 text-xs font-medium tracking-wide uppercase">{group.title}</h3>
       <div class="divide-line-subtle divide-y">
         {#each group.bindings as binding (binding.action.id)}
-          {@const note = bindingNote(binding, platform.os)}
+          {const note = $derived(bindingNote(binding, platform.os))}
           <!-- One line per action, its keys centred on it, like the sidebar and Overview lists below. -->
           <div class="flex min-h-12 items-center gap-3 px-4 py-2">
             <div class="min-w-0 flex-1">

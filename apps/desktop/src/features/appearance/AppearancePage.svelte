@@ -131,7 +131,7 @@
 
 {#snippet releasesLink()}
   {#if info.data?.install.releasesUrl}
-    {@const url = info.data.install.releasesUrl}
+    {const url = $derived(info.data.install.releasesUrl)}
     <Button variant="outline" size="sm" onclick={() => openReleases(url)}>Releases page <ExternalLink /></Button>
   {/if}
 {/snippet}
@@ -153,8 +153,8 @@
       {/snippet}
       <div role="radiogroup" aria-label="Theme" class="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {#each appearance.available as theme (theme.id)}
-          {@const selected = appearance.settings.theme === theme.id}
-          {@const previewMode = theme.modes.includes(appearance.resolvedMode) ? appearance.resolvedMode : theme.defaultMode}
+          {const selected = $derived(appearance.settings.theme === theme.id)}
+          {const previewMode = $derived(theme.modes.includes(appearance.resolvedMode) ? appearance.resolvedMode : theme.defaultMode)}
           <button
             type="button"
             role="radio"

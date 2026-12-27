@@ -143,8 +143,8 @@
         <Input type="search" bind:value={commandSearch} placeholder="Find a command" aria-label="Find a command" />
         <ul class="flex max-h-[60vh] flex-col gap-px overflow-y-auto">
           {#each visibleCommands as entry (entry.id)}
-            {@const key = entry.commandPath.join(" ")}
-            {@const count = allOptions.filter((option) => option.commandPath.join(" ") === key && option.name !== "--help").length}
+            {const key = $derived(entry.commandPath.join(" "))}
+            {const count = $derived(allOptions.filter((option) => option.commandPath.join(" ") === key && option.name !== "--help").length)}
             <li>
               <a
                 href={router.href("launch", { command: key || undefined })}
@@ -174,9 +174,9 @@
               />
             {/if}
             {#each visible as entry (entry.id)}
-              {@const kind = kindOf(entry)}
-              {@const chosen = entry.id in selections}
-              {@const value = selections[entry.id]}
+              {const kind = $derived(kindOf(entry))}
+              {const chosen = $derived(entry.id in selections)}
+              {const value = $derived(selections[entry.id])}
               {#snippet listEditor()}
                 <StringList
                   items={Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []}
@@ -234,7 +234,7 @@
           <p class="text-fg-muted mt-3 text-xs">
             This builds a command for you to run in your own terminal. ClaudeCodeToys does not start Claude Code sessions.
             {#if command.docUrl}
-              {@const url = command.docUrl}
+              {const url = $derived(command.docUrl)}
               <button type="button" class="text-brand-fg hover:underline" onclick={() => void backend.call("open_external", { url })}>Open the CLI reference</button>
             {/if}
           </p>

@@ -238,8 +238,8 @@
     {#if fields.length > 0 && inspection.data && blocking.every((problem) => !problem.message.includes("not valid YAML"))}
       <div class="bg-surface rounded-surface shadow-raised flex flex-col gap-4 border-[length:var(--border-w)] p-4">
         {#each shownFields as field (field.key)}
-          {@const value = values[field.key]}
-          {@const id = `field-${field.key}`}
+          {const value = $derived(values[field.key])}
+          {const id = $derived(`field-${field.key}`)}
           <div class={cn("grid gap-x-4 gap-y-1", field.shape === "paragraph" || field.shape === "structured" ? "grid-cols-1" : "grid-cols-[13rem_1fr] items-start")}>
             <div>
               <Label for={id} class="text-fg font-medium">{field.label}{#if field.required}<span class="text-danger" aria-hidden="true"> *</span>{/if}</Label>

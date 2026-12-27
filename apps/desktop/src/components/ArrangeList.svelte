@@ -58,7 +58,7 @@
 
 <ul bind:this={list} aria-label={label} class={cn("divide-line-subtle divide-y", className)}>
   {#each items as item, index (item.id)}
-    {@const hidden = ontoggle !== undefined && item.shown === false}
+    {const hidden = $derived(ontoggle !== undefined && item.shown === false)}
     <li data-arrange-id={item.id} class="flex min-h-12 items-center gap-3 px-4 py-2">
       {#if item.icon}<item.icon class={cn("size-4 shrink-0", hidden ? "text-fg-subtle" : "text-fg-muted")} />{/if}
       <div class="min-w-0 flex-1">
