@@ -34,6 +34,12 @@ describe("skill visibility", () => {
     });
   });
 
+  it("never changes the project's shared settings, only your local ones", () => {
+    const layers = [layer("user"), layer("project", { a: "off" }), layer("local")];
+    expect(planVisibility(layers, "a", "user", "on")).toMatchObject({ layer: { scope: "local" }, edit: { op: "set", value: "on" } });
+    expect(planVisibility(layers, "a", "project", "name-only")).toMatchObject({ layer: { scope: "local" }, edit: { value: "name-only" } });
+  });
+
   it("refuses what an organisation decides or a broken file holds", () => {
     expect(planVisibility([layer("managed", { a: "off" })], "a", "user", "on")).toHaveProperty("blocked");
     const broken = layer("user", undefined, { parseProblem: { message: "bad", line: 1, column: 1 } });

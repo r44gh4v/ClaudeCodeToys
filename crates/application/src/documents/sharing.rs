@@ -28,6 +28,9 @@ const SCAN_FILES: usize = 100;
 const HEAVY_FOLDERS: [&str; 9] = ["node_modules", "target", "vendor", "dist", "build", "out", "coverage", "venv", "__pycache__"];
 /// How many imported files are added to the list.
 const MAX_IMPORTED: usize = 50;
+/// Ends the note of a file Claude Code reads only when work touches its
+/// folder, rather than in every session.
+pub(crate) const IN_SUBFOLDER: &str = "a subfolder of the project";
 
 fn is_instruction_name(name: &str) -> bool {
     matches!(name, "CLAUDE.md" | "CLAUDE.local.md" | "AGENTS.md")
@@ -38,9 +41,9 @@ fn is_markdown(path: &str) -> bool {
 }
 
 impl DocumentService {
-    /// Whether `path` really is at `real`, so no link led there.
-    async fn is_direct(&self, env: &EnvironmentInfo, path: &str, real: &str) -> bool {
-        self.fs.resolve(env, path).await.is_ok_and(|found| same_path(env.path_style, &found, real))
+    /// Whether nothing at `path`, which has no link above it, is a link.
+    async fn is_direct(&self, env: &EnvironmentInfo, path: &str) -> bool {
+        self.fs.resolve(env, path).await.is_ok_and(|found| same_path(env.path_style, &found, path))
     }
 
     /// Instruction files in the folders of a project. The project's own, at
@@ -57,7 +60,9 @@ impl DocumentService {
                 break;
             }
             folders += 1;
-            let dir = if relative.is_empty() { root.to_owned() } else { join(style, root, &[&relative]) };
+            // Read from where the project really is: a link above it would
+            // otherwise be resolved again for every folder.
+            let dir = if relative.is_empty() { real_root.clone() } else { join(style, &real_root, &[&relative]) };
             for entry in self.fs.list(env, &dir).await.unwrap_or_default() {
                 let child = if relative.is_empty() { entry.name.clone() } else { format!("{relative}/{}", entry.name) };
                 let mut candidates = Vec::new();
@@ -69,7 +74,7 @@ impl DocumentService {
                     }
                     if depth == SCAN_DEPTH {
                         too_deep = true;
-                    } else if self.is_direct(env, &join(style, root, &[&child]), &join(style, &real_root, &[&child])).await {
+                    } else if self.is_direct(env, &join(style, &real_root, &[&child])).await {
                         pending.push_back((child, depth + 1));
                     }
                     continue;
@@ -77,10 +82,11 @@ impl DocumentService {
                     candidates.push(child);
                 }
                 for candidate in candidates {
-                    let path = join(style, root, &[&candidate]);
-                    if !self.is_direct(env, &path, &join(style, &real_root, &[&candidate])).await || !self.fs.stat(env, &path).await.is_ok_and(|s| s.is_file) {
+                    let real = join(style, &real_root, &[&candidate]);
+                    if !self.is_direct(env, &real).await || !self.fs.stat(env, &real).await.is_ok_and(|s| s.is_file) {
                         continue;
                     }
+                    let path = join(style, root, &[&candidate]);
                     if found.len() == SCAN_FILES {
                         cut = true;
                         break 'scan;
@@ -93,6 +99,7 @@ impl DocumentService {
         for (relative, path) in found {
             let scope = if relative.ends_with("CLAUDE.local.md") { ConfigScope::Local } else { ConfigScope::Project };
             let note = Some("In a subfolder of the project");
+            debug_assert!(note.is_some_and(|note| note.ends_with(IN_SUBFOLDER)));
             if let Some(item) = self.describe(env, projects, DocKind::Memory, scope, Some(relative), &path, note).await {
                 overview.items.push(item);
             }
@@ -119,6 +126,7 @@ impl DocumentService {
                 continue;
             }
             let importer = overview.items[index].name.clone();
+            let below = overview.items[index].note.as_deref().is_some_and(|note| note.ends_with(IN_SUBFOLDER));
             for position in 0..overview.items[index].imports.len() {
                 let import = &overview.items[index].imports[position];
                 let path = import.resolved.clone();
@@ -127,8 +135,10 @@ impl DocumentService {
                 }
                 let Ok(real) = self.fs.resolve(env, &path).await else { continue };
                 let Ok((access, _)) = check_file(&*self.fs, env, projects, &path, &real).await else { continue };
-                let listed = overview.items.iter().any(|item| same_path(style, &item.file.path, &path));
-                if !listed {
+                // The list's own spelling, so that the page can find the file.
+                if let Some(listed) = overview.items.iter().find(|item| same_path(style, &item.file.path, &path)) {
+                    overview.items[index].imports[position].resolved = listed.file.path.clone();
+                } else {
                     if added == MAX_IMPORTED {
                         continue;
                     }
@@ -140,7 +150,8 @@ impl DocumentService {
                         ConfigScope::User
                     };
                     let Some(mut item) = self.describe(env, projects, DocKind::Memory, scope, None, &path, None).await else { continue };
-                    item.note = Some(format!("Imported by {importer}"));
+                    let place = if below { format!(", in {IN_SUBFOLDER}") } else { String::new() };
+                    item.note = Some(format!("Imported by {importer}{place}"));
                     if !access.writable() {
                         item.writable = false;
                         item.owner = if scope == ConfigScope::Managed { Owner::Managed } else { Owner::Cli };
@@ -298,7 +309,7 @@ impl DocumentService {
         let mut pending = vec![String::new()];
         let mut seen = 0;
         while let Some(relative_dir) = pending.pop() {
-            let dir = if relative_dir.is_empty() { folder.clone() } else { join(style, &folder, &[&relative_dir]) };
+            let dir = if relative_dir.is_empty() { real_folder.clone() } else { join(style, &real_folder, &[&relative_dir]) };
             for entry in self.fs.list(&env, &dir).await? {
                 if skill_files::is_system_file(&entry.name) || (relative_dir.is_empty() && entry.name == MAIN_FILE) {
                     continue;
@@ -309,8 +320,8 @@ impl DocumentService {
                     break;
                 }
                 let relative = if relative_dir.is_empty() { entry.name } else { format!("{relative_dir}/{}", entry.name) };
-                let path = join(style, &folder, &[&relative]);
-                let link = !self.is_direct(&env, &path, &join(style, &real_folder, &[&relative])).await;
+                let path = join(style, &real_folder, &[&relative]);
+                let link = !self.is_direct(&env, &path).await;
                 if !link && entry.is_dir {
                     if skill_files::depth(&relative) < MAX_DEPTH {
                         pending.push(relative);

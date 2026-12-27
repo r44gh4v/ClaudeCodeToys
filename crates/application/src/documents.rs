@@ -26,7 +26,7 @@ use crate::policy::check_access;
 use crate::ports::{EnvFs, ProjectRepo};
 use crate::projects::registered_root;
 
-mod sharing;
+pub(crate) mod sharing;
 
 /// Documents larger than this are listed but not parsed.
 const MAX_DOC_BYTES: u64 = 512 * 1024;
@@ -365,7 +365,6 @@ impl DocumentService {
                 if let Some(root) = &root {
                     self.nested_memory(&env, root, &projects, &mut overview).await;
                 }
-                self.imported_memory(&env, root.as_deref(), &projects, &mut overview).await;
                 for scope in [ConfigScope::User, ConfigScope::Project, ConfigScope::Local] {
                     if let Ok(path) = Self::memory_path(&env, root.as_deref(), scope) {
                         overview.locations.push(DocLocation { kind, scope, dir: parent(env.path_style, &path).unwrap_or_default() });
@@ -398,6 +397,8 @@ impl DocumentService {
             }
             self.plugin_documents(&env, root.as_deref(), &projects, kind, &mut overview).await;
         }
+        // Last, so that an imported file another kind lists (a rule) is not listed twice.
+        self.imported_memory(&env, root.as_deref(), &projects, &mut overview).await;
         Ok(overview)
     }
 

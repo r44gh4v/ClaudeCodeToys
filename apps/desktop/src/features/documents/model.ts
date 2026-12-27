@@ -39,12 +39,14 @@ export type VisibilityPlan = { layer: SettingsLayerInfo; edit: JsonEdit } | { bl
 /**
  * The settings change that gives a skill this visibility. It goes into the
  * file that decides now, so that it takes effect, and otherwise where the
- * skill lives: yours in your settings, a project's in your local ones.
+ * skill lives: yours in your settings, a project's in your local ones. The
+ * project's shared file is the team's and is never changed from here: your
+ * local settings count over it.
  */
 export function planVisibility(layers: readonly SettingsLayerInfo[], skill: string, skillScope: ConfigScope, value: string): VisibilityPlan {
   const deciding = visibilityOf(layers, skill);
   if (deciding?.scope === "managed") return { blocked: "Your organisation decides this." };
-  const scope: ConfigScope = deciding?.scope ?? (skillScope === "user" ? "user" : "local");
+  const scope: ConfigScope = deciding?.scope === "project" ? "local" : (deciding?.scope ?? (skillScope === "user" ? "user" : "local"));
   const layer = layers.find((candidate) => candidate.scope === scope);
   if (!layer) return { blocked: "Choose a project first." };
   if (layer.parseProblem) return { blocked: "That settings file has a mistake in it. Fix it on the Settings page first." };

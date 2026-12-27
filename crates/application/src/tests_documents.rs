@@ -16,9 +16,13 @@ const ROOT: &str = "/work/app";
 const CONFIG: &str = "/home/me/.claude";
 
 async fn harness(files: &[(&str, &str)]) -> (AppApi, Arc<MemoryFs>) {
+    let (api, fs) = harness_on(linux_env(), &[&[("/work/app/README.md", "# App\n")], files].concat()).await;
+    api.projects_add(AddProjectArgs { environment: EnvironmentId::host(), path: ROOT.into(), name: None }).await.expect("project");
+    (api, fs)
+}
+
+async fn harness_on(env: EnvironmentInfo, files: &[(&str, &str)]) -> (AppApi, Arc<MemoryFs>) {
     let fs = Arc::new(MemoryFs::new());
-    let env = linux_env();
-    fs.put(&env, "/work/app/README.md", "# App\n");
     for (path, content) in files {
         fs.put(&env, path, content);
     }
@@ -54,7 +58,6 @@ async fn harness(files: &[(&str, &str)]) -> (AppApi, Arc<MemoryFs>) {
             fetcher: Arc::new(FakeFetcher::default()),
         },
     );
-    api.projects_add(AddProjectArgs { environment: EnvironmentId::host(), path: ROOT.into(), name: None }).await.expect("project");
     (api, fs)
 }
 
@@ -124,6 +127,47 @@ async fn imported_files_can_be_opened_only_where_the_app_may_read() {
 }
 
 #[tokio::test]
+async fn a_linked_project_is_resolved_once_not_once_for_every_folder() {
+    let folders: Vec<String> = (0..20).map(|i| format!("/real/app/pkg{i}/CLAUDE.md")).collect();
+    let mut files: Vec<(&str, &str)> = folders.iter().map(|path| (path.as_str(), "x\n")).collect();
+    files.push(("/work/app/pkg0/CLAUDE.md", "x\n"));
+    let (api, fs) = harness(&files).await;
+    fs.link("/work/app", "/real/app");
+    let overview = api.docs_list(query(&[DocKind::Memory])).await.expect("list");
+    assert_eq!(overview.items.first().map(|item| item.name.as_str()), Some("pkg0/CLAUDE.md"));
+    assert!(fs.link_resolutions() < 10, "{}", fs.link_resolutions());
+}
+
+#[tokio::test]
+async fn an_imported_rule_is_listed_once_as_a_rule() {
+    let (api, _) = harness(&[("/home/me/.claude/CLAUDE.md", "@rules/style.md\n"), ("/home/me/.claude/rules/style.md", "# Style\n")]).await;
+    let overview = api.docs_list(query(&[DocKind::Memory, DocKind::Rule])).await.expect("list");
+    assert_eq!(paths(&overview), ["/home/me/.claude/CLAUDE.md", "/home/me/.claude/rules/style.md"]);
+    assert_eq!(overview.items[1].kind, DocKind::Rule);
+    assert!(overview.items[0].imports[0].openable);
+}
+
+#[tokio::test]
+async fn diagnostics_leave_out_plugin_files_and_the_size_of_subfolder_instructions() {
+    let dir = "/home/me/.claude/plugins/cache/m/tools/1";
+    let skill = format!("{dir}/skills/format/SKILL.md");
+    let installed = format!(r#"{{"plugins":{{"tools@m":[{{"scope":"user","installPath":"{dir}"}}]}}}}"#);
+    let large = "word ".repeat(10_000);
+    let (api, _) = harness(&[
+        ("/home/me/.claude/plugins/installed_plugins.json", &installed),
+        (&skill, "---\ndescription: [broken\n---\nDo it.\n"),
+        ("/work/app/packages/api/CLAUDE.md", &format!("@detail.md\n{large}")),
+        ("/work/app/packages/api/detail.md", &large),
+    ])
+    .await;
+    let listed = api.docs_list(query(&[DocKind::Skill])).await.expect("list");
+    assert!(!listed.items[0].problems.is_empty(), "the plugin's skill does have a problem");
+    let report = api.diagnostics_run(SettingsQuery { environment: EnvironmentId::host(), project_root: Some(ROOT.into()) }).await.expect("diagnostics");
+    let ids: Vec<&str> = report.findings.iter().map(|finding| finding.id.as_str()).collect();
+    assert!(!ids.contains(&"documents.invalid") && !ids.contains(&"instructions.large"), "{ids:?}");
+}
+
+#[tokio::test]
 async fn plugin_documents_are_listed_and_cannot_be_written() {
     let dir = "/home/me/.claude/plugins/cache/m/tools/1";
     let skill = format!("{dir}/skills/format/SKILL.md");
@@ -184,7 +228,11 @@ async fn search_looks_in_names_descriptions_and_text() {
 #[tokio::test]
 async fn an_export_holds_the_file_with_credentials_masked() {
     let text = "---\ndescription: Deploys\n---\n\nRun `deploy --api-key abcdef123456` now.\nKeep it tidy.\n";
-    let (api, _) = harness(&[("/home/me/.claude/commands/ops/deploy.md", text)]).await;
+    let wrapped = "Use `ghp_abcdefghijklmnopqrstuvwxyz0123456789`, (sk-ant-abcdefghijklmnop) or **sk-ant-qrstuvwxyz012345**.\n";
+    let (api, _) = harness(&[("/home/me/.claude/commands/ops/deploy.md", text), ("/home/me/.claude/commands/wrapped.md", wrapped)]).await;
+    let masked = api.docs_export(file_args(DocKind::Command, "/home/me/.claude/commands/wrapped.md")).await.expect("export");
+    assert!(!masked.text.contains("ghp_") && !masked.text.contains("sk-ant-"), "{}", masked.text);
+    assert_eq!(masked.left_out, 1);
     let file = api.docs_export(file_args(DocKind::Command, "/home/me/.claude/commands/ops/deploy.md")).await.expect("export");
     assert_eq!(file.name, "deploy.md");
     assert_eq!(file.left_out, 1);
@@ -193,6 +241,27 @@ async fn an_export_holds_the_file_with_credentials_masked() {
     // Only a listed document can be exported.
     let other = api.docs_export(file_args(DocKind::Command, "/work/app/README.md")).await;
     assert_eq!(other.expect_err("unknown").code, ErrorCode::NotFound);
+}
+
+#[tokio::test]
+async fn an_import_points_at_the_listed_spelling_where_case_does_not_matter() {
+    let env = EnvironmentInfo {
+        os: OsFamily::Windows,
+        path_style: cct_domain::pathutil::PathStyle::Windows,
+        home: r"C:\home\me".into(),
+        config_dir: r"C:\home\me\.claude".into(),
+        ..linux_env()
+    };
+    // The fake's files are case-sensitive, so both spellings are stored.
+    let (api, _) = harness_on(
+        env,
+        &[(r"C:\home\me\.claude\CLAUDE.md", "@Style.md\n@style.md\n"), (r"C:\home\me\.claude\Style.md", "# A\n"), (r"C:\home\me\.claude\style.md", "# A\n")],
+    )
+    .await;
+    let overview = api.docs_list(DocsQuery { environment: EnvironmentId::host(), project_root: None, kinds: vec![DocKind::Memory] }).await.expect("list");
+    assert_eq!(overview.items.len(), 2);
+    let targets: Vec<&str> = overview.items[0].imports.iter().map(|import| import.resolved.as_str()).collect();
+    assert_eq!(targets, [overview.items[1].file.path.as_str(); 2]);
 }
 
 #[tokio::test]
