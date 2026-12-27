@@ -4,6 +4,7 @@
   import Pencil from "@lucide/svelte/icons/pencil";
   import Plus from "@lucide/svelte/icons/plus";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
+  import ChangedOnDisk from "@/components/ChangedOnDisk.svelte";
   import ScopePicker, { scopeFromQuery } from "@/components/ScopePicker.svelte";
   import { layerFor } from "@/components/settings/model";
   import {
@@ -108,9 +109,30 @@
   const draftWarning = $derived(settled !== "" && draftCommand !== "" ? (draftAssessed.data?.find((item) => item.command === settled)?.warning ?? null) : null);
 
   let opened = $state("");
-  onMount(() => drafts.guard({ dirty: () => dialogOpen && JSON.stringify(draft) !== opened, label: () => "the status line you were writing", discard: () => (dialogOpen = false) }));
+  const form = { dirty: () => dialogOpen && JSON.stringify(draft) !== opened, label: () => "the status line you were writing", discard: () => (dialogOpen = false) };
+  onMount(() => drafts.guard(form));
+  // Escape or a click beside the dialog is easy to do by accident.
+  async function close() {
+    if (await drafts.confirmClose(form)) dialogOpen = false;
+  }
+
+  // What the form was opened from. The files are read again while it is open.
+  let openedValue = $state.raw<JsonValue | undefined>(undefined);
+  let submitting = $state(false);
+  const changedOnDisk = $derived(dialogOpen && !submitting && JSON.stringify(value) !== JSON.stringify(openedValue));
+  /** Keeps what was typed; the fields left alone take the new values. */
+  function keepMine() {
+    const now = draftFrom(value, shape);
+    if (isRecord(value)) {
+      const was = draftFrom(openedValue, shape);
+      for (const key of Object.keys(now)) if (draft[key] === was[key]) draft[key] = now[key]!;
+    }
+    openedValue = value;
+    opened = JSON.stringify(now);
+  }
 
   function openForm() {
+    openedValue = value;
     draft = draftFrom(value, shape);
     opened = JSON.stringify(draft);
     settled = draftCommand;
@@ -118,12 +140,13 @@
   }
 
   async function save() {
-    if (!layer || problem || !formReady) return;
+    if (!layer || problem || !formReady || changedOnDisk) return;
     const edits = editsFor(value, draft, shape);
     if (edits.length === 0) {
       dialogOpen = false;
       return;
     }
+    submitting = true;
     const saved = await changes.apply(
       { file: layer.file, baseRevision: layer.revision ?? null, change: { kind: "jsonEdits", edits } },
       {
@@ -134,6 +157,7 @@
       },
     );
     if (saved) dialogOpen = false;
+    submitting = false;
   }
 
   const levelName = $derived(scope === "effective" ? "" : scopeMeta[scope].label.toLowerCase());
@@ -265,7 +289,7 @@
   {/if}
 </Page>
 
-<Dialog bind:open={dialogOpen}>
+<Dialog bind:open={() => dialogOpen, (open) => (open ? (dialogOpen = true) : void close())}>
   <DialogContent class="flex max-h-[88vh] flex-col sm:max-w-lg">
     <form
       class="flex min-h-0 flex-col gap-4"
@@ -328,12 +352,15 @@
             </div>
           {/if}
         {/each}
+        {#if changedOnDisk}
+          <ChangedOnDisk current={value === undefined ? "" : JSON.stringify(value, null, 2)} onkeep={keepMine} onreload={openForm} />
+        {/if}
         {#if problem && draftCommand !== ""}<Notice tone="warning">{problem}</Notice>{/if}
       </div>
 
       <DialogFooter>
         <Button type="button" variant="outline" onclick={() => (dialogOpen = false)}>Cancel</Button>
-        <Button type="submit" disabled={problem !== null || changes.busy}>Review and save</Button>
+        <Button type="submit" disabled={problem !== null || changes.busy || changedOnDisk}>Review and save</Button>
       </DialogFooter>
     </form>
   </DialogContent>

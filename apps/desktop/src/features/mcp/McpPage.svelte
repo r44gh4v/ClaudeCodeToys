@@ -171,11 +171,7 @@
     }
     if (added) {
       dialogOpen = false;
-      name = "";
-      command = "";
-      argsText = "";
-      url = "";
-      pairs = {};
+      clearAdd();
     }
   }
 
@@ -256,28 +252,47 @@
   }
 
   // An open form is unsaved input: leaving or closing the window asks first.
+  function clearAdd() {
+    name = "";
+    command = "";
+    argsText = "";
+    url = "";
+    pairs = {};
+  }
+  const addForm = {
+    dirty: () => dialogOpen && (pairPending || [name, command, argsText, url].some((text) => text.trim() !== "") || Object.keys(pairs).length > 0),
+    label: () => "the new MCP server",
+    discard: () => {
+      dialogOpen = false;
+      clearAdd();
+    },
+  };
+  const editForm = {
+    dirty: () =>
+      editing !== null &&
+      (pairPending ||
+        editCommand !== (editing.command ?? "") ||
+        editArgs !== editing.args.join("\n") ||
+        editUrl !== (editing.url ?? "") ||
+        Object.keys(editSet).length + editRemove.length > 0),
+    label: () => "the changes to an MCP server",
+    discard: () => (editing = null),
+  };
   onMount(() => {
-    const stopAdd = drafts.guard({
-      dirty: () => dialogOpen && (pairPending || [name, command, argsText, url].some((text) => text.trim() !== "") || Object.keys(pairs).length > 0),
-      label: () => "the new MCP server",
-      discard: () => (dialogOpen = false),
-    });
-    const stopEdit = drafts.guard({
-      dirty: () =>
-        editing !== null &&
-        (pairPending ||
-          editCommand !== (editing.command ?? "") ||
-          editArgs !== editing.args.join("\n") ||
-          editUrl !== (editing.url ?? "") ||
-          Object.keys(editSet).length + editRemove.length > 0),
-      label: () => "the changes to an MCP server",
-      discard: () => (editing = null),
-    });
+    const stopAdd = drafts.guard(addForm);
+    const stopEdit = drafts.guard(editForm);
     return () => {
       stopAdd();
       stopEdit();
     };
   });
+  // Escape or a click beside a dialog is easy to do by accident.
+  async function closeAdd() {
+    if (await drafts.confirmClose(addForm)) dialogOpen = false;
+  }
+  async function closeEdit() {
+    if (await drafts.confirmClose(editForm)) editing = null;
+  }
 
   // Connection check. It starts local servers and contacts remote ones, so
   // the page says which before it runs, and runs only when asked.
@@ -449,7 +464,7 @@
   {/if}
 </Page>
 
-<Dialog bind:open={dialogOpen}>
+<Dialog bind:open={() => dialogOpen, (open) => (open ? (dialogOpen = true) : void closeAdd())}>
   <DialogContent class="flex max-h-[88vh] flex-col sm:max-w-xl">
     <form
       class="flex min-h-0 flex-col gap-4"
@@ -527,7 +542,7 @@
   </DialogContent>
 </Dialog>
 
-<Dialog open={editing !== null} onOpenChange={(open) => !open && (editing = null)}>
+<Dialog bind:open={() => editing !== null, (open) => !open && void closeEdit()}>
   <DialogContent class="flex max-h-[88vh] flex-col sm:max-w-xl">
     {#if editing}
       <form

@@ -91,7 +91,7 @@
   }
 
   // A new document belongs to the project it was planned for.
-  const plannedFor = $derived(session.projectId);
+  const plannedFor = $derived(`${session.environment} ${session.projectId}`);
   $effect(() => {
     void plannedFor;
     creating = null;

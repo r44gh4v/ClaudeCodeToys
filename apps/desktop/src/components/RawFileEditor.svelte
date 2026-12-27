@@ -33,6 +33,11 @@
   const dirty = $derived(draft !== undefined && !sameText(draft.text, saved));
   const changed = $derived(dirty && draft !== undefined && !sameText(draft.base, saved));
 
+  // Text that now matches the file, saved by another program perhaps, is not unsaved.
+  $effect(() => {
+    if (loaded.data?.exists && draft && sameText(draft.text, saved)) drafts.delete(key);
+  });
+
   async function save() {
     if (!loaded.data || !draft || changed) return;
     const target = key;

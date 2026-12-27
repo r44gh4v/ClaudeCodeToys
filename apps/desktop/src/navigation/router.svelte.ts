@@ -29,7 +29,7 @@ function format(path: string, query?: Record<string, string | undefined>): strin
 }
 
 /** Query parameters that choose what is open, as opposed to how it is shown. */
-const PLACE_KEYS = ["id", "file", "scope", "view"];
+const PLACE_KEYS = ["id", "file", "scope", "view", "edit"];
 
 /** Whether moving from one location to another closes what was open. */
 function leaves(from: Location, to: Location): boolean {

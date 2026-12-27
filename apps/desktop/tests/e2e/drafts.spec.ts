@@ -4,28 +4,9 @@
  * not happen.
  */
 import { type Page } from "@playwright/test";
-import { type Backend, expect, openPage, reviewDialog, test, USER_SETTINGS } from "./fixtures";
+import { comeBack, expect, failing, openPage, reviewDialog, test, USER_SETTINGS, writeOutside } from "./fixtures";
 
 const MEMORY = "/home/me/.claude/CLAUDE.md";
-
-/** Writes a file behind the interface's back, as an editor or Claude Code would. */
-async function writeOutside(backend: Backend, path: string, text: string) {
-  const state = await backend.call<{ revision: string }>("config_read", { environment: "host", path });
-  await backend.call("config_commit", {
-    request: { file: { environment: "host", path }, baseRevision: state.revision, change: { kind: "replaceText", text } },
-    confirmed: true,
-    feature: "settings",
-    summary: null,
-  });
-}
-
-/** What happens to the page when the user switches to another program and back. */
-async function comeBack(page: Page) {
-  await page.evaluate(() => {
-    window.dispatchEvent(new Event("blur"));
-    window.dispatchEvent(new Event("focus"));
-  });
-}
 
 async function openMemory(page: Page) {
   await openPage(page, "Instructions");
@@ -158,15 +139,6 @@ test("a profile being written is not replaced without asking", async ({ app }) =
   await question(app).getByRole("button", { name: "Keep editing" }).click();
   await expect(app.getByRole("textbox", { name: "Name" })).toHaveValue("Mine");
 });
-
-/** Makes one backend command fail, as a broken connection or a refusal would. */
-async function failing(page: Page, command: string) {
-  await page.route("**/__cct/call", (route) =>
-    (route.request().postDataJSON() as { cmd: string }).cmd === command
-      ? route.fulfill({ json: { error: { code: "INTERNAL", message: `No answer to ${command}.`, retryable: false } } })
-      : route.continue(),
-  );
-}
 
 test("closing the window asks while something is unsaved", async ({ app }) => {
   const asks = () => app.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));

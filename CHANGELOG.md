@@ -53,7 +53,8 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - The Settings JSON view asks before showing a file that holds credentials, or a file too broken to read so that credentials cannot be ruled out. The Form view keeps credentials hidden.
 - A linked or junctioned Claude Code folder or project (also a mapped drive, or a folder under `/tmp` on macOS) works. A single linked file that leads outside those places opens read-only and says why. A link to a session, password or token file is not opened at all.
 - Applying a profile never empties a list or a group of settings because the profile holds an empty one.
-- Text you have typed is kept when the file changes underneath it: you can compare the two, keep yours or take the new one. Leaving an editor, a form, a project or an environment, or closing the window, asks before anything unsaved is thrown away. A save that you cancel or that fails leaves what you typed.
+- Text you have typed is kept when the file changes underneath it: you can compare the two, keep yours or take the new one. Leaving an editor, a form, a project or an environment, or closing the window, asks before anything unsaved is thrown away, as does closing a filled-in form with Escape or a click beside it. In a text editor or an "add" box, a save that you cancel or that fails leaves what you typed; a box that saves a single value shows the stored value again.
+- A form that is open while another program changes the same file does not undo that change: a hook is found again where it moved to, and you are asked what to do when what you are changing is no longer as it was.
 - Changes made by other programs show when you switch back to the window.
 - Undo shows first what else it would take back when the file changed after that change.
 - A value typed for one level of settings can no longer be saved into another, and a list holding the same entry twice opens normally.

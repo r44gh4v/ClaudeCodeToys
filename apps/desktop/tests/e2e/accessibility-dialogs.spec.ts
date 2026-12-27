@@ -166,6 +166,8 @@ test("dialogs, menus and forms that open later pass the accessibility rules in e
   await check("review of a risky change", "dialog");
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toHaveCount(0);
+  // The rule is still in its box, and leaving with it would ask first.
+  await app.getByRole("textbox", { name: "Rule" }).fill("");
 
   // Skills: new, duplicate, rename, delete, and the form of a skill not saved yet.
   await openPage(app, "Skills and commands");
@@ -245,7 +247,10 @@ test("dialogs, menus and forms that open later pass the accessibility rules in e
   await dialog.getByRole("textbox", { name: "Command" }).fill("rm -rf ./cache; echo done");
   await expect(dialog.getByRole("alert")).toBeVisible();
   await check("status line form", "dialog");
-  await escape();
+  // The form is filled in, so closing it asks first.
+  await app.keyboard.press("Escape");
+  await app.getByRole("alertdialog").getByRole("button", { name: "Discard changes" }).click();
+  await expect(dialog).toHaveCount(0);
 
   // Plugins and projects: the questions asked before removing something.
   await openPage(app, "Plugins");

@@ -24,6 +24,8 @@ export interface Guard {
 
 interface Question {
   labels: string[];
+  /** What choosing to discard throws away; everything when absent. */
+  discard?: () => void;
   resolve: (discard: boolean) => void;
 }
 
@@ -97,12 +99,21 @@ class Drafts {
     });
   }
 
+  /** The same question for one form that is being closed: nothing else is discarded. */
+  confirmClose(guard: Guard): Promise<boolean> {
+    if (!guard.dirty()) return Promise.resolve(true);
+    this.pending?.resolve(false);
+    return new Promise((resolve) => {
+      this.pending = { labels: [guard.label()], discard: guard.discard, resolve };
+    });
+  }
+
   /** Called by the dialog. */
   settle(discard: boolean): void {
     const question = this.pending;
     if (!question) return;
     this.pending = null;
-    if (discard) this.discardAll();
+    if (discard) (question.discard ?? (() => this.discardAll()))();
     question.resolve(discard);
   }
 }

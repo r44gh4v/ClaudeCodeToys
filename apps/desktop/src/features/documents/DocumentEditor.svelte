@@ -78,6 +78,10 @@
   const dirty = $derived(isNew ? text.trim() !== "" : draft !== undefined && !sameText(draft.text, savedText));
   const changed = $derived(!isNew && loaded.data !== undefined && dirty && draft !== undefined && !sameText(draft.base, savedText));
   const edit = (next: string) => drafts.set(key, next, savedText, `the ${noun} "${displayName}"`);
+  // Text that now matches the file, saved by another program perhaps, is not unsaved.
+  $effect(() => {
+    if (!isNew && loaded.data && draft && sameText(draft.text, savedText)) drafts.delete(key);
+  });
   // A document that is not on disk yet is unsaved even before anything is typed in it.
   onMount(() =>
     drafts.guard({

@@ -51,3 +51,15 @@ describe("drafts", () => {
     stop();
   });
 });
+
+it("closing one form asks about that form and discards nothing else", async () => {
+  const discard = vi.fn();
+  drafts.set("file", "typed", "saved", "a file");
+  const leaving = drafts.confirmClose({ dirty: () => true, label: () => "a form", discard });
+  expect(drafts.pending?.labels).toEqual(["a form"]);
+  drafts.settle(true);
+  expect(await leaving).toBe(true);
+  expect(discard).toHaveBeenCalledOnce();
+  expect(drafts.get("file")?.text).toBe("typed");
+  drafts.delete("file");
+});

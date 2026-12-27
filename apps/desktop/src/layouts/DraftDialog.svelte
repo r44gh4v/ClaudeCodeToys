@@ -15,7 +15,9 @@
   const labels = $derived(drafts.pending?.labels ?? []);
 </script>
 
-<AlertDialog open={drafts.pending !== null} onOpenChange={(open) => !open && drafts.settle(false)}>
+<!-- Mounted only while asking: that puts it above a form dialog that was opened earlier. -->
+{#if drafts.pending}
+<AlertDialog open onOpenChange={(open) => !open && drafts.settle(false)}>
   <AlertDialogContent>
     <AlertDialogHeader>
       <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
@@ -29,3 +31,4 @@
     </AlertDialogFooter>
   </AlertDialogContent>
 </AlertDialog>
+{/if}

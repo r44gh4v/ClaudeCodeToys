@@ -8,7 +8,7 @@
   import { Button, KeyValueList, StringList, Switch, Textarea } from "@/design-system";
   import type { JsonValue } from "@/lib/ipc";
   import ChangedOnDisk from "@/components/ChangedOnDisk.svelte";
-  import { drafts } from "@/stores/drafts.svelte";
+  import { drafts, sameText } from "@/stores/drafts.svelte";
   import { type EditorKind, isPlainObject } from "./describe";
 
   interface Props {
@@ -58,6 +58,11 @@
   const dirty = $derived(draft !== undefined && draft.text !== original);
   const changed = $derived(dirty && draft !== undefined && draft.base !== original);
 
+  // Text that now matches what is stored is not unsaved.
+  $effect(() => {
+    if (draft && sameText(draft.text, original)) drafts.delete(draftKey);
+  });
+
   async function saveJson() {
     if (!draft || parseError || changed) return;
     const target = draftKey;
@@ -71,9 +76,21 @@
 
   // A pair or entry typed into the boxes but not added would be lost on leaving.
   let pending = $state(false);
-  onMount(() => drafts.guard({ dirty: () => pending, label: () => `the new entry in "${label}"`, discard: () => (pending = false) }));
+  /** Counts discards: each one starts the boxes afresh, so nothing typed stays behind unguarded. */
+  let discards = $state(0);
+  onMount(() =>
+    drafts.guard({
+      dirty: () => pending,
+      label: () => `the new entry in "${label}"`,
+      discard: () => {
+        pending = false;
+        discards += 1;
+      },
+    }),
+  );
 </script>
 
+{#key discards}
 {#if kind === "string-list"}
   <StringList
     items={list}
@@ -143,3 +160,4 @@
     {/if}
   </div>
 {/if}
+{/key}
