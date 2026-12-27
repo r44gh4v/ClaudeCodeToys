@@ -4,9 +4,13 @@
 //! lost. The panic is therefore written at once, to a file of its own.
 
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
+use cct_application::ports::Clock;
 use cct_domain::redaction::redact_text;
+
+use crate::system::SystemClock;
 
 /// The file in the log folder that panics are appended to.
 pub const CRASH_FILE: &str = "crash.log";
@@ -19,6 +23,28 @@ pub fn record(log_dir: &Path, at: &str, version: &str, message: &str, location: 
         let _ = writeln!(file, "{at} ClaudeCodeToys {version} stopped at {location}: {}", redact_text(message));
         let _ = file.sync_data();
     }
+}
+
+/// Makes every panic from now on reach the crash file, in the folder
+/// `log_dir` holds by then, and then whatever reported it before.
+pub fn record_panics(log_dir: &'static OnceLock<PathBuf>, version: &'static str) {
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        if let Some(log_dir) = log_dir.get() {
+            let message = panic.payload().downcast_ref::<&str>().copied().or_else(|| panic.payload().downcast_ref::<String>().map(String::as_str));
+            let location = panic.location().map(ToString::to_string).unwrap_or_default();
+            record(log_dir, &SystemClock.now(), version, message.unwrap_or("no message"), &location);
+        }
+        report(panic);
+    }));
+}
+
+/// What to tell the user when the app cannot start, or `None` when they have
+/// been told already: on Windows a missing or damaged `WebView2` runtime is
+/// the usual reason, and the web view says so itself, with where to get it.
+pub fn startup_message(error: &str, windows: bool) -> Option<String> {
+    let told = windows && error.to_lowercase().contains("webview");
+    (!told).then(|| format!("ClaudeCodeToys could not start. Starting it again may help.\n\nWhat went wrong: {}", redact_text(error)))
 }
 
 #[cfg(test)]
@@ -35,5 +61,13 @@ mod tests {
         assert!(text.contains("stopped at src/x.rs:4: bad value --api-key"), "{text}");
         assert!(!text.contains("9f8a7b6c5d"), "{text}");
         assert_eq!(text.lines().count(), 2);
+    }
+
+    #[test]
+    fn a_startup_failure_is_explained_once() {
+        let message = startup_message("the data folder cannot be used", true).expect("shown");
+        assert!(message.ends_with("What went wrong: the data folder cannot be used"), "{message}");
+        assert_eq!(startup_message("WebView2 is missing", true), None);
+        assert!(startup_message("webview could not be created", false).is_some());
     }
 }

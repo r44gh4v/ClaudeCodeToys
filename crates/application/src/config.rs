@@ -584,7 +584,11 @@ fn redacted_diff(
 ) -> TextDiffResult {
     let mut diff = diff_text(before.unwrap_or(""), after.unwrap_or(""));
     let mut secrets: Vec<String> = Vec::new();
+    // Text inside a JSON string is escaped in the file, a line break as `\n`
+    // among others, so each string is also judged as what it says.
+    let mut rewritten: Vec<(String, String)> = Vec::new();
     for value in [before_value, after_value].into_iter().flatten() {
+        masked_strings(value, &mut rewritten);
         for secret in secret_strings(value) {
             if !secrets.contains(&secret) {
                 secrets.push(secret);
@@ -595,10 +599,32 @@ fn redacted_diff(
         for line in &mut hunk.lines {
             // A JSON value can hold free text with a credential inside it, such
             // as a hook's command line, so those lines get both treatments.
-            line.text = if kind == FileKind::Text { redact_text(&line.text) } else { redact_text(&mask_secrets_in_line(&line.text, &secrets)) };
+            line.text = if kind == FileKind::Text {
+                redact_text(&line.text)
+            } else {
+                let masked = rewritten.iter().fold(mask_secrets_in_line(&line.text, &secrets), |line, (written, shown)| line.replace(written, shown));
+                redact_text(&masked)
+            };
         }
     }
     diff
+}
+
+/// Every string of `value` that holds a credential in free text, as it is
+/// written in the file and as it may be shown.
+fn masked_strings(value: &serde_json::Value, out: &mut Vec<(String, String)>) {
+    match value {
+        serde_json::Value::String(text) => {
+            let shown = redact_text(text);
+            if shown != *text {
+                let written = |text: &str| serde_json::Value::from(text).to_string();
+                out.push((written(text), written(&shown)));
+            }
+        }
+        serde_json::Value::Array(items) => items.iter().for_each(|item| masked_strings(item, out)),
+        serde_json::Value::Object(map) => map.values().for_each(|item| masked_strings(item, out)),
+        _ => {}
+    }
 }
 
 /// Redacted diff between two stored versions of a file, for history.

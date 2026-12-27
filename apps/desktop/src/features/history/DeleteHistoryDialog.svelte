@@ -22,12 +22,15 @@
   const olderThanDays = $derived(which === "all" ? null : days);
   // Counted by the backend without deleting anything.
   const counted = useCommand("history_purge", () => ({ olderThanDays, dryRun: true }), { enabled: () => open && valid, staleTime: 0 });
+  // While the database cannot be used, its file and the copies beside it are kept.
+  const status = useCommand("database_status", () => null, { enabled: () => open, staleTime: 0 });
+  const degraded = $derived(!!status.data?.problem);
   const count = $derived(valid ? (counted.data?.removed ?? null) : null);
+  // With nothing recorded, deleting all still removes the copies.
+  const nothing = $derived(count === 0 && (which !== "all" || degraded));
 
   async function remove() {
-    // Deleting all also removes the kept copies of the database, which can
-    // hold history when the history here is empty.
-    if (!valid || count === null || (count === 0 && which !== "all")) return;
+    if (!valid || count === null || nothing) return;
     working = true;
     try {
       const result = await backend.call("history_purge", { olderThanDays, dryRun: false });
@@ -88,17 +91,27 @@
       {#if !valid}
         <Notice>Type a whole number of days, from 1 to {MAX_DAYS}.</Notice>
       {:else if count === 0}
-        <Notice>{which === "all" ? "There is no recorded change to delete. Any copy of the database kept beside it is removed." : "No recorded change is that old."}</Notice>
+        <Notice>
+          {#if which !== "all"}
+            No recorded change is that old.
+          {:else if degraded}
+            There is no recorded change to delete. The database cannot be used at the moment, so its file and the copies beside it are kept.
+          {:else}
+            There is no recorded change to delete. Copies the app made of its database before an upgrade are removed.
+          {/if}
+        </Notice>
       {:else if count !== null}
         <Notice tone="warning">
           {count === 1 ? "1 recorded step" : `${count} recorded steps`} will be deleted. {count === 1 ? "It" : "They"} can no longer be undone.
           A change of several files counts one step for each file.
-          {#if which === "all"}Copies of the database that the app kept beside it, which hold history too, are removed as well.{/if}
+          {#if which === "all" && !degraded}
+            Copies the app made of its database before an upgrade, which hold history too, are removed as well. A database that was set aside is kept.
+          {/if}
         </Notice>
       {/if}
       <DialogFooter>
         <Button type="button" variant="outline" onclick={() => (open = false)}>Cancel</Button>
-        <Button type="submit" variant="destructive" disabled={working || count === null || (count === 0 && which !== "all")}>
+        <Button type="submit" variant="destructive" disabled={working || count === null || nothing}>
           {count ? (count === 1 ? "Delete 1 step" : `Delete ${count} steps`) : "Delete"}
         </Button>
       </DialogFooter>

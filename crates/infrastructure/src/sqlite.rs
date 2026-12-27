@@ -76,6 +76,11 @@ fn keep_private(path: &Path) -> std::io::Result<()> {
 /// The copies of the database the app may leave beside it.
 const COPIES: [&str; 3] = [".pre-migration", ".unreadable", ".set-aside"];
 
+/// The ones that are there for their history, and go when all of it is
+/// deleted. A database set aside is a whole one, with the profiles and
+/// projects in it, so only the user removes it.
+const PURGED_COPIES: [&str; 2] = [".pre-migration", ".unreadable"];
+
 /// `claudecodetoys.db` with `suffix` after it.
 fn beside(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
@@ -95,15 +100,15 @@ fn unused(path: &Path, suffix: &str) -> PathBuf {
     candidate
 }
 
-/// Every copy beside the database, with what SQLite keeps next to them.
-fn copies(path: &Path) -> std::io::Result<Vec<PathBuf>> {
+/// Every copy of these kinds beside the database, with what SQLite keeps next to them.
+fn copies(path: &Path, kinds: &[&str]) -> std::io::Result<Vec<PathBuf>> {
     let (Some(dir), Some(name)) = (path.parent(), path.file_name().and_then(|name| name.to_str())) else {
         return Ok(Vec::new());
     };
     let mut found = Vec::new();
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
-        if entry.file_name().to_str().and_then(|file| file.strip_prefix(name)).is_some_and(|rest| COPIES.iter().any(|copy| rest.starts_with(copy))) {
+        if entry.file_name().to_str().and_then(|file| file.strip_prefix(name)).is_some_and(|rest| kinds.iter().any(|copy| rest.starts_with(copy))) {
             found.push(entry.path());
         }
     }
@@ -112,6 +117,21 @@ fn copies(path: &Path) -> std::io::Result<Vec<PathBuf>> {
 
 fn problem_of(error: &str) -> DatabaseProblem {
     if error.contains("not a database") || error.contains("malformed") { DatabaseProblem::Damaged } else { DatabaseProblem::Unavailable }
+}
+
+/// Why bringing the database up to date failed. What the computer refuses
+/// (space, permission, another program) passes; what the file holds does not,
+/// and only starting fresh gets past it.
+fn migration_problem(error: &MigrateError) -> DatabaseProblem {
+    const PASSING: [&str; 7] = ["readonly", "read-only", "disk is full", "disk I/O", "is locked", "unable to open", "out of memory"];
+    let text = error.to_string();
+    match error {
+        MigrateError::VersionMissing(_) => DatabaseProblem::Newer,
+        _ if problem_of(&text) == DatabaseProblem::Damaged => DatabaseProblem::Damaged,
+        MigrateError::VersionMismatch(_) | MigrateError::Dirty(_) => DatabaseProblem::Upgrade,
+        MigrateError::Execute(_) | MigrateError::ExecuteMigration(..) if !PASSING.iter().any(|passing| text.contains(passing)) => DatabaseProblem::Upgrade,
+        _ => DatabaseProblem::Unavailable,
+    }
 }
 
 /// Opens (creating if needed) the database file and applies migrations.
@@ -140,10 +160,7 @@ async fn open_pool(path: &Path) -> Result<SqlitePool, (DatabaseProblem, String)>
             let _ = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)").execute(&pool).await;
             keep_copy(path).map_err(|error| failed(&error))?;
         }
-        MIGRATOR.run(&pool).await.map_err(|error| match error {
-            MigrateError::VersionMissing(_) => (DatabaseProblem::Newer, error.to_string()),
-            _ => failed(&error),
-        })
+        MIGRATOR.run(&pool).await.map_err(|error| (migration_problem(&error), error.to_string()))
     }
     .await;
     match outcome {
@@ -159,7 +176,7 @@ async fn open_pool(path: &Path) -> Result<SqlitePool, (DatabaseProblem, String)>
 /// an attempt that failed.
 fn keep_copy(path: &Path) -> std::io::Result<()> {
     let now = std::fs::read(path)?;
-    let kept = copies(path)?.into_iter().any(|copy| std::fs::read(copy).is_ok_and(|bytes| bytes == now));
+    let kept = copies(path, &COPIES)?.into_iter().any(|copy| std::fs::read(copy).is_ok_and(|bytes| bytes == now));
     if !kept {
         std::fs::copy(path, unused(path, ".pre-migration"))?;
     }
@@ -235,8 +252,8 @@ impl Store for Database {
 
     async fn start_fresh(&self) -> PortResult<()> {
         let path = match (&self.read().path, &self.read().problem) {
-            (Some(path), Some((DatabaseProblem::Damaged | DatabaseProblem::Newer, _))) => path.clone(),
-            _ => return Err(PortError::Storage("there is no damaged or newer database to set aside".into())),
+            (Some(path), Some((DatabaseProblem::Damaged | DatabaseProblem::Newer | DatabaseProblem::Upgrade, _))) => path.clone(),
+            _ => return Err(PortError::Storage("there is no database to set aside".into())),
         };
         let kept = unused(&path, ".set-aside");
         // The write-ahead log belongs to the file and moves with it.
@@ -250,7 +267,11 @@ impl Store for Database {
             }
             Ok(())
         };
-        move_all(false).map_err(storage)?;
+        if let Err(error) = move_all(false) {
+            // The log belongs with its database: neither is left without the other.
+            move_all(true).map_err(storage)?;
+            return Err(storage(error));
+        }
         match open_pool(&path).await {
             Ok(pool) => {
                 let mut state = self.state.write().unwrap_or_else(PoisonError::into_inner);
@@ -405,7 +426,7 @@ impl HistoryRepo for Database {
             state.path.clone().filter(|_| before.is_none() && state.problem.is_none())
         };
         if let Some(path) = path {
-            for copy in copies(&path).map_err(storage)? {
+            for copy in copies(&path, &PURGED_COPIES).map_err(storage)? {
                 std::fs::remove_file(&copy).map_err(storage)?;
             }
         }
@@ -922,6 +943,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_log_that_cannot_move_leaves_the_database_where_it_was() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("app.db");
+        std::fs::write(&path, GARBAGE).expect("write");
+        let (db, _) = Database::open_or_degrade(&path).await.expect("opens in memory");
+        std::fs::write(dir.path().join("app.db-wal"), b"log").expect("log");
+        // A folder with something in it cannot be renamed over.
+        std::fs::create_dir_all(dir.path().join("app.db.set-aside-wal").join("in-the-way")).expect("folder");
+
+        assert!(db.start_fresh().await.is_err());
+        assert_eq!(std::fs::read(&path).expect("back"), GARBAGE);
+        assert_eq!(std::fs::read(dir.path().join("app.db-wal")).expect("log"), b"log");
+        assert!(!dir.path().join("app.db.set-aside").exists());
+    }
+
+    #[tokio::test]
     async fn a_database_from_a_newer_version_is_told_apart() {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("app.db");
@@ -935,6 +972,22 @@ mod tests {
         }
         let (_, outcome) = Database::open_or_degrade(&path).await.expect("opens in memory");
         assert_eq!(degraded(outcome), DatabaseProblem::Newer);
+    }
+
+    #[tokio::test]
+    async fn a_database_that_cannot_be_upgraded_can_be_set_aside() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("app.db");
+        {
+            let db = Database::open(&path).await.expect("open");
+            sqlx::query("UPDATE _sqlx_migrations SET checksum = x'00' WHERE version = 1").execute(&db.pool()).await.expect("update");
+            db.close().await;
+        }
+        let (db, outcome) = Database::open_or_degrade(&path).await.expect("opens in memory");
+        assert_eq!(degraded(outcome), DatabaseProblem::Upgrade);
+        db.start_fresh().await.expect("start fresh");
+        assert_eq!(db.status().problem, None);
+        assert!(dir.path().join("app.db.set-aside").exists());
     }
 
     #[tokio::test]
@@ -961,7 +1014,9 @@ mod tests {
         db.purge(Some("2020-01-01T00:00:00Z"), false).await.expect("older");
         assert!(kept.iter().all(|copy| copy.exists()), "deleting only old changes keeps them");
         db.purge(None, false).await.expect("all");
-        assert!(kept.iter().all(|copy| !copy.exists()));
+        let (set_aside, history): (Vec<_>, Vec<_>) = kept.iter().partition(|copy| copy.to_string_lossy().contains("set-aside"));
+        assert!(history.iter().all(|copy| !copy.exists()));
+        assert!(set_aside.iter().all(|copy| copy.exists()), "a database set aside holds more than history");
         assert!(path.exists());
     }
 }

@@ -86,6 +86,8 @@ pub enum DatabaseProblem {
     Damaged,
     /// A newer version of the app wrote it.
     Newer,
+    /// It opens, but its contents could not be brought up to this version.
+    Upgrade,
     /// It could not be opened: no permission, a full disk, another program.
     Unavailable,
 }

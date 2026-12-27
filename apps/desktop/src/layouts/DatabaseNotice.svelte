@@ -14,6 +14,7 @@
   const causes = {
     damaged: "The database file is damaged.",
     newer: "The database was written by a newer version of ClaudeCodeToys. Updating the app is the best way out.",
+    upgrade: "The database could not be upgraded for this version of the app. Starting fresh keeps the old one beside it.",
     unavailable: "The database could not be opened. Check that its folder can be written to and the disk is not full, then start the app again.",
   };
 

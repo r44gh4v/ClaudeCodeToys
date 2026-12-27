@@ -98,3 +98,41 @@ async fn no_file_is_changed_while_the_database_cannot_be_used() {
     api.config_commit(request).await.expect("saved");
     assert!(api.config_read(file).await.expect("read").exists);
 }
+
+#[tokio::test]
+async fn claude_code_is_not_asked_to_change_anything_while_the_database_cannot_be_used() {
+    let (api, runner) = harness_with(Some(DatabaseProblem::Damaged));
+    runner.respond(CLAUDE, &["mcp", "list"], "none\n");
+    let manage = |args: &[&str]| {
+        StreamRequest::ClaudeManage(ClaudeManageArgs {
+            environment: EnvironmentId::host(),
+            args: args.iter().map(|arg| (*arg).to_owned()).collect(),
+            cwd: None,
+            run_id: None,
+        })
+    };
+    let edit = StreamRequest::McpEdit(McpEditArgs {
+        environment: EnvironmentId::host(),
+        name: "db".into(),
+        scope: McpScope::User,
+        project_root: None,
+        command: None,
+        args: None,
+        url: None,
+        set: Default::default(),
+        remove: Vec::new(),
+    });
+
+    for request in [manage(&["mcp", "remove", "db", "-s", "user"]), manage(&["plugin", "install", "x@y"]), edit] {
+        let sent = Mutex::new(Vec::new());
+        api.run_stream(request, &|event| sent.lock().expect("lock").push(event)).await;
+        let sent = sent.into_inner().expect("lock");
+        assert!(matches!(sent.as_slice(), [StreamEvent::Failed { error }] if error.message.contains("Nothing was changed")), "{sent:?}");
+    }
+    assert!(!runner.calls.lock().expect("lock").iter().any(|call| call.1.iter().any(|arg| arg == "remove" || arg == "install")));
+
+    // Looking is still allowed.
+    let sent = Mutex::new(Vec::new());
+    api.run_stream(manage(&["mcp", "list"]), &|event| sent.lock().expect("lock").push(event)).await;
+    assert!(matches!(sent.into_inner().expect("lock").last(), Some(StreamEvent::Exit { success: true, .. })));
+}

@@ -7,11 +7,9 @@
 use std::sync::Arc;
 
 use cct_application::AppApi;
-use cct_application::ports::Clock;
 use cct_contracts::dto::{AppInfo, InstallInfo};
 use cct_contracts::stream::{StreamEvent, StreamRequest};
 use cct_contracts::{ApiError, CONTRACT_VERSION, Request, dispatch};
-use cct_infrastructure::system::SystemClock;
 use tauri::Manager;
 use tauri::ipc::Channel;
 
@@ -177,38 +175,19 @@ fn build_state(app: &tauri::App) -> Result<AppState, Box<dyn std::error::Error>>
 /// Where a panic is written, once the folder is known.
 static LOG_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 
-fn record_panics() {
-    let report = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |panic| {
-        if let Some(log_dir) = LOG_DIR.get() {
-            let message = panic.payload().downcast_ref::<&str>().copied().or_else(|| panic.payload().downcast_ref::<String>().map(String::as_str));
-            let location = panic.location().map(ToString::to_string).unwrap_or_default();
-            cct_infrastructure::crash::record(log_dir, &SystemClock.now(), env!("CARGO_PKG_VERSION"), message.unwrap_or("no message"), &location);
-        }
-        report(panic);
-    }));
-}
-
 /// Says, in a dialog of the operating system's own, why the app could not start, then quits.
 fn explain_startup_failure(handle: &tauri::AppHandle, error: &str) {
     use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
-    // On Windows a missing or damaged WebView2 runtime is the usual reason, and the web view
-    // has already said so, with where to get the runtime. A second message would repeat it.
-    if cfg!(windows) && error.to_lowercase().contains("webview") {
+    let Some(message) = cct_infrastructure::crash::startup_message(error, cfg!(windows)) else {
         handle.exit(1);
         return;
-    }
+    };
     let quit = handle.clone();
-    handle
-        .dialog()
-        .message(format!("ClaudeCodeToys could not start. Starting it again may help.\n\nWhat went wrong: {error}"))
-        .title("ClaudeCodeToys could not start")
-        .kind(MessageDialogKind::Error)
-        .show(move |_| quit.exit(1));
+    handle.dialog().message(message).title("ClaudeCodeToys could not start").kind(MessageDialogKind::Error).show(move |_| quit.exit(1));
 }
 
 pub fn run() {
-    record_panics();
+    cct_infrastructure::crash::record_panics(&LOG_DIR, env!("CARGO_PKG_VERSION"));
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {

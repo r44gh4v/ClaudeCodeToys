@@ -108,18 +108,24 @@ fn is_secret_flag(word: &str) -> bool {
 /// left out: in a sentence, `key:` rarely introduces a credential.
 fn is_secret_label(word: &str) -> bool {
     word.strip_suffix(':')
-        .map(|name| name.trim_matches(is_quote))
+        .map(|name| name.trim_matches(is_wrapping))
         .is_some_and(|name| !name.contains(['/', '\\']) && is_secret_key(name) && !["key", "pat", "auth"].contains(&normalise(name).as_str()))
 }
 
 /// True when the word after this one is a credential.
 fn awaits_value(word: &str) -> bool {
-    let word = word.trim_matches(|c| is_quote(c) || matches!(c, ',' | ';'));
+    let word = word.trim_matches(|c| is_wrapping(c) || matches!(c, ',' | ';'));
     matches!(word, "Bearer" | "Basic") || is_secret_flag(word) || is_secret_label(word)
 }
 
 fn is_quote(c: char) -> bool {
     matches!(c, '"' | '\'')
+}
+
+/// A quote, or the backslash that escapes one in JSON and shell text, as in
+/// the raw line `"command": "curl -H \"x-api-key: …\""`.
+fn is_wrapping(c: char) -> bool {
+    is_quote(c) || c == '\\'
 }
 
 /// A shell or configuration reference: it names a credential without holding it.
@@ -396,13 +402,14 @@ pub fn redact_text(text: &str) -> String {
 }
 
 fn redact_token(token: &str, pending: Pending, out: &mut String) -> Pending {
-    let trimmed = token.trim_matches(|c| is_quote(c) || matches!(c, ',' | ';'));
+    let trimmed = token.trim_matches(|c| is_wrapping(c) || matches!(c, ',' | ';'));
     match pending {
         Pending::Quoted(quote) => {
             out.push_str(MASK);
             return match token.find(quote) {
                 Some(end) => {
-                    out.push_str(&token[end..]);
+                    // With the backslashes that escape the quote, so JSON stays JSON.
+                    out.push_str(&token[token[..end].trim_end_matches('\\').len()..]);
                     Pending::Nothing
                 }
                 None => Pending::Quoted(quote),
@@ -414,8 +421,8 @@ fn redact_token(token: &str, pending: Pending, out: &mut String) -> Pending {
                 out.push_str(token);
                 return Pending::Value;
             }
-            let opening = |c| is_quote(c) || matches!(c, '(' | '[' | '{' | '<');
-            let closing = |c| is_quote(c) || matches!(c, ',' | ';' | ')' | ']' | '}' | '>');
+            let opening = |c| is_wrapping(c) || matches!(c, '(' | '[' | '{' | '<');
+            let closing = |c| is_wrapping(c) || matches!(c, ',' | ';' | ')' | ']' | '}' | '>');
             let rest = token.trim_start_matches(opening);
             let lead = &token[..token.len() - rest.len()];
             let core = rest.trim_end_matches(closing);
@@ -448,8 +455,9 @@ fn redact_token(token: &str, pending: Pending, out: &mut String) -> Pending {
         && !value.is_empty()
         && (is_secret_key(key.trim_start_matches('-')) || looks_like_secret_value(value))
     {
-        let quote = value.chars().next().filter(|c| is_quote(*c));
-        let hidden = &value[quote.map_or(0, char::len_utf8)..];
+        let unwrapped = value.trim_start_matches(is_wrapping);
+        let quote = value[..value.len() - unwrapped.len()].chars().find(|c| is_quote(*c));
+        let hidden = if quote.is_some() { unwrapped } else { value };
         out.push_str(&token.replacen(hidden, MASK, 1));
         return match quote {
             Some(quote) if token.matches(quote).count() < 2 => Pending::Quoted(quote),
@@ -571,8 +579,8 @@ mod tests {
             ("login --password hunter2", "login --password ••••"),
             ("login --password \"correct horse\" now", "login --password \"•••• ••••\" now"),
             ("login --password=\"correct horse\" now", "login --password=\"•••• ••••\" now"),
-            ("curl -H \"x-api-key: 9f8a7b6c5d\" https://example.com", "curl -H \"x-api-key: ••••\" https://example.com"),
-            ("curl -H 'Authorization: token 9f8a7b6c5d'", "curl -H 'Authorization: token ••••'"),
+            ("curl -H \"x-api-key: 9f8a7b6c5d\" https://example.com", "curl -H \"x-api-key: ••••\" https://example.com"), // gitleaks:allow (made up)
+            ("curl -H 'Authorization: token 9f8a7b6c5d'", "curl -H 'Authorization: token ••••'"),                         // gitleaks:allow (made up)
             ("run\t--token\t9f8a7b6c5d", "run\t--token\t••••"),
             ("first\n--client-secret\n9f8a7b6c5d\nlast", "first\n--client-secret\n••••\nlast"),
             ("add {\"env\":{\"GITHUB_TOKEN\":\"abc123\"}} -s user", "add {\"env\":{\"GITHUB_TOKEN\":\"••••\"}} -s user"),
@@ -588,6 +596,20 @@ mod tests {
             "--max-tokens 400",
         ] {
             assert_eq!(redact_text(plain), plain);
+        }
+    }
+
+    #[test]
+    fn masks_a_secret_inside_quotes_that_are_escaped() {
+        // A command as it stands in the raw line of a JSON file.
+        for (text, shown) in [
+            (r#""command": "curl -H \"x-api-key: 9f8a7b6c5d\" https://example.com""#, r#""command": "curl -H \"x-api-key: ••••\" https://example.com""#),
+            (r#""command": "curl -H \"Authorization: 9f8a7b6c5d\"""#, r#""command": "curl -H \"Authorization: ••••\"""#),
+            (r#""command": "login --password \"correct horse\" now""#, r#""command": "login --password \"•••• ••••\" now""#),
+            (r#""command": "login --password=\"correct horse\" now""#, r#""command": "login --password=\"•••• ••••\" now""#),
+            (r#""command": "run \"--token\" 9f8a7b6c5d""#, r#""command": "run \"--token\" ••••""#),
+        ] {
+            assert_eq!(redact_text(text), shown.replace("••••", MASK), "{text}");
         }
     }
 

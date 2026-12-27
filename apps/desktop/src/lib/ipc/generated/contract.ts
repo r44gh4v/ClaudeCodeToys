@@ -274,7 +274,7 @@ scope: ConfigScope, name: string, };
 /**
  * Why the app's own database cannot be used.
  */
-export type DatabaseProblem = "damaged" | "newer" | "unavailable";
+export type DatabaseProblem = "damaged" | "newer" | "upgrade" | "unavailable";
 
 /**
  * The state of the app's own database. While there is a problem, history

@@ -193,6 +193,9 @@ impl AppApi {
 
     async fn claude_manage(&self, args: ClaudeManageArgs, emit: &(dyn Fn(StreamEvent) + Send + Sync)) -> ApiResult<Option<i32>> {
         check_manage_args(&args.args)?;
+        if !only_reads(&args.args) {
+            self.require_database()?;
+        }
         let (env, installation) = self.environments.active_claude(&args.environment).await?;
         if let Some(cwd) = &args.cwd {
             let registered = self.ports.projects.list(Some(&env.id)).await?;
@@ -203,6 +206,15 @@ impl AppApi {
         let (shown, _) = masked_command(&args.args);
         emit(StreamEvent::Started { command_line: format!("claude {}", shown.join(" ")) });
         self.run_claude(&env, installation.path, args.args, args.cwd, MANAGE_TIMEOUT, emit).await
+    }
+
+    /// A command that changes Claude Code's files is refused like a save is:
+    /// the notice about the database says that nothing is changed.
+    fn require_database(&self) -> ApiResult<()> {
+        if self.ports.store.status().problem.is_some() {
+            return Err(ApiError::unsupported("Nothing was changed: the app's database cannot be used. The notice at the top of the window says what to do."));
+        }
+        Ok(())
     }
 
     /// Runs `claude` with an argument vector and forwards its output. What
@@ -245,6 +257,7 @@ impl AppApi {
                 return Err(ApiError::unsupported("Only a server Claude Code keeps for you is changed this way."));
             }
         };
+        self.require_database()?;
         let planned = self.mcp.planned(&args).await?;
         let (env, installation) = self.environments.active_claude(&args.environment).await?;
         let cwd = if args.scope == McpScope::Local { planned.root.clone() } else { None };
@@ -385,6 +398,15 @@ pub fn check_manage_args(args: &[String]) -> ApiResult<()> {
         _ => false,
     };
     if allowed { Ok(()) } else { Err(refuse()) }
+}
+
+/// True for the commands of [`check_manage_args`] that only look.
+fn only_reads(args: &[String]) -> bool {
+    let words: Vec<&str> = args.iter().map(String::as_str).take_while(|a| !a.starts_with('-')).collect();
+    matches!(
+        words.as_slice(),
+        ["plugin" | "plugins", "marketplace", "list", ..] | ["plugin" | "plugins", "list" | "details" | "validate", ..] | ["mcp", "get" | "list", ..]
+    )
 }
 
 impl ApiHandler for AppApi {

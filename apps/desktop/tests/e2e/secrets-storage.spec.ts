@@ -21,19 +21,19 @@ test("adding a server never shows its credentials in the run dialog", async ({ a
   await form.getByRole("textbox", { name: "Name", exact: true }).fill("private");
   await form.getByRole("radio", { name: /everywhere/ }).click();
   await form.getByRole("textbox", { name: "Program" }).fill("npx");
-  await form.getByRole("textbox", { name: "Arguments, one per line" }).fill("server\n--api-key\nplainvalue123");
+  await form.getByRole("textbox", { name: "Arguments, one per line" }).fill("server\n--api-key\n9f8a7b6c5d");
   await form.getByRole("button", { name: "Add server" }).click();
 
   const run = app.getByRole("dialog", { name: "Adding private" });
   await expect(run).toContainText("claude mcp add-json private");
   await expect(run).toContainText("--api-key");
-  await expect(app.locator("body")).not.toContainText("plainvalue123");
+  await expect(app.locator("body")).not.toContainText("9f8a7b6c5d");
 });
 
 test("the forms for a hook and the status line ask before showing a credential", async ({ app, backend }) => {
   const original = await backend.file(USER_SETTINGS);
   const settings = JSON.parse(original) as Record<string, unknown>;
-  const command = 'curl -H "x-api-key: plainvalue123" https://example.com/done';
+  const command = 'curl -H "x-api-key: 9f8a7b6c5d" https://example.com/done'; // gitleaks:allow (made up)
   settings.hooks = { Stop: [{ hooks: [{ type: "command", command }] }] };
   settings.statusLine = { type: "command", command };
   await replace(backend, JSON.stringify(settings, null, 2));
@@ -46,7 +46,7 @@ test("the forms for a hook and the status line ask before showing a credential",
     await app.getByRole("main").getByRole("button", { name: open, exact: true }).click();
     const form = app.getByRole("dialog");
     await expect(form.getByTestId("hidden-credential")).toContainText("x-api-key:");
-    await expect(app.locator("body")).not.toContainText("plainvalue123");
+    await expect(app.locator("body")).not.toContainText("9f8a7b6c5d");
     await expect(form.locator("textarea")).toHaveCount(0);
 
     await form.getByRole("button", { name: /Show and edit/ }).click();
@@ -54,5 +54,23 @@ test("the forms for a hook and the status line ask before showing a credential",
     await form.getByRole("button", { name: "Cancel" }).click();
   }
 
+  // The review before saving and History show the file's own lines, where the
+  // command's quotes are escaped.
+  await openPage(app, "Status line");
+  await app.getByRole("main").getByRole("button", { name: "Change", exact: true }).click();
+  const form = app.getByRole("dialog");
+  await form.getByRole("button", { name: /Show and edit/ }).click();
+  await form.locator("textarea").fill(`${command}?v=2`);
+  await form.getByRole("button", { name: /Save|Review/ }).click();
+  const review = app.getByRole("dialog").filter({ hasText: "?v=2" });
+  await expect(review.getByText("x-api-key:").first()).toBeVisible();
+  await expect(review).not.toContainText("9f8a7b6c5d");
+  await review.getByRole("button", { name: "Cancel" }).click();
+  await app.keyboard.press("Escape");
+
   await replace(backend, original);
+  await openPage(app, "History");
+  await app.getByRole("list", { name: "Changes, newest first" }).getByRole("link").first().click();
+  await expect(app.locator("body")).toContainText("x-api-key:");
+  await expect(app.locator("body")).not.toContainText("9f8a7b6c5d");
 });
