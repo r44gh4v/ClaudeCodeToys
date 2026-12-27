@@ -732,7 +732,7 @@ export type ImportedTheme = { theme: UserTheme,
  */
 notes: Array<string>, };
 
-export type InstallChannel = "direct" | "winget" | "ms-store" | "homebrew" | "mac-app-store" | "deb" | "rpm" | "aur" | "flatpak" | "app-image" | "portable" | "dev" | "unknown";
+export type InstallChannel = "direct" | "winget" | "ms-store" | "homebrew" | "mac-app-store" | "deb" | "rpm" | "aur" | "flatpak" | "portable" | "dev" | "unknown";
 
 /**
  * The install channel with its consequences spelled out, so the frontend

@@ -72,7 +72,13 @@ impl InstallInfo {
             channel,
             label: channel.label().to_owned(),
             self_update: channel.self_update_allowed(),
-            update_note: channel.update_note().to_owned(),
+            update_note: match channel {
+                // A Mac user who got the disk image has a route that brings updates.
+                InstallChannel::Direct if cfg!(target_os = "macos") => {
+                    format!("{} For updates through Homebrew instead, run: brew install --cask r44gh4v/tap/claudecodetoys", channel.update_note())
+                }
+                _ => channel.update_note().to_owned(),
+            },
             releases_url: channel.releases_page().map(str::to_owned),
         }
     }

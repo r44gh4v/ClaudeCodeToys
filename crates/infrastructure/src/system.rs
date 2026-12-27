@@ -83,7 +83,6 @@ pub fn channel_signals(
     let set = |name: &str| env(name).is_some_and(|value| !value.trim().is_empty());
     ChannelSignals {
         marker,
-        app_image: set("APPIMAGE"),
         flatpak: set("FLATPAK_ID"),
         windows_store_path: exe.components().any(|part| part.as_os_str().to_string_lossy().eq_ignore_ascii_case("WindowsApps")),
         mac_app_store_receipt: bundle.is_some_and(|contents| contents.join("_MASReceipt").join("receipt").is_file()),
@@ -252,8 +251,6 @@ mod install_channel_tests {
     fn environment_and_path_signals_are_recognised() {
         let dir = tempfile::tempdir().expect("tempdir");
         let exe = dir.path().join("app");
-        let appimage = channel_signals(&exe, &[], |name| (name == "APPIMAGE").then(|| "/home/me/App.AppImage".to_owned()), &[], Some("direct"));
-        assert_eq!(resolve_channel(&appimage), InstallChannel::AppImage);
         let flatpak = channel_signals(&exe, &[], |name| (name == "FLATPAK_ID").then(|| "dev.example.App".to_owned()), &[], Some("direct"));
         assert_eq!(resolve_channel(&flatpak), InstallChannel::Flatpak);
         let blank = channel_signals(&exe, &[], |_| Some("  ".to_owned()), &[], Some("deb"));
