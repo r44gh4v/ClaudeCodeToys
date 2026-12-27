@@ -4,6 +4,8 @@
 //! Anything that leaves the application layer for a log, a history summary,
 //! a diff preview or an export passes through here first.
 
+mod options;
+
 use crate::Json;
 
 pub const MASK: &str = "••••••••";
@@ -35,6 +37,11 @@ fn normalise(key: &str) -> String {
 
 /// True when a key name indicates its value is a credential.
 pub fn is_secret_key(key: &str) -> bool {
+    // Variables that hold a password under a name that does not say so. In
+    // capitals only: in a sentence, "sshpass:" is the program.
+    if matches!(key, "MYSQL_PWD" | "SSHPASS" | "REDISCLI_AUTH") {
+        return true;
+    }
     let lower = key.to_ascii_lowercase();
     let compact = normalise(key);
     if NOT_SECRET.iter().any(|allowed| lower == *allowed || compact == *allowed) {
@@ -143,12 +150,19 @@ fn is_wildcard(value: &str) -> bool {
 
 /// The arguments of a program with its credentials masked. Unlike free
 /// text, each argument is one value, however many words it holds, and the
-/// one after `--api-key` is masked whole.
-pub fn redact_args<S: AsRef<str>>(args: &[S]) -> Vec<String> {
+/// one after `--api-key` is masked whole. `command` is the program they are
+/// given to, which decides what `-p` means.
+pub fn redact_args<S: AsRef<str>>(command: &str, args: &[S]) -> Vec<String> {
     let mut pending = false;
+    let passwords = options::in_arguments(command, args.iter().map(AsRef::as_ref));
     args.iter()
-        .map(|arg| {
+        .zip(passwords)
+        .map(|(arg, password)| {
             let arg = arg.as_ref();
+            if password.is_some() {
+                pending = false;
+                return MASK.to_owned();
+            }
             if pending && !arg.starts_with('-') && !arg.is_empty() {
                 if is_scheme(arg) {
                     return arg.to_owned();
@@ -161,6 +175,12 @@ pub fn redact_args<S: AsRef<str>>(args: &[S]) -> Vec<String> {
             if secret { MASK.to_owned() } else { redact_text(arg) }
         })
         .collect()
+}
+
+/// Where in each argument a password stands that only the program tells apart,
+/// as in `mysql -pVALUE`, for replacing just that part.
+pub fn passwords_in_args<S: AsRef<str>>(command: &str, args: &[S]) -> Vec<Option<std::ops::Range<usize>>> {
+    options::in_arguments(command, args.iter().map(AsRef::as_ref))
 }
 
 /// Containers whose every string value is treated as secret. HTTP headers
@@ -203,12 +223,26 @@ fn redact_inner(value: &Json, key_is_secret: bool, in_secret_container: bool) ->
                 .map(|(key, child)| {
                     let masked =
                         if in_secret_container { redact_inner(child, true, false) } else { redact_inner(child, is_secret_key(key), is_secret_container(key)) };
-                    (key.clone(), masked)
+                    (key.clone(), mask_passwords_in_args(map, key, child, masked))
                 })
                 .collect(),
         ),
         other => other.clone(),
     }
+}
+
+/// The `args` beside a `command`, as hooks and MCP servers have them, with the
+/// passwords that depend on which program it is masked too.
+fn mask_passwords_in_args(entry: &serde_json::Map<String, Json>, key: &str, original: &Json, masked: Json) -> Json {
+    let (Some(command), "args", Json::Array(items), Json::Array(mut shown)) = (entry.get("command").and_then(Json::as_str), key, original, masked.clone())
+    else {
+        return masked;
+    };
+    let passwords = options::in_arguments(command, items.iter().map(|item| item.as_str().unwrap_or_default()));
+    for (shown, _) in shown.iter_mut().zip(passwords).filter(|(_, password)| password.is_some()) {
+        *shown = Json::String(MASK.to_owned());
+    }
+    Json::Array(shown)
 }
 
 /// The secret strings inside `value`: exactly the ones [`redact_json`]
@@ -434,7 +468,7 @@ enum Pending {
 /// or `x-api-key:`, bearer tokens, known credential shapes, and
 /// credentials inside addresses and JSON.
 pub fn redact_text(text: &str) -> String {
-    let text = redact_json_pairs(text);
+    let text = redact_json_pairs(&options::mask(text));
     let mut out = String::with_capacity(text.len());
     let mut pending = Pending::Nothing;
     for piece in text.split_inclusive(char::is_whitespace) {
@@ -733,9 +767,24 @@ mod tests {
     }
 
     #[test]
+    fn masks_a_password_behind_a_one_letter_option() {
+        assert_eq!(redact_text("Bash(mysql -u admin -phunter2 shop)"), format!("Bash(mysql -u admin -p{MASK} shop)"));
+        assert_eq!(redact_text("curl -s --token hunter2 -u me:hunter2"), format!("curl -s --token {MASK} -u me:{MASK}"));
+        assert_eq!(redact_text("curl -u password=hunter2 https://x.test"), format!("curl -u password={MASK} https://x.test"));
+        assert_eq!(redact_text("MYSQL_PWD=hunter2 mysql shop"), format!("MYSQL_PWD={MASK} mysql shop"));
+        assert_eq!(redact_text("Use sshpass: it helps"), "Use sshpass: it helps");
+        let rules = json!({ "permissions": { "allow": ["Bash(mysql -phunter2 shop)", "Bash(mkdir -p x)"] } });
+        assert_eq!(secret_paths(&rules), vec!["permissions.allow[0]".to_owned()]);
+        let hook = json!({ "type": "command", "command": "curl", "args": ["-u", "me:hunter2", "https://x.test"] });
+        assert_eq!(redact_json(&hook)["args"], json!(["-u", MASK, "https://x.test"]));
+        assert_eq!(secret_strings(&hook), vec!["me:hunter2".to_owned()]);
+        assert_eq!(redact_args("mysql", &["-phunter2", "shop"]), [MASK, "shop"]);
+    }
+
+    #[test]
     fn masks_arguments_that_follow_a_secret_flag() {
         assert_eq!(
-            redact_args(&["server", "--api-key", "two words", "--header", "x-api-key:", "9f8a", "--token", "--verbose", "plain"]),
+            redact_args("tool", &["server", "--api-key", "two words", "--header", "x-api-key:", "9f8a", "--token", "--verbose", "plain"]),
             ["server", "--api-key", MASK, "--header", "x-api-key:", MASK, "--token", "--verbose", "plain"]
         );
         let input = json!({"args": ["--api-key", "9f8a7b6c5d", "plain"]});

@@ -16,10 +16,12 @@
 
   const projects = useProjects();
   const project = $derived(projects.data?.find((item) => item.id === session.projectId));
+  // Checked each time the page opens: the Overview runs the same checks, and
+  // what it found a moment ago may be fixed by now.
   const report = useCommand(
     "diagnostics_run",
     () => ({ environment: session.environment, projectRoot: project?.path ?? null }),
-    { enabled: () => !projects.isPending, staleTime: 30_000 },
+    { enabled: () => !projects.isPending, staleTime: 0 },
   );
 
   // Reads the configuration only: nothing is connected to.

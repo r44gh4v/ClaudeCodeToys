@@ -437,3 +437,28 @@ async fn everything_that_decides_what_a_hook_does_is_shown() {
         assert!(read.entries[1].shown.contains(part), "{}", read.entries[1].shown);
     }
 }
+
+#[test]
+fn a_shared_copy_replaces_only_the_password_of_an_argument() {
+    let shared = |command: &str, args: &[&str]| {
+        let (entry, names) = crate::mcp::with_references("db", &json!({ "command": command, "args": args }));
+        (entry["args"].clone(), names)
+    };
+    let names = vec!["DB_SECRET".to_owned()];
+    assert_eq!(shared("mysql", &["-u", "root", "-phunter2", "shop"]), (json!(["-u", "root", "-p${DB_SECRET}", "shop"]), names.clone()));
+    assert_eq!(shared("mysql", &["-uroot", "-phunter2"]), (json!(["-uroot", "-p${DB_SECRET}"]), names.clone()));
+    assert_eq!(shared("curl", &["-u", "me:hunter2"]), (json!(["-u", "me:${DB_SECRET}"]), names.clone()));
+    assert_eq!(shared("redis-cli", &["-a", "hunter2"]), (json!(["-a", "${DB_SECRET}"]), names.clone()));
+    assert_eq!(shared("curl", &["-u", "${LOGIN:-me:hunter2}"]), (json!(["-u", "${DB_SECRET}"]), names.clone()));
+    let in_docker = ["exec", "-i", "sql", "/opt/mssql-tools18/bin/sqlcmd", "-P", "hunter2"];
+    assert_eq!(shared("docker", &in_docker), (json!(["exec", "-i", "sql", "/opt/mssql-tools18/bin/sqlcmd", "-P", "${DB_SECRET}"]), names));
+    assert!(!shared("mysql", &["-u", "root", "-password", "hunter2"]).0.to_string().contains("hunter2"));
+}
+
+#[test]
+fn a_change_hides_a_password_on_the_next_line_of_its_command() {
+    let before = "# Database\n\n    mysql -u root \\\n      -phunter2 shop\n";
+    let diff = crate::config::history_diff("/work/app/CLAUDE.md", Some(before), Some(&before.replace("shop", "store")));
+    let texts: Vec<_> = diff.hunks.iter().flat_map(|hunk| &hunk.lines).map(|line| line.text.as_str()).collect();
+    assert_eq!(texts, ["# Database", "", "    mysql -u root \\", "      -p•••••••• shop", "      -p•••••••• store"]);
+}

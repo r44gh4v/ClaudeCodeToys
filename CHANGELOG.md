@@ -91,6 +91,8 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - Changes made by other programs show when you switch back to the window.
 - A project whose folder was moved or deleted cannot be chosen from the top bar, and nothing is saved into it, so its folders are not created again at the old place. Choosing a project from the top bar now counts it as opened.
 - Choosing a launch option in search while Launch options is already open now filters the page.
+- Ctrl+K closes search as well as opening it, and opens it again at once after it was closed. It was sometimes ignored.
+- Diagnostics checks again whenever you open it, instead of showing what the Overview found up to half a minute before.
 - Undo shows first what else it would take back when the file changed after that change.
 - A value typed for one level of settings can no longer be saved into another, and a list holding the same entry twice opens normally.
 - "Skip to content" moves to the page instead of showing "That page does not exist".
@@ -109,6 +111,8 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - A credential typed inside a hook command is masked in the list of hooks, in the review before saving and in History. The forms for changing a hook or the status line hide such a command until you ask to see it. A password or token inside a web address is masked too, including the address and arguments of an MCP server.
 - A credential typed inside any setting, such as the status line command or a permission rule, is hidden on the Settings and Permissions pages until you ask to see it, and the Settings JSON view and the project's `.mcp.json` opened as text ask before showing a file that holds one, also when it is only in a comment. Showing it in the "In effect" view holds for that project only.
 - A credential written in backticks, brackets or bold, as in instruction files, is masked too.
+- A password given with a one-letter option, as in `mysql -pVALUE`, `sshpass -p VALUE`, `docker login -p VALUE` or `curl -u name:VALUE`, is masked too, also when a hook or MCP server gives its arguments as a list. The same letters after other programs, as in `mkdir -p`, are left alone.
+- A skill, command or instruction file that was exported with a credential masked says so when it is opened again, so the dots are not mistaken for the value.
 - A user theme can only set design tokens. It cannot import style sheets, load web addresses, style elements directly or run anything. The app reads and writes its own files only inside its data folder and does not follow links or junctions there.
 - A shortcut that comes from an imported file or a hand-edited value cannot take keys that this computer keeps for editing text or for the system (for example Ctrl+Y or Ctrl+C); such shortcuts are left out and shown as left out in the import preview.
 
