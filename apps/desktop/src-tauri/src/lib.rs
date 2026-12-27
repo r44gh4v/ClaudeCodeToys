@@ -10,6 +10,7 @@ use cct_application::AppApi;
 use cct_contracts::dto::{AppInfo, InstallInfo};
 use cct_contracts::stream::{StreamEvent, StreamRequest};
 use cct_contracts::{ApiError, CONTRACT_VERSION, Request, dispatch};
+use cct_infrastructure::datadir::Places;
 use tauri::Manager;
 use tauri::ipc::Channel;
 
@@ -45,8 +46,81 @@ impl cct_application::ports::FileSaver for DialogSaver {
     }
 }
 
+/// Removing the app's data and reading its notices, which need the running app.
+struct DesktopHost {
+    app: tauri::AppHandle,
+}
+
+impl DesktopHost {
+    fn places() -> Result<Places, String> {
+        if data_dir_override().is_some() {
+            return Err("This copy keeps its data in the folder named by CCT_DATA_DIR. Delete that folder yourself.".into());
+        }
+        Places::from_env().ok_or_else(|| "This computer does not say where your home folder is.".into())
+    }
+}
+
+#[async_trait::async_trait]
+impl cct_application::ports::AppHost for DesktopHost {
+    fn removal_list(&self) -> Result<Vec<String>, String> {
+        Ok(Self::places()?.removal_list().into_iter().map(|place| place.to_string_lossy().into_owned()).collect())
+    }
+
+    async fn remove_app_data(&self) -> cct_application::ports::PortResult<()> {
+        use cct_application::ports::PortError;
+        // The files are in use until this process and its web view are gone, so a
+        // second run of the program does the removing. Its input closes when this
+        // process ends, which is how it knows.
+        let mut child = std::env::current_exe()
+            .and_then(|exe| std::process::Command::new(exe).arg(PURGE_ARG).stdin(std::process::Stdio::piped()).spawn())
+            .map_err(|error| PortError::Io(format!("the removal could not be started: {error}")))?;
+        std::mem::forget(child.stdin.take());
+        let app = self.app.clone();
+        // A moment for the window to receive the answer.
+        tauri::async_runtime::spawn_blocking(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            app.exit(0);
+        });
+        Ok(())
+    }
+
+    fn third_party_notices(&self) -> Option<String> {
+        std::fs::read_to_string(self.app.path().resource_dir().ok()?.join("THIRD_PARTY_NOTICES.txt")).ok()
+    }
+}
+
+/// Started with this argument, the program only removes the app's data.
+const PURGE_ARG: &str = "--purge-data";
+
+/// Waits for the app that started this run to end, then removes its data. The
+/// places are worked out here; none is taken from the command line.
+fn purge_data() -> i32 {
+    let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+    let Ok(places) = DesktopHost::places() else {
+        return 1;
+    };
+    // The web view's processes can hold files a little longer than the app.
+    let mut outcome = places.remove_app_data();
+    for _ in 0..40 {
+        if outcome.is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        outcome = places.remove_app_data();
+    }
+    match outcome {
+        Ok(()) => 0,
+        Err(error) => {
+            eprintln!("Some of ClaudeCodeToys's data could not be removed. {error}");
+            1
+        }
+    }
+}
+
 struct AppState {
     api: Arc<AppApi>,
+    /// The folder in use, which the web view's storage shares.
+    data_dir: std::path::PathBuf,
     /// Keeps the log writer alive for the lifetime of the app.
     _log_guard: Option<tracing_appender::non_blocking::WorkerGuard>,
 }
@@ -127,6 +201,9 @@ fn create_main_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>
     let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?;
     if let Some(dir) = data_dir_override() {
         builder = builder.data_directory(dir.join("webview"));
+    } else if let Some(state) = app.try_state::<AppState>() {
+        // The web view's storage goes with the rest. macOS keeps its own.
+        builder = builder.data_directory(state.data_dir.clone());
     }
     // Development builds only: `CCT_WEBVIEW_DEBUG_PORT` opens the web view's
     // debugging port so a test can drive the real window. A release build
@@ -142,13 +219,27 @@ fn create_main_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>
 }
 
 fn build_state(app: &tauri::App) -> Result<AppState, Box<dyn std::error::Error>> {
-    let (data_dir, log_dir) = match data_dir_override() {
-        Some(dir) => (dir.clone(), dir.join("logs")),
-        None => (app.path().app_data_dir()?, app.path().app_log_dir()?),
+    let places = Places::from_env();
+    let data_dir = match (data_dir_override(), &places) {
+        (Some(dir), _) => dir,
+        (None, Some(places)) => places.data_folder(),
+        (None, None) => app.path().app_local_data_dir()?,
     };
+    let log_dir = data_dir.join("logs");
     let _ = LOG_DIR.set(log_dir.clone());
     std::fs::create_dir_all(&data_dir).map_err(|error| format!("The app's data folder {} could not be used: {error}", data_dir.display()))?;
     let log_guard = start_logging(&log_dir);
+    // An earlier build kept the database elsewhere on Windows.
+    let data_dir = match places.filter(|_| data_dir_override().is_none()) {
+        Some(places) => {
+            let (used, problem) = places.adopt_previous_folder();
+            if let Some(problem) = problem {
+                tracing::warn!("{problem}");
+            }
+            used
+        }
+        None => data_dir,
+    };
 
     let (mut ports, outcome) = tauri::async_runtime::block_on(cct_infrastructure::build_ports(&data_dir))?;
     ports.saver = Arc::new(DialogSaver { app: app.handle().clone() });
@@ -167,9 +258,9 @@ fn build_state(app: &tauri::App) -> Result<AppState, Box<dyn std::error::Error>>
         install: InstallInfo::from_channel(cct_infrastructure::system::detect_install_channel(built_channel(), app.path().resource_dir().ok().as_deref())),
     };
     tracing::info!(version = %info.version, channel = info.install.channel.as_str(), "ClaudeCodeToys starting");
-    let api = AppApi::new(info, ports);
+    let api = AppApi::new(info, ports).with_host(Arc::new(DesktopHost { app: app.handle().clone() }));
     tauri::async_runtime::block_on(api.start_up());
-    Ok(AppState { api: Arc::new(api), _log_guard: log_guard })
+    Ok(AppState { api: Arc::new(api), data_dir, _log_guard: log_guard })
 }
 
 /// Where a panic is written, once the folder is known.
@@ -187,6 +278,9 @@ fn explain_startup_failure(handle: &tauri::AppHandle, error: &str) {
 }
 
 pub fn run() {
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == PURGE_ARG) {
+        std::process::exit(purge_data());
+    }
     cct_infrastructure::crash::record_panics(&LOG_DIR, env!("CARGO_PKG_VERSION"));
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -218,11 +312,12 @@ pub fn run() {
         .build(tauri::generate_context!());
     match result {
         Ok(app) => app.run(|handle, event| {
-            // Commands still running are ended, with everything they started.
+            // Commands still running are ended, with everything they started, and
+            // the database is closed.
             if let tauri::RunEvent::Exit = event
                 && let Some(state) = handle.try_state::<AppState>()
             {
-                tauri::async_runtime::block_on(state.api.runs.shut_down());
+                tauri::async_runtime::block_on(state.api.shut_down());
             }
         }),
         Err(error) => {

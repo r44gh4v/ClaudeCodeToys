@@ -16,6 +16,9 @@ pub const MARKER_FILE: &str = "install-channel";
 /// place that address is written.
 pub const RELEASES_PAGE: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases");
 
+/// What the app keeps, sends and never does with a user's data.
+pub const PRIVACY_PAGE: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/blob/main/PRIVACY.md");
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "kebab-case")]

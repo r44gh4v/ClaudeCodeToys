@@ -84,6 +84,29 @@ impl InstallInfo {
     }
 }
 
+/// The app's own data on this computer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AppData {
+    /// The folder that holds it.
+    pub folder: String,
+    /// What "Remove app data" deletes; empty when it is not offered.
+    pub removes: Vec<String>,
+    /// Why it is not offered.
+    pub unavailable: Option<String>,
+}
+
+/// The licence texts a copy of the app carries.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AppLicenses {
+    pub license: String,
+    pub notice: String,
+    /// The third-party licence texts; released builds carry them.
+    pub third_party: Option<String>,
+    pub privacy_url: String,
+}
+
 /// Why the app's own database cannot be used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

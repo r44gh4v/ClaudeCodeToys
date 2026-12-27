@@ -111,6 +111,15 @@ define_api! {
     /// Sets a damaged or newer database aside, keeping it, and starts an
     /// empty one.
     database_start_fresh => DatabaseStartFresh(()) -> DatabaseStatus;
+    /// Where the app's own data is, and what removing it would delete.
+    app_data => AppDataFolder(()) -> AppData;
+    /// Shows the app's data folder in the system file manager.
+    app_data_reveal => AppDataReveal(()) -> ();
+    /// Quits the app and deletes its own data. Claude Code's files are never
+    /// touched.
+    app_data_remove => AppDataRemove(()) -> ();
+    /// The licence texts of the app and what it is built from.
+    app_licenses => Licenses(()) -> AppLicenses;
 
     // ---- Environments ----------------------------------------------------
     /// The host and every usable WSL distribution.
