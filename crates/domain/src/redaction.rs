@@ -133,6 +133,12 @@ fn is_reference(word: &str) -> bool {
     word.strip_prefix('$').is_some_and(|rest| rest.starts_with(|c: char| c == '{' || c == '(' || c == '_' || c.is_ascii_uppercase()))
 }
 
+/// `*` with whatever closes around it, as in the rule `Bash(npm token:*)`:
+/// it matches anything and holds nothing.
+fn is_wildcard(value: &str) -> bool {
+    value.contains('*') && value.chars().all(|c| is_wrapping(c) || matches!(c, '*' | ')' | ']' | '}' | '>' | ',' | ';' | '.'))
+}
+
 /// The arguments of a program with its credentials masked. Unlike free
 /// text, each argument is one value, however many words it holds, and the
 /// one after `--api-key` is masked whole.
@@ -453,7 +459,7 @@ fn redact_token(token: &str, pending: Pending, out: &mut String) -> Pending {
             let rest = token.trim_start_matches(opening);
             let lead = &token[..token.len() - rest.len()];
             let core = rest.trim_end_matches(closing);
-            if core.is_empty() || is_reference(core) {
+            if core.is_empty() || is_reference(core) || is_wildcard(core) {
                 out.push_str(token);
                 return Pending::Nothing;
             }
@@ -480,6 +486,7 @@ fn redact_token(token: &str, pending: Pending, out: &mut String) -> Pending {
     }
     if let Some((key, value)) = trimmed.split_once('=')
         && !value.is_empty()
+        && !is_wildcard(value)
         && (is_secret_key(key.trim_start_matches('-')) || looks_like_secret_value(value))
     {
         let unwrapped = value.trim_start_matches(is_wrapping);
@@ -494,6 +501,7 @@ fn redact_token(token: &str, pending: Pending, out: &mut String) -> Pending {
     if let Some((key, value)) = trimmed.split_once(':')
         && !value.is_empty()
         && !value.starts_with("//")
+        && !is_wildcard(value)
         && is_secret_key(key)
     {
         out.push_str(&token.replace(value, MASK));
@@ -522,6 +530,14 @@ mod tests {
         for key in ["model", "MAX_THINKING_TOKENS", "apiKeyHelper", "keybindings", "MAX_MCP_OUTPUT_TOKENS", "command", "url", "monkey"] {
             assert!(!is_secret_key(key), "{key} should not be secret");
         }
+    }
+
+    #[test]
+    fn a_wildcard_after_a_secret_word_is_not_a_credential() {
+        for rule in ["Bash(npm token:*)", "Bash(aws secretsmanager:*)", "Bash(gh auth login --with-token *)", "Bash(vault --token=*)"] {
+            assert_eq!(redact_text(rule), rule);
+        }
+        assert!(secret_paths(&json!({ "permissions": { "deny": ["Bash(npm token:*)", "Bash(aws secretsmanager:*)"] } })).is_empty());
     }
 
     #[test]
