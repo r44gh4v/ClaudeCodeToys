@@ -1,7 +1,8 @@
 //! Discovers environments and the Claude Code executables inside them.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
@@ -123,6 +124,8 @@ type Asked = (Instant, Option<ShellAnswer>);
 pub struct SystemProbe {
     runner: SystemRunner,
     answer: Arc<tokio::sync::Mutex<Option<Asked>>>,
+    /// The last answer each environment's shell did give.
+    last_answers: Arc<std::sync::Mutex<HashMap<String, ShellAnswer>>>,
 }
 
 impl SystemProbe {
@@ -265,6 +268,19 @@ fn parse_wsl_probe(output: &str) -> (String, Option<ShellAnswer>, Vec<FoundExecu
 }
 
 impl SystemProbe {
+    /// A shell that was too slow or failed this time has not changed its
+    /// mind about where things are, so what it said before still holds.
+    fn or_last_answer(&self, environment: &str, answer: Option<ShellAnswer>) -> Option<ShellAnswer> {
+        let mut last = self.last_answers.lock().unwrap_or_else(PoisonError::into_inner);
+        match answer {
+            Some(answer) => {
+                last.insert(environment.to_owned(), answer.clone());
+                Some(answer)
+            }
+            None => last.get(environment).cloned(),
+        }
+    }
+
     /// Asks `shell`, the user's own, then `/bin/sh` if it cannot answer.
     async fn ask_shell(&self, host: &EnvironmentInfo, shell: &str) -> Option<ShellAnswer> {
         // Interactive login shell, so both profile and rc files apply. A
@@ -293,7 +309,7 @@ impl SystemProbe {
             return answer.clone();
         }
         let shell = std::env::var("SHELL").ok().filter(|s| s.starts_with('/')).unwrap_or_else(|| "/bin/sh".to_owned());
-        let answer = self.ask_shell(host, &shell).await;
+        let answer = self.or_last_answer(host.id.as_str(), self.ask_shell(host, &shell).await);
         *cached = Some((Instant::now(), answer.clone()));
         answer
     }
@@ -355,14 +371,15 @@ impl EnvironmentProbe for SystemProbe {
         // wsl.exe's own command-line handling.
         let spec = ProcessSpec::new("sh", &["-s"]).timeout(Duration::from_secs(45));
         let output = self.runner.run_with_input(env, spec, Some(WSL_PROBE_SCRIPT.as_bytes())).await?;
-        let (home, answer, executables) = parse_wsl_probe(&output.stdout);
+        let (home, answer, mut executables) = parse_wsl_probe(&output.stdout);
         if home.is_empty() {
             return Err(PortError::EnvUnavailable(format!(
                 "{} did not report a home folder. Check that the distribution starts and has a default user.",
                 env.label
             )));
         }
-        let answer = answer.unwrap_or_default();
+        let answer = self.or_last_answer(env.id.as_str(), answer).unwrap_or_default();
+        put_shell_answer_first(&mut executables, answer.claude.as_deref());
         let mut environment = env.clone();
         environment.config_dir_overridden = answer.config_dir.is_some();
         environment.config_dir = answer.config_dir.unwrap_or_else(|| join(PathStyle::Posix, &home, &[".claude"]));
@@ -399,6 +416,16 @@ mod tests {
         // A shell without claude on its PATH leaves nothing marked as on it.
         put_shell_answer_first(&mut executables, None);
         assert!(executables.iter().all(|e| !e.on_path));
+    }
+
+    #[test]
+    fn a_shell_that_fails_later_keeps_its_earlier_answer() {
+        let probe = SystemProbe::new();
+        assert_eq!(probe.or_last_answer("host", None), None);
+        let answer = ShellAnswer { config_dir: Some("/home/me/cfg".to_owned()), ..ShellAnswer::default() };
+        assert_eq!(probe.or_last_answer("host", Some(answer.clone())), Some(answer.clone()));
+        assert_eq!(probe.or_last_answer("host", None), Some(answer));
+        assert_eq!(probe.or_last_answer("wsl:Ubuntu", None), None, "each environment has its own");
     }
 
     #[test]

@@ -53,7 +53,7 @@ Anything else is refused with `SECURITY_BLOCKED`. More than 64 arguments, an arg
 ## Non-functional requirements
 
 - The command is the active installation's executable with an argument vector. No shell string is built; in WSL it runs through `wsl.exe -d <distro> --exec`.
-- A run is stopped after 10 minutes, or when cancelled or the app quits (`run_cancel` with the `runId` the run was started with). The MCP server edit is not cancellable and has 60 seconds per step.
+- A run is stopped after 10 minutes, or when cancelled or the app quits (`run_cancel` with the `runId` the run was started with). The MCP server edit is not cancellable and has 60 seconds per step; quitting waits for it.
 - Plugin state files are read-only under the file policy.
 
 ## Inputs and outputs

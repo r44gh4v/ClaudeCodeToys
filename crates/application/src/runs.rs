@@ -11,10 +11,15 @@ use std::time::Duration;
 use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use tokio::sync::watch;
 
+use crate::api::MCP_EDIT_TIMEOUT;
+
 /// Cancellations that arrived before their run did, at most this many.
 const REMEMBERED: usize = 16;
-/// How long quitting waits for what is running to end.
+/// How long quitting waits for cancelled commands to end.
 const SHUTDOWN_WAIT: Duration = Duration::from_secs(20);
+/// How long quitting waits for what must not be stopped part-way: longer than
+/// a server change takes when each of its four steps runs out of time.
+const UNCANCELLABLE_WAIT: Duration = MCP_EDIT_TIMEOUT.saturating_mul(4).saturating_add(SHUTDOWN_WAIT);
 
 #[derive(Default)]
 struct State {
@@ -118,11 +123,22 @@ impl Runs {
             }
         }
         let waiting = async {
-            while !self.state().active.is_empty() {
+            let begun = tokio::time::Instant::now();
+            loop {
+                let limit = {
+                    let state = self.state();
+                    if state.active.is_empty() {
+                        return true;
+                    }
+                    if state.active.values().any(|(_, stop)| stop.is_none()) { UNCANCELLABLE_WAIT } else { SHUTDOWN_WAIT }
+                };
+                if begun.elapsed() >= limit {
+                    return false;
+                }
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
         };
-        if tokio::time::timeout(SHUTDOWN_WAIT, waiting).await.is_err() {
+        if !waiting.await {
             tracing::warn!("a command was still running when the app quit");
         }
     }

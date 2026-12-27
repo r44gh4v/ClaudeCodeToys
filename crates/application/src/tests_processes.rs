@@ -259,6 +259,22 @@ async fn quitting_cancels_running_commands_but_waits_for_a_server_edit() {
     assert_eq!(*finished.lock().expect("lock"), ["edit", "quit"]);
 }
 
+#[tokio::test(start_paused = true)]
+async fn quitting_waits_for_a_server_edit_whose_every_step_is_slow() {
+    let h = harness();
+    let finished = Mutex::new(false);
+    let slow = h.api.runs.uncancellable(async {
+        tokio::time::sleep(crate::api::MCP_EDIT_TIMEOUT * 4).await;
+        *finished.lock().expect("lock") = true;
+    });
+    let quit = async {
+        tokio::task::yield_now().await;
+        h.api.runs.shut_down().await;
+        assert!(*finished.lock().expect("lock"), "the app quit in the middle of the edit");
+    };
+    tokio::join!(slow, quit);
+}
+
 /// Arguments that each shell is inclined to change.
 const AWKWARD: &[&str] = &[
     r#"say "a & echo INJECTED""#,
@@ -282,6 +298,9 @@ const AWKWARD: &[&str] = &[
     "a,b",
     r"trail\",
     "\"",
+    r#"a\" b"#,
+    r#"say \"hi there\" now"#,
+    r#"\\" x"#,
 ];
 
 fn scratch(name: &str) -> std::path::PathBuf {
@@ -385,6 +404,18 @@ fn a_posix_shell_passes_arguments_through() {
     let input = lines(&["node", "echo.js"], ShellKind::Posix, AWKWARD).join("\n");
     assert_arrived(&received(std::process::Command::new("sh"), &dir, Some(input)), AWKWARD, "sh");
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn powershell_refuses_what_a_batch_file_would_run() {
+    let line = |args: &[&str]| {
+        let argv: Vec<String> = std::iter::once("claude").chain(args.iter().copied()).map(str::to_owned).collect();
+        command_line(&argv, ShellKind::PowerShell).map_err(|e| e.code)
+    };
+    assert_eq!(line(&[r#"a \"&calc&\" b"#]), Err(ErrorCode::InvalidInput));
+    assert_eq!(line(&[r#"a\" b"#, "x&calc"]), Err(ErrorCode::InvalidInput), "a later argument is exposed too");
+    assert!(line(&[r#"say \"hi there\" now"#, "x&y"]).is_ok());
+    assert!(line(&[r#"a\"&b"#]).is_ok(), "without a space one spelling suits both");
 }
 
 #[test]

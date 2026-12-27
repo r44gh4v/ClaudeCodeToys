@@ -49,7 +49,7 @@ const MCP_CHECK_TIMEOUT: Duration = Duration::from_secs(90);
 const MANAGE_TIMEOUT: Duration = Duration::from_secs(600);
 /// The same for each step of an MCP server edit, which only rewrites Claude
 /// Code's own records and cannot be cancelled.
-const MCP_EDIT_TIMEOUT: Duration = Duration::from_secs(60);
+pub(crate) const MCP_EDIT_TIMEOUT: Duration = Duration::from_secs(60);
 /// Lines of a connection check kept. A few per server is normal.
 const MCP_CHECK_MAX_LINES: usize = 2000;
 

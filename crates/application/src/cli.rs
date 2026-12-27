@@ -156,6 +156,11 @@ pub fn command_line(argv: &[String], shell: ShellKind) -> ApiResult<String> {
     if shell == ShellKind::Cmd && argv.iter().any(|arg| arg.contains(['\n', '\r'])) {
         return Err(ApiError::invalid("Command Prompt cannot take a line break inside an argument. Choose another shell, or write the text on one line."));
     }
+    if shell == ShellKind::PowerShell && argv.iter().any(|arg| differs_by_edition(arg)) && opens_a_batch_file(argv) {
+        return Err(ApiError::invalid(
+            "PowerShell cannot pass this on safely: a quote after a backslash in an argument with spaces, together with & | < > or ^. Choose another shell.",
+        ));
+    }
     let line = argv.iter().map(|arg| quote(arg, shell)).collect::<Vec<_>>().join(" ");
     // Windows PowerShell and newer versions hand arguments to programs
     // differently. Asking for the old way, for this line only, makes the
@@ -173,11 +178,48 @@ fn needs_own_quotes(arg: &str) -> bool {
     arg.is_empty() || arg.contains(['"', '&', '|', '<', '>', '^']) || (arg.ends_with('\\') && arg.contains(char::is_whitespace))
 }
 
+/// Windows PowerShell and PowerShell 7 count the quotes in an argument to
+/// decide whether to put their own around it, and only PowerShell 7 leaves
+/// out one that follows a backslash. With such a quote and a space, no one
+/// spelling suits both.
+fn differs_by_edition(arg: &str) -> bool {
+    arg.contains(r#"\""#) && arg.contains(char::is_whitespace)
+}
+
+/// Whether `cmd`, reading the PowerShell 7 spelling a second time for a
+/// batch file, would find `& | < > ^` outside quotes and act on it.
+fn opens_a_batch_file(argv: &[String]) -> bool {
+    let mut quoted = false;
+    argv.iter().any(|arg| {
+        let text = if differs_by_edition(arg) {
+            core_quote(arg)
+        } else if needs_own_quotes(arg) {
+            windows_quote(arg)
+        } else {
+            return false;
+        };
+        text.chars().any(|c| {
+            quoted ^= c == '"';
+            !quoted && matches!(c, '&' | '|' | '<' | '>' | '^')
+        })
+    })
+}
+
 /// The argument between double quotes, as Windows programs split their
 /// command line. A quote inside is written twice rather than with a
 /// backslash, so that `cmd` sees quotes in pairs when a batch file reads
 /// the line a second time.
 fn windows_quote(arg: &str) -> String {
+    quoted_for_windows(arg, false)
+}
+
+/// As [`windows_quote`], for PowerShell 7: a quote that follows backslashes
+/// is written with one more backslash, so that PowerShell does not count it.
+fn core_quote(arg: &str) -> String {
+    quoted_for_windows(arg, true)
+}
+
+fn quoted_for_windows(arg: &str, escape_after_backslash: bool) -> String {
     let mut out = String::from("\"");
     let mut backslashes = 0usize;
     for c in arg.chars() {
@@ -186,9 +228,14 @@ fn windows_quote(arg: &str) -> String {
             backslashes += 1;
             continue;
         }
-        let times = if c == '"' { 2 } else { 1 };
-        out.push_str(&"\\".repeat(backslashes * times));
-        out.extend(std::iter::repeat_n(c, times));
+        if c == '"' && escape_after_backslash && backslashes > 0 {
+            out.push_str(&"\\".repeat(backslashes * 2 + 1));
+            out.push(c);
+        } else {
+            let times = if c == '"' { 2 } else { 1 };
+            out.push_str(&"\\".repeat(backslashes * times));
+            out.extend(std::iter::repeat_n(c, times));
+        }
         backslashes = 0;
     }
     out.push_str(&"\\".repeat(backslashes * 2));
@@ -211,19 +258,11 @@ fn quote(arg: &str, shell: ShellKind) -> String {
     }
     match shell {
         ShellKind::Posix => format!("'{}'", arg.replace('\'', r"'\''")),
-        ShellKind::PowerShell => {
-            let text = if needs_own_quotes(arg) { windows_quote(arg) } else { arg.to_owned() };
-            // PowerShell reads the typographic single quotes as quotes too.
-            let mut out = String::from("'");
-            for c in text.chars() {
-                out.push(c);
-                if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201a}' | '\u{201b}') {
-                    out.push(c);
-                }
-            }
-            out.push('\'');
-            out
+        // The line finds out which PowerShell is running it.
+        ShellKind::PowerShell if differs_by_edition(arg) => {
+            format!("$(if ($PSVersionTable.PSVersion.Major -lt 6) {{ {} }} else {{ {} }})", single_quoted(&windows_quote(arg)), single_quoted(&core_quote(arg)))
         }
+        ShellKind::PowerShell => single_quoted(&if needs_own_quotes(arg) { windows_quote(arg) } else { arg.to_owned() }),
         // Inside quotes `cmd` still acts on `%`, and quotes can be unbalanced
         // by the argument, so every character it reads is escaped with `^`.
         ShellKind::Cmd => {
@@ -237,6 +276,20 @@ fn quote(arg: &str, shell: ShellKind) -> String {
             out
         }
     }
+}
+
+/// A literal PowerShell string. PowerShell reads the typographic single
+/// quotes as quotes too.
+fn single_quoted(text: &str) -> String {
+    let mut out = String::from("'");
+    for c in text.chars() {
+        out.push(c);
+        if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201a}' | '\u{201b}') {
+            out.push(c);
+        }
+    }
+    out.push('\'');
+    out
 }
 
 #[cfg(test)]
