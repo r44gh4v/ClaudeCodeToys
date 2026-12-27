@@ -166,7 +166,7 @@ pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
     fs.put(
         &host,
         "/home/me/.claude.json",
-        r#"{"installMethod":"native","projects":{"/work/app":{},"/work/website":{},"/work/old-prototype":{}},"mcpServers":{"notion":{"type":"http","url":"https://mcp.notion.com/mcp"},"issues":{"command":"npx","args":["-y","issues-mcp"]},"search":{"type":"http","url":"https://search.example.com/mcp"}}}"#,
+        r#"{"installMethod":"native","autoConnectIde":true,"projects":{"/work/app":{},"/work/website":{},"/work/old-prototype":{}},"mcpServers":{"notion":{"type":"http","url":"https://mcp.notion.com/mcp"},"issues":{"command":"npx","args":["-y","issues-mcp"]},"search":{"type":"http","url":"https://search.example.com/mcp"}}}"#,
     );
     fs.put(&host, "/work/app/.claude/settings.json", PROJECT_SETTINGS);
     fs.put(&host, "/work/app/.claude/settings.local.json", "{\n  \"permissions\": { \"allow\": [\"Bash(docker compose *)\"] }\n}\n");
@@ -234,6 +234,9 @@ pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
     runner.serve_help_from(repo_root.join("tests").join("fixtures").join("cli-help").join("2.1.322"));
     // The connection check, in the shape Claude Code prints it: one outcome of each kind.
     runner.respond(CLAUDE, &["mcp", "list"], MCP_LIST);
+    // Both run only when the user asks for them.
+    runner.respond(CLAUDE, &["auth", "status"], r#"{"loggedIn":true,"authMethod":"claude.ai","email":"sample@example.com"}"#);
+    runner.respond(CLAUDE, &["update"], "Claude Code is up to date.\n");
     // A source that never answers, to try cancelling a command.
     runner.hang_after(CLAUDE, &["plugin", "marketplace", "add", "example/never-answers"], "Fetching the marketplace\n");
     // Installing and removing one catalogue plugin changes Claude Code's

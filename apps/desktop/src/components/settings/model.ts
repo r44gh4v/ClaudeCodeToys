@@ -4,7 +4,7 @@
  */
 import { isPlainObject, valueAt } from "@/components/value/describe";
 import { titleFromKey } from "@/lib/format";
-import type { CapabilityEntry, ConfigScope, JsonValue, Resolution, SettingsLayerInfo, SettingsOverview } from "@/lib/ipc";
+import type { CapabilityEntry, ConfigScope, JsonEdit, JsonValue, Resolution, SettingsLayerInfo, SettingsOverview } from "@/lib/ipc";
 
 export type ScopeView = ConfigScope | "effective";
 
@@ -32,6 +32,8 @@ export interface SettingItem {
   state: RowState;
   /** Why the value is not honoured where it is set. */
   ignoredReason: string | null;
+  /** Other words that should find the row, such as the variables it can hold. */
+  alsoFoundBy?: readonly string[];
 }
 
 const OTHER = "Other";
@@ -171,6 +173,76 @@ export function matchesSearch(item: SettingItem, query: string): boolean {
     item.key.toLowerCase().includes(needle) ||
     item.title.toLowerCase().includes(needle) ||
     item.description.toLowerCase().includes(needle) ||
-    (item.entry?.envVar?.toLowerCase().includes(needle) ?? false)
+    (item.entry?.envVar?.toLowerCase().includes(needle) ?? false) ||
+    (item.alsoFoundBy?.some((word) => word.toLowerCase().includes(needle)) ?? false)
   );
+}
+
+/** Removes every setting these rows hold in the file, keeping keys the app does not know. */
+export function resetEdits(items: readonly SettingItem[]): JsonEdit[] {
+  return items.filter((item) => item.entry !== null && item.here !== undefined).map((item) => ({ op: "remove", path: item.path }));
+}
+
+export interface Outdated {
+  item: SettingItem;
+  /** The setting its value moves to, when there is exactly one that takes the same kind of value. */
+  moveTo: SettingItem | null;
+}
+
+/**
+ * Settings in this file that Claude Code no longer reads, and deprecated ones
+ * that have a plain replacement. A deprecated setting without one still works,
+ * so it is left alone: removing it could change what happens.
+ */
+export function outdatedSettings(items: readonly SettingItem[]): Outdated[] {
+  return items.flatMap((item): Outdated[] => {
+    const entry = item.entry;
+    if (!entry || item.here === undefined || !(entry.removedIn || entry.deprecated)) return [];
+    const notice = entry.deprecated ?? "";
+    const named = items.filter(
+      (other) =>
+        other.key !== item.key &&
+        other.entry !== null &&
+        !other.entry.deprecated &&
+        !other.entry.removedIn &&
+        new RegExp(`(^|[^\\w.])${other.key.replace(/\./g, "\\.")}($|[^\\w.])`).test(notice) &&
+        JSON.stringify(other.entry.value?.valueType) === JSON.stringify(entry.value?.valueType),
+    );
+    const only = named.length === 1 ? named[0] : undefined;
+    const moveTo = only && only.here === undefined ? only : null;
+    return entry.removedIn || moveTo ? [{ item, moveTo }] : [];
+  });
+}
+
+export function outdatedEdits(outdated: readonly Outdated[]): JsonEdit[] {
+  return outdated.flatMap(({ item, moveTo }): JsonEdit[] => [
+    ...(moveTo ? [{ op: "set" as const, path: moveTo.path, value: item.here as JsonValue }] : []),
+    { op: "remove" as const, path: item.path },
+  ]);
+}
+
+export interface CompareRow {
+  key: string;
+  /** What each level holds; a value with a credential in it is only marked. */
+  cells: Partial<Record<ConfigScope, { value: JsonValue; hidden: boolean }>>;
+  differs: boolean;
+}
+
+/** Every setting some file holds, with what each level says about it. */
+export function compareRows(entries: readonly CapabilityEntry[], overview: SettingsOverview): CompareRow[] {
+  const rows = new Map<string, CompareRow>();
+  const scopes: ConfigScope[] = ["managed", "user", "project", "local"];
+  for (const scope of scopes) {
+    for (const item of buildItems(entries, overview, scope)) {
+      if (item.here === undefined) continue;
+      const secretKeys = overview.layers.filter((layer) => layer.scope === scope).flatMap((layer) => layer.secretKeys);
+      const hidden = secretKeys.some((secret) => secret === item.key || secret.startsWith(`${item.key}.`) || secret.startsWith(`${item.key}[`));
+      const row = rows.get(item.key) ?? { key: item.key, cells: {}, differs: false };
+      row.cells[scope] = { value: item.here, hidden };
+      rows.set(item.key, row);
+    }
+  }
+  return [...rows.values()]
+    .map((row) => ({ ...row, differs: new Set(Object.values(row.cells).map((cell) => JSON.stringify(cell.value))).size > 1 }))
+    .sort((a, b) => a.key.localeCompare(b.key));
 }

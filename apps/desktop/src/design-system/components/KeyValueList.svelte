@@ -20,6 +20,8 @@
     valuePlaceholder?: string;
     disabled?: boolean;
     empty?: string;
+    /** Known names with what they do, to search and pick from. */
+    suggestions?: readonly { name: string; description: string }[];
   }
 
   let {
@@ -32,7 +34,17 @@
     disabled = false,
     empty = "Nothing set.",
     pending = $bindable(false),
+    suggestions = [],
   }: Props = $props();
+
+  const uid = $props.id();
+  let find = $state("");
+  const matches = $derived.by(() => {
+    const needle = find.trim().toLowerCase();
+    if (!needle) return [];
+    return suggestions.filter((item) => `${item.name} ${item.description}`.toLowerCase().includes(needle));
+  });
+  const known = $derived(suggestions.find((item) => item.name === newKey.trim()));
 
   let newKey = $state("");
   let newValue = $state("");
@@ -115,9 +127,38 @@
     <!-- Not a form: this control is used inside forms, and a form inside a
          form is dropped by the browser, so its button would submit the outer one. -->
     <div class="flex gap-2" role="group" aria-label="Add an entry">
-      <Input bind:value={newKey} placeholder={keyPlaceholder} aria-label="New name" onkeydown={addOnEnter} spellcheck={false} class="w-2/5 font-mono text-xs" />
+      <Input bind:value={newKey} list={suggestions.length > 0 ? `${uid}-names` : undefined} placeholder={keyPlaceholder} aria-label="New name" onkeydown={addOnEnter} spellcheck={false} class="w-2/5 font-mono text-xs" />
       <Input bind:value={newValue} placeholder={valuePlaceholder} aria-label="New value" onkeydown={addOnEnter} spellcheck={false} autocomplete="off" class="flex-1 font-mono text-xs" />
       <Button type="button" variant="outline" disabled={!newKey.trim()} onclick={() => void add()}><Plus /> Add</Button>
     </div>
+    {#if suggestions.length > 0}
+      {#if known?.description}<p class="text-fg-muted max-w-[70ch] text-xs">{known.description}</p>{/if}
+      <datalist id={`${uid}-names`}>
+        {#each suggestions as item (item.name)}<option value={item.name}></option>{/each}
+      </datalist>
+      <Input type="search" bind:value={find} placeholder="Find a variable by name or what it does" aria-label="Find a variable" class="text-xs" />
+      {#if find.trim()}
+        <ul aria-label="Matching variables" class="flex max-h-56 flex-col gap-1 overflow-auto">
+          {#each matches.slice(0, 30) as item (item.name)}
+            <li>
+              <button
+                type="button"
+                class="hover:bg-hover rounded-control w-full px-2 py-1 text-left"
+                onclick={() => {
+                  newKey = item.name;
+                  find = "";
+                }}
+              >
+                <code class="text-fg text-xs">{item.name}</code>
+                {#if item.description}<span class="text-fg-muted block text-xs">{item.description}</span>{/if}
+              </button>
+            </li>
+          {:else}
+            <li class="text-fg-subtle text-xs">No known variable matches. You can still type any name above.</li>
+          {/each}
+        </ul>
+        {#if matches.length > 30}<p class="text-fg-subtle text-xs">{matches.length - 30} more. Type more to narrow the list.</p>{/if}
+      {/if}
+    {/if}
   {/if}
 </div>
