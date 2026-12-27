@@ -214,10 +214,12 @@ pub fn run() {
     match result {
         Ok(app) => app.run(|handle, event| {
             // Commands still running are ended, with everything they started.
-            if let tauri::RunEvent::Exit = event
-                && let Some(state) = handle.try_state::<AppState>()
-            {
-                tauri::async_runtime::block_on(state.api.runs.shut_down());
+            if let tauri::RunEvent::Exit = event {
+                if let Some(state) = handle.try_state::<AppState>() {
+                    tauri::async_runtime::block_on(state.api.runs.shut_down());
+                }
+                // Last, what discovery started, so that nothing is left behind.
+                cct_infrastructure::process::end_programs();
             }
         }),
         Err(error) => {

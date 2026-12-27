@@ -9,12 +9,16 @@
 //! the program is done, runs out of time or is no longer waited for. Killing
 //! `wsl.exe` only hangs up the Linux side, which a process can ignore, so
 //! there the processes are found by a mark in their environment and killed.
+//!
+//! When the app quits, [`end_programs`] stops new programs from being started
+//! and waits for those being started, so that none is left half way.
 
 use std::future::Future;
 use std::io::Write as _;
 use std::pin::pin;
 use std::process::{ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
@@ -53,6 +57,27 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SystemRunner;
+
+/// Set once the app is quitting. Read-locked while a program is being started:
+/// on Windows it is created suspended and only then put in its job and resumed,
+/// and a process that exits in between leaves it suspended for ever.
+static QUITTING: RwLock<bool> = RwLock::new(false);
+
+/// The process groups of the programs not yet done with. Unix has no job that
+/// ends them when the app's process does.
+#[cfg(unix)]
+static GROUPS: std::sync::Mutex<Vec<i32>> = std::sync::Mutex::new(Vec::new());
+
+/// Ends every program started here, and starts no more. Call it last thing
+/// before the app's process exits. It waits only for programs being started
+/// right now; on Windows the jobs end with the process.
+pub fn end_programs() {
+    *QUITTING.write().unwrap_or_else(PoisonError::into_inner) = true;
+    #[cfg(unix)]
+    for group in GROUPS.lock().unwrap_or_else(PoisonError::into_inner).drain(..) {
+        let _ = nix::sys::signal::killpg(nix::unistd::Pid::from_raw(group), nix::sys::signal::Signal::SIGKILL);
+    }
+}
 
 /// Builds the host command for running `spec` inside `env`.
 pub(crate) fn command_for(env: &EnvironmentInfo, spec: &ProcessSpec) -> Command {
@@ -98,6 +123,8 @@ struct Tree {
     wsl: Option<(String, String)>,
     /// The program ran to its end, so nothing needs hunting down inside WSL.
     finished: bool,
+    #[cfg(unix)]
+    group: Option<i32>,
 }
 
 impl Tree {
@@ -118,8 +145,22 @@ impl Tree {
             #[cfg(unix)]
             wrap.wrap(process_wrap::tokio::ProcessSession);
         }
+        let quitting = QUITTING.read().unwrap_or_else(PoisonError::into_inner);
+        if *quitting {
+            return Err(PortError::Io(format!("\"{}\" was not started because the app is closing.", spec.program)));
+        }
         let child = wrap.wrap(KillOnDrop).spawn().map_err(|e| spawn_error(&spec.program, &e))?;
-        Ok(Self { child, wsl, finished: false })
+        #[cfg(unix)]
+        let group = child.id().and_then(|id| i32::try_from(id).ok()).filter(|_| wsl.is_none());
+        #[cfg(unix)]
+        GROUPS.lock().unwrap_or_else(PoisonError::into_inner).extend(group);
+        Ok(Self {
+            child,
+            wsl,
+            finished: false,
+            #[cfg(unix)]
+            group,
+        })
     }
 }
 
@@ -132,6 +173,10 @@ impl Drop for Tree {
         }
         // Ends the program if it is still running, and anything it left behind.
         let _ = self.child.start_kill();
+        #[cfg(unix)]
+        if let Some(group) = self.group {
+            GROUPS.lock().unwrap_or_else(PoisonError::into_inner).retain(|other| *other != group);
+        }
     }
 }
 
@@ -455,6 +500,70 @@ mod tests {
         let result = SystemRunner.run(&host_env(), spec).await;
         assert_eq!(result, Err(PortError::Timeout));
         assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    /// Tells the test below that it is the copy that quits, and after how long.
+    const QUIT_AFTER: &str = "CCT_TEST_QUIT_AFTER";
+
+    /// Starts programs one after another and quits in the middle of it, as
+    /// the app does when it is closed during discovery.
+    fn quit_while_starting(after: Duration, traces: &std::path::Path) -> ! {
+        let runtime = tokio::runtime::Runtime::new().expect("runtime");
+        let handle = runtime.handle().clone();
+        let traces = traces.to_path_buf();
+        std::thread::spawn(move || {
+            let _entered = handle.enter();
+            let mut running = std::collections::VecDeque::new();
+            for number in 0..=u32::MAX {
+                // Windows: the program holds this process's output open while
+                // it exists. Unix: it leaves a file unless it is ended first.
+                let spec = if cfg!(windows) {
+                    ProcessSpec::new("ping", &["-n", "60", "127.0.0.1"])
+                } else {
+                    let trace = traces.join(number.to_string());
+                    ProcessSpec::new("sh", &["-c", "sleep 2; : > \"$1\"", "sh", &trace.to_string_lossy()])
+                };
+                if let Ok(tree) = Tree::spawn(&host_env(), spec, false) {
+                    running.push_back(tree);
+                }
+                if running.len() > 8 {
+                    running.pop_front();
+                }
+            }
+        });
+        std::thread::sleep(after);
+        end_programs();
+        std::process::exit(0);
+    }
+
+    #[test]
+    fn quitting_leaves_no_program_behind() {
+        use std::io::Read as _;
+
+        if let Ok(after) = std::env::var(QUIT_AFTER) {
+            let traces = std::env::var_os("CCT_TEST_TRACES").expect("traces folder");
+            quit_while_starting(Duration::from_millis(after.parse().expect("milliseconds")), traces.as_ref());
+        }
+        let traces = tempfile::tempdir().expect("folder");
+        for round in 0..12u64 {
+            let mut copy = std::process::Command::new(std::env::current_exe().expect("test binary"))
+                .args(["--exact", "process::tests::quitting_leaves_no_program_behind", "--nocapture"])
+                .env(QUIT_AFTER, (40 + round * 17).to_string())
+                .env("CCT_TEST_TRACES", traces.path())
+                .stdout(Stdio::piped())
+                .spawn()
+                .expect("starts");
+            let mut output = copy.stdout.take().expect("piped");
+            let (done, ended) = std::sync::mpsc::channel();
+            std::thread::spawn(move || done.send(output.read_to_end(&mut Vec::new()).is_ok()));
+            let closed = ended.recv_timeout(Duration::from_secs(20));
+            assert!(copy.wait().expect("exits").success());
+            assert_eq!(closed, Ok(true), "a program was left behind, suspended (round {round})");
+        }
+        if cfg!(unix) {
+            std::thread::sleep(Duration::from_secs(3));
+            assert_eq!(std::fs::read_dir(traces.path()).expect("folder").count(), 0, "a program outlived the app");
+        }
     }
 
     #[tokio::test]
