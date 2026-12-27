@@ -9,6 +9,8 @@ use serde_json::{Value as Json, json};
 use super::programs::{exists, first_program, shell_brings};
 use super::{DiagnosticsService, Report, scope_name};
 
+pub(super) const PROGRAMS: &str = "Programs named by hooks, the status line and MCP servers can be found";
+
 fn route(scope: ConfigScope, key: &str) -> Option<String> {
     Some(format!("settings?scope={}&key={key}", scope_name(scope)))
 }
@@ -135,8 +137,7 @@ impl DiagnosticsService {
 
     /// Programs named by hooks, the status line and local MCP servers.
     pub(super) async fn program_checks(&self, query: &SettingsQuery, report: &mut Report) {
-        const NAME: &str = "Programs named by hooks, the status line and MCP servers can be found";
-        report.check(NAME);
+        report.check(PROGRAMS);
         let outcome = async {
             let env = self.environments.ready(&query.environment).await?;
             let path = self.environments.search_path(&env.id).await;
@@ -196,7 +197,7 @@ impl DiagnosticsService {
         }
         .await;
         if let Err(error) = outcome {
-            report.could_not_run("Missing programs", &[NAME], &error);
+            report.could_not_run("Missing programs", &[PROGRAMS], &error);
         }
     }
 

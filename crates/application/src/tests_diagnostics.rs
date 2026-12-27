@@ -350,3 +350,29 @@ async fn update_runs_only_when_asked_and_masks_what_it_prints() {
     );
     assert!(matches!(events.last(), Some(StreamEvent::Exit { success: true, .. })));
 }
+
+#[tokio::test]
+async fn a_server_file_that_tells_nothing_is_not_counted_as_checked() {
+    let checks = ["MCP servers are configured correctly", "Programs named by hooks, the status line and MCP servers can be found"];
+    let passed = |report: &DiagnosticsReport| checks.iter().filter(|name| report.checks.iter().any(|check| check == *name)).count();
+    for file in ["/home/me/.claude.json", "/etc/claude-code/managed-mcp.json"] {
+        let h = harness().await;
+        let quiet = report(&h).await;
+        assert!(found(&quiet, "diagnostics.check-failed").is_empty());
+        assert_eq!(passed(&quiet), 2, "a file that is not there is nothing to report");
+
+        h.fs.put(&h.env, file, "{ nope");
+        let broken = report(&h).await;
+        let failed = found(&broken, "diagnostics.check-failed");
+        assert_eq!(failed.len(), 1, "{file}");
+        assert!(failed[0].detail.contains(file), "{}", failed[0].detail);
+        assert_eq!(passed(&broken), 0, "{file}");
+        assert!(found(&broken, "mcp.invalid-json").is_empty(), "it is not the project's file");
+
+        h.fs.put(&h.env, file, "{}");
+        h.fs.fail_reads_of(file);
+        let unreadable = report(&h).await;
+        assert!(found(&unreadable, "diagnostics.check-failed").iter().any(|finding| finding.detail.contains(file)), "{file}");
+        assert_eq!(passed(&unreadable), 0, "{file}");
+    }
+}

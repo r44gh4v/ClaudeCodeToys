@@ -54,9 +54,10 @@ const MANAGE_TIMEOUT: Duration = Duration::from_secs(600);
 /// The same for each step of an MCP server edit, which only rewrites Claude
 /// Code's own records and cannot be cancelled.
 pub(crate) const MCP_EDIT_TIMEOUT: Duration = Duration::from_secs(60);
-/// How long `claude auth status` may take.
+/// How long `claude update` may take.
 /// Long, because reaching it stops the update part-way.
 const UPDATE_TIMEOUT: Duration = Duration::from_secs(1800);
+/// How long `claude auth status` may take.
 const AUTH_TIMEOUT: Duration = Duration::from_secs(30);
 /// Lines of a connection check kept. A few per server is normal.
 const MCP_CHECK_MAX_LINES: usize = 2000;

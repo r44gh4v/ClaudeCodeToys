@@ -136,9 +136,10 @@ impl DiagnosticsService {
         self.installation(query, &mut report).await?;
         self.settings_checks(query, &mut report).await?;
         self.document_checks(query, &mut report).await;
-        self.mcp_checks(query, &mut report).await;
         self.plugin_checks(query, &mut report).await;
         self.program_checks(query, &mut report).await;
+        // After the programs, which it may have to take back.
+        self.mcp_checks(query, &mut report).await;
         self.skill_references(query, &mut report).await;
         self.broken_hooks(query, &mut report).await;
         self.database_check(&mut report);
@@ -537,8 +538,14 @@ impl DiagnosticsService {
                 return;
             }
         };
+        let unread: Vec<&str> = mcp.notes.iter().filter(|note| note.contains(crate::mcp::UNREAD)).map(String::as_str).collect();
+        if !unread.is_empty() {
+            // The servers in that file were not looked at, nor their programs.
+            let problem = cct_contracts::error::ApiError::unsupported(unread.join(" "));
+            report.could_not_run("MCP servers", &["MCP servers are configured correctly", checks::PROGRAMS], &problem);
+        }
         let route = Some("mcp".to_owned());
-        for note in mcp.notes.iter().filter(|note| note.contains("not valid JSON")) {
+        for note in mcp.notes.iter().filter(|note| note.starts_with("The project's .mcp.json is not valid JSON")) {
             report.add(
                 "mcp.invalid-json",
                 Severity::Danger,
