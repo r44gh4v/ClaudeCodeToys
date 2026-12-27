@@ -21,6 +21,23 @@ detail?: string | null,
  */
 retryable: boolean, };
 
+/**
+ * The app's own data on this computer.
+ */
+export type AppData = { 
+/**
+ * The folder that holds it.
+ */
+folder: string, 
+/**
+ * What "Remove app data" deletes; empty when it is not offered.
+ */
+removes: Array<string>, 
+/**
+ * Why it is not offered.
+ */
+unavailable: string | null, };
+
 export type AppInfo = { name: string, version: string, 
 /**
  * Version of this contract. The frontend refuses to run against a
@@ -32,6 +49,15 @@ contractVersion: string, os: OsFamily, dataDir: string, logDir: string, debugBui
  * policy from here.
  */
 install: InstallInfo, };
+
+/**
+ * The licence texts a copy of the app carries.
+ */
+export type AppLicenses = { license: string, notice: string, 
+/**
+ * The third-party licence texts; released builds carry them.
+ */
+thirdParty: string | null, privacyUrl: string, };
 
 export type AssessCommandsArgs = { commands: Array<string>, };
 
@@ -801,7 +827,7 @@ export type ImportedTheme = { theme: UserTheme,
  */
 notes: Array<string>, };
 
-export type InstallChannel = "direct" | "winget" | "ms-store" | "homebrew" | "mac-app-store" | "deb" | "rpm" | "aur" | "flatpak" | "app-image" | "portable" | "dev" | "unknown";
+export type InstallChannel = "direct" | "winget" | "ms-store" | "homebrew" | "mac-app-store" | "deb" | "rpm" | "aur" | "flatpak" | "portable" | "dev" | "unknown";
 
 /**
  * The install channel with its consequences spelled out, so the frontend
@@ -1714,6 +1740,15 @@ export interface Commands {
   /** Sets a damaged or newer database aside, keeping it, and starts an */
   /** empty one. */
   database_start_fresh: { args: null; result: DatabaseStatus };
+  /** Where the app's own data is, and what removing it would delete. */
+  app_data: { args: null; result: AppData };
+  /** Shows the app's data folder in the system file manager. */
+  app_data_reveal: { args: null; result: null };
+  /** Quits the app and deletes its own data. Claude Code's files are never */
+  /** touched. */
+  app_data_remove: { args: null; result: null };
+  /** The licence texts of the app and what it is built from. */
+  app_licenses: { args: null; result: AppLicenses };
   /** The host and every usable WSL distribution. */
   environments_list: { args: RefreshArgs; result: Array<EnvironmentInfo> };
   /** Claude Code installations found in one environment. */
@@ -1880,6 +1915,10 @@ export const COMMAND_NAMES = [
   "run_cancel",
   "database_status",
   "database_start_fresh",
+  "app_data",
+  "app_data_reveal",
+  "app_data_remove",
+  "app_licenses",
   "environments_list",
   "environment_status",
   "config_read",

@@ -74,7 +74,7 @@ Run from the repository root.
 | Release installers for this machine's platform, with the license texts inside | `pnpm build` (Windows: the per-user installer in `<target>/release/bundle/nsis/`) |
 | Try the Windows installer in Windows Sandbox: install, start, channel, uninstall, what remains | `pnpm release:try` (add `-- --channel winget` to try the winget switch) |
 | Gather a release into `release/<version>/`: renamed installers, `SHA256SUMS`, notices, SBOM, notes. Refuses when the versions disagree | `pnpm release:artifacts` |
-| Fill the winget, Homebrew and AUR templates from a published release (no network): the published `SHA256SUMS` in a folder, and the address the files are downloaded from | `pnpm release:manifests -- --release <folder> --base-url <download address>` |
+| Fill the winget and AUR templates from a published release (no network): the published `SHA256SUMS` in a folder, and the address the files are downloaded from | `pnpm release:manifests -- --release <folder> --base-url <download address>` |
 | Microsoft Store test package (Windows, needs the Windows SDK) | `pnpm package:msix:test`, then `pnpm package:msix:try` to run it in Windows Sandbox |
 | Run the app against throwaway folders | set `CLAUDE_CONFIG_DIR` (Claude Code's files) and `CCT_DATA_DIR` (the app's own data) before starting it |
 | Drive the real window from a script (debug build, Windows) | start it with `CCT_WEBVIEW_DEBUG_PORT=9333`, then attach over the Chrome DevTools protocol |

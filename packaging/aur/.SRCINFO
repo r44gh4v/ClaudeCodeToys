@@ -4,6 +4,7 @@ pkgbase = claudecodetoys-bin
 	pkgrel = 1
 	url = {{repository}}
 	arch = x86_64
+	arch = aarch64
 	license = Apache-2.0
 	depends = gtk3
 	depends = webkit2gtk-4.1
@@ -13,5 +14,7 @@ pkgbase = claudecodetoys-bin
 	options = !debug
 	source_x86_64 = {{linuxAmd64DebUrl}}
 	sha256sums_x86_64 = {{linuxAmd64DebSha256}}
+	source_aarch64 = {{linuxArm64DebUrl}}
+	sha256sums_aarch64 = {{linuxArm64DebSha256}}
 
 pkgname = claudecodetoys-bin

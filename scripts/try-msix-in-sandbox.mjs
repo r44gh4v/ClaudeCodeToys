@@ -24,7 +24,7 @@ const args = process.argv.slice(2);
 const keepOpen = args.includes("--keep-open");
 const msixDir = join(root, "target", "msix");
 const given = args.find((arg) => !arg.startsWith("--"));
-const candidates = existsSync(msixDir) ? readdirSync(msixDir).filter((name) => name.endsWith("_TEST-IDENTITY.msix")) : [];
+const candidates = existsSync(msixDir) ? readdirSync(msixDir).filter((name) => /_TEST-IDENTITY\.msix(bundle)?$/.test(name)) : [];
 const msix = given ? resolve(given) : candidates.length > 0 ? join(msixDir, candidates.sort().at(-1)) : null;
 if (!msix || !existsSync(msix)) fail("no test package found. Build one first: node scripts/package-msix.mjs --test");
 
@@ -48,7 +48,9 @@ const work = join(root, "target", "msix", "sandbox");
 rmSync(work, { recursive: true, force: true });
 mkdirSync(join(work, "in"), { recursive: true });
 mkdirSync(join(work, "out"), { recursive: true });
-copyFileSync(msix, join(work, "in", "app.msix"));
+// Windows tells a bundle from a single package by the file's ending.
+const packageName = msix.endsWith(".msixbundle") ? "app.msixbundle" : "app.msix";
+copyFileSync(msix, join(work, "in", packageName));
 
 const script = String.raw`
 $ErrorActionPreference = 'Stop'
@@ -60,8 +62,8 @@ function Step($name, $block) {
 try {
   $work = Join-Path $env:TEMP 'cct'
   New-Item -ItemType Directory -Force $work | Out-Null
-  Copy-Item 'C:\cct\in\app.msix' (Join-Path $work 'app.msix')
-  $package = Join-Path $work 'app.msix'
+  Copy-Item 'C:\cct\in\__PACKAGE__' (Join-Path $work '__PACKAGE__')
+  $package = Join-Path $work '__PACKAGE__'
 
   Step 'create a test certificate inside the sandbox' {
     $script:cert = New-SelfSignedCertificate -Type Custom -Subject '__PUBLISHER__' -KeyUsage DigitalSignature -FriendlyName 'ClaudeCodeToys sandbox test' -CertStoreLocation 'Cert:\CurrentUser\My' -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
@@ -108,6 +110,7 @@ try {
     realLocal       = Join-Path $env:LOCALAPPDATA $id
     packagedRoaming = Join-Path $env:LOCALAPPDATA "Packages\$($pkg.PackageFamilyName)\LocalCache\Roaming\$id"
     packagedLocal   = Join-Path $env:LOCALAPPDATA "Packages\$($pkg.PackageFamilyName)\LocalCache\Local\$id"
+    packageState    = Join-Path $env:LOCALAPPDATA "Packages\$($pkg.PackageFamilyName)\LocalState"
   }
   $result.dataFolders = [ordered]@{}
   foreach ($place in $places.GetEnumerator()) {
@@ -115,7 +118,7 @@ try {
     $result.dataFolders[$place.Key] = [ordered]@{ path = $place.Value; files = $files }
   }
   # The app's own log, not the WebView's. Its first line names the install channel.
-  $log = Get-ChildItem -Recurse -File -Filter 'claudecodetoys*.log' ($places.packagedLocal, $places.realLocal, $places.packagedRoaming, $places.realRoaming | Where-Object { Test-Path $_ }) -ErrorAction SilentlyContinue | Select-Object -First 1
+  $log = Get-ChildItem -Recurse -File -Filter 'claudecodetoys*.log' ($places.packageState, $places.packagedLocal, $places.realLocal, $places.packagedRoaming, $places.realRoaming | Where-Object { Test-Path $_ }) -ErrorAction SilentlyContinue | Select-Object -First 1
   $result.logFile = if ($log) { $log.FullName } else { $null }
   $result.logLines = if ($log) { @(Get-Content $log.FullName -TotalCount 20 | ForEach-Object { [string]$_ }) } else { @() }
   $result.reportedChannel = if ("$($result.logLines)" -match 'channel="?([a-z-]+)') { $Matches[1] } else { $null }
@@ -139,7 +142,8 @@ $result | ConvertTo-Json -Depth 6 | Set-Content -Encoding UTF8 'C:\cct\out\resul
 `
   .replace(/__PUBLISHER__/g, identity.publisher.replace(/'/g, "''"))
   .replace(/__IDENTITY__/g, identity.identityName.replace(/'/g, "''"))
-  .replace(/__APP_ID__/g, appIdentifier);
+  .replace(/__APP_ID__/g, appIdentifier)
+  .replace(/__PACKAGE__/g, packageName);
 writeFileSync(join(work, "in", "run.ps1"), script.trimStart());
 
 const folder = (host, sandbox, readOnly) =>

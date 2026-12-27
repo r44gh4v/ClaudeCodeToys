@@ -72,10 +72,39 @@ impl InstallInfo {
             channel,
             label: channel.label().to_owned(),
             self_update: channel.self_update_allowed(),
-            update_note: channel.update_note().to_owned(),
+            update_note: match channel {
+                // A Mac user who got the disk image has a route that brings updates.
+                InstallChannel::Direct if cfg!(target_os = "macos") => {
+                    format!("{} For updates through Homebrew instead, run: brew install --cask r44gh4v/tap/claudecodetoys", channel.update_note())
+                }
+                _ => channel.update_note().to_owned(),
+            },
             releases_url: channel.releases_page().map(str::to_owned),
         }
     }
+}
+
+/// The app's own data on this computer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AppData {
+    /// The folder that holds it.
+    pub folder: String,
+    /// What "Remove app data" deletes; empty when it is not offered.
+    pub removes: Vec<String>,
+    /// Why it is not offered.
+    pub unavailable: Option<String>,
+}
+
+/// The licence texts a copy of the app carries.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AppLicenses {
+    pub license: String,
+    pub notice: String,
+    /// The third-party licence texts; released builds carry them.
+    pub third_party: Option<String>,
+    pub privacy_url: String,
 }
 
 /// Why the app's own database cannot be used.

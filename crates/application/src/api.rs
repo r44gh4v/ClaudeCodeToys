@@ -13,6 +13,7 @@ use cct_contracts::ApiHandler;
 use cct_contracts::dto::*;
 use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_contracts::stream::{ClaudeManageArgs, StreamEvent, StreamRequest};
+use cct_domain::distribution::InstallChannel;
 use cct_domain::pathutil::wsl_to_unc;
 use cct_domain::permissions::{analyse_rule, explain_rule};
 use cct_domain::redaction::{mask_secrets_in_line, redact_text};
@@ -28,8 +29,8 @@ use crate::mcp::{CheckOutput, McpService, connection_outcome};
 use crate::plugins::PluginService;
 use crate::policy::check_file;
 use crate::ports::{
-    AppFiles, AppWindow, Clock, EnvFs, EnvironmentProbe, FileSaver, HistoryRepo, IdGen, OutputChunk, OutputSink, PortError, PrefRepo, ProcessRunner,
-    ProcessSpec, ProfileRepo, ProjectRepo, ReferenceFetcher, RegistryRepo, Store, SystemOpener,
+    AppFiles, AppHost, AppWindow, Clock, EnvFs, EnvironmentProbe, FileSaver, HistoryRepo, IdGen, NoHost, OutputChunk, OutputSink, PortError, PrefRepo,
+    ProcessRunner, ProcessSpec, ProfileRepo, ProjectRepo, ReferenceFetcher, RegistryRepo, Store, SystemOpener,
 };
 use crate::preferences;
 use crate::profiles::ProfileService;
@@ -98,9 +99,30 @@ pub struct AppApi {
     pub templates: Arc<TemplateService>,
     pub reference: Arc<ReferenceService>,
     pub runs: Runs,
+    host: Arc<dyn AppHost>,
 }
 
 impl AppApi {
+    /// Adds what only the desktop app can do.
+    pub fn with_host(mut self, host: Arc<dyn AppHost>) -> Self {
+        self.host = host;
+        self
+    }
+
+    /// Run as the app quits: ends what is still running and closes the database.
+    pub async fn shut_down(&self) {
+        self.runs.shut_down().await;
+        self.ports.store.close().await;
+    }
+
+    /// Why this copy cannot remove its own data, or the places it would.
+    fn removable(&self) -> Result<Vec<String>, String> {
+        if self.info.install.channel == InstallChannel::MsStore {
+            return Err("Windows removes this data when you uninstall ClaudeCodeToys.".into());
+        }
+        self.host.removal_list()
+    }
+
     pub fn new(info: AppInfo, ports: Ports) -> Self {
         let environments = Arc::new(EnvironmentService::new(ports.probe.clone(), ports.runner.clone(), ports.fs.clone(), ports.clock.clone()));
         let knowledge = Arc::new(Knowledge::bundled());
@@ -152,6 +174,7 @@ impl AppApi {
         let templates = Arc::new(TemplateService::new(ports.app_files.clone()));
         let reference = Arc::new(ReferenceService::new(knowledge, ports.fetcher.clone(), ports.app_files.clone(), ports.prefs.clone(), ports.clock.clone()));
         Self {
+            host: Arc::new(NoHost),
             info,
             ports,
             environments,
@@ -529,6 +552,32 @@ impl ApiHandler for AppApi {
     async fn database_start_fresh(&self, _: ()) -> ApiResult<DatabaseStatus> {
         self.ports.store.start_fresh().await?;
         Ok(self.ports.store.status())
+    }
+
+    async fn app_data(&self, _: ()) -> ApiResult<AppData> {
+        let (removes, unavailable) = match self.removable() {
+            Ok(removes) => (removes, None),
+            Err(reason) => (Vec::new(), Some(reason)),
+        };
+        Ok(AppData { folder: self.info.data_dir.clone(), removes, unavailable })
+    }
+
+    async fn app_data_reveal(&self, _: ()) -> ApiResult<()> {
+        Ok(self.ports.opener.reveal(&self.info.data_dir).await?)
+    }
+
+    async fn app_data_remove(&self, _: ()) -> ApiResult<()> {
+        self.removable().map_err(ApiError::unsupported)?;
+        Ok(self.host.remove_app_data().await?)
+    }
+
+    async fn app_licenses(&self, _: ()) -> ApiResult<AppLicenses> {
+        Ok(AppLicenses {
+            license: include_str!("../../../LICENSE").to_owned(),
+            notice: include_str!("../../../NOTICE").to_owned(),
+            third_party: self.host.third_party_notices(),
+            privacy_url: cct_domain::distribution::PRIVACY_PAGE.to_owned(),
+        })
     }
 
     async fn open_external(&self, args: UrlArgs) -> ApiResult<()> {

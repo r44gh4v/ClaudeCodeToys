@@ -5,13 +5,39 @@
 ; install-channel beside the executable. The app reads it to decide how
 ; updates reach it (docs/specs/update-management.md):
 ;
-;   ClaudeCodeToys_<version>_windows_x64-setup.exe                  writes "direct"
-;   ClaudeCodeToys_<version>_windows_x64-setup.exe /CHANNEL=winget  writes "winget"
+;   ClaudeCodeToys_<version>_windows-setup.exe                  writes "direct"
+;   ClaudeCodeToys_<version>_windows-setup.exe /CHANNEL=winget  writes "winget"
 ;
 ; The value is written as given. The app reads names it does not know as
 ; "unknown", which never updates itself, so a mistyped switch is safe.
+;
+; One installer serves x64 and ARM64 PCs. Tauri packs the x64 program; when an
+; ARM64 program has been built as well (tauri build --target
+; aarch64-pc-windows-msvc --no-bundle), it is packed too and replaces the x64
+; one on an ARM64 PC. A release sets CCT_REQUIRE_ARM64=1, so that an installer
+; without it cannot be made by mistake.
+
+!include "x64.nsh"
+
+!define CCT_ARM64_EXE "${__FILEDIR__}\..\..\..\..\target\aarch64-pc-windows-msvc\release\ClaudeCodeToys.exe"
+!if /FileExists "${CCT_ARM64_EXE}"
+  !define CCT_HAS_ARM64
+!else
+  !if "$%CCT_REQUIRE_ARM64%" == "1"
+    !error "CCT_REQUIRE_ARM64 is set, but there is no ARM64 program at ${CCT_ARM64_EXE}"
+  !endif
+!endif
 
 !macro NSIS_HOOK_POSTINSTALL
+  !ifdef CCT_HAS_ARM64
+    ${If} ${IsNativeARM64}
+      SetOutPath $INSTDIR
+      File "/oname=${MAINBINARYNAME}.exe" "${CCT_ARM64_EXE}"
+    ${EndIf}
+  !endif
+  ; The WebView2 setup program Tauri downloads when the runtime is missing.
+  Delete "$TEMP\MicrosoftEdgeWebview2Setup.exe"
+
   Push $R0
   Push $R1
   ClearErrors
@@ -40,9 +66,17 @@
   ; The installation folder is then empty and is removed as well.
   Delete "$INSTDIR\install-channel"
   RMDir "$INSTDIR"
+  ; The installer's own note of where it installed. An update keeps it.
+  ${If} $UpdateMode <> 1
+    DeleteRegKey HKCU "Software\${MANUFACTURER}\${PRODUCTNAME}"
+    DeleteRegKey /ifempty HKCU "Software\${MANUFACTURER}"
+  ${EndIf}
   ; Settings, history and logs live outside the installation folder and
   ; stay unless "Delete the application data" was ticked.
+  ${If} ${FileExists} "$LOCALAPPDATA\${BUNDLEID}\*.*"
+    DetailPrint "Your ClaudeCodeToys settings and history are kept in $LOCALAPPDATA\${BUNDLEID}. Delete that folder to remove them."
+  ${EndIf}
   ${If} ${FileExists} "$APPDATA\${BUNDLEID}\*.*"
-    DetailPrint "Your ClaudeCodeToys settings and history are kept in $APPDATA\${BUNDLEID}. Delete that folder to remove them."
+    DetailPrint "Data from an earlier version is in $APPDATA\${BUNDLEID}. Delete that folder to remove it."
   ${EndIf}
 !macroend
