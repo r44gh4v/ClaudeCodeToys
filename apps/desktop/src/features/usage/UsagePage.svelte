@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Download from "@lucide/svelte/icons/download";
   import Gauge from "@lucide/svelte/icons/gauge";
   import { Button, Chip, EmptyState, ErrorState, LoadingRows, Page, Section, Segmented } from "@/design-system";
   import { compact, count } from "@/lib/format";
@@ -6,7 +7,11 @@
   import { useCommand } from "@/lib/query";
   import { router } from "@/navigation/router.svelte";
   import { session } from "@/stores/session.svelte";
+  import { toast } from "svelte-sonner";
+  import { BackendError } from "@/lib/ipc";
+  import { saveTextFile } from "@/lib/native";
   import DayBars from "./DayBars.svelte";
+  import { usageCsv } from "./export";
 
   const ranges = [
     { value: "7", label: "7 days" },
@@ -21,6 +26,19 @@
   const money = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 2 });
 
   let asTable = $state(false);
+
+  async function exportFigures() {
+    if (!usage.data) return;
+    try {
+      const outcome = await saveTextFile(`claude-code-usage-${usage.data.from}-to-${usage.data.to}.csv`, usageCsv(usage.data));
+      if (outcome.kind === "cancelled") return;
+      toast.success(outcome.kind === "saved" ? `Saved the figures to ${outcome.path}` : "Downloaded the figures", {
+        description: "The file holds folder names, model names and counts.",
+      });
+    } catch (error) {
+      toast.error(error instanceof BackendError ? error.message : "The figures could not be saved.");
+    }
+  }
 
   const parts = $derived(
     usage.data
@@ -44,6 +62,9 @@
     <Segmented label="Period" value={range} options={ranges} onchange={(next) => router.replaceQuery({ days: next === "30" ? undefined : next })} />
     {#if usage.data}
       <span class="text-fg-subtle text-xs">{usage.data.from} to {usage.data.to} (UTC)</span>
+      {#if usage.data.messages > 0}
+        <Button variant="outline" size="sm" onclick={exportFigures}><Download /> Export figures</Button>
+      {/if}
     {/if}
   {/snippet}
 
@@ -67,6 +88,12 @@
           <div><dt class="text-fg-muted text-xs">Responses</dt><dd class="text-fg text-lg font-semibold tabular-nums">{count(usage.data.messages)}</dd></div>
           <div><dt class="text-fg-muted text-xs">Sessions</dt><dd class="text-fg text-lg font-semibold tabular-nums">{count(usage.data.sessions)}</dd></div>
           <div><dt class="text-fg-muted text-xs">Days active</dt><dd class="text-fg text-lg font-semibold tabular-nums">{activeDays} of {usage.data.days.length}</dd></div>
+          {#if usage.data.largestContext !== null && usage.data.largestContext !== undefined}
+            <div>
+              <dt class="text-fg-muted flex items-center gap-1.5 text-xs">Fullest context <Chip tone="info" title="The most input one response was sent, worked out from the token counts.">Derived</Chip></dt>
+              <dd class="text-fg text-lg font-semibold tabular-nums" title={`${count(usage.data.largestContext)} tokens`}>{compact(usage.data.largestContext)}</dd>
+            </div>
+          {/if}
           {#if usage.data.recordedCostUsd !== null && usage.data.recordedCostUsd !== undefined}
             <div>
               <dt class="text-fg-muted flex items-center gap-1.5 text-xs">Cost <Chip tone="info" title="Claude Code's own estimate at list price. Not a bill.">Estimate</Chip></dt>

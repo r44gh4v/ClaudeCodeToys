@@ -2,7 +2,8 @@
  * Queries every page shares: the environments, the status of the active
  * one, and the projects in it. Call these from a component's script.
  */
-import { useCommand } from "@/lib/query";
+import { backend } from "@/lib/ipc";
+import { refresh, useCommand } from "@/lib/query";
 import { session } from "./session.svelte";
 
 export function useEnvironments() {
@@ -16,4 +17,13 @@ export function useEnvironmentStatus() {
 
 export function useProjects() {
   return useCommand("projects_list", () => ({ environment: session.environment }));
+}
+
+/** Makes a project the one worked on and records that it was opened, which is what orders recent projects. */
+export function openProject(id: string): void {
+  session.setProject(id);
+  void backend
+    .call("projects_update", { id, name: null, favorite: null, touch: true })
+    .then(() => refresh("projects_list"))
+    .catch(() => undefined);
 }

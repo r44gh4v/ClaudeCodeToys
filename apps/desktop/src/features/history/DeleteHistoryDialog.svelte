@@ -9,6 +9,7 @@
   import { BackendError, backend } from "@/lib/ipc";
   import { refreshAll, useCommand } from "@/lib/query";
   import { router } from "@/navigation/router.svelte";
+  import { useEnvironments } from "@/stores/context.svelte";
   import { MAX_DAYS, parseDays } from "./model";
 
   let { open = $bindable(false) }: { open: boolean } = $props();
@@ -26,6 +27,9 @@
   const status = useCommand("database_status", () => null, { enabled: () => open, staleTime: 0 });
   const degraded = $derived(!!status.data?.problem);
   const count = $derived(valid ? (counted.data?.removed ?? null) : null);
+  const environments = useEnvironments();
+  const label = (id: string) => environments.data?.find((env) => env.id === id)?.label ?? id;
+  const perEnvironment = $derived((counted.data?.environments ?? []).map((part) => `${label(part.environment)}: ${part.removed}`).join(", "));
   // With nothing recorded, deleting all still removes the copies.
   const nothing = $derived(count === 0 && (which !== "all" || degraded));
 
@@ -102,7 +106,7 @@
         </Notice>
       {:else if count !== null}
         <Notice tone="warning">
-          {count === 1 ? "1 recorded step" : `${count} recorded steps`} will be deleted. {count === 1 ? "It" : "They"} can no longer be undone.
+          {count === 1 ? "1 recorded step" : `${count} recorded steps`} will be deleted. This covers all environments ({perEnvironment}). {count === 1 ? "It" : "They"} can no longer be undone.
           A change of several files counts one step for each file.
           {#if which === "all" && !degraded}
             Copies the app made of its database before an upgrade, which hold history too, are removed as well. A database that was set aside is kept.

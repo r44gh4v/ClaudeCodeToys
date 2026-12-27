@@ -9,7 +9,7 @@ ClaudeCodeToys runs on your computer and keeps everything there. It has no accou
 ## What the app reads
 
 - Claude Code's configuration files for you and for the projects you add: settings, permissions, hooks, MCP server configuration, skills, agents, commands, output styles, rules and instruction files.
-- Claude Code's session records, to total up token use. It extracts token counts, dates, model names and folder paths. It does not extract what you or the model wrote.
+- Claude Code's session records, to total up token use. It extracts token counts, dates, model names and folder paths. It does not extract what you or the model wrote. The Conversations page reads only the start and the end of recent records for the folder and model, with each file's name, size and date.
 - The installed Claude Code version and where it is installed, in each environment (for example each WSL distribution).
 - Claude Code's own state file, `~/.claude.json`, which can hold credentials. The app opens it to find how Claude Code was installed, which project folders it knows, your MCP servers, and the settings Claude Code keeps there, which the Settings page shows. It uses only those entries, masks credentials in them before showing them, and keeps no copy of the file. Changing an MCP server kept there records nothing in History.
 

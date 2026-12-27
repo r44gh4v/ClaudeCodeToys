@@ -19,7 +19,7 @@
   import type { EnvironmentInfo } from "@/lib/ipc";
   import { sortBySaved } from "@/lib/ordering";
   import { router } from "@/navigation/router.svelte";
-  import { useEnvironmentStatus, useEnvironments, useProjects } from "@/stores/context.svelte";
+  import { openProject, useEnvironmentStatus, useEnvironments, useProjects } from "@/stores/context.svelte";
   import { drafts } from "@/stores/drafts.svelte";
   import { preferences } from "@/stores/preferences.svelte";
   import { session } from "@/stores/session.svelte";
@@ -118,11 +118,11 @@
           {#if !project}<Check class="text-brand-fg" />{/if}
         </DropdownMenuItem>
         {#each orderedProjects as item (item.id)}
-          <DropdownMenuItem onSelect={() => void switchTo(session.projectId, item.id, () => session.setProject(item.id))}>
+          <DropdownMenuItem disabled={!item.exists} onSelect={() => void switchTo(session.projectId, item.id, () => openProject(item.id))}>
             <Folder />
             <div class="min-w-0 flex-1">
               <div class="truncate">{item.name}</div>
-              <div class="text-fg-subtle truncate font-mono text-xs" title={item.path}>{item.path}</div>
+              <div class="text-fg-subtle truncate font-mono text-xs" title={item.path}>{item.exists ? item.path : `Folder not found: ${item.path}`}</div>
             </div>
             {#if item.id === session.projectId}<Check class="text-brand-fg" />{/if}
           </DropdownMenuItem>

@@ -17,7 +17,7 @@ use cct_contracts::dto::{
 use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_domain::documents::skill_folder;
 use cct_domain::jsondoc::{self, JsonDocError, JsonEdit, display_path};
-use cct_domain::pathutil::{PathStyle, file_name, normalize};
+use cct_domain::pathutil::{PathStyle, file_name, is_within, normalize};
 use cct_domain::redaction::{mask_secrets_in_line, redact_text, secret_paths, secret_strings};
 use cct_domain::security::{Level, assess_settings_change};
 use cct_domain::textdiff::{TextDiffResult, diff_text};
@@ -106,6 +106,22 @@ impl ConfigService {
         store: Arc<dyn Store>,
     ) -> Self {
         Self { environments, fs, projects, history, clock, ids, knowledge, locks: Mutex::new(HashMap::new()), store }
+    }
+
+    /// Writing creates the folders a file needs, so a change to a project
+    /// whose folder was moved or deleted would rebuild it at the old place.
+    async fn project_still_there(&self, file: &FileRef) -> ApiResult<()> {
+        let env = self.environments.ready(&file.environment).await?;
+        let path = normalize(env.path_style, &file.path);
+        for project in self.projects.list(Some(&env.id)).await? {
+            if is_within(env.path_style, &path, &project.path) {
+                let stat = self.fs.stat(&env, &project.path).await?;
+                if !stat.exists || !stat.is_dir {
+                    return Err(ApiError::not_found(format!("Nothing was changed: the project folder \"{}\" was moved or deleted.", project.path)));
+                }
+            }
+        }
+        Ok(())
     }
 
     async fn load(&self, file: &FileRef) -> ApiResult<Current> {
@@ -395,6 +411,8 @@ impl ConfigService {
             locks.entry(key).or_default().clone()
         };
         let _guard = lock.lock().await;
+
+        self.project_still_there(&commit.request.file).await?;
 
         let plan = self.plan(&commit.request, kind_override == Some(HistoryKind::Restored)).await?;
         if !plan.preview.problems.is_empty() {

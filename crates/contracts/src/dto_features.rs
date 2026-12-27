@@ -10,7 +10,7 @@ pub use cct_domain::mcp_health::McpHealth;
 pub use cct_domain::permissions::{RuleAnalysis, RuleBreadth, RuleList};
 pub use cct_domain::usage::{TokenTotals, UsageByModel, UsageByProject, UsageDay, UsageSummary};
 
-use crate::dto::{ChangeRequest, ConfigScope, EnvironmentId, FileRef, Owner, ParseProblem, Severity};
+use crate::dto::{ChangeRequest, ConfigScope, EnvironmentId, FileRef, Owner, ParseProblem, Severity, ShellKind};
 
 type Json = serde_json::Value;
 
@@ -828,6 +828,51 @@ pub struct UsageQuery {
 }
 
 // ---------------------------------------------------------------------------
+// Conversations
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationsQuery {
+    pub environment: EnvironmentId,
+    /// The shell the resume command will be pasted into.
+    pub shell: ShellKind,
+    /// How many of the most recently used to list.
+    pub limit: u32,
+}
+
+/// A past conversation. It holds nothing of what was said.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationInfo {
+    pub id: String,
+    /// The folder it ran in, when the transcript says.
+    #[ts(optional = nullable)]
+    pub project: Option<String>,
+    /// When it was last written, in milliseconds since 1970.
+    #[ts(optional = nullable)]
+    pub last_used_ms: Option<f64>,
+    /// The model of its latest response.
+    #[ts(optional = nullable)]
+    pub model: Option<String>,
+    pub size_bytes: f64,
+    /// The line that continues it. Absent when the folder is not known.
+    #[ts(optional = nullable)]
+    pub resume: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationList {
+    pub items: Vec<ConversationInfo>,
+    /// How many there are, listed or not.
+    pub total: u32,
+    /// Project folders and files that could not be looked at, so their
+    /// conversations are missing.
+    pub unreadable: u32,
+}
+
+// ---------------------------------------------------------------------------
 // Profiles
 // ---------------------------------------------------------------------------
 
@@ -912,6 +957,35 @@ pub struct SaveProfileArgs {
     pub name: String,
     pub description: String,
     pub settings: Json,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileCompareArgs {
+    /// The profile on the left.
+    pub id: String,
+    /// The profile on the right. Absent: the settings file named below.
+    #[ts(optional = nullable)]
+    pub other_id: Option<String>,
+    pub environment: EnvironmentId,
+    #[ts(optional = nullable)]
+    pub project_root: Option<String>,
+    pub scope: ConfigScope,
+}
+
+/// One setting of a comparison. Credentials are masked on both sides.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileCompareRow {
+    /// Dotted name, such as `permissions.defaultMode`.
+    pub setting: String,
+    /// JSON text, absent where that side does not set it.
+    #[ts(optional = nullable)]
+    pub left: Option<String>,
+    #[ts(optional = nullable)]
+    pub right: Option<String>,
+    /// Against a file: applying the profile would change something here.
+    pub differs: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]

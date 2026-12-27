@@ -92,6 +92,10 @@ pub struct UsageSummary {
     /// range. An estimate at list price, not a bill.
     #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub recorded_cost_usd: Option<f64>,
+    /// The most input one response was sent, cached parts included: how full
+    /// the context got. Derived from the token counts, not reported as such.
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
+    pub largest_context: Option<u64>,
     /// Sessions in the range that carry a recorded estimate.
     pub sessions_with_cost: u32,
     /// Some session used a model Claude Code had no price for.
@@ -281,6 +285,8 @@ pub fn summarise(digests: &[TranscriptDigest], from: &str, to: &str) -> UsageSum
                 continue;
             }
             summary.totals.add(&message.tokens);
+            let context = message.tokens.input + message.tokens.cache_read + message.tokens.cache_write;
+            summary.largest_context = summary.largest_context.max(Some(context));
             summary.messages += 1;
             sessions.insert(message.session.as_str());
             session_cwd.entry(message.session.as_str()).or_insert(message.cwd.as_str());
@@ -414,6 +420,8 @@ mod tests {
         assert_eq!(summary.sessions, 2);
         assert_eq!(summary.totals.input, 31);
         assert_eq!(summary.totals.output, 301);
+        // Input, cache read and cache write of the fullest response.
+        assert_eq!(summary.largest_context, Some(20 + 100 + 10));
         assert_eq!(
             summary.days.iter().map(|d| (d.date.as_str(), d.messages)).collect::<Vec<_>>(),
             vec![("2026-11-10", 1), ("2026-11-11", 0), ("2026-11-12", 2)]
@@ -431,6 +439,7 @@ mod tests {
     fn no_data_means_no_cost_claim() {
         let summary = summarise(&[], "2026-11-01", "2026-11-03");
         assert_eq!(summary.recorded_cost_usd, None);
+        assert_eq!(summary.largest_context, None);
         assert_eq!(summary.days.len(), 3);
         assert_eq!(summary.messages, 0);
     }

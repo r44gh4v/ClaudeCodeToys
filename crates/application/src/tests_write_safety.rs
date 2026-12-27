@@ -214,7 +214,7 @@ async fn a_project_that_is_a_link_to_the_home_folder_is_refused() {
 }
 
 async fn entries(h: &Harness) -> Vec<HistoryEntry> {
-    h.api.history_list(HistoryQuery { environment: None, path: None, limit: 100 }).await.expect("history")
+    h.api.history_list(HistoryQuery { environment: None, path: None, search: None, feature: None, limit: 100 }).await.expect("history")
 }
 
 #[tokio::test]
@@ -262,6 +262,9 @@ impl HistoryRepo for Meddled {
     }
     async fn purge(&self, before: Option<&str>, dry_run: bool) -> PortResult<u32> {
         self.inner.purge(before, dry_run).await
+    }
+    async fn purge_counts(&self, before: Option<&str>) -> PortResult<Vec<(EnvironmentId, u32)>> {
+        self.inner.purge_counts(before).await
     }
 }
 
@@ -457,6 +460,9 @@ impl HistoryRepo for Slow {
     }
     async fn purge(&self, before: Option<&str>, dry_run: bool) -> PortResult<u32> {
         self.inner.purge(before, dry_run).await
+    }
+    async fn purge_counts(&self, before: Option<&str>) -> PortResult<Vec<(EnvironmentId, u32)>> {
+        self.inner.purge_counts(before).await
     }
 }
 

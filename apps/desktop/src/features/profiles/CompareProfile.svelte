@@ -1,0 +1,83 @@
+<!--
+  A profile beside another one, or beside what a settings file has now. The
+  values come from the backend with credentials masked.
+-->
+<script lang="ts">
+  import { Button, Chip, ErrorState, Label, LoadingRows, Select, SelectContent, SelectItem, SelectTrigger, scopeMeta } from "@/design-system";
+  import type { ConfigScope, Profile } from "@/lib/ipc";
+  import { useCommand } from "@/lib/query";
+  import { session } from "@/stores/session.svelte";
+
+  let { profile, profiles, scope, projectRoot }: { profile: Profile; profiles: readonly Profile[]; scope: ConfigScope; projectRoot: string | null } = $props();
+
+  const FILE = "file";
+  let against = $state(FILE);
+  let open = $state(false);
+  const others = $derived(profiles.filter((other) => other.id !== profile.id));
+  const other = $derived(others.find((item) => item.id === against) ?? null);
+  const fileLabel = $derived(`Current ${scopeMeta[scope].label.toLowerCase()} settings`);
+
+  const compared = useCommand(
+    "profiles_compare",
+    () => ({ id: profile.id, otherId: other?.id ?? null, environment: session.environment, projectRoot, scope }),
+    { enabled: () => open, staleTime: 0 },
+  );
+  const rows = $derived(compared.data ?? []);
+  const differing = $derived(rows.filter((row) => row.differs).length);
+</script>
+
+<section class="bg-surface rounded-surface shadow-raised flex flex-col gap-3 border-[length:var(--border-w)] p-4" aria-label="Compare">
+  <div class="flex flex-wrap items-center gap-3">
+    <h3 class="text-fg flex-1 text-base">Compare</h3>
+    <Button variant="outline" size="sm" aria-expanded={open} onclick={() => (open = !open)}>{open ? "Hide comparison" : "Show comparison"}</Button>
+  </div>
+  {#if open}
+    <div class="flex items-center gap-2">
+      <Label for="compare-with">Compare with</Label>
+      <Select type="single" value={other?.id ?? FILE} onValueChange={(value) => (against = value)}>
+        <SelectTrigger id="compare-with" class="w-64">{other?.name ?? fileLabel}</SelectTrigger>
+        <SelectContent>
+          <SelectItem value={FILE} label={fileLabel}>{fileLabel}</SelectItem>
+          {#each others as item (item.id)}
+            <SelectItem value={item.id} label={item.name}>{item.name}</SelectItem>
+          {/each}
+        </SelectContent>
+      </Select>
+    </div>
+    {#if compared.isPending}
+      <LoadingRows rows={2} label="Comparing" />
+    {:else if compared.error}
+      <ErrorState message={compared.error.message} detail={compared.error.detail} onretry={() => compared.refetch()} />
+    {:else}
+      <p class="text-fg-muted text-xs" role="status">
+        {#if other}
+          {differing === 0 ? "Both set the same values." : `${differing} of ${rows.length} settings differ.`}
+        {:else}
+          {differing === 0 ? "Applying this profile would change nothing here." : `Applying this profile would change ${differing} of its ${rows.length} settings.`}
+        {/if}
+      </p>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-xs">
+          <thead class="text-fg-muted">
+            <tr>
+              <th class="py-1.5 pr-4 font-medium">Setting</th>
+              <th class="py-1.5 pr-4 font-medium">{profile.name}</th>
+              <th class="py-1.5 pr-4 font-medium">{other?.name ?? fileLabel}</th>
+              <th class="py-1.5 font-medium">Result</th>
+            </tr>
+          </thead>
+          <tbody class="divide-line-subtle divide-y">
+            {#each rows as row (row.setting)}
+              <tr class="align-top">
+                <th scope="row" class="py-1.5 pr-4 font-mono font-normal">{row.setting}</th>
+                <td class="py-1.5 pr-4 font-mono break-all">{row.left ?? "not set"}</td>
+                <td class="py-1.5 pr-4 font-mono break-all">{row.right ?? "not set"}</td>
+                <td class="py-1.5"><Chip tone={row.differs ? "warning" : "neutral"}>{row.differs ? "Differs" : "Same"}</Chip></td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    {/if}
+  {/if}
+</section>

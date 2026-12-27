@@ -373,6 +373,14 @@ const HISTORY_COLUMNS: &str = "id, at, environment, path, kind, feature, summary
 const PURGE_WHERE: &str =
     "(?1 IS NULL OR (at < ?1 AND (batch IS NULL OR batch NOT IN (SELECT batch FROM change_history WHERE batch IS NOT NULL AND at >= ?1))))";
 
+/// A change whose file path or summary holds the text searched for.
+const MATCHES: &str = r"(path LIKE ?4 ESCAPE '\' OR summary LIKE ?4 ESCAPE '\')";
+
+/// `text` as a `LIKE` pattern that finds it anywhere, taken letter for letter.
+fn like_pattern(text: &str) -> String {
+    format!("%{}%", text.replace('\\', r"\\").replace('%', r"\%").replace('_', r"\_"))
+}
+
 #[async_trait]
 impl HistoryRepo for Database {
     async fn insert(&self, record: &HistoryRecord) -> PortResult<()> {
@@ -409,12 +417,16 @@ impl HistoryRepo for Database {
         let sql = format!(
             "SELECT {HISTORY_COLUMNS} FROM change_history
              WHERE (?1 IS NULL OR environment = ?1) AND (?2 IS NULL OR path = ?2)
+               AND (?4 IS NULL OR {MATCHES} OR batch IN (SELECT batch FROM change_history WHERE batch IS NOT NULL AND {MATCHES}))
+               AND (?5 IS NULL OR feature = ?5)
              ORDER BY at DESC, rowid DESC LIMIT ?3"
         );
         let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(query.environment.as_ref().map(EnvironmentId::as_str))
             .bind(query.path.as_deref())
             .bind(i64::from(query.limit))
+            .bind(query.search.as_deref().map(like_pattern))
+            .bind(query.feature.as_deref())
             .fetch_all(&self.pool())
             .await
             .map_err(storage)?;
@@ -433,6 +445,19 @@ impl HistoryRepo for Database {
         let sql = format!("SELECT {HISTORY_COLUMNS}, before_text, after_text, mode FROM change_history WHERE batch = ? ORDER BY rowid");
         let rows = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(batch).fetch_all(&self.pool()).await.map_err(storage)?;
         rows.iter().map(history_record).collect()
+    }
+
+    async fn purge_counts(&self, before: Option<&str>) -> PortResult<Vec<(EnvironmentId, u32)>> {
+        let sql = format!("SELECT environment, COUNT(*) AS steps FROM change_history WHERE {PURGE_WHERE} GROUP BY environment ORDER BY environment");
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(before).fetch_all(&self.pool()).await.map_err(storage)?;
+        rows.iter()
+            .map(|row| {
+                let environment: String = row.try_get("environment").map_err(storage)?;
+                let steps: i64 = row.try_get("steps").map_err(storage)?;
+                let environment = EnvironmentId::parse(&environment).map_err(|error| PortError::Storage(error.to_string()))?;
+                Ok((environment, u32::try_from(steps).unwrap_or(u32::MAX)))
+            })
+            .collect()
     }
 
     async fn purge(&self, before: Option<&str>, dry_run: bool) -> PortResult<u32> {
@@ -731,7 +756,7 @@ mod tests {
     }
 
     async fn all(db: &Database) -> Vec<HistoryEntry> {
-        HistoryRepo::list(db, &HistoryQuery { environment: None, path: None, limit: 100 }).await.expect("list")
+        HistoryRepo::list(db, &HistoryQuery { environment: None, path: None, search: None, feature: None, limit: 100 }).await.expect("list")
     }
 
     #[tokio::test]
@@ -752,6 +777,29 @@ mod tests {
         let listed = all(&db).await;
         assert_eq!(listed.iter().find(|entry| entry.id == "single").and_then(|entry| entry.batch.clone()), None);
         assert_eq!(listed.iter().find(|entry| entry.id == "a").and_then(|entry| entry.batch.clone()).as_deref(), Some("batch-1"));
+    }
+
+    #[tokio::test]
+    async fn history_is_searched_letter_for_letter_and_a_batch_is_found_whole() {
+        let db = Database::in_memory().await.expect("db");
+        db.insert(&entry("plain", "2026-11-01T10:00:00Z", "/x/settings.json")).await.expect("insert");
+        db.insert(&entry("underscore", "2026-11-01T10:00:01Z", "/x/my_file 100%.json")).await.expect("insert");
+        db.insert(&step("one", "2026-11-01T10:00:02Z", "batch")).await.expect("insert");
+        db.insert(&step("two", "2026-11-01T10:00:03Z", "batch")).await.expect("insert");
+        let found = |search: &'static str, feature: Option<&'static str>| {
+            let query = HistoryQuery { environment: None, path: None, search: Some(search.into()), feature: feature.map(Into::into), limit: 100 };
+            let db = &db;
+            async move { HistoryRepo::list(db, &query).await.expect("list").into_iter().map(|entry| entry.id).collect::<Vec<_>>() }
+        };
+        assert_eq!(found("MY_FILE 100%", None).await, ["underscore"]);
+        assert_eq!(found("%", None).await, ["underscore"], "not a wildcard");
+        assert_eq!(found("\\", None).await, Vec::<String>::new());
+        assert_eq!(found("two.md", None).await, ["two", "one"]);
+        assert_eq!(found("set model", Some("profiles")).await, Vec::<String>::new());
+        let mut other = entry("wsl", "2026-11-01T10:00:04Z", "/h/settings.json");
+        other.entry.file.environment = EnvironmentId::wsl("Ubuntu");
+        db.insert(&other).await.expect("insert");
+        assert_eq!(db.purge_counts(None).await.expect("counts"), [(EnvironmentId::host(), 4), (EnvironmentId::wsl("Ubuntu"), 1)]);
     }
 
     #[tokio::test]
@@ -804,13 +852,19 @@ mod tests {
         db.insert(&entry("a", "2026-11-17T10:00:00Z", "/x/settings.json")).await.expect("insert");
         db.insert(&entry("b", "2026-11-17T11:00:00Z", "/y/CLAUDE.md")).await.expect("insert");
 
-        let all = HistoryRepo::list(&db, &HistoryQuery { environment: None, path: None, limit: 10 }).await.expect("list");
+        let all = HistoryRepo::list(&db, &HistoryQuery { environment: None, path: None, search: None, feature: None, limit: 10 }).await.expect("list");
         assert_eq!(all.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), vec!["b", "a"], "newest first");
-        let filtered = HistoryRepo::list(&db, &HistoryQuery { environment: Some(EnvironmentId::host()), path: Some("/x/settings.json".into()), limit: 10 })
-            .await
-            .expect("list");
+        let filtered = HistoryRepo::list(
+            &db,
+            &HistoryQuery { environment: Some(EnvironmentId::host()), path: Some("/x/settings.json".into()), search: None, feature: None, limit: 10 },
+        )
+        .await
+        .expect("list");
         assert_eq!(filtered.len(), 1);
-        let other_env = HistoryRepo::list(&db, &HistoryQuery { environment: Some(EnvironmentId::wsl("Ubuntu")), path: None, limit: 10 }).await.expect("list");
+        let other_env =
+            HistoryRepo::list(&db, &HistoryQuery { environment: Some(EnvironmentId::wsl("Ubuntu")), path: None, search: None, feature: None, limit: 10 })
+                .await
+                .expect("list");
         assert!(other_env.is_empty());
 
         let record = HistoryRepo::get(&db, "a").await.expect("get").expect("exists");

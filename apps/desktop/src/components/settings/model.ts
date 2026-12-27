@@ -113,16 +113,23 @@ function stateOf(scope: ScopeView, here: JsonValue | undefined, effective: JsonV
   return resolution?.winner && resolution.winner !== scope ? "overridden" : "set-here";
 }
 
-export function buildItems(entries: readonly CapabilityEntry[], overview: SettingsOverview, scope: ScopeView): SettingItem[] {
+/**
+ * The settings that have a row on the Settings page, which is also what search
+ * offers. Settings kept outside the settings files have none, and a group such
+ * as `permissions` is shown through its members.
+ */
+export function listedSettings(entries: readonly CapabilityEntry[]): CapabilityEntry[] {
   const settings = entries.filter((entry) => entry.kind === "setting" && !entry.globalConfig);
+  return settings.filter((entry) => entry.value?.valueType.type !== "object" || !settings.some((other) => other.name.startsWith(`${entry.name}.`)));
+}
+
+export function buildItems(entries: readonly CapabilityEntry[], overview: SettingsOverview, scope: ScopeView): SettingItem[] {
+  const settings = listedSettings(entries);
   const names = new Set(settings.map((entry) => entry.name));
   const resolutions = new Map(overview.effective.resolutions.map((resolution) => [resolution.key, resolution]));
 
   const items: SettingItem[] = [];
   for (const entry of settings) {
-    // A group such as `permissions` is shown through its members.
-    const hasMembers = entry.value?.valueType.type === "object" && settings.some((other) => other.name.startsWith(`${entry.name}.`));
-    if (hasMembers) continue;
     const path = entry.name.split(".");
     const resolution = resolutions.get(entry.name);
     const here = valueInScope(overview, scope, path, resolution);

@@ -19,6 +19,7 @@
   import { session } from "@/stores/session.svelte";
   import ChangesDialog from "./ChangesDialog.svelte";
   import { changeTitle } from "./changes";
+  import { furtherFindings, wasUndone } from "./attention";
 
   // The sections in the order chosen on the Preferences page, without the
   // hidden ones. Nothing is drawn until the saved layout is known.
@@ -50,6 +51,25 @@
   });
   const notices = useCommand("registry_changes", () => ({ environment: session.environment, refresh: false }), { enabled: () => showing("attention") });
   const history = useCommand("history_list", () => ({ environment: session.environment, path: null, limit: 6 }), { enabled: () => showing("history") });
+
+  const scoped = () => ({ environment: session.environment, projectRoot: project?.path ?? null });
+  const ready = () => !projects.isPending;
+  const diagnostics = useCommand("diagnostics_run", scoped, { enabled: () => ready() && showing("attention"), staleTime: 60_000 });
+  const servers = useCommand("mcp_list", scoped, { enabled: () => ready() && showing("attention", "extensions") });
+  const documents = useCommand("docs_list", () => ({ ...scoped(), kinds: ["skill", "agent"] }), { enabled: () => ready() && showing("extensions") });
+  const applied = useCommand("history_list", () => ({ environment: session.environment, path: null, feature: "profiles", limit: 1 }), {
+    enabled: () => showing("extensions"),
+  });
+  // An undo is a History entry of its own, so the apply alone does not say
+  // whether the file still holds the profile.
+  const restores = useCommand(
+    "history_list",
+    () => ({ environment: session.environment, path: applied.data?.[0]?.file.path ?? null, feature: "history", limit: 50 }),
+    { enabled: () => showing("extensions") && applied.data?.[0] !== undefined },
+  );
+  const undone = $derived(applied.data?.[0] !== undefined && wasUndone(applied.data[0], restores.data ?? []));
+  const documentCount = (kind: "skill" | "agent") => (documents.data?.items ?? []).filter((item) => item.kind === kind).length;
+  const brokenServers = $derived((servers.data?.servers ?? []).filter((server) => server.problems.length > 0));
 
   const active = $derived(status.data?.installations.find((installation) => installation.active));
   const unread = $derived((notices.data ?? []).filter((notice) => !notice.acknowledged));
@@ -97,6 +117,32 @@
         action: { label: "Show the setting", run: () => router.navigate("settings", { key: resolution.key }) },
       });
     }
+    // What Diagnostics found beyond what is said above. Other settings findings
+    // are only counted.
+    const findings = furtherFindings(diagnostics.data?.findings ?? [], {
+      notInstalled: status.data?.installations.length === 0,
+      invalidFile: (settings.data?.layers ?? []).some((layer) => layer.parseProblem),
+      ignoredKeys: ignored.slice(0, 3).map((resolution) => resolution.key),
+    });
+    const listed = findings.filter((finding) => finding.area !== "Settings").slice(0, 4);
+    for (const finding of listed) {
+      const [path = "", search = ""] = (finding.route ?? "diagnostics").split("?");
+      items.push({
+        tone: finding.severity === "danger" ? "danger" : "warning",
+        title: finding.title,
+        body: finding.detail,
+        action: { label: finding.actionLabel ?? "Show", run: () => router.navigate(path, Object.fromEntries(new URLSearchParams(search))) },
+      });
+    }
+    const unlisted = findings.length - listed.length;
+    if (unlisted > 0) {
+      items.push({
+        tone: "info",
+        title: `Diagnostics found ${unlisted} ${items.length > 0 ? "more " : ""}${unlisted === 1 ? "problem" : "problems"}`,
+        body: "Each is explained on the Diagnostics page.",
+        action: { label: "Open Diagnostics", run: () => router.navigate("diagnostics") },
+      });
+    }
     for (const notice of unread.slice(0, 1)) {
       const added = notice.diff.changes.filter((change) => change.change === "added").length;
       const removed = notice.diff.changes.filter((change) => change.change === "removed").length;
@@ -109,6 +155,16 @@
     }
     return items;
   });
+
+  // A check that could not run is not a check that passed.
+  const failed = $derived(
+    [
+      { what: "Diagnostics", query: diagnostics },
+      { what: "The MCP servers", query: servers },
+      { what: "Your settings", query: settings },
+      { what: "What changed in Claude Code", query: notices },
+    ].filter((source) => source.query.error),
+  );
 
   const kindLabels: Partial<Record<CapabilityKind, string>> = {
     "cli-option": "launch options",
@@ -148,6 +204,7 @@
     {#if id === "status"}{@render statusSection()}
     {:else if id === "attention"}{@render attentionSection()}
     {:else if id === "settings"}{@render settingsSection()}
+    {:else if id === "extensions"}{@render extensionsSection()}
     {:else if id === "history"}{@render historySection()}
     {:else if id === "registry"}{@render registrySection()}
     {/if}
@@ -192,10 +249,13 @@
 {/snippet}
 
 {#snippet attentionSection()}
-  {#if attention.length > 0}
+  {#if attention.length > 0 || failed.length > 0}
     <Section title="Needs a look" plain>
       <div class="flex flex-col gap-2">
-        {#each attention as item (item.title)}
+        {#each failed as source (source.what)}
+          <ErrorState message={`${source.what} could not be checked. ${source.query.error?.message ?? ""}`} onretry={() => source.query.refetch()} />
+        {/each}
+        {#each attention as item, index (`${index} ${item.title}`)}
           <Notice tone={item.tone} title={item.title}>
             {item.body}
             {#snippet actions()}
@@ -252,6 +312,55 @@
   </Section>
 {/snippet}
 
+{#snippet extensionsSection()}
+  <Section title="What Claude Code has to work with" description="For this environment and the selected project.">
+    <Row title="MCP servers">
+      {#snippet meta()}
+        {#if servers.error}
+          <span class="text-danger-fg text-xs">Could not be read.</span>
+        {:else if servers.isPending}
+          <span class="text-fg-subtle text-xs">Reading…</span>
+        {:else}
+          <span class="text-fg-muted text-xs">
+            {servers.data?.servers.length ?? 0} configured{brokenServers.length > 0 ? `, ${brokenServers.length} with a problem` : ""}
+          </span>
+        {/if}
+      {/snippet}
+      {#snippet control()}<Button variant="ghost" size="sm" onclick={() => router.navigate("mcp")}>Open MCP servers <ArrowRight /></Button>{/snippet}
+    </Row>
+    <Row title="Skills and agents">
+      {#snippet meta()}
+        {#if documents.error}
+          <span class="text-danger-fg text-xs">Could not be read.</span>
+          <Button variant="outline" size="sm" onclick={() => documents.refetch()}>Try again</Button>
+        {:else if documents.isPending}
+          <span class="text-fg-subtle text-xs">Reading…</span>
+        {:else}
+          <span class="text-fg-muted text-xs">
+            {documentCount("skill")} {documentCount("skill") === 1 ? "skill" : "skills"}, {documentCount("agent")} {documentCount("agent") === 1 ? "agent" : "agents"}
+          </span>
+        {/if}
+      {/snippet}
+      {#snippet control()}
+        <Button variant="ghost" size="sm" onclick={() => router.navigate("skills")}>Open skills <ArrowRight /></Button>
+        <Button variant="ghost" size="sm" onclick={() => router.navigate("agents")}>Open agents <ArrowRight /></Button>
+      {/snippet}
+    </Row>
+    <Row title="Last profile applied">
+      {#snippet meta()}
+        {#if applied.error}
+          <span class="text-danger-fg text-xs">Could not be read from History.</span>
+        {:else if applied.data?.[0]}
+          <span class="text-fg-muted text-xs">{applied.data[0].summary}, {relativeTime(applied.data[0].at)}{undone ? ". Undone since" : ""}</span>
+        {:else}
+          <span class="text-fg-subtle text-xs">None is recorded in History.</span>
+        {/if}
+      {/snippet}
+      {#snippet control()}<Button variant="ghost" size="sm" onclick={() => router.navigate("profiles")}>Open profiles <ArrowRight /></Button>{/snippet}
+    </Row>
+  </Section>
+{/snippet}
+
 {#snippet historySection()}
   <Section title="Recent changes" description="Changes to configuration files are kept in History, so they can be undone.">
     {#snippet aside()}
@@ -259,6 +368,8 @@
     {/snippet}
     {#if history.isPending}
       <div class="p-4 text-fg-muted">Loading…</div>
+    {:else if history.error}
+      <div class="p-4"><ErrorState message={history.error.message} detail={history.error.detail} onretry={() => history.refetch()} /></div>
     {:else if (history.data ?? []).length === 0}
       <EmptyState title="No changes yet" description="When you change a setting here, it appears in this list with an Undo button." />
     {:else}

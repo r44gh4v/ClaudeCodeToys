@@ -302,6 +302,48 @@ export type ConfigScope = "user" | "project" | "local" | "managed";
 export type Contribution = { scope: ConfigScope, source: string, value: JsonValue, };
 
 /**
+ * A past conversation. It holds nothing of what was said.
+ */
+export type ConversationInfo = { id: string, 
+/**
+ * The folder it ran in, when the transcript says.
+ */
+project?: string | null, 
+/**
+ * When it was last written, in milliseconds since 1970.
+ */
+lastUsedMs?: number | null, 
+/**
+ * The model of its latest response.
+ */
+model?: string | null, sizeBytes: number, 
+/**
+ * The line that continues it. Absent when the folder is not known.
+ */
+resume?: string | null, };
+
+export type ConversationList = { items: Array<ConversationInfo>, 
+/**
+ * How many there are, listed or not.
+ */
+total: number, 
+/**
+ * Project folders and files that could not be looked at, so their
+ * conversations are missing.
+ */
+unreadable: number, };
+
+export type ConversationsQuery = { environment: EnvironmentId, 
+/**
+ * The shell the resume command will be pasted into.
+ */
+shell: ShellKind, 
+/**
+ * How many of the most recently used to list.
+ */
+limit: number, };
+
+/**
  * A skill copied with every file in its folder.
  */
 export type CopiedDoc = { 
@@ -740,7 +782,16 @@ export type HistoryQuery = { environment?: EnvironmentId | null,
 /**
  * Only entries for this file path.
  */
-path?: string | null, limit: number, };
+path?: string | null, 
+/**
+ * Only changes whose file path or summary holds this, ignoring letter
+ * case. A change of several files is listed whole when any step does.
+ */
+search?: string | null, 
+/**
+ * Only changes made by one part of the app, such as `profiles`.
+ */
+feature?: string | null, limit: number, };
 
 /**
  * One hook handler, wherever it comes from. Its text is masked.
@@ -1279,6 +1330,33 @@ settings: JsonValue,
  */
 owner: Owner, updatedAt?: string | null, };
 
+export type ProfileCompareArgs = { 
+/**
+ * The profile on the left.
+ */
+id: string, 
+/**
+ * The profile on the right. Absent: the settings file named below.
+ */
+otherId?: string | null, environment: EnvironmentId, projectRoot?: string | null, scope: ConfigScope, };
+
+/**
+ * One setting of a comparison. Credentials are masked on both sides.
+ */
+export type ProfileCompareRow = { 
+/**
+ * Dotted name, such as `permissions.defaultMode`.
+ */
+setting: string, 
+/**
+ * JSON text, absent where that side does not set it.
+ */
+left?: string | null, right?: string | null, 
+/**
+ * Against a file: applying the profile would change something here.
+ */
+differs: boolean, };
+
 export type ProfileTarget = { 
 /**
  * Profile to apply. Ignored when capturing.
@@ -1297,6 +1375,8 @@ exists: boolean, hasClaudeDir: boolean, hasClaudeMd: boolean, hasMcpJson: boolea
 
 export type ProjectsQuery = { environment?: EnvironmentId | null, };
 
+export type PurgeCount = { environment: EnvironmentId, removed: number, };
+
 export type PurgeHistoryArgs = { 
 /**
  * Delete changes older than this many days. Absent: delete them all.
@@ -1311,7 +1391,11 @@ export type PurgeResult = {
 /**
  * How many recorded changes were deleted, or would be on a dry run.
  */
-removed: number, };
+removed: number, 
+/**
+ * The same number for each environment that has any.
+ */
+environments: Array<PurgeCount>, };
 
 /**
  * The reference information about Claude Code that is in use.
@@ -1706,6 +1790,11 @@ days: Array<UsageDay>, models: Array<UsageByModel>, projects: Array<UsageByProje
  */
 recordedCostUsd?: number | null, 
 /**
+ * The most input one response was sent, cached parts included: how full
+ * the context got. Derived from the token counts, not reported as such.
+ */
+largestContext?: number | null, 
+/**
  * Sessions in the range that carry a recorded estimate.
  */
 sessionsWithCost: number, 
@@ -1956,6 +2045,9 @@ export interface Commands {
   diagnostics_run: { args: SettingsQuery; result: DiagnosticsReport };
   /** Token usage from local session transcripts. */
   usage_summary: { args: UsageQuery; result: UsageSummary };
+  /** Recent conversations with the folder, model, size and the command that */
+  /** continues each. No message text. */
+  conversations_list: { args: ConversationsQuery; result: ConversationList };
   /** Built-in and saved profiles. */
   profiles_list: { args: null; result: Array<Profile> };
   /** Creates or updates a saved profile. */
@@ -1972,6 +2064,8 @@ export interface Commands {
   profiles_export: { args: IdArgs; result: ExportedFile };
   /** Reads a profile file. Nothing is saved: the result is a draft to check. */
   profiles_import: { args: ImportProfileArgs; result: ImportedProfile };
+  /** A profile beside another one, or beside what a settings file has now. */
+  profiles_compare: { args: ProfileCompareArgs; result: Array<ProfileCompareRow> };
   /** Asks the user where to keep an exported file and writes it there. */
   /** Only the desktop app can do this. */
   export_save: { args: SaveExportArgs; result: SavedExport };
@@ -2067,6 +2161,7 @@ export const COMMAND_NAMES = [
   "plugins_catalog",
   "diagnostics_run",
   "usage_summary",
+  "conversations_list",
   "profiles_list",
   "profiles_save",
   "profiles_delete",
@@ -2074,6 +2169,7 @@ export const COMMAND_NAMES = [
   "profiles_capture",
   "profiles_export",
   "profiles_import",
+  "profiles_compare",
   "export_save",
   "window_report",
   "cli_compose",

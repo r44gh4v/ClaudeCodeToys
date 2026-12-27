@@ -105,7 +105,7 @@ async fn edit_preserves_unknown_keys_and_records_history() {
     assert_eq!(h.fs.text(&h.env, USER_SETTINGS).as_deref(), Some(original.replace("opus", "sonnet").as_str()));
     assert_eq!(result.revision, revision(&h, USER_SETTINGS).await);
 
-    let entries = h.api.history_list(HistoryQuery { environment: None, path: None, limit: 10 }).await.expect("history");
+    let entries = h.api.history_list(HistoryQuery { environment: None, path: None, search: None, feature: None, limit: 10 }).await.expect("history");
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].kind, HistoryKind::Modified);
     assert_eq!(entries[0].summary, "Set model in settings.json");
@@ -278,8 +278,14 @@ async fn create_delete_and_restore_round_trip() {
         .expect("restore creation");
     assert_eq!(h.fs.text(&h.env, USER_SETTINGS), None);
 
-    let kinds: Vec<HistoryKind> =
-        h.api.history_list(HistoryQuery { environment: None, path: None, limit: 10 }).await.expect("list").into_iter().map(|e| e.kind).collect();
+    let kinds: Vec<HistoryKind> = h
+        .api
+        .history_list(HistoryQuery { environment: None, path: None, search: None, feature: None, limit: 10 })
+        .await
+        .expect("list")
+        .into_iter()
+        .map(|e| e.kind)
+        .collect();
     assert_eq!(kinds, vec![HistoryKind::Restored, HistoryKind::Restored, HistoryKind::Modified, HistoryKind::Created]);
 }
 

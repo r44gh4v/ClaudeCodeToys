@@ -22,7 +22,11 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - A single safe path for every configuration change: preview as a diff, confirmation for changes that weaken protection, history with undo, atomic writes, conflict detection, and preservation of formatting and unknown keys.
 - Pages: Overview, Settings, Launch options, Permissions, Hooks, Instructions, Skills and commands, Agents, MCP servers, Plugins, Projects, Environments, Profiles, History, Usage, Diagnostics, Appearance, Status line, Preferences.
 - Four themes (Workshop, Toybox, Terminal, High contrast) with light and dark modes, density and reduced-motion settings.
-- A command palette.
+- A command palette. It also finds your skills, commands, agents, instruction files, MCP servers, hooks, plugins, projects, profiles, environment variables and advanced settings, by name and description only, and says when something could not be read.
+- A Conversations page lists your recent Claude Code conversations with the folder, date, model and size of each, and a command you can copy to continue one. What was said is not shown or kept.
+- A profile can be compared with another profile, or with what a settings file holds now, with credentials masked.
+- The Overview shows problems Diagnostics found, your MCP servers, skills and agents, and the profile applied last.
+- Usage shows the fullest context a response was sent (worked out from the token counts) and can export its figures as a CSV file.
 - Skills, commands, agents, output styles and rules can be duplicated, renamed and deleted. A copy opens for checking before anything is written; a rename and a delete are both kept in History. Deleting a skill removes its folder when nothing else is in it.
 - The Instructions, Skills and commands, and Agents lists can be searched, by name and by what is written in the files.
 - Instruction files in a project's subfolders are listed, and a file that an instruction file imports can be opened when it is one the app may read.
@@ -65,6 +69,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - A marketplace that cannot be read says what to do: its list file is not valid (with where it is), or its folder on this computer is gone.
 - A skill that keeps other files in its folder can be renamed and duplicated. Every file goes with it, and a renamed, copied or restored file keeps its permissions on macOS, Linux and WSL.
 - History shows the files changed by one operation as one change, with "Undo all" to take them back together.
+- History can be searched by file or description, and older changes beyond the first 300 can be shown. Deleting history says how many steps go in each environment.
 - History can be deleted, by age or entirely, and you can choose how long changes are kept (30 days, 90 days or a year; applied when the app starts). Until you choose, everything is kept. Deleted content is overwritten; your files are not touched. Deleting all of it also removes the copies of the app's database made before an upgrade; a database you set aside is kept.
 - Check connections on the MCP servers page asks first, then shows a result on each server card (connected, could not connect with the reason, needs sign-in, not checked) with the time of the check. Plugin servers and claude.ai connectors are listed with their results, and what Claude Code printed can be opened.
 - Warnings about hook commands say what the command does ("deletes files and folders", "runs with administrator rights"). A hook that only contacts the network, as a notification hook does, is shown before saving.
@@ -84,6 +89,8 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - Text you have typed is kept when the file changes underneath it: you can compare the two, keep yours or take the new one. Leaving an editor, a form, a project or an environment, or closing the window, asks before anything unsaved is thrown away, as does closing a filled-in form with Escape or a click beside it. In a text editor or an "add" box, a save that you cancel or that fails leaves what you typed; a box that saves a single value shows the stored value again.
 - A form that is open while another program changes the same file does not undo that change: a hook is found again where it moved to, and you are asked what to do when what you are changing is no longer as it was.
 - Changes made by other programs show when you switch back to the window.
+- A project whose folder was moved or deleted cannot be chosen from the top bar, and nothing is saved into it, so its folders are not created again at the old place. Choosing a project from the top bar now counts it as opened.
+- Choosing a launch option in search while Launch options is already open now filters the page.
 - Undo shows first what else it would take back when the file changed after that change.
 - A value typed for one level of settings can no longer be saved into another, and a list holding the same entry twice opens normally.
 - "Skip to content" moves to the page instead of showing "That page does not exist".

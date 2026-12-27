@@ -89,6 +89,9 @@ pub struct DirEntry {
 pub trait EnvFs: Send + Sync {
     /// File content, or `None` when the file does not exist.
     async fn read(&self, env: &EnvironmentInfo, path: &str) -> PortResult<Option<Vec<u8>>>;
+    /// At most the first `head` and the last `tail` bytes of a file, without
+    /// loading the rest. A file no longer than either is given whole for it.
+    async fn read_ends(&self, env: &EnvironmentInfo, path: &str, head: usize, tail: usize) -> PortResult<(Vec<u8>, Vec<u8>)>;
     /// Replaces the file atomically, creating parent directories. A crash
     /// mid-write must leave either the old or the new content, never a mix.
     async fn write_atomic(&self, env: &EnvironmentInfo, path: &str, content: &[u8]) -> PortResult<()>;
@@ -322,6 +325,9 @@ pub trait HistoryRepo: Send + Sync {
     /// them stay. With `dry_run` nothing is deleted. Returns how many entries
     /// were deleted, or would be.
     async fn purge(&self, before: Option<&str>, dry_run: bool) -> PortResult<u32>;
+    /// How many of the entries [`purge`](Self::purge) would take belong to
+    /// each environment, in the order of their ids.
+    async fn purge_counts(&self, before: Option<&str>) -> PortResult<Vec<(EnvironmentId, u32)>>;
 }
 
 /// The health of the database behind the repositories.
