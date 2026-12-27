@@ -1,0 +1,259 @@
+//! Reads a settings JSON Schema into value metadata.
+//!
+//! The published schema lags the CLI, so it is used for structure (types,
+//! enums, item shapes) and never as the list of valid keys.
+
+use crate::Json;
+use crate::registry::{AcceptedValue, ValueSpec, ValueType};
+
+/// One property found in a schema.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SchemaProperty {
+    /// Dotted key, e.g. `sandbox.network.allowedDomains`.
+    pub key: String,
+    pub description: String,
+    pub value: ValueSpec,
+    pub deprecated: bool,
+    /// False when the schema shape was too complex to map to a control.
+    pub understood: bool,
+    /// The schema fragment, kept verbatim.
+    pub raw: Json,
+}
+
+/// Everything extracted from a settings schema.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SchemaCatalog {
+    pub properties: Vec<SchemaProperty>,
+    /// Hook event names declared under `hooks`, with descriptions.
+    pub hook_events: Vec<(String, String)>,
+}
+
+const MAX_DEPTH: usize = 4;
+
+pub fn parse_settings_schema(schema: &Json) -> SchemaCatalog {
+    let mut catalog = SchemaCatalog::default();
+    let Some(properties) = schema.get("properties").and_then(Json::as_object) else {
+        return catalog;
+    };
+    for (key, fragment) in properties {
+        if key == "$schema" {
+            continue;
+        }
+        collect(schema, key, fragment, 1, &mut catalog.properties);
+    }
+    if let Some(hooks) = properties.get("hooks") {
+        let resolved = resolve(schema, hooks);
+        if let Some(events) = resolved.get("properties").and_then(Json::as_object) {
+            for (name, fragment) in events {
+                let description = resolve(schema, fragment).get("description").and_then(Json::as_str).unwrap_or_default().to_owned();
+                catalog.hook_events.push((name.clone(), description));
+            }
+        }
+    }
+    catalog
+}
+
+fn collect(root: &Json, key: &str, fragment: &Json, depth: usize, out: &mut Vec<SchemaProperty>) {
+    let resolved = resolve(root, fragment);
+    let (value, understood) = value_spec(root, resolved);
+    let description = fragment.get("description").or_else(|| resolved.get("description")).and_then(Json::as_str).unwrap_or_default().to_owned();
+    let deprecated = resolved.get("deprecated").and_then(Json::as_bool).unwrap_or(false) || description.to_ascii_lowercase().starts_with("deprecated");
+    let is_plain_object = matches!(value.value_type, ValueType::Object);
+    out.push(SchemaProperty { key: key.to_owned(), description, value, deprecated, understood, raw: fragment.clone() });
+    // Hooks are a keyed list of handlers, edited by their own feature.
+    if is_plain_object
+        && depth < MAX_DEPTH
+        && key != "hooks"
+        && let Some(children) = resolved.get("properties").and_then(Json::as_object)
+    {
+        for (child, child_fragment) in children {
+            collect(root, &format!("{key}.{child}"), child_fragment, depth + 1, out);
+        }
+    }
+}
+
+/// Follows a local `$ref` (`#/definitions/x`, `#/$defs/x`), a few levels deep.
+fn resolve<'a>(root: &'a Json, fragment: &'a Json) -> &'a Json {
+    let mut current = fragment;
+    for _ in 0..8 {
+        let Some(reference) = current.get("$ref").and_then(Json::as_str) else {
+            return current;
+        };
+        let Some(pointer) = reference.strip_prefix('#') else {
+            return current;
+        };
+        match root.pointer(pointer) {
+            Some(target) => current = target,
+            None => return current,
+        }
+    }
+    current
+}
+
+fn type_names(fragment: &Json) -> Vec<&str> {
+    match fragment.get("type") {
+        Some(Json::String(name)) => vec![name.as_str()],
+        Some(Json::Array(names)) => names.iter().filter_map(Json::as_str).filter(|n| *n != "null").collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn enum_values(fragment: &Json) -> Option<Vec<AcceptedValue>> {
+    if let Some(values) = fragment.get("enum").and_then(Json::as_array) {
+        let accepted: Vec<AcceptedValue> = values.iter().filter_map(Json::as_str).map(AcceptedValue::plain).collect();
+        return (accepted.len() == values.len() && !accepted.is_empty()).then_some(accepted);
+    }
+    if let Some(value) = fragment.get("const").and_then(Json::as_str) {
+        return Some(vec![AcceptedValue::plain(value)]);
+    }
+    None
+}
+
+/// Maps a schema fragment to a value spec. The boolean is false when the
+/// shape could not be mapped with confidence.
+fn value_spec(root: &Json, fragment: &Json) -> (ValueSpec, bool) {
+    let (value_type, understood, accepted) = value_type(root, fragment, 0);
+    let mut spec = ValueSpec::of(value_type);
+    if let Some(accepted) = accepted {
+        spec.accepted = accepted;
+        spec.accepted_is_exhaustive = true;
+    }
+    spec.default = fragment.get("default").cloned();
+    spec.minimum = fragment.get("minimum").and_then(Json::as_f64);
+    spec.maximum = fragment.get("maximum").and_then(Json::as_f64);
+    spec.pattern = fragment.get("pattern").and_then(Json::as_str).map(str::to_owned);
+    (spec, understood)
+}
+
+fn value_type(root: &Json, fragment: &Json, depth: usize) -> (ValueType, bool, Option<Vec<AcceptedValue>>) {
+    let fragment = resolve(root, fragment);
+    if depth > 6 {
+        return (ValueType::Unknown, false, None);
+    }
+    if let Some(accepted) = enum_values(fragment) {
+        return (ValueType::Enum, true, Some(accepted));
+    }
+    // anyOf / oneOf: an enum when every branch is a string constant or enum,
+    // otherwise the single non-null branch, otherwise unknown.
+    for combinator in ["anyOf", "oneOf"] {
+        if let Some(branches) = fragment.get(combinator).and_then(Json::as_array) {
+            let branches: Vec<&Json> = branches.iter().map(|b| resolve(root, b)).filter(|b| b.get("type").and_then(Json::as_str) != Some("null")).collect();
+            let enums: Vec<Vec<AcceptedValue>> = branches.iter().filter_map(|b| enum_values(b)).collect();
+            if !branches.is_empty() && enums.len() == branches.len() {
+                return (ValueType::Enum, true, Some(enums.into_iter().flatten().collect()));
+            }
+            if branches.len() == 1 {
+                return value_type(root, branches[0], depth + 1);
+            }
+            return (ValueType::Unknown, false, None);
+        }
+    }
+    let names = type_names(fragment);
+    if names.len() != 1 {
+        return (ValueType::Unknown, false, None);
+    }
+    match names[0] {
+        "boolean" => (ValueType::Boolean, true, None),
+        "string" => (ValueType::String, true, None),
+        "integer" => (ValueType::Integer, true, None),
+        "number" => (ValueType::Number, true, None),
+        "array" => match fragment.get("items") {
+            Some(items) => {
+                let (item, understood, _) = value_type(root, items, depth + 1);
+                (ValueType::list_of(item), understood, None)
+            }
+            None => (ValueType::list_of(ValueType::Unknown), false, None),
+        },
+        "object" => {
+            // A typed `additionalProperties` marks a free-form map (such as
+            // `env`), even when some well-known keys are also listed.
+            let typed_additional = fragment.get("additionalProperties").filter(|additional| additional.as_object().is_some_and(|a| !a.is_empty()));
+            let has_properties = fragment.get("properties").and_then(Json::as_object).is_some_and(|p| !p.is_empty());
+            if has_properties && typed_additional.is_none() {
+                return (ValueType::Object, true, None);
+            }
+            let value_schema =
+                typed_additional.or_else(|| fragment.get("patternProperties").and_then(Json::as_object).and_then(|patterns| patterns.values().next()));
+            match value_schema {
+                Some(schema) => {
+                    let (value, understood, _) = value_type(root, schema, depth + 1);
+                    (ValueType::map_of(value), understood, None)
+                }
+                None => (ValueType::map_of(ValueType::Unknown), false, None),
+            }
+        }
+        _ => (ValueType::Unknown, false, None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn real_schema() -> Json {
+        let path = format!("{}/../../crates/application/data/claude-code-settings.schema.json", env!("CARGO_MANIFEST_DIR"));
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read {path}: {e}"));
+        serde_json::from_str(&text).expect("schema is JSON")
+    }
+
+    fn prop<'a>(catalog: &'a SchemaCatalog, key: &str) -> &'a SchemaProperty {
+        catalog.properties.iter().find(|p| p.key == key).unwrap_or_else(|| panic!("{key} not in schema catalog"))
+    }
+
+    #[test]
+    fn reads_the_published_schema() {
+        let catalog = parse_settings_schema(&real_schema());
+        assert!(catalog.properties.len() > 150, "only {} properties", catalog.properties.len());
+        assert!(catalog.properties.iter().all(|p| p.key != "$schema"));
+
+        assert!(matches!(prop(&catalog, "permissions").value.value_type, ValueType::Object));
+        assert!(matches!(
+            &prop(&catalog, "permissions.allow").value.value_type,
+            ValueType::List { item } if **item == ValueType::String
+        ));
+        let mode = prop(&catalog, "permissions.defaultMode");
+        assert_eq!(mode.value.value_type, ValueType::Enum);
+        assert!(mode.value.accepted.iter().any(|v| v.value == "acceptEdits"));
+        assert!(matches!(&prop(&catalog, "env").value.value_type, ValueType::Map { .. }));
+        assert_eq!(prop(&catalog, "sandbox.enabled").value.value_type, ValueType::Boolean);
+
+        assert!(catalog.hook_events.len() >= 20, "hook events: {}", catalog.hook_events.len());
+        assert!(catalog.hook_events.iter().any(|(name, _)| name == "PreToolUse"));
+        // Hook handlers are not flattened into settings rows.
+        assert!(catalog.properties.iter().all(|p| !p.key.starts_with("hooks.")));
+    }
+
+    #[test]
+    fn maps_shapes_and_flags_what_it_cannot_map() {
+        let schema = json!({
+            "definitions": { "level": { "enum": ["low", "high"] } },
+            "properties": {
+                "a": { "type": "boolean", "default": true, "description": "A flag" },
+                "b": { "$ref": "#/definitions/level" },
+                "c": { "anyOf": [{ "const": "x" }, { "const": "y" }, { "type": "null" }] },
+                "d": { "anyOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }] },
+                "e": { "type": "integer", "minimum": 1, "maximum": 9 },
+                "f": { "type": "object", "additionalProperties": { "type": "string" } },
+                "g": { "type": "object", "properties": { "h": { "type": "number" } } },
+                "old": { "type": "string", "deprecated": true }
+            }
+        });
+        let catalog = parse_settings_schema(&schema);
+        assert_eq!(prop(&catalog, "a").value.default, Some(json!(true)));
+        assert_eq!(prop(&catalog, "b").value.value_type, ValueType::Enum);
+        assert_eq!(prop(&catalog, "c").value.accepted.len(), 2);
+        assert!(!prop(&catalog, "d").understood);
+        assert_eq!(prop(&catalog, "d").value.value_type, ValueType::Unknown);
+        assert_eq!(prop(&catalog, "e").value.maximum, Some(9.0));
+        assert!(matches!(&prop(&catalog, "f").value.value_type, ValueType::Map { value } if **value == ValueType::String));
+        assert_eq!(prop(&catalog, "g.h").value.value_type, ValueType::Number);
+        assert!(prop(&catalog, "old").deprecated);
+    }
+
+    #[test]
+    fn empty_or_odd_schema_yields_nothing() {
+        assert!(parse_settings_schema(&json!({})).properties.is_empty());
+        assert!(parse_settings_schema(&json!({"properties": 3})).properties.is_empty());
+    }
+}

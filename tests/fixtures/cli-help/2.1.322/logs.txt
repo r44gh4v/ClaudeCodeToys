@@ -1,0 +1,3 @@
+Usage: claude logs <id|name>
+
+Structure-only sample of a help screen. The program's own wording is not reproduced.

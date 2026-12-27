@@ -1,0 +1,88 @@
+/**
+ * Turning a connection check into what each server card shows. The check
+ * reports servers by the name Claude Code printed; the page lists them by
+ * where they are defined.
+ */
+import type { McpConnectionReport, McpHealth, McpServer, McpServerHealth } from "@/lib/ipc";
+
+export type Tone = "success" | "danger" | "warning" | "neutral" | "info";
+
+export const healthLabels: Record<McpHealth, { label: string; tone: Tone }> = {
+  connected: { label: "Connected", tone: "success" },
+  failed: { label: "Could not connect", tone: "danger" },
+  needsAuth: { label: "Needs sign-in", tone: "warning" },
+  notChecked: { label: "Not checked", tone: "neutral" },
+  unknown: { label: "Unclear result", tone: "neutral" },
+};
+
+/** One line under a server's name explaining its result, or null when the label says it all. */
+export function explain(health: McpServerHealth): string | null {
+  switch (health.health) {
+    case "connected":
+      return null;
+    case "failed":
+      return health.detail ? `Claude Code said: ${health.detail}` : "Claude Code gave no reason.";
+    case "needsAuth":
+      return `Sign in from Claude Code: type /mcp in a session, or run "claude mcp login ${health.name}" in a terminal.`;
+    case "notChecked":
+      return health.detail ? `Claude Code did not try it: ${health.detail}` : "Claude Code did not try it.";
+    case "unknown":
+      return health.detail ? `ClaudeCodeToys did not recognise the answer: ${health.detail}` : "ClaudeCodeToys did not recognise the answer.";
+  }
+}
+
+/** A server another one replaces is not the one Claude Code checked. */
+function isActive(server: McpServer): boolean {
+  return server.shadowedBy === null || server.shadowedBy === undefined;
+}
+
+/**
+ * The result for a server card: its entry in the check, `"missing"` when
+ * the check did not mention a server it should have, or null when there is
+ * nothing to show (no check yet, or the server is replaced by another).
+ */
+export function healthFor(report: McpConnectionReport | null, server: McpServer): McpServerHealth | "missing" | null {
+  if (!report || !isActive(server)) return null;
+  return report.servers.find((item) => item.name === server.name) ?? "missing";
+}
+
+/** Servers in the check that the page does not list, such as those a plugin provides. */
+export function unlisted(report: McpConnectionReport, servers: readonly McpServer[]): McpServerHealth[] {
+  const names = new Set(servers.map((server) => server.name));
+  return report.servers.filter((item) => !names.has(item.name));
+}
+
+/** "2 connected, 1 could not connect". */
+export function summary(report: McpConnectionReport): string {
+  if (report.servers.length === 0) return "Claude Code reported no servers.";
+  const order: McpHealth[] = ["connected", "failed", "needsAuth", "notChecked", "unknown"];
+  const parts = order
+    .map((health) => [health, report.servers.filter((item) => item.health === health).length] as const)
+    .filter(([, count]) => count > 0)
+    .map(([health, count]) => `${count} ${healthLabels[health].label.toLowerCase()}`);
+  return `${parts.join(", ")}.`;
+}
+
+export interface StartPlan {
+  /** Servers the check will start or contact. */
+  starting: McpServer[];
+  /** Servers Claude Code leaves alone, with why. */
+  skipped: { server: McpServer; reason: string }[];
+}
+
+/** Which servers a check will start, so the user can be told before it runs. */
+export function startPlan(servers: readonly McpServer[]): StartPlan {
+  const plan: StartPlan = { starting: [], skipped: [] };
+  for (const server of servers) {
+    if (!isActive(server)) continue;
+    if (server.approval === "pending") plan.skipped.push({ server, reason: "waiting for your approval" });
+    else if (server.approval === "rejected") plan.skipped.push({ server, reason: "turned off" });
+    else plan.starting.push(server);
+  }
+  return plan;
+}
+
+/** Where a server runs: a program started on this computer, or an address contacted. */
+export function howItStarts(server: McpServer): string {
+  return server.transport === "stdio" ? "starts a program on this computer" : "contacts an address";
+}

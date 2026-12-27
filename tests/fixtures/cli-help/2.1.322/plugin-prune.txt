@@ -1,0 +1,9 @@
+Usage: claude plugin prune|autoremove [options]
+
+Structure-only sample of a help screen. The program's own wording is not reproduced.
+
+Options:
+  --dry-run  Explained by Claude Code's own help.
+  -h, --help  Show this help.
+  -s, --scope <scope>  Explained by Claude Code's own help. (default: "user")
+  -y, --yes  Explained by Claude Code's own help.

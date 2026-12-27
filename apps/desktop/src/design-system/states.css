@@ -1,0 +1,49 @@
+/*
+ * Interaction states of the vendored components, set by the design system.
+ *
+ * The files under ./vendor are generated and never edited (AGENTS.md). Where
+ * a vendored state cannot be put right through a token, the rule lives here
+ * and still takes every colour from the semantic tokens, so each theme
+ * decides the look. These rules are outside any cascade layer on purpose:
+ * that makes them win over Tailwind's utilities whatever their specificity.
+ * tests/e2e/button-hover.spec.ts measures the result in every theme.
+ *
+ * Buttons are matched by the class every vendored button variant carries,
+ * not by data-slot: the confirm dialog's buttons use the same variants
+ * under slot names of their own.
+ */
+
+/*
+ * Names the vendored secondary button mixes on hover. Left undefined, the
+ * mix is invalid and the button loses its fill under the pointer.
+ */
+:root {
+  --secondary: var(--bg-active);
+  --foreground: var(--fg);
+}
+
+/*
+ * A filled (primary) button. The vendored hover makes the fill 80% opaque,
+ * so the surface shows through: on a light surface the fill gets lighter
+ * and its label drops below 4.5:1. Every theme defines --brand-hover as the
+ * step that keeps the label readable instead: darker under light text,
+ * lighter under dark text.
+ */
+@media (hover: hover) {
+  .group\/button.bg-primary:hover {
+    background-color: var(--brand-hover);
+  }
+
+  /*
+   * An outline button in dark mode. The vendored hover fills it with half
+   * the strong line colour, which is a mid grey under light text wherever
+   * that line is opaque. Instead it takes the theme's own surface states:
+   * the pressed fill with the hover tint laid over it, which reads as a step
+   * up from the resting fill and keeps the label as readable as those
+   * tokens promise.
+   */
+  [data-mode="dark"] .group\/button.border-border:hover {
+    background-color: var(--bg-active);
+    background-image: linear-gradient(var(--bg-hover), var(--bg-hover));
+  }
+}

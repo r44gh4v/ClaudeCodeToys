@@ -1,0 +1,13 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "build": {
+    "beforeBuildCommand": "pnpm build && node ../../scripts/generate-notices.mjs"
+  },
+  "bundle": {
+    "resources": {
+      "../../../LICENSE": "LICENSE.txt",
+      "../../../NOTICE": "NOTICE.txt",
+      "../../../THIRD_PARTY_NOTICES": "THIRD_PARTY_NOTICES.txt"
+    }
+  }
+}

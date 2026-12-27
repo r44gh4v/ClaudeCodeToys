@@ -1,0 +1,10 @@
+Usage: claude plugin marketplace add [options] <source>
+
+Structure-only sample of a help screen. The program's own wording is not reproduced.
+
+Options:
+  --claudeai  Explained by Claude Code's own help.
+  -h, --help  Show this help.
+  --json  Explained by Claude Code's own help.
+  --scope <scope>  Explained by Claude Code's own help.
+  --sparse <paths...>  Explained by Claude Code's own help.

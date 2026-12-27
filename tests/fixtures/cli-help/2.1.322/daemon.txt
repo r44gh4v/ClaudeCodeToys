@@ -1,0 +1,13 @@
+Usage: claude daemon [subcommand] [options]
+
+Service lifecycle:
+  run [json-path]  A subcommand.
+  status  A subcommand.
+  logs  A subcommand.
+  uninstall  A subcommand.
+  stop  A subcommand.
+
+Options:
+  --json-path <p>  Explained by Claude Code's own help. (default: ~/.claude/daemon.json)
+  --log-file <p>  Explained by Claude Code's own help. (default: ~/.claude/daemon.log)
+  --help, -h  Show this help.

@@ -1,0 +1,7 @@
+Usage: claude plugin restore-set-aside [options] <plugin>
+
+Structure-only sample of a help screen. The program's own wording is not reproduced.
+
+Options:
+  --discard  Explained by Claude Code's own help.
+  -h, --help  Show this help.

@@ -1,0 +1,31 @@
+## Template. `pnpm release:manifests` fills the {{...}} values and drops these ## lines.
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
+
+PackageIdentifier: r44gh4v.ClaudeCodeToys
+PackageVersion: {{version}}
+PackageLocale: en-US
+Publisher: r44gh4v
+PublisherUrl: https://github.com/r44gh4v
+PublisherSupportUrl: {{repository}}/issues
+PrivacyUrl: {{repository}}/blob/main/PRIVACY.md
+PackageName: ClaudeCodeToys
+PackageUrl: {{repository}}
+License: Apache-2.0
+LicenseUrl: {{repository}}/blob/main/LICENSE
+Copyright: Copyright 2026 Raaghav Rathi (r44gh4v)
+ShortDescription: Independent desktop toolbox for Claude Code, not affiliated with Anthropic.
+Description: |-
+  ClaudeCodeToys shows how Claude Code is set up on your computer and lets you change its settings,
+  permissions, hooks, skills, agents, MCP servers and plugins without editing files by hand. Each
+  change to a configuration file is recorded and can be undone. It works on your computer, with no
+  account and no telemetry.
+  An independent project, not made by or affiliated with Anthropic.
+Moniker: claudecodetoys
+Tags:
+  - claude-code
+  - configuration
+  - developer-tools
+  - settings
+ReleaseNotesUrl: {{repository}}/releases/tag/v{{version}}
+ManifestType: defaultLocale
+ManifestVersion: 1.10.0

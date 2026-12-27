@@ -1,0 +1,13 @@
+Usage: claude plugin install|i [options] <plugin>
+
+Structure-only sample of a help screen. The program's own wording is not reproduced.
+
+Options:
+  --accept-command <sha256>  Explained by Claude Code's own help.
+  --config <key=value>  Explained by Claude Code's own help. [repeatable]
+  -h, --help  Show this help.
+  --json  Explained by Claude Code's own help.
+  --marketplace <source>  Explained by Claude Code's own help.
+  --registry <url>  Explained by Claude Code's own help.
+  -s, --scope <scope>  Explained by Claude Code's own help. (default: "user")
+  -y, --yes  Explained by Claude Code's own help.

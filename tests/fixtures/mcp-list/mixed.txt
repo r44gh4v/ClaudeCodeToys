@@ -1,0 +1,16 @@
+Looking over the servers…
+
+notes: npx -y notes-server --root ./notes - ✔ Connected
+tracker: node ./tracker/server.js --port 7000 - ✘ Failed to connect — SAMPLE_CODE: the program stopped before it answered
+wiki: https://wiki.example.org/mcp (HTTP) - ⚠ Needs authentication
+plugin:tools:lint: npx lint-helper - ✔ Connected
+shared-db: uvx shared-db-server - ⏸ Pending approval
+calendar: uvx calendar-tool - --verbose - ✘ Failed to connect — timed out after a while
+claude.ai Team Chat: https://chat.example.com/mcp - ! Needs authentication
+Release Notes: npx release-notes-server - ✔ Connected
+
+Settings check ⚠
+
+[Has warnings] Sample config (a made-up place)
+Location: /home/sample/.claude.json - nowhere
+ └ [Warning] [notes] something about the notes entry

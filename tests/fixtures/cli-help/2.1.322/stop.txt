@@ -1,0 +1,3 @@
+Usage: claude stop <id>
+
+Structure-only sample of a help screen. The program's own wording is not reproduced.

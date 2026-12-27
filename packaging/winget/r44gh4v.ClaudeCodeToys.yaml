@@ -1,0 +1,10 @@
+## Template. `pnpm release:manifests` fills the {{...}} values and drops these ## lines; the
+## filled copies are not submitted: the plan is for winget to install from the Microsoft
+## Store listing, once there is one. See docs/distribution/releasing.md.
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.version.1.10.0.schema.json
+
+PackageIdentifier: r44gh4v.ClaudeCodeToys
+PackageVersion: {{version}}
+DefaultLocale: en-US
+ManifestType: version
+ManifestVersion: 1.10.0

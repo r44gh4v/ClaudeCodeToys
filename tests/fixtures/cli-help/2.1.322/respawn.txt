@@ -1,0 +1,3 @@
+Usage: claude respawn <id>|--all
+
+Structure-only sample of a help screen. The program's own wording is not reproduced.

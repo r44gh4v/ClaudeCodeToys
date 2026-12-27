@@ -1,0 +1,5 @@
+Looking over the servers…
+
+first: npx first-server - … Warming up slowly
+second: npx second-server - ✔ Connected
+third: npx third-server - ???

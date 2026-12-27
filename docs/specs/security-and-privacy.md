@@ -1,0 +1,96 @@
+# Security and privacy
+
+Status: accepted 2026-11-17; describes what is built unless marked otherwise. The threat model and the mechanisms are in [architecture/security.md](../architecture/security.md); this document states what must hold and how it is checked, and is the factual basis for `PRIVACY.md`.
+
+## Purpose
+
+The app edits files that can run code (hooks, MCP server commands, status lines) and that hold credentials. It must not become a way to damage that configuration, leak those credentials, or run something the user did not ask for. It must also be honest about what it does with data: today, nothing leaves the machine.
+
+## Security requirements
+
+| # | Requirement | How it is met | Checked by |
+|---|---|---|---|
+| S1 | The interface can ask only for named operations | Two Tauri commands dispatch a closed set of requests; no shell, file-system or HTTP plugin is granted to the window | `capabilities/main.json`; contract tests reject unknown commands |
+| S2 | No command is built from a string | Processes take argument vectors; WSL uses `--exec` | Infrastructure tests with spaces, quotes and Unicode |
+| S3 | Only allow-listed `claude` management commands run on the user's behalf | `check_manage_args` | Application tests |
+| S4 | Files outside Claude Code's configuration are out of reach | `policy::check_access` on the requested and the resolved path | Policy tests, including traversal and symlink cases |
+| S5 | Credential files are never read. `~/.claude.json` is blocked from the file API; three services parse it in the backend and pass on named keys only (install method, project paths, MCP servers with credentials masked) | Policy blocks them; the services keep nothing else | Policy tests |
+| S6 | Secrets do not appear in previews, history summaries, logs, diagnostics, exports or profiles | `redaction` at each boundary; profiles refuse secret-looking values. In logs, only values that look like credentials are masked in error messages | Tests seeded with fake tokens |
+| S7 | A change that weakens protection needs explicit confirmation | `assess_settings_change`; commit fails with `ConfirmationRequired` unless confirmed. Moving a skill folder, and removing only what a multi-file change added, do not ask (see the extensibility spec, "Skill folders as built") | Application tests |
+| S8 | A file is never left half-written or silently overwritten | Atomic write, revision check, history first | Pipeline tests |
+| S9 | Remote content cannot run in the window | Content Security Policy allows only bundled resources and the IPC origin | `tauri.conf.json` |
+| S10 | Only `https` links open, in the system browser | `open_external` | Application test |
+| S11 | Hook, status line and MCP commands are analysed, never run by the app on its own | No code path executes a hook or status line command. MCP servers are started only by `claude mcp list`, run when the user confirms Check connections | Review; diagnostics states it reads only |
+| S12 | Dependencies with known vulnerabilities or unacceptable licenses fail the build | `deny.toml`; `cargo deny check` passes locally with one recorded exception (see Gaps). CI workflow written, not yet run | `cargo deny check`, `pnpm audit` |
+| S13 | Updates are verified before install | Planned with the updater | [update-management.md](update-management.md) |
+| S14 | A user theme can only set design tokens: it cannot load anything, run anything or style anything directly | The backend accepts only catalogue tokens with values of their kind, in the theme's own blocks, and sends the checked values as data; the interface builds the style rules from them and checks each value again | `cct_domain::theme` tests, including `@import`, `url()`, a stray `}`, comments, other selectors, unknown tokens and overlong values |
+| S15 | The app's own files (themes, templates) are read and written only inside its data folder | `AppFiles` port: relative paths of plain names, no `..`, no drive, no hidden or device names; a link inside the folder is not followed | `cct_domain::appdata` and `cct_infrastructure::appfiles` tests |
+
+## Data inventory
+
+What the app reads, and what it keeps.
+
+| Data | Read from | Kept by the app | Leaves the machine |
+|---|---|---|---|
+| Claude Code settings, permissions, hooks, MCP configuration | Configuration files in each environment | Before-and-after content of files the app changed, in its history: kept until the user deletes it, or for the retention the user chose | No |
+| Skills, agents, commands, output styles, rules, instruction files | The same | The same, when changed through the app | No |
+| Session records | `~/.claude/projects/**.jsonl` | Nothing persistent. Only token counts, dates, model names and folder paths are extracted; message content is not read into the result | No |
+| Installed version, install method, registered project paths | The `claude` binary and named keys of `~/.claude.json` | Registry snapshots per version; project list | No |
+| Credentials | Not read | Nothing | No |
+| App preferences, profiles | Entered by the user | SQLite database in the app data directory | Only a profile, or the shortcuts and layouts, that the user exports, to a place they choose |
+| Themes and document templates of the user's own | Made in the app, imported from a file, or copied into the data folder by hand | Files in the app data directory: `themes/<id>/theme.json` and `theme.css`, `templates/<kind>/<name>.md`. A template holds the text of the document it was saved from, so it holds whatever that text held | Only a theme the user exports, to a place they choose |
+| Logs | Produced by the app | Daily files in the app log directory: command names, error codes and messages (values that look like credentials masked), paths. A message can repeat a refused value. No file contents, no environment values | No |
+
+History holds full file content (and, for deleted or created files, their permission bits), so it can hold whatever secrets the files held. It stays in the app data directory, is never exported, and its summaries are redacted.
+
+How long history is kept:
+
+- **Default: until the user deletes it.** Nothing is deleted on its own.
+- **Deleting.** The History page deletes recorded changes older than a number of days (1 to 3650), or all of them, after saying how many recorded steps will go and that they can no longer be undone. A change of several files goes only as a whole. The files themselves are not touched.
+- **Retention.** The user can choose to keep changes for 30 days, 90 days or a year (the app preference `history`). Older changes are deleted each time the app starts.
+- Deleting runs with SQLite's secure delete, which overwrites the freed space, and clears the write-ahead log afterwards.
+- **Not reached by deleting:** the copy of the database made before it is upgraded to a new version (`claudecodetoys.db.pre-migration`) and the copy kept when the file could not be opened (`claudecodetoys.db.unreadable`), both in the app data directory. Each holds whatever history the database held when it was made, until the user deletes it there.
+
+## Network use
+
+The desktop app has no HTTP client and makes no network request. This is a property of the build: no networking crate is a dependency of the shipped crates, and the Content Security Policy forbids the window from connecting anywhere but the local IPC origin.
+
+Network activity that can follow from using the app, all started by an explicit user action:
+
+| Action | What contacts the network | What is sent |
+|---|---|---|
+| Opening a documentation link, or the releases page from About | The user's browser | An ordinary page request |
+| Installing or updating a plugin, adding a marketplace, adding an MCP server | The `claude` command, run by the app with its output shown | Whatever Claude Code sends for that command |
+| Check connections on the MCP servers page, after confirmation | The `claude mcp list` command, which starts local servers and contacts remote ones | Whatever Claude Code and each server send |
+| Installing on Windows when the WebView2 runtime is missing (rare: Windows 11 and updated Windows 10 have it) | The installer, not the app: it downloads Microsoft's WebView2 bootstrapper, which downloads the runtime | Ordinary download requests to Microsoft |
+
+Planned features that would add network use, each requiring its own setting, off until chosen, and an entry in this table before it ships:
+
+- Update check ([update-management.md](update-management.md)).
+- Refreshing the settings schema and reference pages.
+
+## Telemetry
+
+There is none: no analytics, crash reporting or usage reporting. If any is ever proposed it needs a decision record, a setting that is off by default, a description here and in `PRIVACY.md` of exactly what is sent, and a way to see the data before it goes.
+
+## Development-only surface
+
+`cct-devbridge` serves the backend over HTTP on `127.0.0.1` for UI work in a browser, protected by a token. It is a separate binary, is not part of the app bundle, and must never be shipped. CI checks that the desktop app does not depend on it (`pnpm layers:check`), and the release workflow builds only the desktop app.
+
+## Gaps
+
+| Gap | Needed by |
+|---|---|
+| **Known advisory, accepted for now.** The SQLite bundled through sqlx 0.9.0 is older than 3.54.0 and is affected by RUSTSEC-2026-0459 (stale memory returned when a database is opened with a crafted `-wal` file). No sqlx release permits the fixed binding yet. The app opens only its own database in its own data folder and never one supplied by someone else, so the flaw is not reachable without write access to the user's own files. The exception is in `deny.toml` with the condition for removing it | Remove when sqlx allows `libsqlite3-sys` 0.39 or later; before release at the latest, re-assess |
+| CI checks for vulnerabilities, licenses and committed secrets are written (`ci.yml`) and have not run yet | First run on the public repository |
+| The copies of the database made before an upgrade, or kept when it could not be opened, hold the history of that time and are not reached by deleting history. Decide whether to remove the upgrade copy once the upgraded database has opened | Before release |
+| File permissions on the data directory are the platform default; confirm they are user-only on each platform | Before release |
+| A recorded review of every operation that writes files or starts processes, using the checklist in the architecture document | Before release |
+| Screen-reader and paste-safety review of the review dialog, since it is the control that protects against risky changes | Accessibility pass |
+
+## Acceptance criteria
+
+1. Each requirement S1 to S11 has at least one automated test or a configuration file that enforces it, named in the table.
+2. `pnpm layers:check` lists the shipped crates and fails if a networking crate appears.
+3. A seeded credential placed in every kind of file the app reads never appears in any API response other than an explicit raw-file read of that file, nor in logs. Not met in full: the forms for changing a hook or the status line receive the stored command.
+4. `PRIVACY.md` contains no statement that is not backed by a row in this document.

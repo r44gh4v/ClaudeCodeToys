@@ -1,0 +1,164 @@
+<script lang="ts">
+  import Gauge from "@lucide/svelte/icons/gauge";
+  import { Button, Chip, EmptyState, ErrorState, LoadingRows, Page, Section, Segmented } from "@/design-system";
+  import { compact, count } from "@/lib/format";
+  import type { TokenTotals } from "@/lib/ipc";
+  import { useCommand } from "@/lib/query";
+  import { router } from "@/navigation/router.svelte";
+  import { session } from "@/stores/session.svelte";
+  import DayBars from "./DayBars.svelte";
+
+  const ranges = [
+    { value: "7", label: "7 days" },
+    { value: "30", label: "30 days" },
+    { value: "90", label: "90 days" },
+  ] as const;
+  const range = $derived(ranges.find((option) => option.value === router.location.query.days)?.value ?? "30");
+
+  const usage = useCommand("usage_summary", () => ({ environment: session.environment, days: Number(range) }), { staleTime: 60_000 });
+
+  const sum = (tokens: TokenTotals) => tokens.input + tokens.output + tokens.cacheRead + tokens.cacheWrite;
+  const money = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 2 });
+
+  let asTable = $state(false);
+
+  const parts = $derived(
+    usage.data
+      ? [
+          { label: "Input", hint: "Text sent to the model that was not already cached", value: usage.data.totals.input },
+          { label: "Output", hint: "Text the model wrote, including its thinking", value: usage.data.totals.output },
+          { label: "Read from cache", hint: "Earlier context reused at a lower rate", value: usage.data.totals.cacheRead },
+          { label: "Written to cache", hint: "Context stored so later requests can reuse it", value: usage.data.totals.cacheWrite },
+        ]
+      : [],
+  );
+  const modelPeak = $derived(Math.max(1, ...(usage.data?.models ?? []).map((model) => sum(model.tokens))));
+  const activeDays = $derived((usage.data?.days ?? []).filter((day) => day.messages > 0).length);
+</script>
+
+<Page
+  title="Usage"
+  description="How much Claude Code has been used on this computer, read from its own session records. Nothing here is sent anywhere."
+>
+  {#snippet toolbar()}
+    <Segmented label="Period" value={range} options={ranges} onchange={(next) => router.replaceQuery({ days: next === "30" ? undefined : next })} />
+    {#if usage.data}
+      <span class="text-fg-subtle text-xs">{usage.data.from} to {usage.data.to} (UTC)</span>
+    {/if}
+  {/snippet}
+
+  {#if usage.isPending}
+    <LoadingRows rows={4} label="Reading session records" />
+  {:else if usage.error}
+    <ErrorState message={usage.error.message} detail={usage.error.detail} onretry={() => usage.refetch()} />
+  {:else if usage.data && usage.data.messages === 0}
+    <div class="bg-surface rounded-surface border-[length:var(--border-w)]">
+      <EmptyState icon={Gauge} title="No usage in this period" description="Nothing was recorded here in these days. Claude Code keeps its session records for a limited time, so older usage may no longer be available." />
+    </div>
+  {:else if usage.data}
+    <!-- The headline: one figure leads, its parts and context follow. -->
+    <section class="bg-surface rounded-surface shadow-raised border-[length:var(--border-w)] p-5">
+      <div class="flex flex-wrap items-end gap-x-10 gap-y-4">
+        <div>
+          <div class="text-fg-subtle text-xs font-medium tracking-wide uppercase">Tokens used</div>
+          <div class="font-display text-fg mt-1 text-3xl font-semibold tracking-tight tabular-nums" title={count(sum(usage.data.totals))}>{compact(sum(usage.data.totals))}</div>
+        </div>
+        <dl class="flex flex-wrap gap-x-8 gap-y-3">
+          <div><dt class="text-fg-muted text-xs">Responses</dt><dd class="text-fg text-lg font-semibold tabular-nums">{count(usage.data.messages)}</dd></div>
+          <div><dt class="text-fg-muted text-xs">Sessions</dt><dd class="text-fg text-lg font-semibold tabular-nums">{count(usage.data.sessions)}</dd></div>
+          <div><dt class="text-fg-muted text-xs">Days active</dt><dd class="text-fg text-lg font-semibold tabular-nums">{activeDays} of {usage.data.days.length}</dd></div>
+          {#if usage.data.recordedCostUsd !== null && usage.data.recordedCostUsd !== undefined}
+            <div>
+              <dt class="text-fg-muted flex items-center gap-1.5 text-xs">Cost <Chip tone="info" title="Claude Code's own estimate at list price. Not a bill.">Estimate</Chip></dt>
+              <dd class="text-fg text-lg font-semibold tabular-nums">{money.format(usage.data.recordedCostUsd)}</dd>
+            </div>
+          {/if}
+        </dl>
+      </div>
+      <dl class="border-line-subtle mt-5 grid grid-cols-2 gap-x-6 gap-y-3 border-t pt-4 sm:grid-cols-4">
+        {#each parts as part (part.label)}
+          <div title={part.hint}>
+            <dt class="text-fg-muted text-xs">{part.label}</dt>
+            <dd class="text-fg font-medium tabular-nums" title={count(part.value)}>{compact(part.value)}</dd>
+          </div>
+        {/each}
+      </dl>
+    </section>
+
+    <Section title="Tokens per day" plain>
+      {#snippet aside()}
+        <Button variant="ghost" size="sm" aria-pressed={asTable} onclick={() => (asTable = !asTable)}>{asTable ? "Show as chart" : "Show as table"}</Button>
+      {/snippet}
+      <div class="bg-surface rounded-surface shadow-raised border-[length:var(--border-w)] p-4">
+        {#if asTable}
+          <div class="max-h-80 overflow-auto">
+            <table class="w-full text-left tabular-nums">
+              <thead class="text-fg-muted text-xs">
+                <tr>
+                  <th class="py-1.5 pr-4 font-medium">Day</th>
+                  <th class="py-1.5 pr-4 text-right font-medium">Tokens</th>
+                  <th class="py-1.5 pr-4 text-right font-medium">Input</th>
+                  <th class="py-1.5 pr-4 text-right font-medium">Output</th>
+                  <th class="py-1.5 pr-4 text-right font-medium">Responses</th>
+                  <th class="py-1.5 text-right font-medium">Sessions</th>
+                </tr>
+              </thead>
+              <tbody class="divide-line-subtle divide-y">
+                {#each [...usage.data.days].reverse() as day (day.date)}
+                  <tr>
+                    <td class="py-1.5 pr-4 font-mono text-xs">{day.date}</td>
+                    <td class="py-1.5 pr-4 text-right">{count(sum(day.tokens))}</td>
+                    <td class="text-fg-muted py-1.5 pr-4 text-right">{count(day.tokens.input)}</td>
+                    <td class="text-fg-muted py-1.5 pr-4 text-right">{count(day.tokens.output)}</td>
+                    <td class="text-fg-muted py-1.5 pr-4 text-right">{count(day.messages)}</td>
+                    <td class="text-fg-muted py-1.5 text-right">{count(day.sessions)}</td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        {:else}
+          <DayBars days={usage.data.days} />
+        {/if}
+      </div>
+    </Section>
+
+    <Section title="By model" description="Which models answered. Background requests can use a different model from the one you chose.">
+      {#each usage.data.models as model (model.model)}
+        {@const value = sum(model.tokens)}
+        <div class="grid grid-cols-[14rem_1fr_auto] items-center gap-4 px-4 py-2.5">
+          <code class="text-fg truncate text-xs" title={model.model}>{model.model}</code>
+          <div class="bg-sunken h-2 rounded-r-[4px]" aria-hidden="true">
+            <div class="bg-brand h-full rounded-r-[4px]" style:width={`max(2px, ${(value / modelPeak) * 100}%)`}></div>
+          </div>
+          <span class="text-fg w-40 text-right tabular-nums" title={`${count(value)} tokens`}>
+            {compact(value)} <span class="text-fg-subtle text-xs">in {count(model.messages)} responses</span>
+          </span>
+        </div>
+      {/each}
+    </Section>
+
+    <Section title="By project" description="Grouped by the folder each session ran in.">
+      {#each usage.data.projects as project (project.path)}
+        <div class="flex items-center gap-4 px-4 py-2.5">
+          <code class="text-fg min-w-0 flex-1 truncate text-xs" title={project.path}>{project.path || "(unknown folder)"}</code>
+          <span class="text-fg-muted text-xs tabular-nums">{count(project.sessions)} {project.sessions === 1 ? "session" : "sessions"}</span>
+          {#if project.recordedCostUsd !== null && project.recordedCostUsd !== undefined}
+            <span class="text-fg-muted w-20 text-right text-xs tabular-nums" title="Claude Code's own estimate at list price. Not a bill.">~{money.format(project.recordedCostUsd)}</span>
+          {/if}
+          <span class="text-fg w-20 text-right font-medium tabular-nums" title={`${count(sum(project.tokens))} tokens`}>{compact(sum(project.tokens))}</span>
+        </div>
+      {/each}
+    </Section>
+
+    <Section title="About these figures" plain>
+      <ul class="text-fg-muted flex list-disc flex-col gap-1.5 pl-5">
+        {#each usage.data.notes as note (note)}<li>{note}</li>{/each}
+        <li>
+          Read {count(usage.data.filesRead)} session {usage.data.filesRead === 1 ? "file" : "files"}. Only token counts, dates, model names and folders are read; conversation
+          content is not.
+        </li>
+      </ul>
+    </Section>
+  {/if}
+</Page>

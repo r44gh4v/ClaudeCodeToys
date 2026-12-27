@@ -1,0 +1,36 @@
+[package]
+name = "cct-application"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait = "0.1.92"
+cct-contracts = { version = "1.0.0", path = "../contracts" }
+cct-domain = { version = "1.0.0", path = "../domain" }
+futures = "0.3.34"
+hex = "0.4.3"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
+sha2 = "0.11.1"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["sync", "time", "macros"] }
+tracing = "0.1.44"
+
+[dev-dependencies]
+pretty_assertions = "1.4.1"
+tokio = { version = "1.54.1", features = ["rt", "macros", "sync", "time"] }
+
+[[bin]]
+name = "reference-data"
+path = "src/bin/reference_data.rs"
+
+[features]
+# In-memory port implementations for hosts that need a backend without
+# touching the real machine.
+testing = []

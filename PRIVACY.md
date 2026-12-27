@@ -1,0 +1,63 @@
+# Privacy
+
+This describes what ClaudeCodeToys does with your data as the software is written today. It is kept in step with the code: a change that alters any statement below must change this page in the same commit. The technical detail behind each statement is in [docs/specs/security-and-privacy.md](docs/specs/security-and-privacy.md).
+
+## Summary
+
+ClaudeCodeToys runs on your computer and keeps everything there. It has no accounts, no telemetry, no analytics and no crash reporting. The app itself makes no network requests. The people who make it receive nothing from your use of it.
+
+## What the app reads
+
+- Claude Code's configuration files for you and for the projects you add: settings, permissions, hooks, MCP server configuration, skills, agents, commands, output styles, rules and instruction files.
+- Claude Code's session records, to total up token use. It extracts token counts, dates, model names and folder paths. It does not extract what you or the model wrote.
+- The installed Claude Code version and where it is installed, in each environment (for example each WSL distribution).
+- Claude Code's own state file, `~/.claude.json`, which can hold credentials. The app opens it to find how Claude Code was installed, which project folders it knows, and your MCP servers. It uses only those entries, masks credentials in them before showing them, and keeps no copy of the file. Changing an MCP server kept there records nothing in History.
+
+It does not open Claude Code's credential store (`.credentials.json`).
+
+## What the app stores
+
+In its own data folder on your computer:
+
+- Your preferences for the app, the projects you registered, and profiles you saved.
+- Themes and document templates you made or added. A template holds the text of the document you saved it from.
+- A history of every change it made to a configuration file, with the file's content before and after, so that you can undo it. If a file contained a credential, that history contains it too. History is never exported or sent anywhere.
+- History is kept until you delete it. On the History page you can delete changes older than a number of days, or all of them, and you can choose to keep changes for 30 days, 90 days or a year instead, in which case older ones are deleted each time the app starts. Two copies of the app's database can still hold history you deleted: the copy the app makes before upgrading its database to a new version (`claudecodetoys.db.pre-migration`), and the copy it keeps if the database could not be opened (`claudecodetoys.db.unreadable`). Both are in the data folder; delete them there if you want no copy left.
+- What it discovered about your Claude Code version's settings and options.
+- Log files with the names of operations, error codes and messages, and file paths. Values in a message that look like credentials are masked; a message can still repeat another value you typed that was refused. No file contents and no environment variable values.
+
+The Appearance page shows where the data and log folders are.
+
+## What leaves your computer
+
+Nothing is sent by the app.
+
+Some things you ask for use the network through other programs:
+
+- Opening a documentation link, or the releases page from About, opens your web browser.
+- Installing or updating a plugin, adding a marketplace or adding an MCP server runs the `claude` command, which contacts whatever services that command needs. The app shows the command's output.
+- Check connections on the MCP servers page asks first, then runs `claude mcp list`, which starts your local MCP servers and contacts your remote ones.
+- The Windows installer downloads Microsoft's WebView2 runtime only if it is missing from your computer, as it is needed to show the app's window. Windows 11 already has it.
+
+## Planned features that would use the network
+
+None of these exists yet. Each will be off until you turn it on, and will be described here before it ships:
+
+- Checking whether a new version of the app is available.
+- Refreshing the reference information about Claude Code's settings.
+
+## Exports
+
+An export is written only where you choose. A profile you export has credential-looking values removed. A theme you export holds its name, its description and its colour, shape, type and motion values, nothing else. A preferences file you export holds your keyboard shortcuts and the layout of the sidebar and the Overview, nothing else.
+
+## Children, accounts, advertising, sale of data
+
+The app has no accounts, shows no advertising, and collects no data, so there is nothing to sell or share.
+
+## The project's website and issue tracker
+
+If you open an issue or a pull request, the hosting service (for example GitHub) processes your account information under its own terms. Please do not post credentials or personal data in issues.
+
+## Contact
+
+Questions about this page go to the project's issue tracker. Do not put personal data in an issue.

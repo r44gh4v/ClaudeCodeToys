@@ -1,0 +1,9 @@
+Usage: claude plugin list [options]
+
+Structure-only sample of a help screen. The program's own wording is not reproduced.
+
+Options:
+  --available  Explained by Claude Code's own help.
+  --data-size [plugin]  Explained by Claude Code's own help.
+  -h, --help  Show this help.
+  --json  Explained by Claude Code's own help.

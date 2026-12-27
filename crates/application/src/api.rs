@@ -1,0 +1,697 @@
+//! The application's API: one handler per contract command.
+//!
+//! `AppApi` owns the services and implements the contract's `ApiHandler`.
+//! Hosts (the Tauri shell, the development bridge, tests) build one from
+//! ports and call `cct_contracts::dispatch`.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use cct_contracts::ApiHandler;
+use cct_contracts::dto::*;
+use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
+use cct_contracts::stream::{ClaudeManageArgs, StreamEvent, StreamRequest};
+use cct_domain::pathutil::wsl_to_unc;
+use cct_domain::permissions::{analyse_rule, explain_rule};
+use cct_domain::redaction::redact_text;
+
+use crate::cli;
+use crate::config::ConfigService;
+use crate::diagnostics::DiagnosticsService;
+use crate::documents::DocumentService;
+use crate::environments::EnvironmentService;
+use crate::history::HistoryService;
+use crate::mcp::{CheckOutput, McpService, connection_outcome};
+use crate::plugins::PluginService;
+use crate::policy::check_access;
+use crate::ports::{
+    AppFiles, Clock, EnvFs, EnvironmentProbe, FileSaver, HistoryRepo, IdGen, OutputChunk, OutputSink, PortError, PrefRepo, ProcessRunner, ProcessSpec,
+    ProfileRepo, ProjectRepo, RegistryRepo, SystemOpener,
+};
+use crate::preferences;
+use crate::profiles::ProfileService;
+use crate::projects::{ProjectService, registered_root};
+use crate::registry::{BundledKnowledge, RegistryService};
+use crate::settings::SettingsService;
+use crate::templates::TemplateService;
+use crate::themes::ThemeService;
+use crate::usage::UsageService;
+use crate::values::SettingValues;
+
+/// Largest export the app will write. Exports are small text files.
+const MAX_EXPORT_BYTES: usize = 4 * 1024 * 1024;
+
+/// How long a connection check may take. Claude Code tries the servers
+/// side by side, each with its own limit; this only stops one that hangs.
+const MCP_CHECK_TIMEOUT: Duration = Duration::from_secs(90);
+/// Lines of a connection check kept. A few per server is normal.
+const MCP_CHECK_MAX_LINES: usize = 2000;
+
+/// Everything the application needs from its host.
+pub struct Ports {
+    pub fs: Arc<dyn EnvFs>,
+    pub runner: Arc<dyn ProcessRunner>,
+    pub probe: Arc<dyn EnvironmentProbe>,
+    pub clock: Arc<dyn Clock>,
+    pub ids: Arc<dyn IdGen>,
+    pub opener: Arc<dyn SystemOpener>,
+    pub saver: Arc<dyn FileSaver>,
+    /// The app's own files in its data folder: user themes and templates.
+    pub app_files: Arc<dyn AppFiles>,
+    pub history: Arc<dyn HistoryRepo>,
+    pub prefs: Arc<dyn PrefRepo>,
+    pub projects: Arc<dyn ProjectRepo>,
+    pub registry: Arc<dyn RegistryRepo>,
+    pub profiles: Arc<dyn ProfileRepo>,
+}
+
+pub struct AppApi {
+    info: AppInfo,
+    ports: Ports,
+    pub environments: Arc<EnvironmentService>,
+    pub config: Arc<ConfigService>,
+    pub history: Arc<HistoryService>,
+    pub registry: Arc<RegistryService>,
+    pub settings: Arc<SettingsService>,
+    pub projects: Arc<ProjectService>,
+    pub documents: Arc<DocumentService>,
+    pub mcp: Arc<McpService>,
+    pub plugins: Arc<PluginService>,
+    pub usage: Arc<UsageService>,
+    pub profiles: Arc<ProfileService>,
+    pub diagnostics: Arc<DiagnosticsService>,
+    pub themes: Arc<ThemeService>,
+    pub templates: Arc<TemplateService>,
+}
+
+impl AppApi {
+    pub fn new(info: AppInfo, ports: Ports) -> Self {
+        let environments = Arc::new(EnvironmentService::new(ports.probe.clone(), ports.runner.clone(), ports.fs.clone(), ports.clock.clone()));
+        let knowledge = BundledKnowledge::load();
+        let values = Arc::new(SettingValues::from_knowledge(&knowledge));
+        let config = Arc::new(ConfigService::new(
+            environments.clone(),
+            ports.fs.clone(),
+            ports.projects.clone(),
+            ports.history.clone(),
+            ports.clock.clone(),
+            ports.ids.clone(),
+            values,
+        ));
+        let history = Arc::new(HistoryService::new(config.clone(), ports.history.clone(), ports.clock.clone()));
+        let registry = Arc::new(RegistryService::new(
+            environments.clone(),
+            ports.runner.clone(),
+            ports.fs.clone(),
+            ports.registry.clone(),
+            ports.clock.clone(),
+            ports.ids.clone(),
+            knowledge,
+        ));
+        let settings = Arc::new(SettingsService::new(environments.clone(), config.clone(), registry.clone(), ports.projects.clone(), ports.fs.clone()));
+        let projects = Arc::new(ProjectService::new(environments.clone(), ports.fs.clone(), ports.projects.clone(), ports.clock.clone(), ports.ids.clone()));
+        let documents = Arc::new(DocumentService::new(environments.clone(), ports.fs.clone(), ports.projects.clone(), config.clone()));
+        let mcp = Arc::new(McpService::new(environments.clone(), ports.fs.clone(), config.clone(), settings.clone(), ports.projects.clone()));
+        let plugins = Arc::new(PluginService::new(environments.clone(), ports.fs.clone(), settings.clone()));
+        let usage = Arc::new(UsageService::new(environments.clone(), ports.fs.clone(), ports.clock.clone()));
+        let profiles = Arc::new(ProfileService::new(
+            environments.clone(),
+            config.clone(),
+            ports.profiles.clone(),
+            ports.projects.clone(),
+            ports.clock.clone(),
+            ports.ids.clone(),
+        ));
+        let diagnostics = Arc::new(DiagnosticsService::new(
+            environments.clone(),
+            settings.clone(),
+            registry.clone(),
+            documents.clone(),
+            mcp.clone(),
+            plugins.clone(),
+            ports.clock.clone(),
+        ));
+        let themes = Arc::new(ThemeService::new(ports.app_files.clone()));
+        let templates = Arc::new(TemplateService::new(ports.app_files.clone()));
+        Self {
+            info,
+            ports,
+            environments,
+            config,
+            history,
+            registry,
+            settings,
+            projects,
+            documents,
+            mcp,
+            plugins,
+            usage,
+            profiles,
+            diagnostics,
+            themes,
+            templates,
+        }
+    }
+
+    /// Work done once when the app starts, before the window asks for
+    /// anything: the history retention the user chose is applied. A failure
+    /// is logged and the app starts anyway.
+    pub async fn start_up(&self) {
+        match self.history.apply_retention(&*self.ports.prefs).await {
+            Ok(0) => {}
+            Ok(removed) => tracing::info!(removed, "changes older than the chosen retention were deleted from history"),
+            Err(error) => tracing::warn!(code = ?error.code, "the history retention could not be applied: {}", log_message(&error)),
+        }
+    }
+
+    /// Runs a streaming operation, sending events to `emit`. The final
+    /// event is always `Exit` or `Failed`.
+    pub async fn run_stream(&self, request: StreamRequest, emit: &(dyn Fn(StreamEvent) + Send + Sync)) {
+        let outcome = match request {
+            StreamRequest::ClaudeManage(args) => self.claude_manage(args, emit).await,
+            StreamRequest::McpEdit(args) => self.mcp_edit(args, emit).await,
+        };
+        match outcome {
+            Ok(code) => emit(StreamEvent::Exit { code, success: code == Some(0) }),
+            Err(error) => emit(StreamEvent::Failed { error }),
+        }
+    }
+
+    async fn claude_manage(&self, args: ClaudeManageArgs, emit: &(dyn Fn(StreamEvent) + Send + Sync)) -> ApiResult<Option<i32>> {
+        check_manage_args(&args.args)?;
+        let (env, installation) = self.environments.active_claude(&args.environment).await?;
+        if let Some(cwd) = &args.cwd {
+            let registered = self.ports.projects.list(Some(&env.id)).await?;
+            if !registered.iter().any(|project| project.path == *cwd) {
+                return Err(ApiError::invalid("The working folder must be a registered project."));
+            }
+        }
+        emit(StreamEvent::Started { command_line: redact_text(&format!("claude {}", args.args.join(" "))) });
+        self.run_claude(&env, installation.path, args.args, args.cwd, emit).await
+    }
+
+    /// Runs `claude` with an argument vector and forwards its output. What
+    /// Claude Code prints can repeat a server's command line or address, so
+    /// every line is masked before it leaves the backend.
+    async fn run_claude(
+        &self,
+        env: &EnvironmentInfo,
+        program: String,
+        args: Vec<String>,
+        cwd: Option<String>,
+        emit: &(dyn Fn(StreamEvent) + Send + Sync),
+    ) -> ApiResult<Option<i32>> {
+        let spec = ProcessSpec { program, args, cwd, env_vars: Vec::new(), timeout: Duration::from_secs(600) };
+        struct Forward<'a>(&'a (dyn Fn(StreamEvent) + Send + Sync));
+        impl OutputSink for Forward<'_> {
+            fn send(&self, chunk: OutputChunk) {
+                (self.0)(match chunk {
+                    OutputChunk::Stdout(line) => StreamEvent::Stdout { line: redact_text(&line) },
+                    OutputChunk::Stderr(line) => StreamEvent::Stderr { line: redact_text(&line) },
+                });
+            }
+        }
+        Ok(self.ports.runner.run_streaming(env, spec, &Forward(emit)).await?)
+    }
+
+    /// Changes a server Claude Code keeps in its own records. Claude Code
+    /// refuses to add a name that exists, so the server is removed and the
+    /// changed one added; if that fails, the server is put back as it was.
+    async fn mcp_edit(&self, args: McpEditArgs, emit: &(dyn Fn(StreamEvent) + Send + Sync)) -> ApiResult<Option<i32>> {
+        let scope = match args.scope {
+            McpScope::User => "user",
+            McpScope::Local => "local",
+            McpScope::Project | McpScope::Managed => {
+                return Err(ApiError::unsupported("Only a server Claude Code keeps for you is changed this way."));
+            }
+        };
+        let planned = self.mcp.planned(&args).await?;
+        let (env, installation) = self.environments.active_claude(&args.environment).await?;
+        let cwd = if args.scope == McpScope::Local { planned.root.clone() } else { None };
+        let name = args.name.clone();
+        let add = |entry: &serde_json::Value| vec!["mcp".to_owned(), "add-json".to_owned(), name.clone(), entry.to_string(), "-s".to_owned(), scope.to_owned()];
+        let say = |line: &str| emit(StreamEvent::Stderr { line: line.to_owned() });
+
+        emit(StreamEvent::Started { command_line: format!("claude mcp remove {name} -s {scope}") });
+        let removed = self
+            .run_claude(&env, installation.path.clone(), vec!["mcp".into(), "remove".into(), name.clone(), "-s".into(), scope.into()], cwd.clone(), emit)
+            .await?;
+        if removed != Some(0) {
+            say("The server was left as it was.");
+            return Ok(removed);
+        }
+        // The line that is shown carries the masked entry; the real one goes only to Claude Code.
+        emit(StreamEvent::Started { command_line: format!("claude mcp add-json {name} {} -s {scope}", McpService::masked(&planned.next)) });
+        let added = self.run_claude(&env, installation.path.clone(), add(&planned.next), cwd.clone(), emit).await?;
+        if added == Some(0) {
+            return Ok(added);
+        }
+        say("The changed server could not be added, so it is being put back as it was.");
+        let restored = self.run_claude(&env, installation.path, add(&planned.original), cwd, emit).await?;
+        say(if restored == Some(0) { "It is back as it was. Nothing changed." } else { "It could not be put back either. Add it again with \"Add server\"." });
+        Ok(added)
+    }
+}
+
+impl AppApi {
+    /// Runs `claude mcp list` and reads its answer into a status per
+    /// server. It goes through the same allow-list as every command run
+    /// for the user, in the chosen project's folder so that project servers
+    /// are included. What has been printed when the time limit is reached
+    /// is still read.
+    async fn check_connections(&self, query: &SettingsQuery) -> ApiResult<McpConnectionReport> {
+        let args = vec!["mcp".to_owned(), "list".to_owned()];
+        check_manage_args(&args)?;
+        let (env, installation) = self.environments.active_claude(&query.environment).await?;
+        let root = match &query.project_root {
+            Some(root) => Some(registered_root(&*self.ports.projects, &env, root).await?),
+            None => None,
+        };
+        let command_line = format!("claude {}", args.join(" "));
+        // Without a project it runs in the home folder, so that whatever
+        // folder the app was started from cannot add servers of its own.
+        let cwd = root.clone().or_else(|| Some(env.home.clone()).filter(|home| !home.is_empty()));
+        let spec = ProcessSpec { program: installation.path, args, cwd, env_vars: Vec::new(), timeout: MCP_CHECK_TIMEOUT };
+
+        struct Collect(std::sync::Mutex<CheckOutput>);
+        impl OutputSink for Collect {
+            fn send(&self, chunk: OutputChunk) {
+                let line = match chunk {
+                    OutputChunk::Stdout(line) => (false, line),
+                    OutputChunk::Stderr(line) => (true, line),
+                };
+                if let Ok(mut lines) = self.0.lock()
+                    && lines.len() < MCP_CHECK_MAX_LINES
+                {
+                    lines.push(line);
+                }
+            }
+        }
+        let collected = Collect(std::sync::Mutex::new(Vec::new()));
+        let (exit_code, timed_out) = match self.ports.runner.run_streaming(&env, spec, &collected).await {
+            Ok(code) => (code, false),
+            Err(PortError::Timeout) => (None, true),
+            Err(error) => return Err(error.into()),
+        };
+        let output = collected.0.into_inner().unwrap_or_default();
+        let (servers, output) = connection_outcome(&output);
+        Ok(McpConnectionReport {
+            environment: env.id,
+            project_root: root,
+            checked_at: self.ports.clock.now(),
+            command_line,
+            servers,
+            output,
+            exit_code,
+            timed_out,
+        })
+    }
+}
+
+/// An error message as it may be written to the log. A message can repeat
+/// what the user typed, so anything shaped like a credential is masked.
+pub fn log_message(error: &ApiError) -> String {
+    cct_domain::redaction::redact_text(&error.message)
+}
+
+/// Subcommands the app may run on the user's behalf: plugin, marketplace
+/// and MCP management. Anything that starts a session, spends money, serves
+/// or evaluates is refused.
+pub fn check_manage_args(args: &[String]) -> ApiResult<()> {
+    let refuse = || ApiError::blocked("That Claude Code command is not one ClaudeCodeToys runs for you.");
+    if args.len() > 64 || args.iter().any(|a| a.contains('\0') || a.len() > 8192) {
+        return Err(ApiError::invalid("The command is not valid."));
+    }
+    let words: Vec<&str> = args.iter().map(String::as_str).take_while(|a| !a.starts_with('-')).collect();
+    let allowed = match words.as_slice() {
+        ["plugin" | "plugins", "marketplace", action, ..] => matches!(*action, "add" | "list" | "remove" | "rm" | "update"),
+        ["plugin" | "plugins", action, ..] => matches!(
+            *action,
+            "install" | "i" | "uninstall" | "remove" | "enable" | "disable" | "update" | "list" | "details" | "validate" | "prune" | "autoremove"
+        ),
+        ["mcp", action, ..] => {
+            matches!(*action, "add" | "add-json" | "remove" | "get" | "list" | "logout" | "reset-project-choices" | "add-from-claude-desktop")
+        }
+        _ => false,
+    };
+    if allowed { Ok(()) } else { Err(refuse()) }
+}
+
+impl ApiHandler for AppApi {
+    async fn app_info(&self, _: ()) -> ApiResult<AppInfo> {
+        Ok(self.info.clone())
+    }
+
+    async fn prefs_all(&self, _: ()) -> ApiResult<Vec<PrefEntry>> {
+        Ok(self.ports.prefs.all().await?)
+    }
+
+    async fn prefs_set(&self, args: PrefEntry) -> ApiResult<()> {
+        preferences::store(self.ports.prefs.as_ref(), &args).await
+    }
+
+    async fn prefs_export(&self, _: ()) -> ApiResult<ExportedFile> {
+        preferences::export(self.ports.prefs.as_ref()).await
+    }
+
+    async fn prefs_import(&self, args: ImportPrefsArgs) -> ApiResult<ImportedPrefs> {
+        preferences::import(&args.text)
+    }
+
+    async fn open_external(&self, args: UrlArgs) -> ApiResult<()> {
+        let url = args.url.trim();
+        let safe = url.starts_with("https://") && url.len() <= 2048 && !url.chars().any(|c| c.is_control() || c.is_whitespace() || c == '"' || c == '\'');
+        if !safe {
+            return Err(ApiError::blocked("Only https links can be opened."));
+        }
+        Ok(self.ports.opener.open_url(url).await?)
+    }
+
+    async fn reveal_path(&self, args: FileRef) -> ApiResult<()> {
+        let env = self.environments.ready(&args.environment).await?;
+        let resolved = self.ports.fs.resolve(&env, &args.path).await?;
+        let projects = self.ports.projects.list(Some(&env.id)).await?;
+        // Folders are revealed too; allow a project root or anything the
+        // file policy allows.
+        let is_project_root = projects.iter().any(|p| p.path == resolved);
+        if !is_project_root {
+            check_access(&env, &projects, &resolved)?;
+        }
+        let host_path = match env.id.wsl_distro() {
+            Some(distro) => wsl_to_unc(distro, &resolved),
+            None => resolved,
+        };
+        Ok(self.ports.opener.reveal(&host_path).await?)
+    }
+
+    async fn environments_list(&self, args: RefreshArgs) -> ApiResult<Vec<EnvironmentInfo>> {
+        self.environments.list(args.refresh).await
+    }
+
+    async fn environment_status(&self, args: EnvArgs) -> ApiResult<EnvironmentStatus> {
+        self.environments.status(&args.environment, args.refresh).await
+    }
+
+    async fn config_read(&self, args: FileRef) -> ApiResult<FileState> {
+        self.config.read(&args).await
+    }
+
+    async fn config_preview(&self, args: ChangeRequest) -> ApiResult<ChangePreview> {
+        self.config.preview(&args).await
+    }
+
+    async fn config_commit(&self, args: CommitRequest) -> ApiResult<CommitResult> {
+        self.config.commit(&args).await
+    }
+
+    async fn history_list(&self, args: HistoryQuery) -> ApiResult<Vec<HistoryEntry>> {
+        self.history.list(&args).await
+    }
+
+    async fn history_detail(&self, args: IdArgs) -> ApiResult<HistoryDetail> {
+        self.history.detail(&args.id).await
+    }
+
+    async fn history_restore(&self, args: RestoreArgs) -> ApiResult<CommitResult> {
+        self.history.restore(&args).await
+    }
+
+    async fn history_batch(&self, args: BatchArgs) -> ApiResult<HistoryBatch> {
+        self.history.batch(&args.batch).await
+    }
+
+    async fn history_restore_batch(&self, args: RestoreBatchArgs) -> ApiResult<BatchRestoreResult> {
+        self.history.restore_batch(&args).await
+    }
+
+    async fn history_purge(&self, args: PurgeHistoryArgs) -> ApiResult<PurgeResult> {
+        self.history.purge(&args).await
+    }
+
+    async fn settings_overview(&self, args: SettingsQuery) -> ApiResult<SettingsOverview> {
+        self.settings.overview(&args).await
+    }
+
+    async fn registry_get(&self, args: RegistryQuery) -> ApiResult<RegistryView> {
+        self.registry.get(&args).await
+    }
+
+    async fn registry_refresh(&self, args: EnvArgs) -> ApiResult<RegistryView> {
+        self.registry.refresh(&args.environment).await
+    }
+
+    async fn registry_changes(&self, args: EnvArgs) -> ApiResult<Vec<RegistryChangeNotice>> {
+        self.registry.changes(&args.environment).await
+    }
+
+    async fn registry_acknowledge(&self, args: IdArgs) -> ApiResult<()> {
+        self.registry.acknowledge(&args.id).await
+    }
+
+    async fn projects_list(&self, args: ProjectsQuery) -> ApiResult<Vec<Project>> {
+        self.projects.list(args.environment.as_ref()).await
+    }
+
+    async fn projects_discover(&self, args: EnvArgs) -> ApiResult<Vec<DiscoveredProject>> {
+        self.projects.discover(&args.environment).await
+    }
+
+    async fn projects_add(&self, args: AddProjectArgs) -> ApiResult<Project> {
+        self.projects.add(&args).await
+    }
+
+    async fn projects_update(&self, args: UpdateProjectArgs) -> ApiResult<Project> {
+        self.projects.update(&args).await
+    }
+
+    async fn projects_remove(&self, args: IdArgs) -> ApiResult<()> {
+        self.projects.remove(&args.id).await
+    }
+
+    async fn docs_list(&self, args: DocsQuery) -> ApiResult<DocsOverview> {
+        self.documents.overview(&args).await
+    }
+
+    async fn docs_new(&self, args: NewDocArgs) -> ApiResult<NewDoc> {
+        self.documents.plan_new(&args).await
+    }
+
+    async fn docs_copy(&self, args: CopyDocArgs) -> ApiResult<DocCopy> {
+        self.documents.plan_copy(&args).await
+    }
+
+    async fn docs_rename(&self, args: RenameDocArgs) -> ApiResult<RenamedDoc> {
+        self.documents.rename(&args).await
+    }
+
+    async fn docs_inspect(&self, args: DocInspectArgs) -> ApiResult<DocInspection> {
+        Ok(DocumentService::inspect(&args))
+    }
+
+    async fn frontmatter_apply(&self, args: FrontmatterEditArgs) -> ApiResult<TextResult> {
+        DocumentService::apply_frontmatter(&args)
+    }
+
+    async fn docs_copy_folder(&self, args: CopyDocArgs) -> ApiResult<CopiedDoc> {
+        self.documents.copy_folder(&args).await
+    }
+
+    async fn templates_list(&self, args: TemplatesQuery) -> ApiResult<Vec<DocTemplate>> {
+        self.templates.list(&args.kinds).await
+    }
+
+    async fn templates_save(&self, args: SaveTemplateArgs) -> ApiResult<DocTemplate> {
+        self.templates.save(&args).await
+    }
+
+    async fn templates_delete(&self, args: TemplateRef) -> ApiResult<()> {
+        self.templates.delete(&args).await
+    }
+
+    async fn docs_new_from_template(&self, args: NewFromTemplateArgs) -> ApiResult<NewDoc> {
+        let planned = self
+            .documents
+            .plan_new(&NewDocArgs {
+                environment: args.environment,
+                project_root: args.project_root,
+                kind: args.kind,
+                scope: args.scope,
+                name: args.name.clone(),
+            })
+            .await?;
+        let template = self.templates.text_for(args.kind, &args.template, args.name.trim()).await?;
+        Ok(NewDoc { file: planned.file, template })
+    }
+
+    async fn hooks_assess(&self, args: AssessCommandsArgs) -> ApiResult<Vec<CommandAssessment>> {
+        Ok(args
+            .commands
+            .into_iter()
+            .take(500)
+            .map(|command| {
+                let warning = cct_domain::security::destructive_reason(&command)
+                    .map(|reason| format!("Runs without asking, and {reason}. Make sure that is what you want."));
+                CommandAssessment { shown: cct_domain::redaction::redact_text(&command), command, warning }
+            })
+            .collect())
+    }
+
+    async fn permissions_explain(&self, args: ExplainRulesArgs) -> ApiResult<Vec<RuleReport>> {
+        Ok(args
+            .rules
+            .iter()
+            .take(500)
+            .map(|query| {
+                let analysis = analyse_rule(&query.rule, query.list);
+                RuleReport { explanation: explain_rule(&analysis, query.list), analysis }
+            })
+            .collect())
+    }
+
+    async fn mcp_list(&self, args: SettingsQuery) -> ApiResult<McpOverview> {
+        self.mcp.overview(&args).await
+    }
+
+    async fn mcp_plan_edit(&self, args: McpEditArgs) -> ApiResult<ChangeRequest> {
+        self.mcp.plan_edit(&args).await
+    }
+
+    async fn mcp_check(&self, args: McpCheckArgs) -> ApiResult<Vec<String>> {
+        Ok(McpService::check(&args))
+    }
+
+    async fn mcp_check_connections(&self, args: SettingsQuery) -> ApiResult<McpConnectionReport> {
+        self.check_connections(&args).await
+    }
+
+    async fn plugins_list(&self, args: SettingsQuery) -> ApiResult<PluginsOverview> {
+        self.plugins.overview(&args).await
+    }
+
+    async fn diagnostics_run(&self, args: SettingsQuery) -> ApiResult<DiagnosticsReport> {
+        self.diagnostics.run(&args).await
+    }
+
+    async fn usage_summary(&self, args: UsageQuery) -> ApiResult<UsageSummary> {
+        self.usage.summary(&args).await
+    }
+
+    async fn profiles_list(&self, _: ()) -> ApiResult<Vec<Profile>> {
+        self.profiles.list().await
+    }
+
+    async fn profiles_save(&self, args: SaveProfileArgs) -> ApiResult<Profile> {
+        self.profiles.save(&args).await
+    }
+
+    async fn profiles_delete(&self, args: IdArgs) -> ApiResult<()> {
+        self.profiles.delete(&args.id).await
+    }
+
+    async fn profiles_plan(&self, args: ProfileTarget) -> ApiResult<ChangeRequest> {
+        self.profiles.plan(&args).await
+    }
+
+    async fn profiles_capture(&self, args: ProfileTarget) -> ApiResult<Profile> {
+        self.profiles.capture(&args).await
+    }
+
+    async fn profiles_export(&self, args: IdArgs) -> ApiResult<ExportedFile> {
+        self.profiles.export(&args.id).await
+    }
+
+    async fn profiles_import(&self, args: ImportProfileArgs) -> ApiResult<ImportedProfile> {
+        ProfileService::import(&args.text)
+    }
+
+    async fn export_save(&self, args: SaveExportArgs) -> ApiResult<SavedExport> {
+        // The dialog decides the folder. The name is only a suggestion, and
+        // must not be able to point anywhere by itself.
+        let name = args.name.trim();
+        let plain = !name.is_empty() && name.chars().count() <= 100 && !name.starts_with('.') && !name.contains(['/', '\\', ':', '\0']);
+        if !plain {
+            return Err(ApiError::invalid("That is not a usable file name."));
+        }
+        if args.text.len() > MAX_EXPORT_BYTES {
+            return Err(ApiError::invalid("That is too large to save as one file."));
+        }
+        Ok(SavedExport { path: self.ports.saver.save_text(name, &args.text).await? })
+    }
+
+    async fn cli_compose(&self, args: ComposeArgs) -> ApiResult<ComposedCommand> {
+        let snapshot = self.registry.entries(&args.environment).await?;
+        cli::compose(&snapshot.entries, &args)
+    }
+
+    async fn themes_list(&self, _: ()) -> ApiResult<ThemesOverview> {
+        self.themes.list().await
+    }
+
+    async fn themes_save(&self, args: SaveThemeArgs) -> ApiResult<UserTheme> {
+        self.themes.save(&args).await
+    }
+
+    async fn themes_rename(&self, args: RenameThemeArgs) -> ApiResult<UserTheme> {
+        self.themes.rename(&args).await
+    }
+
+    async fn themes_delete(&self, args: IdArgs) -> ApiResult<()> {
+        self.themes.delete(&args.id).await
+    }
+
+    async fn themes_export(&self, args: IdArgs) -> ApiResult<ExportedFile> {
+        self.themes.export(&args.id).await
+    }
+
+    async fn themes_import(&self, args: ImportThemeArgs) -> ApiResult<ImportedTheme> {
+        self.themes.import(&args.text).await
+    }
+}
+
+/// Maps an unexpected panic-free failure into the contract error.
+pub fn internal(detail: impl std::fmt::Display) -> ApiError {
+    ApiError::new(ErrorCode::Internal, "Something went wrong inside ClaudeCodeToys.").with_detail(detail.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|a| (*a).to_owned()).collect()
+    }
+
+    #[test]
+    fn a_logged_message_masks_a_typed_credential() {
+        let token = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789";
+        let logged = log_message(&ApiError::invalid(format!("--max-turns takes a number, and \"{token}\" is not one.")));
+        assert!(!logged.contains(token), "{logged}");
+        assert!(logged.starts_with("--max-turns takes a number"), "{logged}");
+    }
+
+    #[test]
+    fn management_allow_list() {
+        for ok in [
+            &["plugin", "install", "x@y", "-s", "user"][..],
+            &["plugins", "marketplace", "add", "owner/repo"],
+            &["plugin", "list", "--json"],
+            &["mcp", "add-json", "srv", "{}", "-s", "user"],
+            &["mcp", "remove", "srv"],
+        ] {
+            assert!(check_manage_args(&args(ok)).is_ok(), "{ok:?} should be allowed");
+        }
+        for bad in [
+            &[][..],
+            &["--print", "do something"],
+            &["mcp", "serve"],
+            &["plugin", "eval", "x"],
+            &["update"],
+            &["setup-token"],
+            &["-p", "plugin", "install"],
+            &["purge", "--all", "-y"],
+            &["auth", "logout"],
+        ] {
+            assert_eq!(check_manage_args(&args(bad)).map_err(|e| e.code), Err(ErrorCode::SecurityBlocked), "{bad:?} should be refused");
+        }
+    }
+}

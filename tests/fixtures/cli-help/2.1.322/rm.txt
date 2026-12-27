@@ -1,0 +1,5 @@
+Usage: claude rm <id> [--discard-unpushed <commit>@<worktree-id>] [--force-remove-worktree <worktree-id>]
+
+Structure-only sample of a help screen. The program's own wording is not reproduced.
+  --discard-unpushed <commit>@<worktree-id>  Explained by Claude Code's own help.
+  --force-remove-worktree <worktree-id>  Explained by Claude Code's own help.

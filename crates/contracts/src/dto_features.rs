@@ -1,0 +1,610 @@
+//! Data shapes for the extended features: documents, permissions, MCP,
+//! plugins, diagnostics, usage and profiles. Re-exported from `dto`.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+pub use cct_domain::documents::{DocKind, DocProblem, FieldShape, FieldSpec, ProblemLevel};
+pub use cct_domain::frontmatter::FieldEdit;
+pub use cct_domain::mcp_health::McpHealth;
+pub use cct_domain::permissions::{RuleAnalysis, RuleBreadth, RuleList};
+pub use cct_domain::usage::{TokenTotals, UsageByModel, UsageByProject, UsageDay, UsageSummary};
+
+use crate::dto::{ConfigScope, EnvironmentId, FileRef, Owner, ParseProblem, Severity};
+
+type Json = serde_json::Value;
+
+// ---------------------------------------------------------------------------
+// Documents: skills, commands, agents, output styles, rules, instructions
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DocsQuery {
+    pub environment: EnvironmentId,
+    #[ts(optional = nullable)]
+    pub project_root: Option<String>,
+    pub kinds: Vec<DocKind>,
+}
+
+/// A file referenced with `@path` from an instruction file.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DocImport {
+    /// The path as written.
+    pub raw: String,
+    /// Where it points, resolved against the importing file.
+    pub resolved: String,
+    pub exists: bool,
+    pub line: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DocItem {
+    pub kind: DocKind,
+    pub scope: ConfigScope,
+    /// Name Claude Code knows it by (skill folder, file stem, or file name).
+    pub name: String,
+    pub file: FileRef,
+    pub description: String,
+    /// Parsed frontmatter fields, in file order.
+    pub frontmatter: Json,
+    pub problems: Vec<DocProblem>,
+    /// Who the document belongs to. `writable` follows from it.
+    pub owner: Owner,
+    pub writable: bool,
+    pub size_bytes: u32,
+    /// Rough size in tokens (about four characters each). An estimate.
+    pub approx_tokens: u32,
+    /// Extra context, such as "Auto memory".
+    #[ts(optional = nullable)]
+    pub note: Option<String>,
+    pub imports: Vec<DocImport>,
+}
+
+/// A place a new document of a kind can be created.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DocLocation {
+    pub kind: DocKind,
+    pub scope: ConfigScope,
+    pub dir: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DocFieldSet {
+    pub kind: DocKind,
+    pub fields: Vec<FieldSpec>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DocsOverview {
+    pub items: Vec<DocItem>,
+    pub locations: Vec<DocLocation>,
+    /// Documented frontmatter fields for each requested kind.
+    pub field_sets: Vec<DocFieldSet>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct NewDocArgs {
+    pub environment: EnvironmentId,
+    #[ts(optional = nullable)]
+    pub project_root: Option<String>,
+    pub kind: DocKind,
+    pub scope: ConfigScope,
+    pub name: String,
+}
+
+/// Where a new document goes and what it starts with. Nothing is written
+/// until the content is saved through the normal change flow.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct NewDoc {
+    pub file: FileRef,
+    pub template: String,
+}
+
+/// A copy of an existing document under a new name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CopyDocArgs {
+    pub environment: EnvironmentId,
+    #[ts(optional = nullable)]
+    pub project_root: Option<String>,
+    pub kind: DocKind,
+    /// Path of the document to copy, as listed.
+    pub source: String,
+    /// The level the copy is made at.
+    pub scope: ConfigScope,
+    pub name: String,
+}
+
+/// Where a copy goes and what it holds. Nothing is written until the
+/// content is saved through the normal change flow.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DocCopy {
+    pub file: FileRef,
+    pub text: String,
+    /// How many other files and folders a skill's folder holds besides its
+    /// `SKILL.md`. The planned copy holds the main file only; when there
+    /// are others, `docs_copy_folder` copies everything instead.
+    pub other_files: u32,
+}
+
+/// A skill copied with every file in its folder.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CopiedDoc {
+    /// The copy's main file.
+    pub file: FileRef,
+    /// How many files were written.
+    pub files: u32,
+    /// The history batch that holds one step per file.
+    pub batch: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct RenameDocArgs {
+    pub environment: EnvironmentId,
+    #[ts(optional = nullable)]
+    pub project_root: Option<String>,
+    pub kind: DocKind,
+    /// Path of the document to rename, as listed.
+    pub source: String,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct RenamedDoc {
+    /// Where the document is now.
+    pub file: FileRef,
+    /// The history entries the rename left: the new files first, then the
+    /// old ones.
+    pub history_ids: Vec<String>,
+    /// The history batch that holds those entries, for undoing them all.
+    pub batch: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct FrontmatterEditArgs {
+    pub text: String,
+    pub edits: Vec<FieldEdit>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DocInspectArgs {
+    pub kind: DocKind,
+    pub text: String,
+}
+
+/// What a document text contains, before it is saved.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DocInspection {
+    /// Parsed frontmatter fields, in file order.
+    pub frontmatter: Json,
+    pub problems: Vec<DocProblem>,
+    /// Rough size in tokens. An estimate.
+    pub approx_tokens: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TextResult {
+    pub text: String,
+}
+
+// ---------------------------------------------------------------------------
+// Permissions
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct RuleQuery {
+    pub rule: String,
+    pub list: RuleList,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ExplainRulesArgs {
+    pub rules: Vec<RuleQuery>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct RuleReport {
+    pub analysis: RuleAnalysis,
+    /// One plain-language sentence saying what the rule does in its list.
+    pub explanation: String,
+}
+
+// ---------------------------------------------------------------------------
+// Hooks
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AssessCommandsArgs {
+    pub commands: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandAssessment {
+    pub command: String,
+    /// The command as it may be put on screen: anything in it that looks
+    /// like a credential is masked.
+    pub shown: String,
+    /// One sentence when the command can delete or overwrite things, or
+    /// takes control of the machine. Absent when nothing stands out.
+    #[ts(optional = nullable)]
+    pub warning: Option<String>,
+}
+
+// ---------------------------------------------------------------------------
+// MCP servers
+// ---------------------------------------------------------------------------
+
+/// Where an MCP server is defined, lowest precedence first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum McpScope {
+    /// `~/.claude.json`: you, in every project.
+    User,
+    /// `<project>/.mcp.json`: shared with the project.
+    Project,
+    /// `~/.claude.json` under this project: you, in this project.
+    Local,
+    /// Organisation policy.
+    Managed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "kebab-case")]
+pub enum McpApproval {
+    /// Not a project server, so no approval is involved.
+    NotNeeded,
+    Approved,
+    Rejected,
+    /// Claude Code will ask the next time it starts in the project.
+    Pending,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct McpServer {
+    pub name: String,
+    pub scope: McpScope,
+    /// Who the server belongs to. A managed one cannot be changed here.
+    pub owner: Owner,
+    /// `stdio`, `http`, `sse`, or whatever the entry declares.
+    pub transport: String,
+    #[ts(optional = nullable)]
+    pub command: Option<String>,
+    pub args: Vec<String>,
+    #[ts(optional = nullable)]
+    pub url: Option<String>,
+    /// Names of environment variables passed to the server. Values stay in the backend.
+    pub env_keys: Vec<String>,
+    /// Names of HTTP headers sent to the server. Values stay in the backend.
+    pub header_keys: Vec<String>,
+    /// The entry with every credential masked.
+    pub config: Json,
+    /// File the entry lives in.
+    pub source: String,
+    pub approval: McpApproval,
+    /// A same-named server in a higher-precedence scope replaces this one.
+    #[ts(optional = nullable)]
+    pub shadowed_by: Option<McpScope>,
+    pub problems: Vec<String>,
+}
+
+/// What is needed to change a file, without its content.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct FileHandle {
+    pub file: FileRef,
+    pub exists: bool,
+    #[ts(optional = nullable)]
+    pub revision: Option<String>,
+    pub writable: bool,
+    #[ts(optional = nullable)]
+    pub parse_problem: Option<ParseProblem>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct McpOverview {
+    pub servers: Vec<McpServer>,
+    /// The project file `.mcp.json`, when a project is selected. Its
+    /// content is not included: entries are listed above with secrets masked.
+    #[ts(optional = nullable)]
+    pub project_file: Option<FileHandle>,
+    /// `enableAllProjectMcpServers` is on: project servers start without asking.
+    pub approves_all_project_servers: bool,
+    /// A managed MCP file is deployed: only its servers load.
+    pub managed_only: bool,
+    pub notes: Vec<String>,
+}
+
+/// What Claude Code's connection check said about one server.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct McpServerHealth {
+    /// The server's name as Claude Code printed it. Servers from plugins
+    /// carry a prefix and are not in the list of `mcp_list`.
+    pub name: String,
+    pub health: McpHealth,
+    /// What it starts or contacts, masked.
+    pub endpoint: String,
+    /// Why, when Claude Code said, masked.
+    #[ts(optional = nullable)]
+    pub detail: Option<String>,
+}
+
+/// One line of output from the check, masked.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct McpCheckLine {
+    /// True for the error stream.
+    pub error: bool,
+    pub text: String,
+}
+
+/// The result of asking Claude Code to connect to every server.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct McpConnectionReport {
+    pub environment: EnvironmentId,
+    /// The project folder the check ran in, when one was chosen.
+    #[ts(optional = nullable)]
+    pub project_root: Option<String>,
+    /// RFC 3339 time the check finished.
+    pub checked_at: String,
+    /// The command that ran, as shown.
+    pub command_line: String,
+    /// One entry per server line that was recognised, in the printed order.
+    pub servers: Vec<McpServerHealth>,
+    /// Everything it printed, for reading as it was.
+    pub output: Vec<McpCheckLine>,
+    #[ts(optional = nullable)]
+    pub exit_code: Option<i32>,
+    /// The check took too long and was stopped. `servers` holds what had
+    /// been printed by then.
+    pub timed_out: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct McpCheckArgs {
+    pub name: String,
+    pub scope: McpScope,
+    pub config: Json,
+}
+
+/// A change to an existing MCP server. Only what is named changes: the
+/// interface never holds a server's credentials, so a variable or header
+/// it does not mention keeps the value it has.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct McpEditArgs {
+    pub environment: EnvironmentId,
+    #[ts(optional = nullable)]
+    pub project_root: Option<String>,
+    pub name: String,
+    pub scope: McpScope,
+    /// The program to run. Absent leaves it as it is.
+    #[ts(optional = nullable)]
+    pub command: Option<String>,
+    /// All arguments, in order. Absent leaves them as they are. An argument
+    /// sent back exactly as it was shown, mask included, keeps its stored value.
+    #[ts(optional = nullable)]
+    pub args: Option<Vec<String>>,
+    /// The address of a remote server. Absent leaves it as it is.
+    #[ts(optional = nullable)]
+    pub url: Option<String>,
+    /// Environment variables (for a program) or headers (for an address) to add or replace.
+    pub set: std::collections::BTreeMap<String, String>,
+    /// Names of environment variables or headers to take away.
+    pub remove: Vec<String>,
+}
+
+// ---------------------------------------------------------------------------
+// Plugins
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginEnablement {
+    pub scope: ConfigScope,
+    pub enabled: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginInfo {
+    /// `name@marketplace`.
+    pub id: String,
+    pub name: String,
+    pub marketplace: String,
+    #[ts(optional = nullable)]
+    pub version: Option<String>,
+    #[ts(optional = nullable)]
+    pub description: Option<String>,
+    /// Install scope recorded by Claude Code.
+    pub install_scope: String,
+    pub install_path: String,
+    #[ts(optional = nullable)]
+    pub last_updated: Option<String>,
+    /// The installed files are present on disk.
+    pub present: bool,
+    /// The effective state, when any settings file sets it.
+    #[ts(optional = nullable)]
+    pub enabled: Option<bool>,
+    /// Which settings files turn it on or off.
+    pub enablement: Vec<PluginEnablement>,
+    pub skills: u32,
+    pub agents: u32,
+    pub commands: u32,
+    pub has_hooks: bool,
+    pub has_mcp_servers: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct MarketplaceInfo {
+    pub name: String,
+    /// Where it comes from, e.g. `github: owner/repo`.
+    pub source: String,
+    #[ts(optional = nullable)]
+    pub last_updated: Option<String>,
+    pub installed_plugins: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginsOverview {
+    pub plugins: Vec<PluginInfo>,
+    pub marketplaces: Vec<MarketplaceInfo>,
+    /// Plugins named in settings that are not installed.
+    pub missing: Vec<String>,
+    pub notes: Vec<String>,
+}
+
+// ---------------------------------------------------------------------------
+// Diagnostics
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct Finding {
+    /// Stable identifier of the check, e.g. `settings.invalid-json`.
+    pub id: String,
+    pub severity: Severity,
+    /// Area of the product: Installation, Settings, Permissions, ...
+    pub area: String,
+    pub title: String,
+    /// What it means and what to do, in plain language.
+    pub detail: String,
+    /// Page that addresses it, as a route such as `settings?key=model`.
+    #[ts(optional = nullable)]
+    pub route: Option<String>,
+    #[ts(optional = nullable)]
+    pub action_label: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagnosticsReport {
+    pub ran_at: String,
+    pub findings: Vec<Finding>,
+    /// Names of the checks that ran, including the ones that found nothing.
+    pub checks: Vec<String>,
+}
+
+// ---------------------------------------------------------------------------
+// Usage
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageQuery {
+    pub environment: EnvironmentId,
+    /// How many days back to include.
+    pub days: u32,
+}
+
+// ---------------------------------------------------------------------------
+// Profiles
+// ---------------------------------------------------------------------------
+
+/// A named set of settings that can be applied to a settings file.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct Profile {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    /// A fragment of a settings file: only the keys the profile sets.
+    pub settings: Json,
+    /// `builtIn` for the ones shipped with the app, which cannot be
+    /// changed or deleted, and `user` for saved ones.
+    pub owner: Owner,
+    #[ts(optional = nullable)]
+    pub updated_at: Option<String>,
+}
+
+/// A file the app hands to the user to keep or to share.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportedFile {
+    /// A file name to suggest, without a folder.
+    pub name: String,
+    pub text: String,
+    /// How many values that looked like credentials were left out.
+    pub left_out: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportProfileArgs {
+    /// The content of the file the user chose.
+    pub text: String,
+}
+
+/// A profile read from a file. It is not saved: the user checks it first.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedProfile {
+    pub profile: Profile,
+    /// What the reader should know before saving: values left out, parts
+    /// of the file that were not understood.
+    pub notes: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveExportArgs {
+    pub name: String,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedExport {
+    /// Where the file was written. Absent when the user closed the dialog.
+    #[ts(optional = nullable)]
+    pub path: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveProfileArgs {
+    /// Absent to create a new profile.
+    #[ts(optional = nullable)]
+    pub id: Option<String>,
+    pub name: String,
+    pub description: String,
+    pub settings: Json,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileTarget {
+    /// Profile to apply. Ignored when capturing.
+    pub id: String,
+    pub environment: EnvironmentId,
+    #[ts(optional = nullable)]
+    pub project_root: Option<String>,
+    pub scope: ConfigScope,
+}

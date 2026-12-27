@@ -1,0 +1,13 @@
+Usage: claude auto-mode [options] [command]
+
+Structure-only sample of a help screen. The program's own wording is not reproduced.
+
+Options:
+  -h, --help  Show this help.
+
+Commands:
+  config  A subcommand.
+  critique [options]  A subcommand.
+  defaults [options]  A subcommand.
+  help [command]  A subcommand.
+  reset [options]  A subcommand.

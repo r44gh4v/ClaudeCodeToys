@@ -1,0 +1,131 @@
+/*
+ * Toybox: chunky, tactile, bright.
+ * Thick ink outlines, hard offset shadows, big corners and a springy feel.
+ * It exists to prove a theme can change shape, type, depth and motion
+ * without any feature knowing.
+ */
+[data-theme="toybox"] {
+  --font-ui: "Geist Variable", system-ui, sans-serif;
+  --font-heading: "Space Grotesk Variable", "Geist Variable", system-ui, sans-serif;
+  --font-code: "Geist Mono Variable", ui-monospace, Consolas, monospace;
+  --tracking-display: -0.03em;
+  --weight-display: 700;
+
+  --shape-control: 0.75rem;
+  --shape-surface: 1.125rem;
+  --shape-overlay: 1.5rem;
+  --border-w: 2px;
+
+  --type-sm: 0.84375rem;
+  --type-2xl: 1.625rem;
+  --type-3xl: 2.125rem;
+
+  --dur-fast: 160ms;
+  --dur-base: 240ms;
+  --curve-out: cubic-bezier(0.34, 1.4, 0.64, 1);
+
+  --bg-app: oklch(0.965 0.03 95);
+  --bg-sidebar: oklch(0.94 0.045 95);
+  --bg-surface: oklch(0.995 0.01 95);
+  --bg-raised: oklch(1 0 0);
+  --bg-sunken: oklch(0.93 0.04 95);
+  --bg-overlay: oklch(0.2 0.03 280 / 0.45);
+  --bg-hover: oklch(0.78 0.16 85 / 0.28);
+  --bg-active: oklch(0.78 0.16 85 / 0.45);
+  --bg-selected: oklch(0.82 0.15 85 / 0.6);
+
+  --fg: oklch(0.2 0.03 280);
+  --fg-muted: oklch(0.38 0.03 280);
+  --fg-subtle: oklch(0.46 0.03 280);
+  --fg-disabled: oklch(0.66 0.02 280);
+  --fg-on-brand: oklch(0.99 0.01 95);
+
+  --line-subtle: oklch(0.2 0.03 280 / 0.18);
+  --line: oklch(0.2 0.03 280);
+  --line-strong: oklch(0.2 0.03 280);
+
+  --brand: oklch(0.55 0.22 300);
+  --brand-hover: oklch(0.5 0.22 300);
+  --brand-active: oklch(0.45 0.21 300);
+  --brand-subtle: oklch(0.8 0.13 300 / 0.35);
+  --brand-fg: oklch(0.42 0.2 300);
+  --focus: oklch(0.6 0.24 25);
+
+  --success: oklch(0.6 0.17 150);
+  --success-subtle: oklch(0.85 0.14 150 / 0.5);
+  --success-fg: oklch(0.36 0.12 150);
+  --warning: oklch(0.72 0.17 70);
+  --warning-subtle: oklch(0.88 0.15 85 / 0.6);
+  --warning-fg: oklch(0.4 0.11 60);
+  --danger: oklch(0.58 0.23 25);
+  --danger-subtle: oklch(0.85 0.1 25 / 0.5);
+  --danger-fg: oklch(0.43 0.2 25);
+  --info: oklch(0.58 0.17 245);
+  --info-subtle: oklch(0.86 0.09 245 / 0.55);
+  --info-fg: oklch(0.4 0.15 245);
+
+  --scope-user: oklch(0.46 0.17 245);
+  --scope-project: oklch(0.44 0.14 150);
+  --scope-local: oklch(0.46 0.22 300);
+  --scope-managed: oklch(0.48 0.15 60);
+
+  --elev-raised: 2px 2px 0 0 oklch(0.2 0.03 280);
+  --elev-floating: 4px 4px 0 0 oklch(0.2 0.03 280);
+  --elev-modal: 6px 6px 0 0 oklch(0.2 0.03 280);
+}
+
+[data-theme="toybox"][data-mode="dark"] {
+  --bg-app: oklch(0.22 0.04 285);
+  --bg-sidebar: oklch(0.19 0.045 285);
+  --bg-surface: oklch(0.27 0.045 285);
+  --bg-raised: oklch(0.31 0.05 285);
+  --bg-sunken: oklch(0.18 0.04 285);
+  --bg-overlay: oklch(0.1 0.03 285 / 0.65);
+  --bg-hover: oklch(0.85 0.15 90 / 0.1);
+  --bg-active: oklch(0.85 0.15 90 / 0.15);
+  --bg-selected: oklch(0.85 0.15 90 / 0.18);
+
+  --fg: oklch(0.96 0.02 95);
+  --fg-muted: oklch(0.82 0.03 95);
+  --fg-subtle: oklch(0.77 0.03 95);
+  --fg-disabled: oklch(0.5 0.03 285);
+  --fg-on-brand: oklch(0.18 0.04 285);
+
+  --line-subtle: oklch(0.96 0.02 95 / 0.2);
+  --line: oklch(0.96 0.02 95);
+  --line-strong: oklch(0.96 0.02 95);
+
+  --brand: oklch(0.85 0.15 90);
+  --brand-hover: oklch(0.89 0.15 90);
+  --brand-active: oklch(0.92 0.14 90);
+  --brand-subtle: oklch(0.85 0.15 90 / 0.2);
+  --brand-fg: oklch(0.88 0.14 90);
+  --focus: oklch(0.8 0.17 25);
+
+  --success: oklch(0.8 0.16 150);
+  --success-subtle: oklch(0.8 0.16 150 / 0.14);
+  --success-fg: oklch(0.85 0.15 150);
+  --warning: oklch(0.83 0.15 75);
+  --warning-subtle: oklch(0.83 0.15 75 / 0.13);
+  --warning-fg: oklch(0.87 0.14 75);
+  --danger: oklch(0.74 0.18 25);
+  --danger-subtle: oklch(0.74 0.18 25 / 0.16);
+  --danger-fg: oklch(0.85 0.12 25);
+  --info: oklch(0.78 0.13 245);
+  --info-subtle: oklch(0.78 0.13 245 / 0.14);
+  --info-fg: oklch(0.83 0.11 245);
+
+  --scope-user: oklch(0.78 0.13 245);
+  --scope-project: oklch(0.8 0.16 150);
+  --scope-local: oklch(0.78 0.15 300);
+  --scope-managed: oklch(0.83 0.15 75);
+
+  --elev-raised: 2px 2px 0 0 oklch(0.96 0.02 95);
+  --elev-floating: 4px 4px 0 0 oklch(0.96 0.02 95);
+  --elev-modal: 6px 6px 0 0 oklch(0.96 0.02 95);
+}
+
+/* Theme-specific touch: controls press down into their shadow. */
+[data-theme="toybox"] [data-slot="button"]:active {
+  transform: translate(1px, 1px);
+}

@@ -1,0 +1,53 @@
+Usage: claude self-hosted-runner [options]
+
+Connection:
+  --api-url <url>  Explained by Claude Code's own help. (default: https://api.anthropic.com)
+  --environment-secret-file <path>  Explained by Claude Code's own help. [deprecated]
+  --lock-to-account <id>  Explained by Claude Code's own help. (env: SELF_HOSTED_RUNNER_LOCK_TO_ACCOUNT)
+  --client-label <label>  Explained by Claude Code's own help. (default: hostname) (env: SELF_HOSTED_RUNNER_CLIENT_LABEL)
+  --proxy-authorization-command <shell command>  Explained by Claude Code's own help. (env: SELF_HOSTED_RUNNER_PROXY_AUTHORIZATION_COMMAND)
+  --proxy-authorization-file <path>  Explained by Claude Code's own help. (env: SELF_HOSTED_RUNNER_PROXY_AUTHORIZATION_FILE)
+  --agent-proxy-url <url>  Explained by Claude Code's own help. (env: SELF_HOSTED_RUNNER_AGENT_PROXY_URL)
+
+Runtime:
+  --capacity <n>  Explained by Claude Code's own help. (default: 1)
+  --base-dir <path>  Explained by Claude Code's own help. (default: /workspace) (env: SELF_HOSTED_RUNNER_BASE_DIR)
+  --exec-path <path>  Explained by Claude Code's own help. (env: SELF_HOSTED_RUNNER_EXEC_PATH)
+  --hooks-dir <path>  Explained by Claude Code's own help. (checkout, command, post-session) (env: SELF_HOSTED_RUNNER_HOOKS_DIR)
+  --session-stop-grace-sec <n>  Explained by Claude Code's own help. (env: SELF_HOSTED_RUNNER_SESSION_STOP_GRACE_MS, in ms)
+  --post-session-hook-timeout-sec <n>  Explained by Claude Code's own help. (env: SELF_HOSTED_RUNNER_POST_SESSION_HOOK_TIMEOUT_MS, in ms)
+  --checkout-hook-timeout-min <n>  Explained by Claude Code's own help. (env: SELF_HOSTED_RUNNER_CHECKOUT_HOOK_TIMEOUT_MS, in ms)
+  --drain-wait-sec <n>  Explained by Claude Code's own help. (env: SELF_HOSTED_RUNNER_DRAIN_WAIT_MS, in ms) [deprecated]
+  --drain-marker-file <path>  Explained by Claude Code's own help. (env: SELF_HOSTED_RUNNER_DRAIN_MARKER_FILE)
+  --git-ssh-rewrite <host>  Explained by Claude Code's own help. [repeatable]
+  --git-host-rewrite <f>=<t>  Explained by Claude Code's own help. [repeatable]
+  --use-anthropic-git-proxy  Explained by Claude Code's own help. (env: CLAUDE_RUNNER_USE_GIT_PROXY=1)
+  --configure-git  Explained by Claude Code's own help. (env: SELF_HOSTED_RUNNER_CONFIGURE_GIT=1)
+  --push-outcome-on-release  Explained by Claude Code's own help. (env: SELF_HOSTED_RUNNER_PUSH_OUTCOME_ON_RELEASE=1)
+  --trust-workspace [bool]  Explained by Claude Code's own help. (env: SELF_HOSTED_RUNNER_TRUST_WORKSPACE=0 to disable)
+  --remove-session-state [bool]  Explained by Claude Code's own help. (env: SELF_HOSTED_RUNNER_REMOVE_SESSION_STATE=1)
+  --diff-finds-nested-repository [bool]  Explained by Claude Code's own help. (env: SELF_HOSTED_RUNNER_DIFF_FINDS_NESTED_REPOSITORY=1)
+  --confine-repo-settings <mode>  Explained by Claude Code's own help. (env: SELF_HOSTED_RUNNER_CONFINE_REPO_SETTINGS)
+  --server-auto-mode-lists <mode>  Explained by Claude Code's own help. (env: SELF_HOSTED_RUNNER_SERVER_AUTO_MODE_LISTS) (env: SELF_HOSTED_RUNNER_HOST_CONFIG_DIR)
+  --host-config-snapshot <disk|memory>  Explained by Claude Code's own help. (env: SELF_HOSTED_RUNNER_HOST_CONFIG_SNAPSHOT)
+  --health-port <port>  Explained by Claude Code's own help. (default: 8080) (env: SELF_HOSTED_RUNNER_HEALTH_PORT)
+  --log-level <level>  Explained by Claude Code's own help. (default: info)
+  --log-file <path>  Explained by Claude Code's own help. (env: SELF_HOSTED_RUNNER_LOG_FILE)
+
+Runner lifecycle:
+  --exit-if-unused-min <n>  Explained by Claude Code's own help. (env: SELF_HOSTED_RUNNER_IDLE_SHUTDOWN_MS, in ms)
+  --drain-grace-sec <n>  Explained by Claude Code's own help. (env: SELF_HOSTED_RUNNER_DRAIN_GRACE_MS, in ms)
+  --retire-at <epoch-seconds> Retire the runner at the given wall-clock time (absolute Unix timestamp, in  Explained by Claude Code's own help. (env: SELF_HOSTED_RUNNER_RETIRE_AT, in seconds)
+  --defer-shutdown-max-min <m>  Explained by Claude Code's own help. (env: SELF_HOSTED_RUNNER_DEFER_SHUTDOWN_MAX_MS, in ms)
+
+Per-session watchdogs:
+  --release-idle-session-min <n>  Explained by Claude Code's own help. (env: SELF_HOSTED_RUNNER_SESSION_IDLE_MS, in ms)
+  --hold-idle-file <path>  Explained by Claude Code's own help. (nohup, tmux) (env: SELF_HOSTED_RUNNER_HOLD_IDLE_FILE)
+  --max-hold-min <n>  Explained by Claude Code's own help. (env: SELF_HOSTED_RUNNER_MAX_HOLD_MS, in ms)
+  --startup-timeout-min <n>  Explained by Claude Code's own help. (env: SELF_HOSTED_RUNNER_STARTUP_TIMEOUT_MS, in ms)
+  --kill-session-after-min <n>  Explained by Claude Code's own help. (env: SELF_HOSTED_RUNNER_MAX_LIFETIME_MS, in ms)
+
+Debug:
+  --debug-token-dir <path>  Explained by Claude Code's own help. (env: SELF_HOSTED_RUNNER_DEBUG_TOKEN_DIR)
+
+  --help, -h  Show this help.

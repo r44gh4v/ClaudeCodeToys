@@ -1,0 +1,10 @@
+Usage: claude purge [options] [path]
+
+Structure-only sample of a help screen. The program's own wording is not reproduced.
+
+Options:
+  --all  Explained by Claude Code's own help.
+  --dry-run  Explained by Claude Code's own help.
+  -h, --help  Show this help.
+  -i, --interactive  Explained by Claude Code's own help.
+  -y, --yes  Explained by Claude Code's own help.

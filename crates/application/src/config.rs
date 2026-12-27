@@ -1,0 +1,517 @@
+//! The safe-write pipeline.
+//!
+//! Every change to a configuration file goes through the same steps:
+//! read the current content, check it is the revision the change was
+//! prepared against, compute the new content, validate it, assess whether
+//! it weakens protection, and only then back up, write atomically and
+//! record the change so it can be undone. A file that does not parse is
+//! never rewritten by targeted edits.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use cct_contracts::dto::{
+    ChangePreview, ChangeRequest, ChangeWarning, CommitRequest, CommitResult, EnvironmentInfo, FileChange, FileRef, FileState, HistoryEntry, HistoryKind,
+    ParseProblem, Severity,
+};
+use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
+use cct_domain::documents::skill_folder;
+use cct_domain::jsondoc::{self, JsonDocError, JsonEdit, display_path};
+use cct_domain::pathutil::{file_name, normalize};
+use cct_domain::redaction::{mask_secrets_in_line, redact_text, secret_strings};
+use cct_domain::security::{Level, assess_settings_change};
+use cct_domain::textdiff::{TextDiffResult, diff_text};
+use sha2::{Digest, Sha256};
+use tokio::sync::Mutex;
+
+use crate::environments::EnvironmentService;
+use crate::policy::{Access, check_access};
+use crate::ports::{Clock, EnvFs, HistoryRecord, HistoryRepo, IdGen, ProjectRepo};
+use crate::values::SettingValues;
+
+/// Largest file the pipeline will load. Configuration files are small;
+/// anything bigger is not something this application should be editing.
+pub(crate) const MAX_FILE_BYTES: usize = 4 * 1024 * 1024;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FileKind {
+    /// A Claude Code settings file: security assessment applies.
+    Settings,
+    Json,
+    Text,
+}
+
+fn kind_of(env: &EnvironmentInfo, path: &str) -> FileKind {
+    let name = file_name(env.path_style, path).to_ascii_lowercase();
+    if matches!(name.as_str(), "settings.json" | "settings.local.json" | "managed-settings.json") {
+        FileKind::Settings
+    } else if name.ends_with(".json") {
+        FileKind::Json
+    } else {
+        FileKind::Text
+    }
+}
+
+/// Content fingerprint used to detect concurrent modification.
+pub fn revision_of(content: &[u8]) -> String {
+    hex::encode(&Sha256::digest(content)[..12])
+}
+
+/// A file as it is on disk right now.
+struct Current {
+    env: EnvironmentInfo,
+    /// Path with symbolic links resolved.
+    path: String,
+    access: Access,
+    text: Option<String>,
+    revision: Option<String>,
+}
+
+/// The outcome of planning a change, before anything is written.
+struct Plan {
+    current: Current,
+    /// New content; `None` deletes the file.
+    after: Option<String>,
+    preview: ChangePreview,
+}
+
+pub struct ConfigService {
+    environments: Arc<EnvironmentService>,
+    fs: Arc<dyn EnvFs>,
+    projects: Arc<dyn ProjectRepo>,
+    history: Arc<dyn HistoryRepo>,
+    clock: Arc<dyn Clock>,
+    ids: Arc<dyn IdGen>,
+    /// The value shapes of known settings, checked in every settings preview.
+    values: Arc<SettingValues>,
+    /// One lock per file so two commits to the same file cannot interleave.
+    locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+}
+
+impl ConfigService {
+    pub fn new(
+        environments: Arc<EnvironmentService>,
+        fs: Arc<dyn EnvFs>,
+        projects: Arc<dyn ProjectRepo>,
+        history: Arc<dyn HistoryRepo>,
+        clock: Arc<dyn Clock>,
+        ids: Arc<dyn IdGen>,
+        values: Arc<SettingValues>,
+    ) -> Self {
+        Self { environments, fs, projects, history, clock, ids, values, locks: Mutex::new(HashMap::new()) }
+    }
+
+    async fn load(&self, file: &FileRef) -> ApiResult<Current> {
+        let env = self.environments.ready(&file.environment).await?;
+        if file.path.contains('\0') || file.path.trim().is_empty() {
+            return Err(ApiError::invalid("The file path is not valid."));
+        }
+        if !cct_domain::pathutil::is_absolute(env.path_style, &file.path) {
+            return Err(ApiError::invalid("The file path must be absolute."));
+        }
+        let normal = normalize(env.path_style, &file.path);
+        let resolved = self.fs.resolve(&env, &normal).await?;
+        let projects = self.projects.list(Some(&env.id)).await?;
+        // Both the path as given and where it really points must be allowed,
+        // so a link inside an allowed folder cannot lead somewhere else.
+        check_access(&env, &projects, &normal)?;
+        let access = check_access(&env, &projects, &resolved)?;
+
+        let bytes = self.fs.read(&env, &resolved).await?;
+        let (text, revision) = match bytes {
+            None => (None, None),
+            Some(bytes) => {
+                if bytes.len() > MAX_FILE_BYTES {
+                    return Err(ApiError::unsupported("This file is too large to open here."));
+                }
+                let revision = revision_of(&bytes);
+                let text = String::from_utf8(bytes).map_err(|_| {
+                    ApiError::new(ErrorCode::MalformedFile, "This file is not valid UTF-8 text, so it is shown read-only and will not be changed.")
+                })?;
+                (Some(text), Some(revision))
+            }
+        };
+        Ok(Current { env, path: resolved, access, text, revision })
+    }
+
+    /// Reads a file for display or editing.
+    pub async fn read(&self, file: &FileRef) -> ApiResult<FileState> {
+        let current = self.load(file).await?;
+        let text = current.text.clone().unwrap_or_default();
+        let (parse_problem, lenient) = if kind_of(&current.env, &current.path) == FileKind::Text {
+            (None, false)
+        } else {
+            match jsondoc::parse_json(&text) {
+                Ok(parsed) => (None, parsed.lenient),
+                Err(error) => (Some(parse_problem(&error)), false),
+            }
+        };
+        Ok(FileState {
+            file: FileRef { environment: file.environment.clone(), path: current.path },
+            exists: current.text.is_some(),
+            text,
+            revision: current.revision,
+            parse_problem,
+            lenient,
+            writable: current.access.writable(),
+            read_only_reason: current.access.read_only_reason(),
+        })
+    }
+
+    /// `restoring` marks a change that puts back earlier content of a file.
+    async fn plan(&self, request: &ChangeRequest, restoring: bool) -> ApiResult<Plan> {
+        let current = self.load(&request.file).await?;
+        if let Access::ReadOnly(reason) = &current.access {
+            return Err(ApiError::new(ErrorCode::PermissionDenied, reason.clone()));
+        }
+        if request.base_revision != current.revision {
+            return Err(ApiError::new(
+                ErrorCode::Conflict,
+                "This file changed on disk since it was loaded, probably by Claude Code or another editor. Reload it and apply your change again.",
+            ));
+        }
+
+        let kind = kind_of(&current.env, &current.path);
+        let before = current.text.clone();
+        let mut problems: Vec<String> = Vec::new();
+        let mut warnings: Vec<ChangeWarning> = Vec::new();
+        let mut reformatted = false;
+
+        let after: Option<String> = match &request.change {
+            FileChange::Delete => None,
+            FileChange::ReplaceText { text } => Some(text.clone()),
+            FileChange::JsonEdits { edits } => {
+                if kind == FileKind::Text {
+                    return Err(ApiError::invalid("Structured edits only apply to JSON files."));
+                }
+                let outcome = jsondoc::apply_edits(before.as_deref().unwrap_or(""), edits).map_err(json_error)?;
+                reformatted = outcome.reformatted;
+                Some(outcome.text)
+            }
+        };
+
+        // Validation of the result.
+        let mut before_value = None;
+        let mut after_value = None;
+        if kind != FileKind::Text {
+            before_value = before.as_deref().and_then(|text| jsondoc::parse_json(text).ok()).map(|parsed| parsed.value);
+            if let Some(text) = &after {
+                match jsondoc::parse_json(text) {
+                    Ok(parsed) => {
+                        if parsed.lenient {
+                            // Whether the edit caused it or the file was like this already
+                            // decides what the user has to do next.
+                            let already = before.as_deref().and_then(|text| jsondoc::parse_json(text).ok()).is_some_and(|parsed| parsed.lenient);
+                            problems.push(
+                                if already {
+                                    "This file already contains comments or trailing commas, which Claude Code does not accept in this file. Open the file as text (the JSON view), remove them, then make your change again."
+                                } else {
+                                    "The result would contain comments or trailing commas. Claude Code requires strict JSON and would reject the file."
+                                }
+                                .to_owned(),
+                            );
+                        }
+                        if kind == FileKind::Settings && !parsed.value.is_object() {
+                            problems.push("A settings file must contain a JSON object.".to_owned());
+                        }
+                        after_value = Some(parsed.value);
+                    }
+                    Err(error) => problems.push(error.to_string()),
+                }
+            }
+        }
+        if reformatted {
+            warnings.push(ChangeWarning {
+                severity: Severity::Info,
+                code: "format.rewritten".to_owned(),
+                message: "The file's layout could not be preserved exactly, so it will be rewritten with standard formatting. Its content is unchanged apart from your edit.".to_owned(),
+            });
+        }
+
+        // Security assessment of settings changes.
+        let mut requires_confirmation = false;
+        if kind == FileKind::Settings {
+            let empty = serde_json::Value::Object(serde_json::Map::new());
+            let (before_json, after_json) = (before_value.as_ref().unwrap_or(&empty), after_value.as_ref().unwrap_or(&empty));
+            // Values of the wrong shape for a known setting refuse the save,
+            // whether they came from the form, the JSON view or another page.
+            // A restore is only warned: the file held these values before, and
+            // every change has to stay reversible.
+            let findings = self.values.check_change(before_json, after_json);
+            if restoring {
+                warnings.extend(findings.problems.into_iter().map(|message| ChangeWarning {
+                    severity: Severity::Warning,
+                    code: "settings.value.restored".to_owned(),
+                    message,
+                }));
+            } else {
+                problems.extend(findings.problems);
+            }
+            warnings.extend(findings.warnings);
+            let assessments = assess_settings_change(before_json, after_json);
+            for assessment in assessments {
+                requires_confirmation |= assessment.needs_confirmation;
+                warnings.push(ChangeWarning {
+                    severity: match assessment.level {
+                        Level::Info => Severity::Info,
+                        Level::Warning => Severity::Warning,
+                        Level::Danger => Severity::Danger,
+                    },
+                    code: assessment.code,
+                    message: assessment.message,
+                });
+            }
+        }
+        if matches!(request.change, FileChange::Delete) && before.is_some() {
+            warnings.push(ChangeWarning {
+                severity: Severity::Warning,
+                code: "file.delete".to_owned(),
+                message: "The file will be deleted. A copy is kept in history so you can restore it.".to_owned(),
+            });
+        }
+
+        let unchanged = before == after;
+        let diff = redacted_diff(kind, before.as_deref(), after.as_deref(), before_value.as_ref(), after_value.as_ref());
+        let preview = ChangePreview {
+            file: FileRef { environment: request.file.environment.clone(), path: current.path.clone() },
+            diff,
+            warnings,
+            problems,
+            requires_confirmation,
+            unchanged,
+            creates_file: before.is_none() && after.is_some(),
+            reformatted,
+        };
+        Ok(Plan { current, after, preview })
+    }
+
+    /// Shows what a change would do. Nothing is written.
+    pub async fn preview(&self, request: &ChangeRequest) -> ApiResult<ChangePreview> {
+        Ok(self.plan(request, false).await?.preview)
+    }
+
+    /// As [`preview`], for a change that restores earlier content.
+    pub(crate) async fn preview_restore(&self, request: &ChangeRequest) -> ApiResult<ChangePreview> {
+        Ok(self.plan(request, true).await?.preview)
+    }
+
+    /// Applies a change through the full pipeline.
+    pub async fn commit(&self, commit: &CommitRequest) -> ApiResult<CommitResult> {
+        self.commit_as(commit, None).await
+    }
+
+    /// As [`commit`], optionally recording a specific history kind (restore).
+    pub(crate) async fn commit_as(&self, commit: &CommitRequest, kind_override: Option<HistoryKind>) -> ApiResult<CommitResult> {
+        self.commit_in(commit, kind_override, None, None).await
+    }
+
+    /// A new identifier for a change that will touch several files.
+    pub(crate) fn new_batch(&self) -> String {
+        self.ids.new_id()
+    }
+
+    /// As [`commit_as`], recording the change as one step of `batch`.
+    /// `mode` is the permission bits a file this change creates should have,
+    /// when it is the continuation of one that had them: a renamed, copied or
+    /// restored file. It does not alter a file that is already there.
+    pub(crate) async fn commit_in(
+        &self,
+        commit: &CommitRequest,
+        kind_override: Option<HistoryKind>,
+        batch: Option<&str>,
+        mode: Option<u32>,
+    ) -> ApiResult<CommitResult> {
+        let lock = {
+            let key = format!("{}\u{1}{}", commit.request.file.environment, commit.request.file.path);
+            let mut locks = self.locks.lock().await;
+            locks.entry(key).or_default().clone()
+        };
+        let _guard = lock.lock().await;
+
+        let plan = self.plan(&commit.request, kind_override == Some(HistoryKind::Restored)).await?;
+        if !plan.preview.problems.is_empty() {
+            return Err(ApiError::invalid("The change was not saved because the result would be invalid.").with_detail(plan.preview.problems.join("\n")));
+        }
+        if plan.preview.unchanged {
+            return Ok(CommitResult { history_id: None, revision: plan.current.revision });
+        }
+        if plan.preview.requires_confirmation && !commit.confirmed {
+            return Err(ApiError::new(ErrorCode::ConfirmationRequired, "This change reduces protection and needs your confirmation before it is saved."));
+        }
+
+        let before = plan.current.text.clone();
+        let env = &plan.current.env;
+        let path = &plan.current.path;
+
+        // What brings the file back has to know its permissions: read them
+        // while it is still there.
+        let mode = match (&before, &plan.after) {
+            (Some(_), None) => self.fs.mode(env, path).await?,
+            (None, Some(_)) => mode,
+            _ => None,
+        };
+
+        // Record first, write second: if recording fails nothing was changed,
+        // and once the write happens the way back already exists.
+        let kind = kind_override.unwrap_or(match (&before, &plan.after) {
+            (None, _) => HistoryKind::Created,
+            (Some(_), None) => HistoryKind::Deleted,
+            _ => HistoryKind::Modified,
+        });
+        let record = HistoryRecord {
+            entry: HistoryEntry {
+                id: self.ids.new_id(),
+                at: self.clock.now(),
+                file: FileRef { environment: env.id.clone(), path: path.clone() },
+                kind,
+                feature: commit.feature.chars().take(40).collect(),
+                summary: redact_text(&commit.summary.clone().unwrap_or_else(|| summarise(env, path, &commit.request.change))),
+                lines_added: plan.preview.diff.added,
+                lines_removed: plan.preview.diff.removed,
+                batch: batch.map(str::to_owned),
+            },
+            before: before.clone(),
+            after: plan.after.clone(),
+            mode,
+        };
+        self.history.insert(&record).await?;
+
+        match &plan.after {
+            Some(text) => match mode {
+                Some(mode) => self.fs.write_atomic_with_mode(env, path, text.as_bytes(), mode).await?,
+                None => self.fs.write_atomic(env, path, text.as_bytes()).await?,
+            },
+            None => {
+                self.fs.remove_file(env, path).await?;
+                // A skill is a folder. One that held nothing but its main file
+                // would stay behind as an empty shell; anything else in it is kept.
+                if let Some(folder) = skill_folder(env.path_style, path)
+                    && let Err(error) = self.fs.remove_dir_if_empty(env, &folder).await
+                {
+                    tracing::warn!(path = %folder, environment = %env.id, %error, "the emptied skill folder could not be removed");
+                }
+            }
+        }
+        tracing::info!(feature = %record.entry.feature, path = %path, environment = %env.id, "configuration change saved");
+
+        Ok(CommitResult { history_id: Some(record.entry.id), revision: plan.after.as_ref().map(|text| revision_of(text.as_bytes())) })
+    }
+
+    /// Removes the folders that `files` leaving a skill emptied: inside
+    /// each skill folder whose main file is among `files`, the folders of
+    /// the files and those above them, deepest first, up to and including
+    /// the skill folder. The operating system refuses to remove a folder
+    /// with anything in it, so a folder that is not empty simply stays.
+    pub(crate) async fn tidy_skill_folders(&self, files: &[FileRef]) {
+        let mut environments: Vec<&cct_contracts::dto::EnvironmentId> = Vec::new();
+        for file in files {
+            if !environments.contains(&&file.environment) {
+                environments.push(&file.environment);
+            }
+        }
+        for environment in environments {
+            let Ok(env) = self.environments.ready(environment).await else { continue };
+            let paths: Vec<String> = files.iter().filter(|file| file.environment == *environment).map(|file| normalize(env.path_style, &file.path)).collect();
+            let mut roots: Vec<String> = Vec::new();
+            for root in paths.iter().filter_map(|path| skill_folder(env.path_style, path)) {
+                if !roots.contains(&root) {
+                    roots.push(root);
+                }
+            }
+            for root in roots {
+                for folder in cct_domain::skill_files::emptied_folders(env.path_style, &root, &paths) {
+                    if let Err(error) = self.fs.remove_dir_if_empty(&env, &folder).await {
+                        tracing::warn!(path = %folder, environment = %env.id, %error, "an emptied skill folder could not be removed");
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn parse_problem(error: &JsonDocError) -> ParseProblem {
+    match error {
+        JsonDocError::Malformed { line, column, message } => ParseProblem { line: *line as u32, column: *column as u32, message: message.clone() },
+        JsonDocError::InvalidEdit { reason, .. } => ParseProblem { line: 0, column: 0, message: reason.clone() },
+    }
+}
+
+fn json_error(error: JsonDocError) -> ApiError {
+    match &error {
+        JsonDocError::Malformed { .. } => ApiError::new(
+            ErrorCode::MalformedFile,
+            "This file is not valid JSON, so it was left untouched. Fix it in the raw editor or restore an earlier version from history.",
+        )
+        .with_detail(error.to_string()),
+        JsonDocError::InvalidEdit { .. } => ApiError::invalid(error.to_string()),
+    }
+}
+
+/// One-line description of a change for history. Names keys, never values.
+fn summarise(env: &EnvironmentInfo, path: &str, change: &FileChange) -> String {
+    let name = file_name(env.path_style, path);
+    match change {
+        FileChange::Delete => format!("Deleted {name}"),
+        FileChange::ReplaceText { .. } => format!("Edited {name}"),
+        FileChange::JsonEdits { edits } => {
+            let parts: Vec<String> = edits
+                .iter()
+                .take(3)
+                .map(|edit| {
+                    let key = display_path(edit.path());
+                    match edit {
+                        JsonEdit::Set { .. } => format!("set {key}"),
+                        JsonEdit::Remove { .. } => format!("removed {key}"),
+                        JsonEdit::ArrayAdd { .. } => format!("added to {key}"),
+                        JsonEdit::ArrayRemove { .. } => format!("removed from {key}"),
+                    }
+                })
+                .collect();
+            let mut summary = parts.join(", ");
+            if edits.len() > 3 {
+                summary.push_str(&format!(" and {} more", edits.len() - 3));
+            }
+            let mut chars = summary.chars();
+            match chars.next() {
+                Some(first) => format!("{}{} in {name}", first.to_uppercase(), chars.as_str()),
+                None => format!("Edited {name}"),
+            }
+        }
+    }
+}
+
+/// Diff of the raw texts with secret values masked.
+fn redacted_diff(
+    kind: FileKind,
+    before: Option<&str>,
+    after: Option<&str>,
+    before_value: Option<&serde_json::Value>,
+    after_value: Option<&serde_json::Value>,
+) -> TextDiffResult {
+    let mut diff = diff_text(before.unwrap_or(""), after.unwrap_or(""));
+    let mut secrets: Vec<String> = Vec::new();
+    for value in [before_value, after_value].into_iter().flatten() {
+        for secret in secret_strings(value) {
+            if !secrets.contains(&secret) {
+                secrets.push(secret);
+            }
+        }
+    }
+    for hunk in &mut diff.hunks {
+        for line in &mut hunk.lines {
+            // A JSON value can hold free text with a credential inside it, such
+            // as a hook's command line, so those lines get both treatments.
+            line.text = if kind == FileKind::Text { redact_text(&line.text) } else { redact_text(&mask_secrets_in_line(&line.text, &secrets)) };
+        }
+    }
+    diff
+}
+
+/// Redacted diff between two stored versions of a file, for history.
+pub(crate) fn history_diff(path: &str, before: Option<&str>, after: Option<&str>) -> TextDiffResult {
+    let is_json = path.to_ascii_lowercase().ends_with(".json");
+    let kind = if is_json { FileKind::Json } else { FileKind::Text };
+    let parse = |text: Option<&str>| text.filter(|_| is_json).and_then(|t| jsondoc::parse_json(t).ok()).map(|p| p.value);
+    let (before_value, after_value) = (parse(before), parse(after));
+    redacted_diff(kind, before, after, before_value.as_ref(), after_value.as_ref())
+}

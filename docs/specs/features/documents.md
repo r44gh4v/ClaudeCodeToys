@@ -1,0 +1,165 @@
+# Instructions, Skills and commands, Agents
+
+Status: describes the feature as built on 2026-12-01, templates included.
+
+Code: `apps/desktop/src/features/documents` (three pages on `DocumentsView.svelte` and `DocumentEditor.svelte`; `TemplatePicker.svelte`, `SaveTemplateDialog.svelte`), `components/OwnerChip.svelte`; `crates/application/src/documents.rs`, `templates.rs`, `config.rs`; `crates/domain/src/documents.rs`, `skill_files.rs`, `frontmatter.rs`, `ownership.rs`.
+
+## Purpose
+
+List the Markdown files Claude Code reads, show what is wrong with each, and let the user create, edit, duplicate, rename and delete the ones they own. Every write goes through the change flow, so each step can be undone from History.
+
+## The three pages
+
+| Page (route) | Kinds | Where they are looked for |
+|---|---|---|
+| Instructions (`instructions`) | Instruction files (`memory`), rules (`rule`) | Fixed instruction files, the project's auto-memory folder, `rules` folders |
+| Skills and commands (`skills`) | `skill`, `command`, `output-style` | `skills`, `commands`, `output-styles` folders |
+| Agents (`agents`) | `agent` | `agents` folders |
+
+Folders are searched in the user configuration folder, in `<project>/.claude` when a project is chosen, and, for skills, agents and output styles, in the organisation's policy folder. Instruction files are `CLAUDE.md` for the organisation, the user and the project (root and `.claude`), the project's `AGENTS.md` and `CLAUDE.local.md`, and the Markdown files of the project's auto-memory folder.
+
+## User stories
+
+- As a beginner I can create a skill from a template and see it only reach the disk when I save.
+- As a user I can change a frontmatter field in a form without my comments or unknown fields being rewritten.
+- As a user I can copy an organisation skill I cannot change into my own folder.
+- As a user I can rename an agent and get the old file back from History.
+- As a user I can rename or copy a skill with the scripts and references in its folder, and undo the whole change in one step.
+- As a user I can see which files an instruction file imports and which of them are missing.
+- As a user who writes many similar agents I can save one as a template and start the next from it.
+
+## Functional requirements
+
+1. `docs_list` returns the documents of the requested kinds, the places a new one can be created, and the known frontmatter fields per kind.
+2. Each document has a name (skill: its folder; command: its path below `commands`; agent and output style: the `name` field when present, else the file name; instruction file: the file name), a level, an owner, a description, problems, a size and a rough token count (characters divided by four).
+3. Owner follows from level and file policy: `managed` at the organisation level, `cli` for a user or project file the policy does not allow writing (for example a synced skill), otherwise `user` or `project`. Only `user` and `project` are writable. The list names the owner when it is neither.
+4. Documents with frontmatter are checked against their kind: broken or unclosed frontmatter and missing required fields are errors; a missing description on a skill or command, a value of the wrong shape, an empty agent body and an over-long description are warnings; an unknown field is a note.
+5. Instruction files report each `@path` import with its resolved location and whether it exists. References inside code spans and fenced blocks are skipped.
+6. New: the dialog asks for a level, except for instruction files a name, and which template to start from: the one that ships with the app ("Starter outline", built in) or one of the user's own for that kind, each marked with its owner. `docs_new_from_template` returns the target path and the template's text, with a `name` line in its frontmatter set to the new name, and writes nothing (`docs_new` still returns the built-in one). The editor opens it as "Not saved yet"; "Create" saves it.
+7. Edit: the whole file is a text box and is the source of truth. Known fields are also shown as a form (primary fields first, the rest on request). A field change calls `frontmatter_apply`, which rewrites only that field's lines in the text. Nested fields are edited in the text. The draft is checked by `docs_inspect` 250 ms after typing stops.
+8. Save and Create use the change flow without a forced review: Markdown files have no security assessment, so they save at once with Undo.
+9. Delete asks first, then commits a delete. History keeps the content. A skill's folder is removed too when nothing else is in it.
+10. Duplicate (not for instruction files): `docs_copy` takes a new name and a level and returns the target and the text with the `name` field changed, writing nothing. The copy opens unsaved. A copy at the same level stays beside the original, except that a skill always goes straight into the `skills` folder. When `docs_copy` reports other files in a skill's folder (`otherFiles`), `docs_copy_folder` copies every file at once through the change flow, as one batch, and the copy opens saved; the confirmation offers Undo for the whole copy.
+11. Rename (not for instruction files): `docs_rename` writes the content under the new name, then removes the old file, each through `ConfigService`, as steps of one batch. A skill moves with every file in its folder: all new files are written first, then the old ones removed, then the emptied old folders. The confirmation offers Undo for the whole rename. The rules for skill folders are in the [extensibility spec](../extensibility-and-customization.md), "Skill folders as built".
+12. Names: lowercase letters, digits, hyphens and underscores, at most 64 characters, not starting with a hyphen.
+13. "Show in the file manager" reveals the file. Duplicate and Rename are disabled while the draft has unsaved changes.
+14. Save as template (any open document, read-only ones included): keeps the text as it is in the editor in the app's data folder, `templates/<kind>/<name>.md`, under a name that follows rule 12. A name already used for that kind is replaced only after the dialog says so. A user template can be deleted from the New dialog after confirmation; a built-in one cannot, whatever the interface sends. Templates are text and nothing in one runs.
+
+## Non-functional requirements
+
+- A field edit preserves comments, key order, unknown fields, the body and line endings.
+- Files over 512 KiB are listed but not analysed. Listing stops gathering after about 2,000 files in one folder tree.
+- Entries whose name starts with a dot are skipped. Search depth is fixed per kind (skills and output styles 1, agents 2, commands 3, rules 4).
+
+## Inputs and outputs
+
+| Input | Output |
+|---|---|
+| Environment, optional project, kinds | Documents, creation places, field sets |
+| Kind, level, name | Target path and template, or target path and copied text |
+| Document text | Parsed fields, problems, token estimate |
+| Text and field edits | New text |
+
+## Data contracts
+
+| Command | Arguments | Result |
+|---|---|---|
+| `docs_list` | `DocsQuery` | `DocsOverview` (`DocItem`, `DocLocation`, `DocFieldSet`, `DocImport`, `DocProblem`) |
+| `docs_new` | `NewDocArgs` | `NewDoc` |
+| `docs_copy` | `CopyDocArgs` | `DocCopy` (`otherFiles`: other files and folders in a skill's folder) |
+| `docs_copy_folder` | `CopyDocArgs` | `CopiedDoc` (the copy's main file, the number of files, the history batch) |
+| `docs_rename` | `RenameDocArgs` | `RenamedDoc` (with its history batch) |
+| `docs_inspect` | `DocInspectArgs` | `DocInspection` |
+| `frontmatter_apply` | `FrontmatterEditArgs` (`FieldEdit[]`; `null` removes a field) | `TextResult` |
+| `config_read`, `config_preview`, `config_commit` | `FileRef`, `ChangeRequest` (`replaceText`, `delete`), `CommitRequest` | `FileState`, `ChangePreview`, `CommitResult` |
+| `reveal_path` | `FileRef` | Nothing |
+| `templates_list` | `TemplatesQuery` (kinds) | `DocTemplate[]` (kind, name, owner, summary) |
+| `templates_save` | `SaveTemplateArgs` (kind, name, text, replace) | `DocTemplate` |
+| `templates_delete` | `TemplateRef` (kind, owner, name) | Nothing |
+| `docs_new_from_template` | `NewFromTemplateArgs` (as `NewDocArgs`, with a `TemplateRef`) | `NewDoc` |
+
+## Dependencies
+
+Environments, Projects (project-level folders need a registered project), the change flow, History, the file policy.
+
+## Edge cases
+
+- A copy or rename is refused when the source is not inside a folder of its kind, so neither can be pointed at an arbitrary file.
+- Rename is refused when only capital letters differ and when the name is unchanged or taken. A skill folder holding a file that cannot go through the change flow (not text, over 4 MB, a link, a key file, JSON with comments), or beyond 200 files, 8 levels or 8 MB, is refused for rename and copy before anything is written, naming the files or the limit. Renaming a skill whose folder is itself a link is refused.
+- Files the operating system keeps in folders (`.DS_Store`, `Thumbs.db`, `desktop.ini`) are neither copied nor moved, and do not make a folder count as taken.
+- Renaming an agent changes the file name and the `name` field; a document without a `name` field keeps its text.
+- If the old file cannot be removed after the new one was written, both exist and the error says so. For a skill: a failed write takes back what was written, so nothing changes; a failed removal leaves both folders and points to Undo all.
+- A document with error-level problems can still be saved.
+- A file that is not UTF-8 is listed, and opening it fails with `MALFORMED_FILE`.
+
+## Error handling
+
+| Situation | Code |
+|---|---|
+| Bad name, name taken, no project chosen for a project level | `INVALID_INPUT` |
+| A template name already used for that kind, without replacing | `CONFLICT` |
+| Deleting a built-in template | `PERMISSION_DENIED` |
+| A template that is gone | `NOT_FOUND` |
+| Organisation level as a target, instruction file copy or rename, capitals-only rename, a skill folder with files that cannot go through the change flow or beyond the limits, renaming a skill folder that is a link | `UNSUPPORTED` |
+| Source not a known document, or gone | `NOT_FOUND` |
+| Rename or change of a managed, synced or otherwise read-only document | `PERMISSION_DENIED` with the reason |
+| Frontmatter that is not valid YAML, edited field by field | `INVALID_INPUT`; fix it in the text box |
+
+Failures are shown as a toast; the dialog stays open.
+
+## Security implications
+
+- The backend assigns the owner and refuses changes to what the user does not own, whatever the frontend sends.
+- Paths are checked by `policy::check_access` after links are resolved. In a project only Claude Code's own files can be opened.
+- Deleting removes one file and, for a skill, an empty folder. A folder with anything in it is never removed.
+- Moving a skill removes each old file through the change flow, only while it still holds what was copied, and then only folders that are empty, inside the skill's own folder. A link inside a skill folder is refused, because removing it through the change flow would remove the file it points to.
+- A renamed, copied or restored file gets the permission bits (`0o777` at most, never set-user-id or the like) of the file it continues, on macOS, Linux and WSL. A file that is to have its own bits is closed to others while it is written.
+- Imports are resolved and checked for existence only. Imported files are not opened.
+
+## Acceptance criteria
+
+1. Documents are found at user, project and organisation levels with kind, level, owner and problems; a file beside a skill's main file is not a document.
+2. Instruction files report imports with existence, and auto-memory files are labelled.
+3. Planning a new document writes nothing; bad names and unsupported levels are refused; saving goes through the pipeline.
+4. A field edit changes only that field's lines.
+5. A copy is planned under the new name with the `name` field changed and nothing written; read-only originals can be copied into the user's folder.
+6. Copies and renames that must not happen are refused and leave no history entry.
+7. A rename moves the content, leaves two history entries, and restoring the removal returns the old file byte for byte.
+8. Deleting a skill removes its folder only when nothing else is in it.
+9. What the user does not own cannot be changed or deleted through `config_commit`.
+10. In the page: duplicate, create, rename, refuse a taken name, delete after confirmation, restore from History.
+11. The form shows each field shape with the right control, and a read-only document offers no save, rename or delete.
+12. A skill is renamed or copied with every file in its folder as one batch, and Undo all returns every file byte for byte.
+13. A skill folder holding what cannot go through the change flow, or beyond the limits, is refused before anything is written, naming the files.
+14. A write or removal that fails half-way loses no file, and the message says where things stand.
+15. On macOS, Linux and WSL, rename, copy and restore keep a file's permission bits.
+16. Empty folders inside a skill folder stay where they are, and do not stop the skill being renamed back.
+17. A document saved as a template starts a new document of its kind, with its `name` line set to the new name; the template list marks each template's owner; a built-in template cannot be deleted.
+
+## Testing
+
+| Criterion | Covered by |
+|---|---|
+| 1 | `feature_tests::documents_are_found_across_scopes_with_problems`; `domain/src/documents.rs` validation tests |
+| 2 | `feature_tests::instruction_files_report_imports_and_auto_memory`; `documents.rs::finds_imports_and_skips_code` |
+| 3 | `feature_tests::new_documents_are_planned_then_saved_through_the_pipeline`; `documents.rs::names_are_checked`, `templates_are_valid_for_their_kind` |
+| 4 | `domain/src/frontmatter.rs` tests (`changing_one_field_leaves_everything_else_alone`, `crlf_is_preserved`, and others) |
+| 5 | `feature_tests::a_copy_is_planned_under_a_new_name_and_writes_nothing`; `documents.rs::a_new_name_changes_the_name_line_and_nothing_else` |
+| 6 | `feature_tests::copies_and_renames_that_must_not_happen_are_refused` |
+| 7 | `feature_tests::a_rename_moves_the_content_and_history_can_bring_the_old_file_back` |
+| 8 | `feature_tests::deleting_a_skill_removes_its_folder_only_when_nothing_else_is_in_it`; `infrastructure/src/fs.rs::only_an_empty_folder_is_removed`; `documents.rs::only_the_main_file_of_a_skill_names_a_skill_folder` |
+| 9 | `feature_tests::what_the_user_does_not_own_is_listed_with_its_owner_and_cannot_be_changed` |
+| 10 | Journey "manage a skill: duplicate it, rename the copy, delete it, and get it back from History" (skills only) |
+| 11 | No test. The form controls, the read-only state, and the Instructions and Agents pages have no journey; the dialogs of the skills page are in the dialog accessibility audit |
+| 12 | `batch_tests::renaming_a_skill_moves_every_file_and_undo_all_puts_each_back_byte_for_byte`, `a_skill_holding_protecting_settings_is_renamed_and_put_back_without_being_stopped`, `duplicating_a_skill_with_other_files_writes_them_all_at_once_as_one_change`, `an_organisation_skill_is_copied_with_its_files_into_the_users_own_folder`, `renaming_one_file_records_its_two_steps_as_a_batch`; journeys "rename a skill with the files in its folder, then undo all of it from History" and "duplicate a skill with the files in its folder" |
+| 13 | `batch_tests::a_folder_holding_what_cannot_be_moved_safely_is_refused_before_anything_is_written`, `a_folder_beyond_the_limits_is_refused_with_the_limit_named`, `a_skill_folder_that_is_a_link_can_be_copied_but_not_renamed`, `files_the_system_keeps_for_itself_are_left_where_they_are`; `domain/src/skill_files.rs` tests |
+| 14 | `batch_tests::a_write_that_fails_half_way_is_taken_back_and_nothing_is_lost`, `a_stopped_rename_takes_back_protecting_settings_it_had_written`, `when_written_files_cannot_be_taken_back_both_copies_stay_and_the_message_says_so`, `when_an_old_file_cannot_be_removed_both_folders_stay_and_undo_all_restores_the_start` |
+| 15 | `batch_tests::a_script_stays_runnable_through_rename_copy_and_undo`, `a_renamed_or_deleted_document_keeps_its_permissions`; on a real disk (Unix) `infrastructure/tests/skill_permissions.rs` |
+| 16 | `batch_tests::empty_folders_stay_behind_and_do_not_block_the_old_name` |
+| 17 | `application/src/templates.rs` tests (save, list, replace, refusals, delete by owner); `feature_tests::a_new_document_can_start_from_a_template_the_user_saved`; journey "start a skill from a template of your own, then delete the template"; the save and delete template dialogs in the dialog audit |
+
+## Not built
+
+- Search or filtering in the list.
+- Comparing two levels of the same name, and switching a document on or off. The extensibility spec lists both as planned.
+- Documents provided by plugins are not listed.

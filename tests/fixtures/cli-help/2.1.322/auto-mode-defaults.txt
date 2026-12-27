@@ -1,0 +1,7 @@
+Usage: claude auto-mode defaults [options]
+
+Structure-only sample of a help screen. The program's own wording is not reproduced.
+
+Options:
+  -h, --help  Show this help.
+  --label <prefix>  Explained by Claude Code's own help.

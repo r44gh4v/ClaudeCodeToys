@@ -1,0 +1,86 @@
+# Security Model
+
+Status: describes what is built. What must hold, and how each point is checked, is in [specs/security-and-privacy.md](../specs/security-and-privacy.md).
+
+## Threat model
+
+ClaudeCodeToys runs locally with the user's privileges. It reads and writes developer configuration that can itself execute code (hooks, MCP server commands, status line commands). The assets are: configuration integrity, secrets inside configuration (API keys, tokens, MCP headers and env values), and the user's machine.
+
+| Threat | Example | Mitigation |
+|---|---|---|
+| Compromised or buggy webview content runs privileged operations | XSS through a rendered description or Markdown preview | Strict CSP, no remote content, no `{@html}` on untrusted text without sanitising, no shell/fs plugins exposed, narrow command surface with validated inputs |
+| Command injection | A project path or server name containing shell metacharacters | Processes are spawned with argument vectors, never through a shell string. WSL uses `--exec`. Inputs that become arguments are validated (no NUL, no leading `-` where a value is expected, length limits) |
+| Path traversal / arbitrary write | An IPC call asking to write `../../.ssh/authorized_keys` | Every read and write goes through `policy::check_access`, applied to the requested path and to the resolved path: it must fall under an allow-listed root and match an allow-listed kind of file |
+| Secret disclosure | Token shown in a diff, stored in history, written to a log, included in an export | `redaction` module masks secret-like keys and values before data leaves the application layer for history summaries and exports, and from error messages before they are logged. Diff lines are masked twice: values known to be secret by their key or shape, then free text, so a credential typed inside a longer value such as a hook's command line is masked too. Raw content is shown where the user edits it: the Settings JSON view asks first when the file holds credentials; the forms for changing a hook or the status line, the text editor of a project's `.mcp.json` and the document editor show the stored text without asking |
+| Silent weakening of protection | A profile switch that adds `Bash(*)` to allow or sets `bypassPermissions` | `security::assess_settings_change` classifies edits; loosening edits come back from the preview with plain-language reasons, and the commit fails with `ConfirmationRequired` unless the request says the user confirmed |
+| Config corruption | Crash mid-write, concurrent edit by Claude Code | Atomic temp-file + rename, base-revision hash check, automatic backup, malformed files never overwritten |
+| Malicious imported content | Imported profile/skill/hook bundle | Imports are validated, previewed as a diff, never executed, and commands inside them are flagged for review |
+| Untrusted CLI output | Help text containing control sequences | Output is treated as data: ANSI stripped, length-capped, never evaluated |
+| Supply chain | Vulnerable dependency | Lockfiles committed, minimal dependency set. `cargo deny` and `pnpm audit` are written into the CI workflow, which has never run; `pnpm deps:check` runs them locally |
+| Tampered update | Malicious installer | No updater exists yet. When built: signature verification against a compiled-in key, signing keys only in the release pipeline's secrets ([specs/update-management.md](../specs/update-management.md)) |
+
+## Tauri hardening
+
+- Capabilities: a single `main` capability for the `main` window with the core defaults, the application's own two commands and `dialog:allow-open` (the folder picker). No `shell`, `fs`, `http` or `process` plugin permissions for the webview.
+- CSP: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`.
+- Navigation: the webview may only load the bundled app. External URLs are opened in the system browser by a backend command that accepts `https:` links only and rejects everything else.
+- `withGlobalTauri` disabled; the frontend imports the API module.
+- Devtools only in debug builds.
+
+## Changing an MCP server
+
+The interface is shown a server with every credential masked, and never receives the real values. A change therefore carries only what to add, replace or remove; the backend reads the stored entry, applies the change and writes the result. A masked text that comes back exactly as it was shown is replaced by the stored one; a mask anywhere else is refused. For a server Claude Code keeps in its own file the backend runs `claude mcp remove` and `claude mcp add-json` itself, shows a command line built from the masked entry, and masks every line of output.
+
+## The app's own files
+
+User themes and document templates are files in the app's data folder (`themes/<id>/`, `templates/<kind>/<name>.md`), reached only through the `AppFiles` port. A path is relative to the data folder and made of plain names (letters, digits, `-`, `_`, `.`): no `..`, no leading `/`, no drive or `\`, no hidden names, no names Windows reserves for devices (`cct_domain::appdata`). The adapter walks the path from the data folder down and refuses it when any part is a link or junction, so a link planted inside the folder cannot lead a write outside it. A theme's files are data: the backend checks every token assignment before anything reaches the interface, and the interface writes only checked values into the page (see [specs/extensibility-and-customization.md](../specs/extensibility-and-customization.md#user-themes-built)).
+
+## Writing an export
+
+An export is the one file the app writes outside the files it manages. The desktop host shows the operating system's "Save as" dialog and writes the text to the place chosen there, and nowhere else. The interface passes a suggested file name, which is refused if it contains a path, and the text to write. For a profile that text comes from the backend, which builds it with credentials removed. For the preferences file (shortcuts and layouts) it comes from the backend too, and holds only ids of actions, pages and sections whose shape the backend has checked; for a theme, from the backend's checked values. Importing either kind of file stores nothing until the user applies it.
+
+## Process execution rules
+
+1. Only the application and infrastructure layers start processes; the frontend can request named operations, never arbitrary commands.
+2. The executables that may be launched are: discovered `claude` binaries, `wsl.exe` (and through it the fixed helper commands used to probe and write inside a distribution), on macOS and Linux the user's login shell, with one fixed query that asks where `claude` is (this runs the user's shell startup files), and the system's own opener for links and folders. Management commands run for the user (`claude plugin …`, `claude mcp …`) must pass the allow-list in `check_manage_args`.
+3. The app never starts an MCP server itself. The checks of an MCP entry and Diagnostics read configuration only. The one action that starts servers is **Check connections** on the MCP servers page: after the user confirms, the app runs `claude mcp list` through `check_manage_args`, and Claude Code starts local servers and contacts remote ones to report their state.
+4. Hook commands are never executed by the app. The hook editor analyses and explains them only.
+5. Every execution has a timeout, which ends the process the app started. Captured output is capped in size, and the MCP connection check keeps at most 2000 lines; output shown live in the run dialog is not capped. There is no cancel button yet. Processes that one started, including the MCP servers a connection check started and a Linux process behind `wsl.exe`, may keep running; this has not been checked.
+6. Environment passed to children is the inherited environment plus explicit additions; secrets are not logged.
+
+## File access policy
+
+Per environment, `policy::check_access` answers read-write, read-only or blocked:
+
+| Location | Access |
+|---|---|
+| The Claude config directory (`CLAUDE_CONFIG_DIR` or `~/.claude`) | Read-write |
+| Files in it that Claude Code maintains for itself (plugin state, session records and similar) | Read-only, with the reason shown |
+| Credential files anywhere | Blocked |
+| `~/.claude.json` | Blocked from the file API. Services read named keys only (`installMethod`, project paths, MCP servers); changes go through the `claude` command |
+| Registered project folders | Only Claude Code's files: `.claude/**`, `.mcp.json`, instruction files |
+| The managed (organisation) settings directory | Read-only |
+| Anything else | Blocked with `SECURITY_BLOCKED` |
+
+The check runs on the path as given and again on the path after links are resolved.
+
+## Secrets
+
+- A key or value is treated as secret when its key matches the secret-name patterns (`token`, `secret`, `password`, `api_key`, `authorization`, `credential`, …) or its value matches known token shapes.
+- The app does not read Claude Code's credential store. It does not show whether you are signed in.
+- The app keeps no secret of its own, so there is no credential-store adapter. If a feature ever needs one it uses the operating system's store behind a port, never a file.
+- History holds the before and after content of changed files and therefore may contain secrets. It stays in the app data directory and is never exported. It is kept until the user deletes it: the History page deletes changes older than a number of days, or all of them, and a retention the user chooses is applied when the app starts. Deletion runs with SQLite's secure delete, so the content is overwritten rather than left in free pages, and the write-ahead log is cleared afterwards. The copies of the database made before an upgrade or kept when it could not be opened are not reached by a deletion; the data inventory in [specs/security-and-privacy.md](../specs/security-and-privacy.md) says so.
+
+## Logging
+
+Structured `tracing` logs to a daily file in the app log directory, seven kept. They hold command names, error codes, error messages, paths, the app version and the install channel. File contents and environment values are not logged on purpose. Error messages are passed through redaction, which masks values that look like credentials; a message can still repeat another value that was refused.
+
+## Review checklist for features that write files or start processes
+
+- [ ] Inputs validated at the application boundary
+- [ ] Paths pass `policy::check_access`
+- [ ] Arguments are vectors, not strings
+- [ ] Timeout present
+- [ ] Output redacted before logging, history or display in non-reveal contexts
+- [ ] Loosening changes require confirmation
+- [ ] Tests cover the hostile input cases

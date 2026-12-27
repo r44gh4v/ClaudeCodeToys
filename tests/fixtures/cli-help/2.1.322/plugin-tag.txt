@@ -1,0 +1,11 @@
+Usage: claude plugin tag [options] [path]
+
+Structure-only sample of a help screen. The program's own wording is not reproduced.
+
+Options:
+  --dry-run  Explained by Claude Code's own help.
+  -f, --force  Explained by Claude Code's own help.
+  -h, --help  Show this help.
+  -m, --message <msg>  Explained by Claude Code's own help.
+  --push  Explained by Claude Code's own help.
+  --remote <name>  Explained by Claude Code's own help. (default: "origin")

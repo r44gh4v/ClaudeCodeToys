@@ -1,0 +1,148 @@
+# Settings
+
+Status: describes the feature as built.
+
+Code: `apps/desktop/src/features/settings`, `components/settings`, `components/value`, `components/RawFileEditor.svelte`; `crates/application/src/settings.rs`, `config.rs`, `values.rs`; `crates/domain/src/settings.rs`, `jsondoc.rs`, `security.rs`.
+
+## Purpose
+
+Show every setting Claude Code reads, the value each settings file holds, the value that ends up in effect and which file it comes from. Let the user change one value at a time without disturbing anything else in the file.
+
+## User stories
+
+- As a beginner I can search for a setting by name or description, see its current value and open its documentation.
+- As a user I can see that a value I set is overridden, combined with other files, or ignored where I put it, and why.
+- As an advanced user I can edit a settings file as JSON and see the exact difference before it is saved.
+- As a user on a managed machine I can read my organisation's settings and cannot change them.
+
+## Functional requirements
+
+1. The page offers five views: User, Project, Local, Managed and In effect. Project and Local are disabled until a project is chosen. The view is kept in the address (`?scope=`), as are the editor (`?view=raw`) and a setting to highlight (`?key=`).
+2. Rows come from the capability registry (entries of kind `setting`). An entry marked as belonging to the global config file is left out. A group entry whose members are listed separately is shown through its members.
+3. A top-level key found in a file that the registry does not describe is listed under "Unrecognised keys" and stays editable.
+4. Each row shows its state for the view:
+
+   | State | Meaning |
+   |---|---|
+   | Default | Not set anywhere; the default is shown when the registry knows one |
+   | Set here | This file sets it and its value is the one used |
+   | Inherited | Not set here; another file sets it |
+   | Overridden | Set here, but a higher-precedence file wins |
+   | Combined | A list joined from several files |
+   | Ignored | Set here, but Claude Code does not honour it from this file; the reason is shown |
+
+5. The editor is chosen from the registry's value type: switch, choice, text or number on the row; list of strings, text map, on/off map, or a JSON text box below the row. A type the registry does not know, or only guesses, gets the JSON box, and a guessed shape never becomes a closed list of choices.
+6. A form change is one targeted edit: set the key, or remove it (empty text, "Not set", or "Remove from ... settings" in the row menu). It goes through the change flow and is saved at once unless a review is needed.
+7. The JSON view edits the whole file as text. Saving always opens the review dialog. When the layer's `secretKeys` is not empty, or the file does not parse (the backend finds credentials in the parsed value, so for such a file it cannot say there are none), the view first shows a warning and a button "Show the file, including credentials". The warning names where credentials are stored (up to three setting names, then a count) or, for a file that does not parse, says the app cannot tell whether it holds any. Until the button is pressed no text box holds the file. The answer holds for that one file and is asked again after switching to the form or to another file.
+8. Advanced settings are hidden unless the advanced switch is on, a search is active, the value is set, or the row is the highlighted one. "Only what is set" limits the list to set values. Rows are grouped by category in a fixed order, with a category index at wide widths.
+9. Managed and In effect are read-only. A file that is not valid JSON makes its form read-only and offers the JSON view.
+10. The backend resolves the result: objects merge key by key, lists are joined without duplicates, anything else is taken from the highest-precedence file. Precedence, lowest first: user, project, local, managed, then managed drop-in files in name order. `fallbackModel` and `availableModels` are taken whole, not joined.
+11. Values Claude Code ignores from a file are removed before merging and reported: `permissions.defaultMode` of `auto` or `bypassPermissions` in project or local files, keys the registry limits to other levels, and keys that belong in `~/.claude.json`.
+12. Every settings preview, from the form, the JSON view or any other page, checks the values the change sets or alters against the settings the app ships knowledge of (the bundled schema and reference facts; `values.rs`, using `registry::check_value` in the domain). A wrong type, a fraction where a whole number is asked for, or a number outside the minimum or maximum is a problem: the review shows it and the save is refused. A value missing from a closed list of choices is only a warning, because the list may be older than the installed version. A list or a map is checked entry by entry: only entries the change adds or alters are judged, so an old bad entry beside them does not block the save. A key no source knows, a shape a source only guesses, and a value the change leaves as it was are not judged. A restore from History is the exception: it puts back content the file already held, so the same findings are reported as warnings in the restore preview and do not refuse it.
+
+## Non-functional requirements
+
+- Edits preserve the rest of the file: key order, unknown keys, indentation, line endings.
+- The registry query is kept for five minutes; settings are re-read when the window regains focus.
+- Files over 4 MiB are not opened.
+- No network access. "Open the documentation" hands an https link to the system browser.
+
+## Inputs and outputs
+
+| Input | Output |
+|---|---|
+| Environment, optional project root | Every settings layer and the effective result |
+| One key and a new value, or removal | A changed settings file, a history entry, an Undo toast |
+| Whole-file text (JSON view) | The same, after a review |
+
+## Data contracts
+
+| Command | Arguments | Result |
+|---|---|---|
+| `settings_overview` | `SettingsQuery` | `SettingsOverview` (`SettingsLayerInfo[]`, `EffectiveSettings` with `Resolution`, `Contribution`, `IgnoredValue`, `MergeKind`) |
+| `registry_get` | `RegistryQuery` with kind `setting` | `RegistryView` (`CapabilityEntry`, `ValueSpec`) |
+| `config_read` | `FileRef` | `FileState` (JSON view) |
+| `config_preview` | `ChangeRequest` with `FileChange` `jsonEdits` or `replaceText` | `ChangePreview` |
+| `config_commit` | `CommitRequest` | `CommitResult` |
+| `history_detail`, `history_restore` | `IdArgs`, `RestoreArgs` | Undo |
+| `open_external` | `UrlArgs` | Nothing |
+
+`SettingsLayerInfo` carries `owner`, `writable`, `readOnlyReason`, `parseProblem`, `lenient` and `secretKeys`.
+
+## Dependencies
+
+Environments (which machine), Projects (project and local files), the capability registry (what settings exist), the change flow and History.
+
+## Edge cases
+
+- A settings file that does not exist is shown as empty and is created by the first change.
+- A file whose top level is not a JSON object is treated as empty and takes no part in the result.
+- Several managed files exist: the Managed view shows, per key, the value of the last managed file that sets it. Its JSON view opens only the base file.
+- A choice value that is not in the registry's list is still shown, marked as not listed.
+- A number field ignores text that is not a number; an integer setting drops the fraction. A value typed in the JSON view is checked by the backend instead (requirement 12).
+- A file that already holds a wrong value can still be saved by a change that leaves that value alone, also when the value is a list or map and the change adds another entry to it (`values.rs` test).
+- A change that leaves the file unchanged counts as done: nothing is written and no history entry is made.
+
+## Error handling
+
+| Situation | Behaviour |
+|---|---|
+| File changed on disk since it was loaded | `CONFLICT`; the page reloads and asks the user to repeat the change |
+| File is not valid JSON | Form edits fail with `MALFORMED_FILE`; the file is left untouched |
+| File has comments or trailing commas | The change is blocked; the message says to remove them in the JSON view |
+| Result would be invalid, or a value has the wrong shape for a known setting | Review dialog shows the problem and offers no save button; a commit is refused with `INVALID_INPUT` |
+| Managed or otherwise read-only file | `PERMISSION_DENIED` with the reason |
+| Project root not registered | `INVALID_INPUT` |
+
+A refused or cancelled change leaves the control showing the stored value.
+
+## Security implications
+
+- A change that weakens protection (permission mode, broad allow rules, removed deny or ask rules, sandbox, hooks, project MCP approval) is assessed on the before and after documents, so the form and the JSON view are held to the same rules. The backend refuses the commit without `confirmed`.
+- Diffs and history summaries mask credentials. In the form, values under keys listed in `secretKeys` are masked in read-only display and in map editors.
+- The JSON view shows the file's text as it is on disk, including any credential in it, but only after the user has been told and has asked for it (requirement 7).
+- File access is decided by `policy::check_access` after links are resolved.
+
+## Acceptance criteria
+
+1. Layers are listed in precedence order and the result follows the merge rules in requirement 10.
+2. A value Claude Code ignores from a file is reported with its reason and is absent from the result.
+3. Changing one setting changes only that key; an unknown key elsewhere in the file is byte-for-byte the same.
+4. Undo returns the file to exactly what it was.
+5. A file that is not valid JSON is never rewritten by a form edit.
+6. A file with comments is not rewritten by a form edit, and the message tells the user what to do.
+7. A change that weakens protection is not saved without confirmation, whatever the frontend sends.
+8. A concurrent change on disk is detected and nothing is overwritten.
+9. Managed settings cannot be changed.
+10. Unknown keys are listed and kept.
+11. Each value type gets the editor in requirement 5.
+12. Project and local files are refused for a folder that is not a registered project.
+13. Credentials do not appear in previews, history, or the page's text.
+14. Search, "Only what is set", advanced hiding and `?key=` highlighting behave as in requirement 8.
+15. A value of the wrong type or outside its limits for a known setting is refused from the form and from the JSON view; an unknown key and an untouched value are not.
+
+## Testing
+
+| Criterion | Covered by |
+|---|---|
+| 1 | `domain/src/settings.rs` tests (`scalars_override_by_precedence`, `managed_always_wins`, `lists_concatenate_and_objects_merge_deeply`, `fallback_model_is_not_concatenated`); `pipeline_tests::settings_overview_reports_provenance` |
+| 2 | `risky_default_modes_are_ignored_from_project_files`, `scope_restrictions_from_the_registry_apply`; `settings_overview_reports_provenance` |
+| 3 | `domain/src/jsondoc.rs` tests; `pipeline_tests::edit_preserves_unknown_keys_and_records_history`; journey "change a setting, then undo it from History" |
+| 4 | Same journey; `pipeline_tests::create_delete_and_restore_round_trip` |
+| 5 | `pipeline_tests::malformed_file_is_never_overwritten_by_edits`. The read-only notice on the page has no test |
+| 6 | `pipeline_tests::a_file_with_comments_is_refused_and_the_message_says_whose_fault_it_is` |
+| 7 | `domain/src/security.rs` tests; `pipeline_tests::loosening_security_needs_confirmation`; journey "a change that weakens protection is shown first and can be refused" |
+| 8 | `pipeline_tests::concurrent_modification_is_detected`. The reload and toast have no test |
+| 9 | `pipeline_tests::file_policy_is_enforced`; `feature_tests::what_the_user_does_not_own_is_listed_with_its_owner_and_cannot_be_changed` |
+| 10 | `unknown_keys_flow_through`; the undo journey checks an unknown key survives. The "Unrecognised keys" group has no test |
+| 11 | `components/value/describe.test.ts` |
+| 12 | `settings_overview_reports_provenance` |
+| 13 | `pipeline_tests::secrets_are_masked_in_previews_and_history`; journey "a credential in the settings never appears on screen", which reads the page's text and the value of every field and text box on each page once it has loaded, checks the JSON view asks first, and that the file shows only after the button; journey "a settings file that does not parse still asks before the JSON view shows its credentials"; `components/settings/model.test.ts` covers the notice's wording |
+| 14 | Journey "understand a setting" covers search. The rest has no test |
+| 15 | `pipeline_tests::a_value_of_the_wrong_shape_for_a_known_setting_is_refused`; `values.rs` tests (limits, every documented default passes, a typical file passes); `domain/src/registry/check.rs` tests |
+
+## Not built
+
+- Masking of credentials inside the JSON view. It asks before showing the file instead.
+- A JSON view for managed drop-in files.
+- Checks of text patterns, and of settings known only from the installed version's discovered registry: the value check uses the knowledge bundled with the app.

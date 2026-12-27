@@ -1,0 +1,9 @@
+Usage: claude plugin disable [options] [plugin]
+
+Structure-only sample of a help screen. The program's own wording is not reproduced.
+
+Options:
+  -a, --all  Explained by Claude Code's own help.
+  -h, --help  Show this help.
+  --json  Explained by Claude Code's own help.
+  -s, --scope <scope>  Explained by Claude Code's own help. (default: auto-detect)

@@ -1,0 +1,136 @@
+# Environments
+
+Status: describes the feature as built on 2026-11-23.
+
+Code: `apps/desktop/src/features/environments/EnvironmentsPage.svelte`, `stores/context.svelte.ts`; `crates/application/src/environments.rs`; `crates/domain/src/environment.rs`, `scope.rs`, `pathutil.rs`; `crates/infrastructure/src/probe.rs`, `fs.rs`, `process.rs`.
+
+## Purpose
+
+An environment is one place Claude Code can be installed: the host operating system, or one WSL distribution on Windows. Each has its own executable, version, home folder and configuration folder. This feature finds them, finds the installations in each, and gives every other feature a way to read and write files and run processes inside the right one.
+
+## User stories
+
+- As a Windows user with WSL I can see my distributions next to Windows and switch between them.
+- As a user I can see which installation runs when I type `claude`, where it is, and how it seems to have been installed.
+- As a user with a stopped distribution I am not made to wait for it to start unless I ask.
+- As a user without Claude Code I am shown how to install it and can still edit settings.
+
+## Functional requirements
+
+1. `environments_list` returns the host first. On Windows it then adds each WSL distribution found by listing them, which starts none. Tool-support distributions (Docker Desktop, Rancher Desktop, the Podman machine) and names that do not fit the id rule are left out. If the listing fails or WSL is absent, only the host is returned.
+2. An environment id is `host` or `wsl:<name>`. A name is letters, digits, hyphen, underscore and dot, at most 128 characters, not starting with a hyphen.
+3. The host's home folder and configuration folder are known at once. The configuration folder is `CLAUDE_CONFIG_DIR` when set, else `.claude` in the home folder. A WSL environment's home and configuration folder are filled in by the first probe.
+4. `environment_status` probes one environment in depth and caches the answer in memory until asked to refresh. Probing a WSL distribution starts it when stopped.
+5. Finding executables on the host: every folder on `PATH` in order, then a short list of usual install folders that may not be on `PATH`. On Windows the file names tried are `.exe`, `.cmd`, `.bat`, then the bare name. On macOS and Linux the user's login shell is also asked where it finds `claude`, because a desktop app does not inherit a terminal's `PATH`; its answer goes first.
+6. Finding executables in WSL: a fixed script is fed on standard input to a login shell inside the distribution. It reports the home folder, `CLAUDE_CONFIG_DIR`, what `claude` resolves to on `PATH`, and the usual install locations with their link targets. Nothing is interpolated into the script.
+7. Each executable found is asked for its version (`--version`, 20 second limit). An installation records its path, resolved path, version or the reason there is none, whether it is on `PATH`, and a guessed install method from its location: native installer, npm, Homebrew, WinGet, system package or unknown.
+8. The active installation is the first on `PATH` that reported a version, else the first that reported a version.
+9. The page lists each environment with its kind and, for WSL, version, default flag and state. It checks at once the host, the active environment and any WSL distribution that is already running; any other stopped one waits for the Check button and says that checking will start it.
+10. For a checked environment the page shows each installation (version, method, "Not on PATH", path, problem), a note when more than one works, and the configuration folder with a note when the variable overrides it. With no installation it shows the install command for Anthropic's installer for that platform.
+11. "Use this" makes an environment the active one for the whole app.
+
+### File access inside an environment
+
+| Operation | Host | WSL distribution |
+|---|---|---|
+| Read, list, stat, delete | Standard file calls | The same calls through the `\\wsl.localhost\<distro>` share |
+| Write | Temporary file in the same folder, synced, permissions copied from the old file, renamed over the target | Inside the distribution with Linux tools and no shell: make the folder, copy the old file's mode and ownership onto a temporary file, fill it from standard input, move it over the target |
+| Resolve links | Canonicalise the nearest existing ancestor and re-attach the rest | Asked of the distribution only when the host sees a link in the path |
+
+A failed write removes its temporary file. The folder removal that follows the deletion of a skill only removes an empty folder.
+
+## Non-functional requirements
+
+- Processes get argument vectors. In WSL they run through `wsl.exe -d <distro> --exec`, never through a shell string.
+- Limits: 10 seconds to list distributions, 45 seconds for a WSL probe, 8 seconds for the login-shell question, 20 seconds for a version.
+- Paths, processes and configuration never cross between environments implicitly. Paths are kept in the environment's own style.
+
+## Inputs and outputs
+
+| Input | Output |
+|---|---|
+| Refresh flag | Environments, each with what is known so far |
+| Environment id, refresh flag | Installations, active version, configuration folder, time of the check |
+
+## Data contracts
+
+| Command | Arguments | Result |
+|---|---|---|
+| `environments_list` | `RefreshArgs` | `EnvironmentInfo[]` (`EnvKind`, `OsFamily`, `PathStyle`, `WslDistro`, `WslState`) |
+| `environment_status` | `EnvArgs` | `EnvironmentStatus` (`Installation[]`, `InstallMethod`, `activeVersion`, `recordedInstallMethod`, `checkedAt`) |
+
+Every other command takes an `EnvironmentId`, alone or inside a `FileRef`.
+
+## Dependencies
+
+`wsl.exe` on Windows; `sh`, `mkdir`, `cp`, `dd`, `mv`, `rm`, `realpath` and `readlink` inside a distribution. Used by every feature.
+
+## Edge cases
+
+- The home folder cannot be determined: the host is listed as not available with the reason.
+- A distribution appears after the first listing: an unknown id triggers one fresh listing before it is reported as not found.
+- A localised header row in the distribution listing is ignored; rows are recognised by shape.
+- An executable that runs but prints no version, exits with an error, or times out is listed with the problem and is never the active one.
+- The same file reached twice (by `PATH` and by a usual folder) is listed once.
+- With `CLAUDE_CONFIG_DIR` set, the global config file is looked for inside that folder.
+
+## Error handling
+
+| Situation | Code |
+|---|---|
+| Unknown environment id | `ENV_UNAVAILABLE` |
+| Environment listed as not available | `ENV_UNAVAILABLE` with its reason |
+| WSL probe returns no home folder | `ENV_UNAVAILABLE` |
+| WSL share unreachable during a file call | `ENV_UNAVAILABLE` |
+| No working installation, when a feature needs to run `claude` | `CLI_NOT_FOUND` |
+| Operating system refuses a file | `PERMISSION_DENIED` |
+
+The page shows a failed check per environment with a retry.
+
+## Security implications
+
+- The WSL script is a constant and distribution names are restricted, so nothing a user or a file supplies becomes shell text.
+- The only key read from the global config file here is `installMethod`.
+- The app does not install or update Claude Code. It shows the install command for the user to run.
+- Reading through the WSL share and writing from inside the distribution keeps Linux ownership and modes.
+
+## Acceptance criteria
+
+1. Environment ids round-trip and hostile names are rejected.
+2. The distribution listing is parsed, including a localised header and empty output, and utility distributions are filtered.
+3. The WSL probe output is parsed: home, override, executables, `PATH` hit, link targets, duplicates.
+4. The login-shell answer is read between its markers despite startup output.
+5. Versions are parsed and install locations classified.
+6. One installation is detected as active; with several, exactly one is active and a broken one carries its problem.
+7. Host writes are atomic, leave no temporary file, handle spaces and non-ASCII names, and resolve links and missing tails.
+8. WSL paths map to the share, and WSL commands use `--exec` with no shell.
+9. Settings paths follow the environment: Windows paths, WSL paths, and the configuration-folder override.
+10. Switching environment shows that environment's own settings.
+11. A write into a WSL distribution keeps ownership and mode and replaces the file atomically.
+12. A stopped distribution that is not the active environment is not started by listing or by opening the page.
+
+## Testing
+
+| Criterion | Covered by |
+|---|---|
+| 1 | `domain/src/environment.rs::ids_round_trip`, `rejects_hostile_ids` |
+| 2 | `environment.rs::parses_wsl_list`, `parses_localised_header_and_empty_output`; `infrastructure/src/probe.rs::listing_always_includes_the_host` |
+| 3 | `probe.rs::parses_wsl_probe_output`, `parses_config_dir_override_and_no_claude` |
+| 4 | `probe.rs::login_shell_answer_ignores_startup_noise`; `login_shell_query_runs_on_this_host` is compiled for Unix only |
+| 5 | `application/src/environments.rs::parses_versions`, `classifies_install_locations` |
+| 6 | `pipeline_tests::installation_is_detected`, `several_installations_are_listed_and_one_is_active` |
+| 7 | `infrastructure/src/fs.rs` tests (`write_read_list_remove_round_trip`, `only_an_empty_folder_is_removed`, `resolve_handles_missing_tail_and_dot_segments`; `resolve_follows_links` is Unix only) |
+| 8 | `fs.rs::wsl_paths_map_to_the_share`; `process.rs::wsl_commands_use_exec_and_never_a_shell_string` |
+| 9 | `domain/src/scope.rs::windows_paths`, `wsl_paths_and_config_dir_override` |
+| 10 | Journey "work across environments", against sample data |
+| 11 | No test. Writes into WSL are implemented and have not been tried for real |
+| 12 | No test |
+
+The Unix-only tests have not been run: the app has not been run on macOS or native Linux.
+
+## Not built
+
+- Display of `recordedInstallMethod`, `resolvedPath` and `checkedAt`. The backend returns them; the page does not show them.
+- Remote environments (SSH, containers).
+- Installing, updating or removing Claude Code from the app.
+- Choosing which installation is active. The app reports what `PATH` decides.

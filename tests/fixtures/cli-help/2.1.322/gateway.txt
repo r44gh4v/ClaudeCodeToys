@@ -1,0 +1,7 @@
+Usage: claude gateway [options]
+
+Structure-only sample of a help screen. The program's own wording is not reproduced.
+
+Options:
+  --config <path>  Explained by Claude Code's own help.
+  -h, --help  Show this help.

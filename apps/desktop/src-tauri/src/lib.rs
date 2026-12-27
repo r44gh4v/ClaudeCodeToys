@@ -1,0 +1,213 @@
+//! Tauri host for ClaudeCodeToys.
+//!
+//! This crate only wires things together: it builds the ports, hands them
+//! to the application layer and forwards IPC requests to it. There is no
+//! product logic here.
+
+use std::sync::Arc;
+
+use cct_application::AppApi;
+use cct_contracts::dto::{AppInfo, InstallInfo};
+use cct_contracts::stream::{StreamEvent, StreamRequest};
+use cct_contracts::{ApiError, CONTRACT_VERSION, Request, dispatch};
+use tauri::Manager;
+use tauri::ipc::Channel;
+
+/// The system's "Save as" dialog. The folder is chosen there and nowhere
+/// else, which is what makes it safe to write outside the managed files.
+struct DialogSaver {
+    app: tauri::AppHandle,
+}
+
+#[async_trait::async_trait]
+impl cct_application::ports::FileSaver for DialogSaver {
+    async fn save_text(&self, suggested_name: &str, text: &str) -> cct_application::ports::PortResult<Option<String>> {
+        use cct_application::ports::PortError;
+        use tauri_plugin_dialog::DialogExt;
+
+        let (app, name, text) = (self.app.clone(), suggested_name.to_owned(), text.to_owned());
+        // The dialog blocks until it is closed, so it runs off the async threads.
+        let outcome = tauri::async_runtime::spawn_blocking(move || {
+            let Some(chosen) = app.dialog().file().set_file_name(&name).add_filter("JSON", &["json"]).blocking_save_file() else {
+                return Ok(None);
+            };
+            let path = chosen.into_path().map_err(|error| PortError::Io(error.to_string()))?;
+            std::fs::write(&path, text).map_err(|error| PortError::Io(format!("could not write {}: {error}", path.display())))?;
+            Ok(Some(path.to_string_lossy().into_owned()))
+        })
+        .await;
+        outcome.map_err(|error| PortError::Io(error.to_string()))?
+    }
+}
+
+struct AppState {
+    api: Arc<AppApi>,
+    /// Keeps the log writer alive for the lifetime of the app.
+    _log_guard: Option<tracing_appender::non_blocking::WorkerGuard>,
+}
+
+/// Every request/response command of the contract arrives here.
+#[tauri::command]
+async fn cct_call(state: tauri::State<'_, AppState>, request: Request) -> Result<serde_json::Value, ApiError> {
+    let name = request.name();
+    let result = dispatch(&*state.api, request).await;
+    if let Err(error) = &result {
+        tracing::warn!(command = name, code = ?error.code, "command failed: {}", cct_application::api::log_message(error));
+    }
+    result
+}
+
+/// Long-running operations stream their events over an ordered channel.
+#[tauri::command]
+async fn cct_stream(state: tauri::State<'_, AppState>, request: StreamRequest, on_event: Channel<StreamEvent>) -> Result<(), ApiError> {
+    let api = state.api.clone();
+    let emit = move |event: StreamEvent| {
+        let _ = on_event.send(event);
+    };
+    api.run_stream(request, &emit).await;
+    Ok(())
+}
+
+fn start_logging(log_dir: &std::path::Path) -> Option<tracing_appender::non_blocking::WorkerGuard> {
+    std::fs::create_dir_all(log_dir).ok()?;
+    let appender = tracing_appender::rolling::Builder::new()
+        .rotation(tracing_appender::rolling::Rotation::DAILY)
+        .filename_prefix("claudecodetoys")
+        .filename_suffix("log")
+        .max_log_files(7)
+        .build(log_dir)
+        .ok()?;
+    let (writer, guard) = tracing_appender::non_blocking(appender);
+    tracing_subscriber::fmt().with_writer(writer).with_ansi(false).with_target(false).with_max_level(tracing::Level::INFO).try_init().ok()?;
+    Some(guard)
+}
+
+/// The install channel built into this copy, used when no marker file and
+/// no run-time signal answers (docs/specs/update-management.md).
+///
+/// `CCT_BUILD_CHANNEL`, when the build sets it, says it outright; the macOS
+/// release job sets `direct`, because a disk image has no installer to
+/// write a marker. A debug build is a development build. Otherwise the
+/// bundler's own record decides: it writes the package type into the
+/// executable of each Linux package, and `.deb` and `.rpm` copies are
+/// updated by the system's package manager. A Windows installer writes a
+/// marker instead, and anything else makes no claim.
+fn built_channel() -> Option<&'static str> {
+    use tauri::utils::config::BundleType;
+    // An empty variable counts as unset: a build job may define it for every platform.
+    if let Some(channel) = option_env!("CCT_BUILD_CHANNEL").filter(|channel| !channel.trim().is_empty()) {
+        return Some(channel);
+    }
+    if cfg!(debug_assertions) {
+        return Some("dev");
+    }
+    match tauri::utils::platform::bundle_type() {
+        Some(BundleType::Deb) => Some("deb"),
+        Some(BundleType::Rpm) => Some("rpm"),
+        _ => None,
+    }
+}
+
+/// `CCT_DATA_DIR` moves everything the app keeps for itself (database,
+/// logs, the web view's own storage) to another folder, so tests and trial
+/// runs leave the real history and preferences alone.
+fn data_dir_override() -> Option<std::path::PathBuf> {
+    std::env::var_os("CCT_DATA_DIR").filter(|dir| !dir.is_empty()).map(std::path::PathBuf::from)
+}
+
+/// The main window is described in `tauri.conf.json` and created here, so
+/// the two run-time adjustments below can be applied to it.
+fn create_main_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let config = app.config().app.windows.iter().find(|window| window.label == "main").ok_or("tauri.conf.json has no window labelled main")?;
+    let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?;
+    if let Some(dir) = data_dir_override() {
+        builder = builder.data_directory(dir.join("webview"));
+    }
+    // Development builds only: `CCT_WEBVIEW_DEBUG_PORT` opens the web view's
+    // debugging port so a test can drive the real window. A release build
+    // must never do this, because the port lets any local program control
+    // the app. Setting browser arguments replaces the defaults, so those
+    // are repeated here.
+    #[cfg(all(debug_assertions, windows))]
+    if let Some(port) = std::env::var("CCT_WEBVIEW_DEBUG_PORT").ok().and_then(|port| port.parse::<u16>().ok()) {
+        builder = builder.additional_browser_args(&format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port={port}"));
+    }
+    builder.build()?;
+    Ok(())
+}
+
+fn build_state(app: &tauri::App) -> Result<AppState, Box<dyn std::error::Error>> {
+    let (data_dir, log_dir) = match data_dir_override() {
+        Some(dir) => (dir.clone(), dir.join("logs")),
+        None => (app.path().app_data_dir()?, app.path().app_log_dir()?),
+    };
+    std::fs::create_dir_all(&data_dir)?;
+    let log_guard = start_logging(&log_dir);
+
+    let (mut ports, outcome) = tauri::async_runtime::block_on(cct_infrastructure::build_ports(&data_dir))?;
+    ports.saver = Arc::new(DialogSaver { app: app.handle().clone() });
+    if let cct_infrastructure::OpenOutcome::Degraded { reason, kept_at } = &outcome {
+        tracing::error!(%reason, ?kept_at, "the application database could not be opened; history and preferences are in memory for this session");
+    }
+    let info = AppInfo {
+        name: app.package_info().name.clone(),
+        version: app.package_info().version.to_string(),
+        contract_version: CONTRACT_VERSION.to_owned(),
+        os: cct_infrastructure::probe::host_environment().os,
+        data_dir: data_dir.to_string_lossy().into_owned(),
+        log_dir: log_dir.to_string_lossy().into_owned(),
+        debug_build: cfg!(debug_assertions),
+        install: InstallInfo::from_channel(cct_infrastructure::system::detect_install_channel(built_channel(), app.path().resource_dir().ok().as_deref())),
+    };
+    tracing::info!(version = %info.version, channel = info.install.channel.as_str(), "ClaudeCodeToys starting");
+    let api = AppApi::new(info, ports);
+    tauri::async_runtime::block_on(api.start_up());
+    Ok(AppState { api: Arc::new(api), _log_guard: log_guard })
+}
+
+/// Says, in a dialog of the operating system's own, why the window could not open, then quits.
+fn explain_startup_failure(handle: &tauri::AppHandle, error: &str) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+    // On Windows a missing or damaged WebView2 runtime is the usual reason, and the web view
+    // has already said so, with where to get the runtime. A second message would repeat it.
+    if cfg!(windows) && error.to_lowercase().contains("webview") {
+        handle.exit(1);
+        return;
+    }
+    let quit = handle.clone();
+    handle
+        .dialog()
+        .message(format!("ClaudeCodeToys could not open its window. Starting it again may help.\n\nWhat went wrong: {error}"))
+        .title("ClaudeCodeToys could not start")
+        .kind(MessageDialogKind::Error)
+        .show(move |_| quit.exit(1));
+}
+
+pub fn run() {
+    let result = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            // A second launch focuses the window that is already open.
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
+        .setup(|app| {
+            let state = build_state(app)?;
+            app.manage(state);
+            if let Err(error) = create_main_window(app) {
+                // An error returned from here makes Tauri end the process with a crash, so the
+                // user would never learn why. The system's own dialog needs no web view.
+                tracing::error!(%error, "the main window could not be created");
+                explain_startup_failure(app.handle(), &error.to_string());
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![cct_call, cct_stream])
+        .run(tauri::generate_context!());
+    if let Err(error) = result {
+        eprintln!("ClaudeCodeToys could not start: {error}");
+        std::process::exit(1);
+    }
+}

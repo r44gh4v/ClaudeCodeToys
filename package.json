@@ -1,0 +1,39 @@
+{
+  "name": "claudecodetoys",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Independent desktop toolbox for Claude Code, not affiliated with Anthropic.",
+  "license": "Apache-2.0",
+  "packageManager": "pnpm@12.21.0",
+  "engines": {
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @cct/desktop tauri dev",
+    "dev:web": "pnpm --filter @cct/desktop dev",
+    "dev:bridge": "cargo run -p cct-devbridge",
+    "build": "pnpm --filter @cct/desktop tauri build --config src-tauri/tauri.release.conf.json",
+    "build:web": "pnpm --filter @cct/desktop build",
+    "check": "pnpm --filter @cct/desktop check",
+    "lint": "pnpm --filter @cct/desktop lint",
+    "format": "cargo fmt --all",
+    "format:check": "cargo fmt --all --check",
+    "test": "pnpm --filter @cct/desktop test",
+    "test:rust": "cargo test --workspace",
+    "contracts": "cargo run -q -p cct-contracts --bin export-bindings",
+    "contracts:check": "pnpm contracts && git diff --exit-code -- apps/desktop/src/lib/ipc/generated",
+    "layers:check": "node scripts/check-layers.mjs",
+    "deps:check": "cargo deny check && pnpm --filter @cct/desktop audit --prod",
+    "verify": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && pnpm check && pnpm lint && pnpm test && pnpm layers:check && pnpm test:scripts",
+    "package:msix": "node scripts/package-msix.mjs",
+    "package:msix:test": "node scripts/package-msix.mjs --test",
+    "package:msix:try": "node scripts/try-msix-in-sandbox.mjs",
+    "notices": "node scripts/generate-notices.mjs",
+    "reference:check": "node scripts/check-no-reference-text.mjs",
+    "e2e": "pnpm --filter @cct/desktop e2e",
+    "release:artifacts": "node scripts/release-artifacts.mjs",
+    "test:scripts": "node --test \"scripts/**/*.test.mjs\"",
+    "release:manifests": "node scripts/fill-package-manifests.mjs",
+    "release:try": "node scripts/try-installer-in-sandbox.mjs"
+  }
+}

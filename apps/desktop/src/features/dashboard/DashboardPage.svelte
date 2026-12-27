@@ -1,0 +1,293 @@
+<script lang="ts">
+  import ArrowRight from "@lucide/svelte/icons/arrow-right";
+  import CircleCheck from "@lucide/svelte/icons/circle-check";
+  import LayoutList from "@lucide/svelte/icons/layout-list";
+  import RefreshCw from "@lucide/svelte/icons/refresh-cw";
+  import Undo2 from "@lucide/svelte/icons/undo-2";
+  import { toast } from "svelte-sonner";
+  import { Button, Chip, EmptyState, ErrorState, LoadingRows, Notice, Page, Row, ScopeStack, Section, scopeMeta } from "@/design-system";
+  import { type CapabilityKind, type ConfigScope, backend } from "@/lib/ipc";
+  import { relativeTime } from "@/lib/format";
+  import { mergeOrder } from "@/lib/ordering";
+  import { refreshAll, useCommand } from "@/lib/query";
+  import { overviewSections } from "@/navigation/overview";
+  import { router } from "@/navigation/router.svelte";
+  import { changes } from "@/stores/changes.svelte";
+  import { useEnvironmentStatus, useEnvironments, useProjects } from "@/stores/context.svelte";
+  import { preferences } from "@/stores/preferences.svelte";
+  import { session } from "@/stores/session.svelte";
+
+  // The sections in the order chosen on the Preferences page, without the
+  // hidden ones. Nothing is drawn until the saved layout is known.
+  const shown = $derived.by(() => {
+    if (!preferences.loaded) return [];
+    const hidden = new Set(preferences.dashboard.hidden);
+    return mergeOrder(
+      overviewSections.map((section) => section.id),
+      preferences.dashboard.order,
+    ).filter((id) => !hidden.has(id));
+  });
+  // A hidden section asks the backend for nothing.
+  const showing = (...ids: string[]) => ids.some((id) => shown.includes(id));
+
+  const environments = useEnvironments();
+  const status = useEnvironmentStatus();
+  const projects = useProjects();
+  const project = $derived(projects.data?.find((item) => item.id === session.projectId));
+  const env = $derived(environments.data?.find((item) => item.id === session.environment));
+
+  const settings = useCommand(
+    "settings_overview",
+    () => ({ environment: session.environment, projectRoot: project?.path ?? null }),
+    { enabled: () => !projects.isPending && showing("settings", "attention") },
+  );
+  const registry = useCommand("registry_get", () => ({ environment: session.environment, kinds: ["hook-event"] }), {
+    staleTime: 5 * 60_000,
+    enabled: () => showing("registry"),
+  });
+  const notices = useCommand("registry_changes", () => ({ environment: session.environment, refresh: false }), { enabled: () => showing("attention") });
+  const history = useCommand("history_list", () => ({ environment: session.environment, path: null, limit: 6 }), { enabled: () => showing("history") });
+
+  const active = $derived(status.data?.installations.find((installation) => installation.active));
+  const unread = $derived((notices.data ?? []).filter((notice) => !notice.acknowledged));
+
+  // Things worth the user's attention, most serious first.
+  const attention = $derived.by(() => {
+    const items: { tone: "danger" | "warning" | "info"; title: string; body: string; action?: { label: string; run: () => void } }[] = [];
+    if (status.data && status.data.installations.length === 0) {
+      items.push({
+        tone: "warning",
+        title: "Claude Code is not installed in this environment",
+        body: "You can still view and edit settings. Installation steps are on the Environments page.",
+        action: { label: "Show how to install", run: () => router.navigate("environments") },
+      });
+    }
+    for (const layer of settings.data?.layers ?? []) {
+      if (layer.parseProblem) {
+        items.push({
+          tone: "danger",
+          title: `${scopeMeta[layer.scope].label} settings file is not valid JSON`,
+          body: `Claude Code ignores this file until it is fixed. Line ${layer.parseProblem.line}: ${layer.parseProblem.message}.`,
+          action: { label: "Open in the raw editor", run: () => router.navigate("settings", { scope: layer.scope, view: "raw" }) },
+        });
+      }
+    }
+    const ignored = (settings.data?.effective.resolutions ?? []).filter((resolution) => resolution.ignored.length > 0);
+    for (const resolution of ignored.slice(0, 3)) {
+      items.push({
+        tone: "warning",
+        title: `"${resolution.key}" is set where Claude Code ignores it`,
+        body: resolution.ignored[0]!.reason,
+        action: { label: "Show the setting", run: () => router.navigate("settings", { key: resolution.key }) },
+      });
+    }
+    for (const notice of unread.slice(0, 1)) {
+      const added = notice.diff.changes.filter((change) => change.change === "added").length;
+      const removed = notice.diff.changes.filter((change) => change.change === "removed").length;
+      items.push({
+        tone: "info",
+        title: `Claude Code changed from ${notice.diff.fromVersion ?? "an earlier version"} to ${notice.diff.toVersion ?? "a new version"}`,
+        body: `${added} new, ${removed} removed and ${notice.diff.changes.length - added - removed} changed options and settings were found.`,
+        action: {
+          label: "Mark as read",
+          run: () => void backend.call("registry_acknowledge", { id: notice.id }).then(() => refreshAll()),
+        },
+      });
+    }
+    return items;
+  });
+
+  const kindLabels: Partial<Record<CapabilityKind, string>> = {
+    "cli-option": "launch options",
+    setting: "settings",
+    "env-var": "environment variables",
+    "cli-command": "commands",
+    "hook-event": "hook events",
+  };
+  const totals = $derived((registry.data?.totals ?? []).filter((total) => kindLabels[total.kind]));
+
+  let rediscovering = $state(false);
+  async function rediscover() {
+    rediscovering = true;
+    try {
+      await backend.call("registry_refresh", { environment: session.environment, refresh: true });
+      await refreshAll();
+      toast.success("Discovery finished");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Discovery failed.");
+    } finally {
+      rediscovering = false;
+    }
+  }
+
+  function layerKeys(scope: ConfigScope): number {
+    return (settings.data?.layers ?? []).filter((layer) => layer.scope === scope).reduce((count, layer) => count + Object.keys(layer.value as object).length, 0);
+  }
+</script>
+
+<Page title="Overview" description="What is installed, how it is configured, and anything that needs a look.">
+  {#snippet actions()}
+    <Button variant="ghost" size="sm" onclick={() => router.navigate("preferences", { section: "overview" })}><LayoutList /> Arrange</Button>
+  {/snippet}
+  {#each shown as id (id)}
+    {#if id === "status"}{@render statusSection()}
+    {:else if id === "attention"}{@render attentionSection()}
+    {:else if id === "settings"}{@render settingsSection()}
+    {:else if id === "history"}{@render historySection()}
+    {:else if id === "registry"}{@render registrySection()}
+    {/if}
+  {:else}
+    {#if preferences.loaded}
+      <EmptyState icon={LayoutList} title="Every section is hidden" description="Choose what the Overview shows, and in which order, on the Preferences page.">
+        {#snippet actions()}
+          <Button variant="outline" size="sm" onclick={() => router.navigate("preferences", { section: "overview" })}>Arrange the Overview</Button>
+        {/snippet}
+      </EmptyState>
+    {/if}
+  {/each}
+</Page>
+
+<!-- The bench: one line that says what you are working with. -->
+{#snippet statusSection()}
+  <section class="bg-surface rounded-surface shadow-raised flex items-center gap-6 border-[length:var(--border-w)] px-5 py-4">
+    <div class="min-w-0 flex-1">
+      <div class="text-fg-subtle text-xs font-medium tracking-wide uppercase">Claude Code in {env?.label ?? "this environment"}</div>
+      {#if status.isPending}
+        <div class="text-fg-muted mt-1.5 text-xl">Checking…</div>
+      {:else if status.error}
+        <div class="mt-2"><ErrorState message={status.error.message} detail={status.error.detail} onretry={() => status.refetch()} /></div>
+      {:else if active}
+        <div class="mt-1 flex items-baseline gap-3">
+          <span class="font-display text-fg text-3xl font-semibold tracking-tight tabular-nums">{active.version}</span>
+          <span class="text-success-fg flex items-center gap-1 font-medium"><CircleCheck class="size-4" /> Installed</span>
+        </div>
+        <code class="text-fg-muted mt-1 block truncate text-xs" title={active.path}>{active.path}</code>
+      {:else}
+        <div class="text-fg mt-1.5 text-xl font-semibold">Not installed</div>
+      {/if}
+    </div>
+    <div class="border-line-subtle flex shrink-0 flex-col gap-1 border-l pl-6">
+      <div class="text-fg-subtle text-xs font-medium tracking-wide uppercase">Working on</div>
+      <div class="text-fg font-medium">{project?.name ?? "No project selected"}</div>
+      <button type="button" class="text-brand-fg flex items-center gap-1 text-left hover:underline" onclick={() => router.navigate("projects")}>
+        {project ? "Switch project" : "Choose a project"} <ArrowRight class="size-3.5" />
+      </button>
+    </div>
+  </section>
+{/snippet}
+
+{#snippet attentionSection()}
+  {#if attention.length > 0}
+    <Section title="Needs a look" plain>
+      <div class="flex flex-col gap-2">
+        {#each attention as item (item.title)}
+          <Notice tone={item.tone} title={item.title}>
+            {item.body}
+            {#snippet actions()}
+              {#if item.action}<Button variant="outline" size="sm" onclick={item.action.run}>{item.action.label}</Button>{/if}
+            {/snippet}
+          </Notice>
+        {/each}
+      </div>
+    </Section>
+  {/if}
+{/snippet}
+
+{#snippet settingsSection()}
+  <Section title="Where your settings come from" description="Claude Code combines these files. Later ones override earlier ones.">
+    {#snippet aside()}
+      <Button variant="ghost" size="sm" onclick={() => router.navigate("settings")}>Open settings <ArrowRight /></Button>
+    {/snippet}
+    {#if settings.isPending}
+      <div class="p-4 text-fg-muted">Reading settings files…</div>
+    {:else if settings.error}
+      <div class="p-4"><ErrorState message={settings.error.message} detail={settings.error.detail} onretry={() => settings.refetch()} /></div>
+    {:else}
+      {#each (["user", "project", "local", "managed"] as const) as scope (scope)}
+        {@const layers = (settings.data?.layers ?? []).filter((layer) => layer.scope === scope)}
+        {@const present = layers.filter((layer) => layer.exists)}
+        {@const count = layerKeys(scope)}
+        <Row title={scopeMeta[scope].label} description={scopeMeta[scope].affects} muted={present.length === 0}>
+          {#snippet leading()}
+            <ScopeStack contributors={present.length > 0 ? [scope] : []} winner={present.length > 0 ? scope : null} />
+          {/snippet}
+          {#snippet meta()}
+            {#if layers.length === 0}
+              <span class="text-fg-subtle text-xs">Choose a project to see its {scope} settings.</span>
+            {:else if present.length === 0}
+              <span class="text-fg-subtle text-xs">
+                {scope === "managed"
+                  ? "No organisation policy on this computer. Only an administrator can add one."
+                  : "No file yet. It is created when you change a setting at this level."}
+              </span>
+            {:else}
+              {#each present as layer (layer.file.path)}
+                <code class="text-fg-muted text-xs break-all">{layer.file.path}</code>
+              {/each}
+            {/if}
+          {/snippet}
+          {#snippet control()}
+            {#if present.length > 0}
+              <span class="text-fg-muted tabular-nums">{count} {count === 1 ? "setting" : "settings"}</span>
+            {/if}
+          {/snippet}
+        </Row>
+      {/each}
+    {/if}
+  </Section>
+{/snippet}
+
+{#snippet historySection()}
+  <Section title="Recent changes" description="Changes to configuration files are kept in History, so they can be undone.">
+    {#snippet aside()}
+      <Button variant="ghost" size="sm" onclick={() => router.navigate("history")}>All history <ArrowRight /></Button>
+    {/snippet}
+    {#if history.isPending}
+      <div class="p-4 text-fg-muted">Loading…</div>
+    {:else if (history.data ?? []).length === 0}
+      <EmptyState title="No changes yet" description="When you change a setting here, it appears in this list with an Undo button." />
+    {:else}
+      {#each history.data ?? [] as entry (entry.id)}
+        <Row title={entry.summary}>
+          {#snippet meta()}
+            <span class="text-fg-subtle text-xs">{relativeTime(entry.at)}</span>
+            <code class="text-fg-muted truncate text-xs" title={entry.file.path}>{entry.file.path}</code>
+          {/snippet}
+          {#snippet control()}
+            <Button variant="ghost" size="sm" disabled={changes.busy} onclick={() => changes.undo(entry.id)}><Undo2 /> Undo</Button>
+          {/snippet}
+        </Row>
+      {/each}
+    {/if}
+  </Section>
+{/snippet}
+
+{#snippet registrySection()}
+  <Section title="What ClaudeCodeToys knows about your version" description="Read from the installed Claude Code itself and from Anthropic's documentation, not from a fixed list.">
+    {#snippet aside()}
+      <Button variant="outline" size="sm" disabled={rediscovering} onclick={rediscover}>
+        <RefreshCw class={rediscovering ? "animate-spin" : ""} /> Rediscover
+      </Button>
+    {/snippet}
+    {#if registry.isPending}
+      <LoadingRows rows={1} label="Discovering options" />
+    {:else if registry.error}
+      <div class="p-4"><ErrorState message={registry.error.message} detail={registry.error.detail} onretry={() => registry.refetch()} /></div>
+    {:else}
+      <div class="flex flex-wrap gap-x-8 gap-y-3 px-4 py-4">
+        {#each totals as total (total.kind)}
+          <div>
+            <div class="font-display text-fg text-xl font-semibold tabular-nums">{total.count}</div>
+            <div class="text-fg-muted text-xs">{kindLabels[total.kind]}</div>
+          </div>
+        {/each}
+      </div>
+      {#each registry.data?.notes ?? [] as note (note.message)}
+        <div class="text-fg-muted flex items-start gap-2 px-4 py-2.5 text-xs">
+          <Chip tone={note.level === "warning" ? "warning" : "neutral"}>{note.level === "warning" ? "Note" : "Source"}</Chip>
+          <span class="pt-0.5">{note.message}</span>
+        </div>
+      {/each}
+    {/if}
+  </Section>
+{/snippet}

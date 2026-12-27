@@ -1,0 +1,7 @@
+<ESC>[1mLooking over the servers<ESC>[0m
+
+alpha: python -m alpha - <ESC>[32m✓ Connected<ESC>[0m
+beta: https://beta.example.net/mcp (HTTP) - ✗ Failed to connect: refused by the far end
+gamma: ./gamma --serve - - Not checked (this folder has not been trusted yet)
+delta: https://delta.example.net/sse (SSE) - ✔️ Connected
+epsilon: https://<ESC>]8;;https://epsilon.example.net<BEL>epsilon.example.net<ESC>]8;;<BEL>/mcp (HTTP) - ! Needs authentication

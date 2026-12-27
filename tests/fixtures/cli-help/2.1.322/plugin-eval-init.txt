@@ -1,0 +1,9 @@
+Usage: claude plugin eval init [options] [name]
+
+Structure-only sample of a help screen. The program's own wording is not reproduced.
+
+Options:
+  --bare  Explained by Claude Code's own help.
+  --eval-dir <dir>  Explained by Claude Code's own help. [experimental]
+  -h, --help  Show this help.
+  -i, --interactive  Explained by Claude Code's own help.

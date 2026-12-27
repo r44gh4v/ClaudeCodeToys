@@ -1,0 +1,7 @@
+Usage: claude auto-mode critique [options]
+
+Structure-only sample of a help screen. The program's own wording is not reproduced.
+
+Options:
+  -h, --help  Show this help.
+  --model <model>  Choose the model for this session.

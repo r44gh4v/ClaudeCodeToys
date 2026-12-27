@@ -1,0 +1,259 @@
+<script lang="ts">
+  import Plus from "@lucide/svelte/icons/plus";
+  import ShieldAlert from "@lucide/svelte/icons/shield-alert";
+  import X from "@lucide/svelte/icons/x";
+  import ScopePicker, { scopeFromQuery } from "@/components/ScopePicker.svelte";
+  import { Button, Chip, EmptyState, ErrorState, Input, LoadingRows, Notice, Page, Section, Segmented, scopeMeta } from "@/design-system";
+  import { cn } from "@/lib/cn";
+  import type { ConfigScope, JsonValue, RuleList, RuleReport } from "@/lib/ipc";
+  import { useCommand } from "@/lib/query";
+  import { router } from "@/navigation/router.svelte";
+  import { changes } from "@/stores/changes.svelte";
+  import { useEnvironments, useProjects } from "@/stores/context.svelte";
+  import { session } from "@/stores/session.svelte";
+  import SettingRow from "@/components/settings/SettingRow.svelte";
+  import { type SettingItem, buildItems, layerFor } from "@/components/settings/model";
+
+  const projects = useProjects();
+  const environments = useEnvironments();
+  const project = $derived(projects.data?.find((item) => item.id === session.projectId));
+  const env = $derived(environments.data?.find((item) => item.id === session.environment));
+
+  const overview = useCommand(
+    "settings_overview",
+    () => ({ environment: session.environment, projectRoot: project?.path ?? null }),
+    { enabled: () => !projects.isPending },
+  );
+  const registry = useCommand("registry_get", () => ({ environment: session.environment, kinds: ["setting"] }), { staleTime: 5 * 60_000 });
+
+  const scope = $derived(scopeFromQuery(router.location.query.scope, project !== undefined, ["user", "project", "local", "managed", "effective"]));
+  const layer = $derived(overview.data ? layerFor(overview.data, scope) : undefined);
+  const editable = $derived(scope !== "effective" && scope !== "managed" && (layer?.writable ?? false) && !layer?.parseProblem);
+
+  interface ShownRule {
+    rule: string;
+    list: RuleList;
+    /** Scopes that contain the rule (several in the combined view). */
+    scopes: ConfigScope[];
+  }
+
+  const lists: { list: RuleList; title: string; description: string; empty: string }[] = [
+    { list: "deny", title: "Blocked", description: "Claude cannot do these, even if another rule allows them. Blocks win over everything else.", empty: "Nothing is blocked at this level." },
+    { list: "ask", title: "Always ask", description: "Claude stops and asks every time, even if another rule would allow it.", empty: "No always-ask rules at this level." },
+    { list: "allow", title: "Allowed without asking", description: "Claude does these without stopping to ask.", empty: "Nothing is pre-approved at this level." },
+  ];
+
+  function rulesIn(value: JsonValue | undefined, list: RuleList): string[] {
+    const permissions = typeof value === "object" && value !== null && !Array.isArray(value) ? value.permissions : undefined;
+    const rules = typeof permissions === "object" && permissions !== null && !Array.isArray(permissions) ? permissions[list] : undefined;
+    return Array.isArray(rules) ? rules.filter((rule): rule is string => typeof rule === "string") : [];
+  }
+
+  const shown = $derived.by((): ShownRule[] => {
+    if (!overview.data) return [];
+    const result: ShownRule[] = [];
+    const layers = scope === "effective" ? overview.data.layers.filter((item) => item.exists && !item.parseProblem) : overview.data.layers.filter((item) => item.scope === scope);
+    for (const { list } of lists) {
+      for (const item of layers) {
+        for (const rule of rulesIn(item.value, list)) {
+          const existing = result.find((entry) => entry.rule === rule && entry.list === list);
+          if (existing) {
+            if (!existing.scopes.includes(item.scope)) existing.scopes.push(item.scope);
+          } else {
+            result.push({ rule, list, scopes: [item.scope] });
+          }
+        }
+      }
+    }
+    return result;
+  });
+
+  const reports = useCommand("permissions_explain", () => ({ rules: shown.map(({ rule, list }) => ({ rule, list })) }), {
+    enabled: () => shown.length > 0,
+    staleTime: Infinity,
+  });
+  function reportFor(entry: ShownRule): RuleReport | undefined {
+    const index = shown.indexOf(entry);
+    const report = reports.data?.[index];
+    return report && report.analysis.rule === entry.rule.trim() ? report : undefined;
+  }
+
+  // Adding a rule: explained as it is typed.
+  let draftRule = $state("");
+  let draftList = $state<RuleList>("allow");
+  let explainedDraft = $state("");
+  $effect(() => {
+    const current = draftRule.trim();
+    const timer = setTimeout(() => (explainedDraft = current), 200);
+    return () => clearTimeout(timer);
+  });
+  const draftReport = useCommand("permissions_explain", () => ({ rules: [{ rule: explainedDraft, list: draftList }] }), {
+    enabled: () => explainedDraft !== "",
+    staleTime: Infinity,
+  });
+  const preview = $derived(explainedDraft !== "" && explainedDraft === draftRule.trim() ? draftReport.data?.[0] : undefined);
+
+  async function add() {
+    const rule = draftRule.trim();
+    if (!layer || !rule) return;
+    const saved = await changes.apply(
+      { file: layer.file, baseRevision: layer.revision ?? null, change: { kind: "jsonEdits", edits: [{ op: "arrayAdd", path: ["permissions", draftList], value: rule }] } },
+      { feature: "permissions", summary: `Added the ${draftList} rule ${rule}` },
+    );
+    if (saved) draftRule = "";
+  }
+
+  async function remove(entry: ShownRule) {
+    if (!layer) return;
+    await changes.apply(
+      { file: layer.file, baseRevision: layer.revision ?? null, change: { kind: "jsonEdits", edits: [{ op: "arrayRemove", path: ["permissions", entry.list], value: entry.rule }] } },
+      { feature: "permissions", summary: `Removed the ${entry.list} rule ${entry.rule}` },
+    );
+  }
+
+  const items = $derived(overview.data && registry.data ? buildItems(registry.data.entries, overview.data, scope) : []);
+  const ruleKeys = ["permissions.allow", "permissions.ask", "permissions.deny"];
+  const modeItems = $derived(items.filter((item) => item.key.startsWith("permissions.") && !ruleKeys.includes(item.key) && (session.advanced || !(item.entry?.advanced ?? true) || item.here !== undefined)));
+  const sandboxItems = $derived(
+    items.filter((item) => item.key.startsWith("sandbox.") && (session.advanced || item.key === "sandbox.enabled" || item.here !== undefined || item.effective !== undefined)),
+  );
+  const sandboxUnsupported = $derived(env?.os === "windows");
+
+  async function change(item: SettingItem, value: JsonValue | undefined) {
+    if (!layer) return;
+    await changes.apply(
+      {
+        file: layer.file,
+        baseRevision: layer.revision ?? null,
+        change: { kind: "jsonEdits", edits: [value === undefined ? { op: "remove", path: item.path } : { op: "set", path: item.path, value }] },
+      },
+      { feature: "permissions", summary: `Changed "${item.title}"` },
+    );
+  }
+
+  const listOptions = [
+    { value: "allow" as const, label: "Allow" },
+    { value: "ask" as const, label: "Ask" },
+    { value: "deny" as const, label: "Block" },
+  ];
+</script>
+
+<Page
+  title="Permissions"
+  description="What Claude may do without asking, what it must always ask about, and what is off limits. Changes that loosen protection are shown for confirmation first."
+>
+  {#snippet toolbar()}
+    <ScopePicker value={scope} hasProject={project !== undefined} />
+  {/snippet}
+
+  {#if overview.isPending || registry.isPending}
+    <LoadingRows rows={5} label="Loading permissions" />
+  {:else if overview.error}
+    <ErrorState message={overview.error.message} detail={overview.error.detail} onretry={() => overview.refetch()} />
+  {:else if registry.error}
+    <ErrorState message={registry.error.message} detail={registry.error.detail} onretry={() => registry.refetch()} />
+  {:else}
+    {#if scope === "effective"}
+      <Notice tone="info" title="This is the combined result">Rules from every level are joined together. A block always wins, then always-ask, then allow. Choose a level above to make changes.</Notice>
+    {:else if scope === "managed"}
+      <Notice tone="info" title="Managed rules are read-only">{layer?.exists ? "These are set by your organisation." : "No managed settings are installed on this computer."}</Notice>
+    {:else if layer?.parseProblem}
+      <Notice tone="danger" title="This settings file is not valid JSON">Fix it on the Settings page (JSON view) before changing permissions here.</Notice>
+    {/if}
+
+    {#if editable}
+      <section class="bg-surface rounded-surface shadow-raised flex flex-col gap-3 border-[length:var(--border-w)] p-4">
+        <h2 class="text-fg text-lg">Add a rule</h2>
+        <form
+          class="flex flex-wrap items-center gap-2"
+          onsubmit={(event) => {
+            event.preventDefault();
+            void add();
+          }}
+        >
+          <Segmented label="What the rule does" value={draftList} options={listOptions} onchange={(list) => (draftList = list)} />
+          <Input bind:value={draftRule} placeholder="Bash(npm run test *)" aria-label="Rule" spellcheck={false} autocomplete="off" class="min-w-64 flex-1 font-mono text-xs" />
+          <Button type="submit" disabled={!draftRule.trim() || changes.busy || preview?.analysis.valid === false}><Plus /> Add rule</Button>
+        </form>
+        {#if preview}
+          <div
+            class={cn("rounded-control flex items-start gap-2 px-3 py-2", !preview.analysis.valid ? "bg-danger-subtle" : preview.analysis.riskyToAllow && draftList === "allow" ? "bg-warning-subtle" : "bg-sunken")}
+            aria-live="polite"
+          >
+            <div class="min-w-0 flex-1">
+              <p class="text-fg">{preview.explanation}</p>
+              {#each preview.analysis.notes as note (note)}<p class="text-fg-muted mt-1 text-xs">{note}</p>{/each}
+              {#if preview.analysis.valid && preview.analysis.riskyToAllow && draftList === "allow"}
+                <p class="text-warning-fg mt-1 text-xs font-medium">This is broad enough to delete files or send data elsewhere. You will be asked to confirm.</p>
+              {/if}
+            </div>
+          </div>
+        {:else}
+          <p class="text-fg-muted text-xs">
+            Write a tool name, optionally with what it applies to in brackets: <code>Read(./.env)</code>, <code>Bash(git status)</code>,
+            <code>WebFetch(domain:example.com)</code>. A <code>*</code> matches anything.
+          </p>
+        {/if}
+      </section>
+    {/if}
+
+    {#each lists as group (group.list)}
+      {@const members = shown.filter((entry) => entry.list === group.list)}
+      <Section title={group.title} description={group.description}>
+        {#snippet aside()}<span class="text-fg-subtle text-xs tabular-nums">{members.length}</span>{/snippet}
+        {#if members.length === 0}
+          <p class="text-fg-subtle px-4 py-3">{scope === "effective" ? group.empty.replace(" at this level", "") : group.empty}</p>
+        {/if}
+        {#each members as entry (entry.rule)}
+          {@const report = reportFor(entry)}
+          <div class="flex items-start gap-3 px-4 py-2.5">
+            <div class="min-w-0 flex-1">
+              <code class="text-fg text-xs break-all">{entry.rule}</code>
+              {#if report}
+                <p class="text-fg-muted mt-0.5">{report.explanation}</p>
+                {#each report.analysis.notes as note (note)}<p class="text-fg-subtle mt-0.5 text-xs">{note}</p>{/each}
+              {/if}
+              <div class="mt-1 flex flex-wrap items-center gap-1.5">
+                {#if report && !report.analysis.valid}<Chip tone="danger">Not valid: Claude Code skips it</Chip>{/if}
+                {#if report?.analysis.valid && report.analysis.riskyToAllow && entry.list === "allow"}
+                  <Chip tone="warning"><ShieldAlert class="size-3" /> Very broad</Chip>
+                {/if}
+                {#if scope === "effective"}
+                  {#each entry.scopes as from (from)}<Chip class={scopeMeta[from].text}>{scopeMeta[from].label}</Chip>{/each}
+                {/if}
+              </div>
+            </div>
+            {#if editable}
+              <Button variant="ghost" size="icon-sm" aria-label={`Remove the rule ${entry.rule}`} disabled={changes.busy} onclick={() => remove(entry)}><X /></Button>
+            {/if}
+          </div>
+        {/each}
+      </Section>
+    {/each}
+
+    {#if modeItems.length > 0}
+      <Section title="How sessions start" description="The permission mode a new session begins in, and related switches.">
+        {#each modeItems as item (item.key)}
+          <SettingRow {item} {scope} {editable} secretKeys={layer?.secretKeys ?? []} onchange={change} />
+        {/each}
+      </Section>
+    {/if}
+
+    <Section title="Sandbox" description="Runs shell commands in isolation from your files and network, so a mistaken command can do less damage.">
+      {#if sandboxUnsupported}
+        <div class="p-4">
+          <Notice tone="warning" title="Not available on Windows">
+            Claude Code's sandbox works on macOS, Linux and WSL 2. On Windows itself these settings have no effect. To use it, run Claude Code inside WSL and switch to
+            that environment at the top of the window.
+          </Notice>
+        </div>
+      {/if}
+      {#if sandboxItems.length === 0}
+        <EmptyState title="No sandbox settings found" description="Your version of Claude Code does not report any." />
+      {/if}
+      {#each sandboxItems as item (item.key)}
+        <SettingRow {item} {scope} {editable} secretKeys={layer?.secretKeys ?? []} onchange={change} />
+      {/each}
+    </Section>
+  {/if}
+</Page>

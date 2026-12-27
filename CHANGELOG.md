@@ -1,0 +1,70 @@
+# Changelog
+
+Notable changes to ClaudeCodeToys. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [semantic versioning](https://semver.org/). The first release is 1.0.0.
+
+## Unreleased
+
+Nothing has been released. Version 1.0.0, the first release, is in development.
+
+### Added
+
+- Discovery of Claude Code installations on the host and in WSL distributions, with version and install method.
+- A registry of settings, command-line options, environment variables and hook events built from the installed CLI's help, reference data and the settings schema, with notices when a new CLI version changes them.
+- A single safe path for every configuration change: preview as a diff, confirmation for changes that weaken protection, history with undo, atomic writes, conflict detection, and preservation of formatting and unknown keys.
+- Pages: Overview, Settings, Launch options, Permissions, Hooks, Instructions, Skills and commands, Agents, MCP servers, Plugins, Projects, Environments, Profiles, History, Usage, Diagnostics, Appearance, Status line, Preferences.
+- Four themes (Workshop, Toybox, Terminal, High contrast) with light and dark modes, density and reduced-motion settings.
+- A command palette.
+- Skills, commands, agents, output styles and rules can be duplicated, renamed and deleted. A copy opens for checking before anything is written; a rename and a delete are both kept in History. Deleting a skill removes its folder when nothing else is in it.
+- A hook can be changed and duplicated, not only added and removed. Changing one keeps everything about it that the form does not show.
+- A profile can be exported to a file and shared, and a profile file imported. An imported profile opens for checking first; credentials in it are left out, and nothing is applied until you choose to. To share your current settings, start a profile from them and export it.
+- Deleting a profile can be undone from the message that confirms it.
+- An MCP server can be changed after it is added. Credentials it already has stay hidden and are kept; you name only what to add, replace or remove.
+- Anything you cannot change (built in, from a plugin, set by your organisation, kept by Claude Code) is marked as such and says why.
+- Projects can be renamed in the app; the folder is not touched.
+- All hooks can be switched off and on from the Hooks page.
+- A welcome on first run that says what the app is, what it found on this computer and why it is safe to try.
+- Hooks that already exist and run commands able to destroy data are marked on the Hooks page and reported by Diagnostics.
+- The app records how it was installed and shows how updates reach that kind of installation. It will only ever update itself where it owns its own files.
+- A Windows installer that installs ClaudeCodeToys for your user account only, without administrator rights, and adds it to the Start menu and Apps and Features. It downloads Microsoft's WebView2 runtime only if none is registered.
+- Every installer includes the app's license and the licenses of the open-source software inside it, including the installer's own runtime on Windows.
+- Each release comes with SHA-256 checksums, a list of the open-source components (a CycloneDX SBOM), license notices and release notes that state the project's independence.
+- Themes of your own. On the Appearance page you can make a theme from any theme and change its colours, type, shape and motion. A live preview shows each change, and you are warned when text gets hard to read. You can rename, delete, export or import a theme.
+- A theme folder copied into the app's data folder appears once it is checked, also while the app is running, when you open Appearance. A theme that tries to do more than set design tokens is refused, with the reason.
+- Document templates. Save an open skill, command, agent, output style, rule or instruction file as a template, start new ones from it, and delete it when you no longer need it.
+- A Preferences page for the app itself: keyboard shortcuts, the sidebar and the Overview. You can export all three to a file and import them on another computer, after seeing what would change.
+- Keyboard shortcuts can be changed, turned off and reset, and any page can be given one. Keys already in use are refused, with the name of the action that uses them. Ctrl on Windows and Linux, Cmd on macOS.
+- New default shortcuts: Ctrl+Shift+O, Ctrl+Shift+S and Ctrl+Shift+H open Overview, Settings and History. Ctrl+, opens Preferences. Ctrl+Shift+L switches between light and dark. On macOS these use Cmd.
+- You can hide pages from the sidebar or put them in a different order. Hidden pages can still be found with search.
+- You can reorder and hide the sections of the Overview.
+- You can put your projects in your own order, separately for each environment. The project menu in the top bar follows that order.
+- A Status line page to set up, change or turn off the command that prints Claude Code's custom status line, with a warning and a required confirmation for commands that can destroy data.
+- Diagnostics warns when the status line in effect runs a command that can destroy data.
+- A skill that keeps other files in its folder can be renamed and duplicated. Every file goes with it, and a renamed, copied or restored file keeps its permissions on macOS, Linux and WSL.
+- History shows the files changed by one operation as one change, with "Undo all" to take them back together.
+- History can be deleted, by age or entirely, and you can choose how long changes are kept (30 days, 90 days or a year; applied when the app starts). Until you choose, everything is kept. Deleted content is overwritten; your files are not touched, and copies of the database made before an upgrade are not reached.
+- Check connections on the MCP servers page asks first, then shows a result on each server card (connected, could not connect with the reason, needs sign-in, not checked) with the time of the check. Plugin servers and claude.ai connectors are listed with their results, and what Claude Code printed can be opened.
+- Warnings about hook commands say what the command does ("deletes files and folders", "runs with administrator rights"). A hook that only contacts the network, as a notification hook does, is shown before saving.
+- About on the Appearance page shows how the app was installed and how it is updated. A downloaded copy says it does not update itself, explains how to update by hand, and offers a button that opens the releases page.
+- Search shows each page's keyboard shortcut and lists pages in the sidebar's order.
+- No shortcut runs while a dialog or menu is open. In a text box, only shortcuts that use Ctrl or Cmd run.
+- A setting of the wrong type, or a number outside its limits, is refused before a save, from the form, the JSON view and the launch command builder.
+- The Settings JSON view asks before showing a file that holds credentials, or a file too broken to read so that credentials cannot be ruled out. The Form view keeps credentials hidden.
+
+### Security
+
+- A credential typed inside a hook command is masked in the list of hooks, in the review before saving and in History. The form for changing a hook shows the command as it is stored. A password or token inside a web address is masked too, including the address and arguments of an MCP server.
+- A user theme can only set design tokens. It cannot import style sheets, load web addresses, style elements directly or run anything. The app reads and writes its own files only inside its data folder and does not follow links or junctions there.
+- A shortcut that comes from an imported file or a hand-edited value cannot take keys that this computer keeps for editing text or for the system (for example Ctrl+Y or Ctrl+C); such shortcuts are left out and shown as left out in the import preview.
+
+### Accessibility
+
+- Every page, and every dialog, menu and form that opens later, passes an automated WCAG A and AA check in all four themes, light and dark. A screen reader pass, a keyboard-only pass and zoom have not been checked yet.
+
+### Known limitations
+
+- The desktop app has run on Windows only: a development build has loaded its pages, except Status line and Preferences, and a save and an undo were performed there against trial folders. A Microsoft Store test package of the release build installs and starts in Windows Sandbox. No installer has been published.
+- Not yet run on macOS (no real Mac has been used) or native Linux. Writing into WSL is implemented but unverified.
+- The MCP connection check has been tested only against made-up `claude mcp list` output.
+- The History page does not show a restore's value warnings unless the review opens for another reason.
+- There is no updater. The Windows installer has been tried only in Windows Sandbox, and no macOS or Linux installer has been built. The automated interface tests run in a browser against sample data, not yet against the desktop window.
+- A skill folder holding a file that is not text, a file over 4 MB, a link, a key file or JSON with comments, or more than 200 files, 8 levels or 8 MB, cannot be renamed or duplicated in the app.

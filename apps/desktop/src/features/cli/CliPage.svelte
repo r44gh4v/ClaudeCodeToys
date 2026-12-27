@@ -1,0 +1,245 @@
+<script lang="ts">
+  import Search from "@lucide/svelte/icons/search";
+  import InlineValue from "@/components/value/InlineValue.svelte";
+  import { Button, Chip, CopyButton, EmptyState, ErrorState, Input, LoadingRows, Notice, Page, Row, Section, Segmented, StringList, Switch } from "@/design-system";
+  import { cn } from "@/lib/cn";
+  import { type CapabilityEntry, type JsonValue, type ShellKind, backend } from "@/lib/ipc";
+  import { useCommand } from "@/lib/query";
+  import { router } from "@/navigation/router.svelte";
+  import { useEnvironments } from "@/stores/context.svelte";
+  import { session } from "@/stores/session.svelte";
+
+  const registry = useCommand("registry_get", () => ({ environment: session.environment, kinds: ["cli-command", "cli-option"] }), {
+    staleTime: 5 * 60_000,
+  });
+  const environments = useEnvironments();
+  const env = $derived(environments.data?.find((item) => item.id === session.environment));
+
+  const commands = $derived((registry.data?.entries ?? []).filter((entry) => entry.kind === "cli-command"));
+  const allOptions = $derived((registry.data?.entries ?? []).filter((entry) => entry.kind === "cli-option"));
+
+  // Which command is shown, as its path joined by spaces ("" = claude itself).
+  const commandKey = $derived(router.location.query.command ?? "");
+  const commandPath = $derived(commandKey === "" ? [] : commandKey.split(" "));
+  const command = $derived(commands.find((entry) => entry.commandPath.join(" ") === commandKey));
+  const options = $derived(allOptions.filter((entry) => entry.commandPath.join(" ") === commandKey && entry.name !== "--help"));
+
+  let search = $state(router.location.query.q ?? "");
+  let commandSearch = $state("");
+  let onlyChosen = $state(false);
+  let prompt = $state("");
+
+  // Chosen options for the current command: registry id -> value.
+  let selections = $state<Record<string, JsonValue>>({});
+  $effect(() => {
+    void commandKey;
+    selections = {};
+    prompt = "";
+  });
+
+  // The shell the command will be pasted into decides the quoting.
+  let shellChoice = $state<ShellKind | null>(null);
+  const shell = $derived<ShellKind>(shellChoice ?? (env?.os === "windows" ? "powershell" : "posix"));
+
+  type Kind = "flag" | "flag-value" | "list" | "choice" | "number" | "text";
+  function kindOf(entry: CapabilityEntry): Kind {
+    const type = entry.value?.valueType;
+    // A flag that may or may not take a value, or whose shape is not known.
+    if (!type || type.type === "unknown" || type.type === "optional-string") return "flag-value";
+    if (type.type === "boolean") return "flag";
+    if (type.type === "list") return "list";
+    if (type.type === "enum") return "choice";
+    if (type.type === "number" || type.type === "integer") return "number";
+    return "text";
+  }
+
+  function set(id: string, value: JsonValue | undefined) {
+    const next = { ...selections };
+    if (value === undefined || value === false || (Array.isArray(value) && value.length === 0)) delete next[id];
+    else next[id] = value;
+    selections = next;
+  }
+
+  const visible = $derived(
+    options.filter((entry) => {
+      if (onlyChosen && !(entry.id in selections)) return false;
+      const needle = search.trim().toLowerCase();
+      if (!needle) return true;
+      return entry.name.toLowerCase().includes(needle) || entry.aliases.some((alias) => alias.toLowerCase().includes(needle)) || entry.description.toLowerCase().includes(needle);
+    }),
+  );
+
+  const visibleCommands = $derived(
+    commands
+      .filter((entry) => entry.name.toLowerCase().includes(commandSearch.trim().toLowerCase()))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  );
+
+  const composed = useCommand("cli_compose", () => ({
+    environment: session.environment,
+    commandPath,
+    selections: Object.entries(selections).map(([id, value]) => ({ id, value })),
+    positionals: prompt.trim() ? [prompt.trim()] : [],
+    shell,
+  }));
+
+  const helpSource = (entry: CapabilityEntry) => entry.sources.some((source) => source.kind === "cli-help");
+  const acceptsPrompt = $derived(commandKey === "" || (typeof command?.raw === "object" && command?.raw !== null && JSON.stringify(command.raw).includes("[prompt]")));
+</script>
+
+<Page
+  title="Launch options"
+  description="The flags your installed Claude Code accepts, read from its own help. Choose what you need and copy the command."
+  wide
+>
+  {#snippet toolbar()}
+    <Segmented
+      label="Shell"
+      size="sm"
+      value={shell}
+      options={[
+        { value: "posix", label: "Bash / zsh" },
+        { value: "powershell", label: "PowerShell" },
+        { value: "cmd", label: "Command Prompt" },
+      ]}
+      onchange={(next) => (shellChoice = next)}
+    />
+    <div class="flex-1"></div>
+    <label class="text-fg-muted flex items-center gap-2">
+      <Switch size="sm" checked={onlyChosen} onCheckedChange={(checked) => (onlyChosen = checked)} />
+      Only chosen
+    </label>
+    <div class="relative">
+      <Search class="text-fg-subtle pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2" />
+      <Input type="search" bind:value={search} placeholder="Filter options" aria-label="Filter options" class="w-56 pl-8" />
+    </div>
+  {/snippet}
+
+  {#if registry.isPending}
+    <LoadingRows rows={6} label="Discovering launch options" />
+  {:else if registry.error}
+    <ErrorState message={registry.error.message} detail={registry.error.detail} onretry={() => registry.refetch()} />
+  {:else}
+    <!-- The command being built stays in view while options are chosen. -->
+    <div class="bg-surface rounded-surface shadow-raised sticky top-0 z-10 flex flex-col gap-2 border-[length:var(--border-w)] p-3">
+      <div class="flex items-start gap-2">
+        <pre class="bg-sunken text-fg rounded-control min-h-9 min-w-0 flex-1 overflow-x-auto px-3 py-2 font-mono text-xs leading-5 whitespace-pre-wrap">{composed.data?.commandLine ?? `claude${commandKey ? ` ${commandKey}` : ""}`}</pre>
+        <CopyButton text={composed.data?.commandLine ?? ""} label="Copy" variant="default" size="default" />
+        <Button variant="ghost" disabled={Object.keys(selections).length === 0 && !prompt} onclick={() => ((selections = {}), (prompt = ""))}>Clear</Button>
+      </div>
+      {#if acceptsPrompt}
+        <Input bind:value={prompt} placeholder="Optional prompt to start with" aria-label="Prompt" />
+      {/if}
+      {#each composed.data?.warnings ?? [] as warning (warning.code + warning.message)}
+        <Notice tone={warning.severity === "danger" ? "danger" : warning.severity === "warning" ? "warning" : "info"}>{warning.message}</Notice>
+      {/each}
+      {#if composed.error}
+        <Notice tone="warning">{composed.error.message}</Notice>
+      {/if}
+    </div>
+
+    <div class="flex items-start gap-8">
+      <nav aria-label="Commands" class="sticky top-36 hidden w-56 shrink-0 flex-col gap-2 lg:flex">
+        <Input type="search" bind:value={commandSearch} placeholder="Find a command" aria-label="Find a command" />
+        <ul class="flex max-h-[60vh] flex-col gap-px overflow-y-auto">
+          {#each visibleCommands as entry (entry.id)}
+            {@const key = entry.commandPath.join(" ")}
+            {@const count = allOptions.filter((option) => option.commandPath.join(" ") === key && option.name !== "--help").length}
+            <li>
+              <a
+                href={router.href("launch", { command: key || undefined })}
+                aria-current={key === commandKey ? "page" : undefined}
+                class={cn(
+                  "rounded-control flex items-center gap-2 px-2.5 py-1.5 font-mono text-xs transition-colors",
+                  key === commandKey ? "bg-selected text-fg" : "text-fg-muted hover:bg-hover hover:text-fg",
+                )}
+              >
+                <span class="min-w-0 flex-1 truncate">{entry.name}</span>
+                {#if count > 0}<span class="text-fg-subtle tabular-nums">{count}</span>{/if}
+              </a>
+            </li>
+          {/each}
+        </ul>
+      </nav>
+
+      <div class="min-w-0 flex-1">
+        {#if !command}
+          <EmptyState title="That command was not found" description="It may not exist in the installed version. Choose a command from the list." />
+        {:else}
+          <Section title={command.name} description={command.description || undefined}>
+            {#if visible.length === 0}
+              <EmptyState
+                title={options.length === 0 ? "This command has no options" : "No options match"}
+                description={options.length === 0 ? "Run it as shown above." : "Clear the filter to see every option."}
+              />
+            {/if}
+            {#each visible as entry (entry.id)}
+              {@const kind = kindOf(entry)}
+              {@const chosen = entry.id in selections}
+              {@const value = selections[entry.id]}
+              {#snippet listEditor()}
+                <StringList
+                  items={Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []}
+                  label={entry.name}
+                  mono
+                  placeholder={entry.value?.placeholder ?? "Add a value"}
+                  empty="None chosen. Add one or more values."
+                  onchange={(items) => set(entry.id, items)}
+                />
+              {/snippet}
+              <Row title={entry.name} description={entry.description} class={cn(chosen && "bg-selected")} below={kind === "list" ? listEditor : undefined}>
+                {#snippet meta()}
+                  {#each entry.aliases as alias (alias)}<Chip mono>{alias}</Chip>{/each}
+                  {#if entry.value?.placeholder}<Chip mono title="The kind of value this option takes">&lt;{entry.value.placeholder}&gt;</Chip>{/if}
+                  {#if entry.value?.default !== undefined && entry.value.default !== null}<Chip>Default: {String(entry.value.default)}</Chip>{/if}
+                  {#if !helpSource(entry)}
+                    <Chip tone="info" title="Described in Anthropic's documentation but not listed by your installed version's --help. It may be hidden, or belong to a newer version.">
+                      From documentation only
+                    </Chip>
+                  {/if}
+                  {#if entry.deprecated}<Chip tone="warning" title={entry.deprecated}>Deprecated</Chip>{/if}
+                  {#if entry.status === "experimental"}<Chip tone="info">Experimental</Chip>{/if}
+                  {#if entry.securitySensitive}<Chip tone="warning" title="This option affects what Claude may do without asking">Affects safety</Chip>{/if}
+                  {#if entry.envVar}<Chip mono title="Equivalent environment variable">{entry.envVar}</Chip>{/if}
+                {/snippet}
+                {#snippet control()}
+                  {#if kind === "flag"}
+                    <Switch aria-label={entry.name} checked={chosen} onCheckedChange={(checked) => set(entry.id, checked ? true : undefined)} />
+                  {:else if kind === "flag-value"}
+                    {#if chosen}
+                      <Input
+                        class="w-44 font-mono text-xs"
+                        aria-label={`Value for ${entry.name} (optional)`}
+                        placeholder={entry.value?.placeholder ?? "optional value"}
+                        value={typeof value === "string" ? value : ""}
+                        onchange={(event) => set(entry.id, (event.currentTarget as HTMLInputElement).value.trim() || null)}
+                      />
+                    {/if}
+                    <Switch aria-label={entry.name} checked={chosen} onCheckedChange={(checked) => set(entry.id, checked ? null : undefined)} />
+                  {:else if kind === "list"}
+                    <span class="text-fg-muted tabular-nums">{Array.isArray(value) ? `${value.length} chosen` : ""}</span>
+                  {:else}
+                    <InlineValue
+                      kind={kind === "choice" ? "choice" : kind === "number" ? "number" : "text"}
+                      spec={entry.value}
+                      {value}
+                      label={entry.name}
+                      onchange={(next) => set(entry.id, next)}
+                    />
+                  {/if}
+                {/snippet}
+              </Row>
+            {/each}
+          </Section>
+          <p class="text-fg-muted mt-3 text-xs">
+            This builds a command for you to run in your own terminal. ClaudeCodeToys does not start Claude Code sessions.
+            {#if command.docUrl}
+              {@const url = command.docUrl}
+              <button type="button" class="text-brand-fg hover:underline" onclick={() => void backend.call("open_external", { url })}>Open the CLI reference</button>
+            {/if}
+          </p>
+        {/if}
+      </div>
+    </div>
+  {/if}
+</Page>

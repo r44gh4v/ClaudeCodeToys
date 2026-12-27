@@ -1,0 +1,25 @@
+Usage: claude plugin|plugins [options] [command]
+
+Structure-only sample of a help screen. The program's own wording is not reproduced.
+
+Options:
+  -h, --help  Show this help.
+
+Commands:
+  configure [options] <plugin>  A subcommand.
+  details [options] <name>  A subcommand.
+  disable [options] [plugin]  A subcommand.
+  enable [options] <plugin>  A subcommand.
+  eval [options] [target]  A subcommand.
+  help [command]  A subcommand.
+  init|new [options] <name>  A subcommand.
+  install|i [options] <plugin>  A subcommand.
+  list [options]  A subcommand.
+  marketplace  A subcommand.
+  prune|autoremove [options]  A subcommand.
+  restore-set-aside [options] <plugin>  A subcommand.
+  tag [options] [path]  A subcommand.
+  test [dir]  A subcommand.
+  uninstall|remove [options] <plugin>  A subcommand.
+  update [options] <plugin>  Install the newest version.
+  validate [options] <path>  A subcommand.

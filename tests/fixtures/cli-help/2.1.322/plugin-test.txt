@@ -1,0 +1,9 @@
+Usage: claude plugin test [dir]
+
+Structure-only sample of a help screen. The program's own wording is not reproduced.
+
+Arguments:
+  dir  A value given on the command line.
+
+Options:
+  -h, --help  Show this help.

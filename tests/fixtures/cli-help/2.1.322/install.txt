@@ -1,0 +1,7 @@
+Usage: claude install [options] [target]
+
+Structure-only sample of a help screen. The program's own wording is not reproduced.
+
+Options:
+  --force  Explained by Claude Code's own help.
+  -h, --help  Show this help.

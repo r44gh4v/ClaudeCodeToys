@@ -1,0 +1,94 @@
+Usage: claude [options] [command] [prompt]
+
+Structure-only sample of a help screen. The program's own wording is not reproduced.
+
+Arguments:
+  prompt  A value given on the command line.
+
+Options:
+  --add-dir <directories...>  Let Claude work in more folders than the current one.
+  --agent <agent>  Explained by Claude Code's own help.
+  --agents <json-or-file>  Explained by Claude Code's own help.
+  --allow-dangerously-skip-permissions  Explained by Claude Code's own help.
+  --allowedTools, --allowed-tools <tools...>  Explained by Claude Code's own help.
+  --append-system-prompt <prompt>  Explained by Claude Code's own help.
+  --autocompact <auto|tokens>  Explained by Claude Code's own help.
+  --ax-screen-reader  Explained by Claude Code's own help.
+  --bg, --background  Explained by Claude Code's own help.
+  --bare  Explained by Claude Code's own help.
+  --betas <betas...>  Explained by Claude Code's own help.
+  --brief  Explained by Claude Code's own help.
+  --chrome  Explained by Claude Code's own help.
+  --cloud [description|session_id|url]  Explained by Claude Code's own help.
+  -c, --continue  Carry on with the last conversation held in this folder.
+  --dangerously-skip-permissions  Ask about nothing at all. For throwaway environments only.
+  -d, --debug [filter]  Print diagnostic messages, optionally only some kinds.
+  --debug-file <path>  Explained by Claude Code's own help.
+  --desktop  Explained by Claude Code's own help.
+  --disable-slash-commands  Explained by Claude Code's own help.
+  --disallowedTools, --disallowed-tools <tools...>  Explained by Claude Code's own help.
+  --effort <level>  How much thinking to spend on each answer. (low, medium, high, xhigh, max)
+  --environment <environment_id>  Explained by Claude Code's own help.
+  --exclude-dynamic-system-prompt-sections  Explained by Claude Code's own help. (default: false)
+  --fallback-model <model>  Explained by Claude Code's own help.
+  --file <specs...>  Explained by Claude Code's own help.
+  --fork-session  Explained by Claude Code's own help.
+  --forward-subagent-text  Explained by Claude Code's own help.
+  --from-pr [value]  Explained by Claude Code's own help.
+  -h, --help  Show this help.
+  --ide  Explained by Claude Code's own help.
+  --include-hook-events  Explained by Claude Code's own help.
+  --include-partial-messages  Explained by Claude Code's own help.
+  --input-format <format>  Explained by Claude Code's own help. (choices: "text", "stream-json")
+  --json-schema <schema>  Explained by Claude Code's own help.
+  --max-budget-usd <amount>  Explained by Claude Code's own help.
+  --mcp-config <configs...>  Load MCP servers from files or from JSON text.
+  --model <model>  Choose the model for this session.
+  -n, --name <name>  Explained by Claude Code's own help.
+  --no-chrome  Explained by Claude Code's own help.
+  --no-session-persistence  Explained by Claude Code's own help.
+  --output-format <format>  The shape of the answer when answering once. (choices: "text", "json", "stream-json")
+  --permission-mode <mode>  How strictly Claude asks before acting. (choices: "acceptEdits", "auto", "bypassPermissions", "manual", "dontAsk", "plan")
+  --permission-prompts <target>  Explained by Claude Code's own help. (choices: "host", "none", default: "host")
+  --plugin-dir <path>  Explained by Claude Code's own help. (default: []) [repeatable]
+  --plugin-url <url>  Explained by Claude Code's own help. (default: []) [repeatable]
+  -p, --print  Answer once and leave, without the interactive screen.
+  --prompt-suggestions [value]  Explained by Claude Code's own help. (choices: "true", "false", "1", "0", "yes", "no", "on", "off", preset: "true")
+  --remote-control [name]  Explained by Claude Code's own help.
+  --remote-control-session-name-prefix <prefix>  Explained by Claude Code's own help. (default: hostname)
+  --replay-user-messages  Explained by Claude Code's own help.
+  --restricted  Explained by Claude Code's own help.
+  -r, --resume [value]  Reopen an earlier conversation.
+  --safe-mode  Explained by Claude Code's own help.
+  --session-id <uuid>  Explained by Claude Code's own help.
+  --setting-sources <sources>  Explained by Claude Code's own help. (user, project, local)
+  --settings <file-or-json>  Load more settings from a file or from JSON text.
+  --strict-mcp-config  Explained by Claude Code's own help.
+  --system-prompt <prompt>  Explained by Claude Code's own help.
+  --system-prompt-snapshot <on|off>  Explained by Claude Code's own help. (choices: "on", "off")
+  --teleport [session]  Explained by Claude Code's own help.
+  --tmux  Explained by Claude Code's own help.
+  --tools <tools...>  Explained by Claude Code's own help.
+  --verbose  Show more of what is happening.
+  -v, --version  Print the version number.
+  -w, --worktree [name]  Explained by Claude Code's own help.
+
+Commands:
+  agents [options]  A subcommand.
+  attach <id|name>  A subcommand.
+  auth  Sign in, sign out, and see who is signed in.
+  auto-mode  A subcommand.
+  doctor  Check that the installation is healthy.
+  gateway [options]  A subcommand.
+  import [options] [source]  A subcommand.
+  install [options] [target]  A subcommand.
+  logs <id|name>  A subcommand.
+  mcp  Set up and manage MCP servers.
+  plugin|plugins  Install and manage plugins.
+  purge [options] [path]  A subcommand.
+  respawn [options] [id]  A subcommand.
+  rm <id>  A subcommand.
+  setup-token  A subcommand.
+  stop|kill <id>  A subcommand.
+  ultrareview [options] [target]  A subcommand.
+  update|upgrade  Install the newest version.

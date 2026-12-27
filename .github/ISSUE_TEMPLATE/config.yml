@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/r44gh4v/ClaudeCodeToys/security/advisories/new
+    about: Report vulnerabilities privately through this repository's Security tab, not as a public issue. See SECURITY.md.
+  - name: Problem with Claude Code itself
+    url: https://support.claude.com/
+    about: This project is independent of Anthropic. Account, billing and model questions go to Anthropic.

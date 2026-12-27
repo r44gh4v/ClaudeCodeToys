@@ -1,0 +1,221 @@
+# Builds the installers for a release on Windows, macOS and Linux and makes a DRAFT GitHub
+# release from them, with checksums, the SBOM, third-party notices and release notes. It never
+# publishes: a person reads the draft and publishes it by hand. The maintainer's checklist is
+# docs/distribution/releasing.md.
+#
+# Started by a person (Actions, Release, Run workflow) or by pushing a version tag (v1.2.3).
+#
+# Nothing is signed yet: there is no Windows certificate, Apple Developer ID or update key
+# (docs/specs/distribution-and-packaging.md). Signing steps go into the build job when there is.
+name: Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  check:
+    name: One version, notes and address
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Release script tests
+        run: node --test "scripts/**/*.test.mjs"
+
+      # Cargo.toml, package.json and tauri.conf.json must hold one version, equal to the tag when
+      # there is one; a tagged release also needs its own section in CHANGELOG.md; and the
+      # repository address the app links to must be this repository.
+      - name: Check before building anything
+        id: check
+        env:
+          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          STRICT: ${{ github.ref_type == 'tag' && '--strict' || '' }}
+          REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: node scripts/release-artifacts.mjs --check --expect-repository "$REPOSITORY_URL" $STRICT
+
+  build:
+    name: Build (${{ matrix.name }})
+    needs: check
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - name: macos-aarch64
+            os: macos-latest
+            target: aarch64-apple-darwin
+          # Built on the same Apple silicon runner for Intel Macs.
+          - name: macos-x64
+            os: macos-latest
+            target: x86_64-apple-darwin
+          # An older Ubuntu, so the .deb needs an older glibc and installs on more systems. No AppImage is
+          # made.
+          # Move it on when GitHub retires this runner.
+          - name: linux-x64
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Linux libraries for the desktop host
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: 1.100.0
+          targets: ${{ matrix.target }}
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - run: pnpm install --frozen-lockfile
+
+      # A disk image has no installer that could write the install-channel marker, so the
+      # macOS app carries its channel from the build. Windows and Linux builds leave it unset:
+      # the Windows installer writes the marker, and each Linux package records its own type.
+      - name: Mark the macOS build as a direct download
+        if: runner.os == 'macOS'
+        shell: bash
+        run: echo "CCT_BUILD_CHANNEL=direct" >> "$GITHUB_ENV"
+
+      # The same as `pnpm build`, for one target: tauri.release.conf.json adds the license
+      # texts and generates THIRD_PARTY_NOTICES for this target before bundling.
+      - name: Build the installers
+        run: pnpm --filter @cct/desktop tauri build --config src-tauri/tauri.release.conf.json --target ${{ matrix.target }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bundles-${{ matrix.name }}
+          path: |
+            target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe
+            target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+            target/${{ matrix.target }}/release/bundle/deb/*.deb
+          if-no-files-found: error
+          retention-days: 14
+
+  # Runs third-party actions and the packages' own code, so it has the read-only token.
+  gather:
+    name: Gather the release files
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # cargo metadata and pnpm list describe what ships, for the notices and the SBOM.
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: 1.100.0
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - run: pnpm install --frozen-lockfile
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bundles-*
+          path: bundles
+
+      - name: Gather the release files
+        env:
+          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          STRICT: ${{ github.ref_type == 'tag' && '--strict' || '' }}
+        run: node scripts/release-artifacts.mjs --from bundles $STRICT
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: release/${{ needs.check.outputs.version }}/
+          if-no-files-found: error
+          retention-days: 14
+
+  # The only job that can write. It runs GitHub's own actions and the commands below.
+  draft:
+    name: Draft release
+    needs: [check, gather]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: release/${{ needs.check.outputs.version }}
+
+      - name: Record where the installers were built
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/${{ needs.check.outputs.version }}/ClaudeCodeToys_*
+
+      # A draft is visible only to the repository's maintainers. Publishing it, which also
+      # creates the tag when the run was started by hand, is a person's decision.
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          # A lookup that fails must stop the job, not pass as "no such tag".
+          set -o pipefail
+          folder="release/$VERSION"
+          # A tag that already exists must be the commit that was built.
+          existing=$(git ls-remote origin "refs/tags/v$VERSION" "refs/tags/v$VERSION^{}" | awk '{print $1}' | tail -n 1)
+          if [ -n "$existing" ] && [ "$existing" != "$GITHUB_SHA" ]; then
+            echo "::error::Tag v$VERSION already exists at $existing, not at the commit built here ($GITHUB_SHA)."
+            exit 1
+          fi
+          prerelease=""
+          case "$VERSION" in *-*) prerelease="--prerelease" ;; esac
+          # The notes are the release's text, not one of its files.
+          mapfile -t files < <(find "$folder" -maxdepth 1 -type f ! -name RELEASE_NOTES.md | sort)
+          gh release create "v$VERSION" "${files[@]}" \
+            --draft $prerelease \
+            --target "$GITHUB_SHA" \
+            --title "ClaudeCodeToys $VERSION" \
+            --notes-file "$folder/RELEASE_NOTES.md"

@@ -1,0 +1,22 @@
+Usage: claude agents [options]
+
+Structure-only sample of a help screen. The program's own wording is not reproduced.
+
+Options:
+  --add-dir <directory>  Let Claude work in more folders than the current one. [repeatable]
+  --agent <agent>  Explained by Claude Code's own help.
+  --all  Explained by Claude Code's own help.
+  --allow-dangerously-skip-permissions  Explained by Claude Code's own help.
+  --cwd <path>  Explained by Claude Code's own help.
+  --dangerously-skip-permissions  Ask about nothing at all. For throwaway environments only.
+  --effort <level>  How much thinking to spend on each answer.
+  -h, --help  Show this help.
+  --json  Explained by Claude Code's own help.
+  --mcp-config <config>  Load MCP servers from files or from JSON text. [repeatable]
+  --model <model>  Choose the model for this session.
+  --permission-mode <mode>  How strictly Claude asks before acting.
+  --plugin-dir <path>  Explained by Claude Code's own help. [repeatable]
+  --restricted  Explained by Claude Code's own help.
+  --setting-sources <sources>  Explained by Claude Code's own help. (user, project, local)
+  --settings <file-or-json>  Load more settings from a file or from JSON text.
+  --strict-mcp-config  Explained by Claude Code's own help.

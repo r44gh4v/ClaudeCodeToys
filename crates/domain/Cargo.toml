@@ -1,0 +1,27 @@
+[package]
+name = "cct-domain"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+jsonc-parser = { version = "0.34.0", features = ["cst", "serde", "serde_json", "preserve_order"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
+serde_norway = "0.9.42"
+similar = "3.2.1"
+thiserror = "2.0.21"
+ts-rs = { version = "12.0.1", features = ["serde-json-impl"], optional = true }
+
+[features]
+ts = ["dep:ts-rs"]
+
+[dev-dependencies]
+insta = "1.49.0"
+pretty_assertions = "1.4.1"

@@ -1,0 +1,11 @@
+Usage: claude ultrareview [target] [options]
+
+Structure-only sample of a help screen. The program's own wording is not reproduced.
+
+Options:
+  -h, --help  Show this help.
+  --json  Explained by Claude Code's own help.
+  --no-post  Explained by Claude Code's own help.
+  --post  Explained by Claude Code's own help.
+  --timeout <minutes>  Explained by Claude Code's own help. (default: 45)
+  --trust-workspace  Explained by Claude Code's own help.

@@ -1,0 +1,11 @@
+Usage: claude plugin init|new [options] <name>
+
+Structure-only sample of a help screen. The program's own wording is not reproduced.
+
+Options:
+  --author <name>  Explained by Claude Code's own help. (default: git config user.name)
+  --author-email <email>  Explained by Claude Code's own help. (default: git config user.email)
+  --description <text>  Explained by Claude Code's own help.
+  -f, --force  Explained by Claude Code's own help.
+  -h, --help  Show this help.
+  --with <components...>  Explained by Claude Code's own help.

@@ -1,0 +1,8 @@
+Usage: claude mcp serve [options]
+
+Structure-only sample of a help screen. The program's own wording is not reproduced.
+
+Options:
+  -d, --debug  Print diagnostic messages, optionally only some kinds.
+  -h, --help  Show this help.
+  --verbose  Show more of what is happening.

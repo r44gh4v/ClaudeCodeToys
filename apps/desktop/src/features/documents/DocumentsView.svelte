@@ -1,0 +1,414 @@
+<!--
+  A list of documents on the left and an editor on the right. The
+  Instructions, Skills and Agents pages are this view with different kinds.
+-->
+<script lang="ts" module>
+  import type { DocKind } from "@/lib/ipc";
+
+  export interface KindLabel {
+    /** "skill" */
+    noun: string;
+    /** "Skills" */
+    plural: string;
+    /** One line shown under the group title. */
+    hint: string;
+  }
+
+  export type KindLabels = Partial<Record<DocKind, KindLabel>>;
+</script>
+
+<script lang="ts">
+  import CircleAlert from "@lucide/svelte/icons/circle-alert";
+  import FilePlus from "@lucide/svelte/icons/file-plus";
+  import Plus from "@lucide/svelte/icons/plus";
+  import { toast } from "svelte-sonner";
+  import {
+    Button,
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+    EmptyState,
+    ErrorState,
+    Input,
+    Label,
+    LoadingRows,
+    Page,
+    Segmented,
+    scopeMeta,
+  } from "@/design-system";
+  import { ownerMeta } from "@/components/OwnerChip.svelte";
+  import { cn } from "@/lib/cn";
+  import { BackendError, type ConfigScope, type DocItem, type FileRef, backend } from "@/lib/ipc";
+  import { refreshAll, useCommand } from "@/lib/query";
+  import { router } from "@/navigation/router.svelte";
+  import { changes } from "@/stores/changes.svelte";
+  import { useProjects } from "@/stores/context.svelte";
+  import { session } from "@/stores/session.svelte";
+  import DocumentEditor from "./DocumentEditor.svelte";
+  import SaveTemplateDialog from "./SaveTemplateDialog.svelte";
+  import TemplatePicker, { STARTER_KEY, templateKey } from "./TemplatePicker.svelte";
+
+  interface Props {
+    title: string;
+    description: string;
+    kinds: readonly DocKind[];
+    labels: KindLabels;
+  }
+
+  let { title, description, kinds, labels }: Props = $props();
+
+  const projects = useProjects();
+  const project = $derived(projects.data?.find((item) => item.id === session.projectId));
+  const docs = useCommand(
+    "docs_list",
+    () => ({ environment: session.environment, projectRoot: project?.path ?? null, kinds: [...kinds] }),
+    { enabled: () => !projects.isPending },
+  );
+
+  const items = $derived(docs.data?.items ?? []);
+  const selectedPath = $derived(router.location.query.file ?? null);
+  const selected = $derived(items.find((item) => item.file.path === selectedPath) ?? null);
+
+  // A document being created: planned by the backend, not yet on disk.
+  let creating = $state<{ kind: DocKind; file: FileRef; template: string } | null>(null);
+  const showingNew = $derived(creating !== null && (selectedPath === null || selectedPath === creating.file.path) && selected === null);
+
+  function fieldsFor(kind: DocKind) {
+    return docs.data?.fieldSets.find((set) => set.kind === kind)?.fields ?? [];
+  }
+
+  function select(item: DocItem) {
+    creating = null;
+    router.replaceQuery({ file: item.file.path });
+  }
+
+  // New document dialog.
+  let dialogOpen = $state(false);
+  let chosenKind = $state<DocKind | null>(null);
+  const newKind = $derived(chosenKind ?? kinds[0]!);
+  let newScope = $state<ConfigScope>("user");
+  let newName = $state("");
+  let planning = $state(false);
+
+  const SCOPE_ORDER: readonly ConfigScope[] = ["user", "project", "local", "managed"];
+  /** The levels a document of this kind can be created at, given the chosen project. */
+  function scopesOf(kind: DocKind): ConfigScope[] {
+    const scopes = new Set((docs.data?.locations ?? []).filter((location) => location.kind === kind).map((location) => location.scope));
+    return [...scopes].sort((a, b) => SCOPE_ORDER.indexOf(a) - SCOPE_ORDER.indexOf(b));
+  }
+  const scopesFor = $derived(scopesOf(newKind));
+  $effect(() => {
+    if (scopesFor.length > 0 && !scopesFor.includes(newScope)) newScope = scopesFor[0]!;
+  });
+
+  // Templates: the built-in one and the user's own, for every kind on this page.
+  const templates = useCommand("templates_list", () => ({ kinds: [...kinds] }));
+  const templatesFor = $derived((templates.data ?? []).filter((template) => template.kind === newKind));
+  let templateChoice = $state(STARTER_KEY);
+  let savingTemplate = $state<{ kind: DocKind; noun: string; text: string; name: string } | null>(null);
+
+  function openDialog(kind: DocKind) {
+    chosenKind = kind;
+    newName = "";
+    templateChoice = STARTER_KEY;
+    dialogOpen = true;
+  }
+
+  async function plan() {
+    planning = true;
+    try {
+      const chosen = templatesFor.find((template) => templateKey(template) === templateChoice);
+      const planned = await backend.call("docs_new_from_template", {
+        environment: session.environment,
+        projectRoot: project?.path ?? null,
+        kind: newKind,
+        scope: newScope,
+        name: newName.trim(),
+        template: chosen ? { kind: chosen.kind, owner: chosen.owner, name: chosen.name } : { kind: newKind, owner: "builtIn", name: "starter" },
+      });
+      creating = { kind: newKind, file: planned.file, template: planned.template };
+      router.replaceQuery({ file: undefined });
+      dialogOpen = false;
+    } catch (error) {
+      toast.error(error instanceof BackendError ? error.message : "That could not be created.");
+    } finally {
+      planning = false;
+    }
+  }
+
+  const needsName = $derived(newKind !== "memory");
+
+  // Duplicate and rename share one dialog: both ask for a name.
+  let acting = $state<{ mode: "duplicate" | "rename"; item: DocItem } | null>(null);
+  let actingName = $state("");
+  let actingScope = $state<ConfigScope>("user");
+  let working = $state(false);
+  const actingNoun = $derived(acting ? (labels[acting.item.kind]?.noun ?? "file") : "file");
+  const actingScopes = $derived(acting ? scopesOf(acting.item.kind) : []);
+
+  /** The name a document has on disk: its file, or for a skill its folder. */
+  function diskName(item: DocItem): string {
+    const parts = item.file.path.split(/[\\/]/).filter(Boolean);
+    return item.kind === "skill" ? (parts.at(-2) ?? "") : (parts.at(-1) ?? "").replace(/\.md$/i, "");
+  }
+
+  function openAction(mode: "duplicate" | "rename", item: DocItem) {
+    const current = diskName(item);
+    actingName = mode === "duplicate" ? `${current.toLowerCase()}-copy` : current;
+    const scopes = scopesOf(item.kind);
+    actingScope = scopes.includes(item.scope) ? item.scope : (scopes[0] ?? "user");
+    acting = { mode, item };
+  }
+
+  async function act() {
+    if (!acting) return;
+    const { mode, item } = acting;
+    const target = { environment: session.environment, projectRoot: project?.path ?? null, kind: item.kind, source: item.file.path, name: actingName.trim() };
+    working = true;
+    try {
+      if (mode === "duplicate") {
+        const copy = await backend.call("docs_copy", { ...target, scope: actingScope });
+        if (copy.otherFiles === 0) {
+          // A single file opens unsaved, like a new document.
+          creating = { kind: item.kind, file: copy.file, template: copy.text };
+          router.replaceQuery({ file: undefined });
+        } else {
+          // A skill with other files in its folder is copied whole, at once.
+          const copied = await backend.call("docs_copy_folder", { ...target, scope: actingScope });
+          await refreshAll();
+          router.replaceQuery({ file: copied.file.path });
+          toast.success(`Copied as "${target.name}", with all ${copied.files} files`, {
+            description: "Everything in the skill's folder was copied as one change.",
+            action: { label: "Undo", onClick: () => void changes.undoBatch(copied.batch) },
+          });
+        }
+      } else {
+        const renamed = await backend.call("docs_rename", target);
+        await refreshAll();
+        router.replaceQuery({ file: renamed.file.path });
+        toast.success(`Renamed to "${target.name}"`, {
+          description: item.kind === "skill" ? "Every file in its folder moved with it; empty folders stay where they were. History keeps every step." : "History keeps the old file, so you can bring it back.",
+          action: {
+            label: "Undo",
+            onClick: () => {
+              void changes.undoBatch(renamed.batch).then((undone) => undone && router.replaceQuery({ file: item.file.path }));
+            },
+          },
+        });
+      }
+      acting = null;
+    } catch (error) {
+      toast.error(error instanceof BackendError ? error.message : mode === "duplicate" ? "That could not be copied." : "That could not be renamed.");
+    } finally {
+      working = false;
+    }
+  }
+</script>
+
+<Page {title} {description} wide>
+  {#snippet actions()}
+    {#if kinds.length === 1}
+      <Button onclick={() => openDialog(kinds[0]!)}><Plus /> New {labels[kinds[0]!]?.noun}</Button>
+    {/if}
+  {/snippet}
+
+  {#if docs.isPending}
+    <LoadingRows rows={5} label={`Loading ${title.toLowerCase()}`} />
+  {:else if docs.error}
+    <ErrorState message={docs.error.message} detail={docs.error.detail} onretry={() => docs.refetch()} />
+  {:else}
+    <div class="flex items-start gap-6">
+      <nav aria-label={title} class="flex w-[19rem] shrink-0 flex-col gap-5">
+        {#each kinds as kind (kind)}
+          {@const label = labels[kind]}
+          {@const members = items.filter((item) => item.kind === kind)}
+          <div>
+            <div class="flex items-center gap-2 px-1 pb-1.5">
+              <h2 class="text-fg flex-1 text-base">{label?.plural}</h2>
+              <span class="text-fg-subtle text-xs tabular-nums">{members.length}</span>
+              <Button variant="ghost" size="icon-xs" aria-label={`New ${label?.noun}`} onclick={() => openDialog(kind)}><Plus /></Button>
+            </div>
+            {#if members.length === 0}
+              <p class="text-fg-subtle px-1 text-xs">{label?.hint}</p>
+            {:else}
+              <ul class="bg-surface rounded-surface divide-line-subtle shadow-raised divide-y border-[length:var(--border-w)]">
+                {#each members as item (item.file.path)}
+                  {@const errors = item.problems.filter((problem) => problem.level === "error").length + item.imports.filter((imported) => !imported.exists).length}
+                  <li>
+                    <button
+                      type="button"
+                      aria-current={item.file.path === selectedPath ? "true" : undefined}
+                      onclick={() => select(item)}
+                      class={cn("flex w-full items-start gap-2.5 px-3 py-2 text-left transition-colors", item.file.path === selectedPath ? "bg-selected" : "hover:bg-hover")}
+                    >
+                      <span class={cn("mt-1.5 size-2 shrink-0 rounded-full", scopeMeta[item.scope].dot)} title={`${scopeMeta[item.scope].label}: ${scopeMeta[item.scope].affects}`}></span>
+                      <span class="min-w-0 flex-1">
+                        <span class="text-fg block truncate font-medium">{item.name}</span>
+                        <span class="text-fg-muted block truncate text-xs">{item.description || item.note || scopeMeta[item.scope].label}</span>
+                      </span>
+                      {#if item.owner !== "user" && item.owner !== "project"}
+                        <span class="text-fg-subtle mt-0.5 shrink-0 text-xs" title={ownerMeta[item.owner].why}>{ownerMeta[item.owner].label}</span>
+                      {/if}
+                      {#if errors > 0}
+                        <CircleAlert class="text-danger mt-0.5 size-4 shrink-0" aria-label={`${errors} ${errors === 1 ? "problem" : "problems"}`} />
+                      {/if}
+                    </button>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          </div>
+        {/each}
+      </nav>
+
+      <div class="min-w-0 flex-1">
+        {#if showingNew && creating}
+          {#key creating.file.path}
+            <DocumentEditor
+              kind={creating.kind}
+              file={creating.file}
+              item={null}
+              template={creating.template}
+              fields={fieldsFor(creating.kind)}
+              noun={labels[creating.kind]?.noun ?? "file"}
+              onsaved={() => {
+                const path = creating?.file.path;
+                creating = null;
+                router.replaceQuery({ file: path });
+              }}
+              ondeleted={() => (creating = null)}
+            />
+          {/key}
+        {:else if selected}
+          {#key selected.file.path}
+            <DocumentEditor
+              kind={selected.kind}
+              file={selected.file}
+              item={selected}
+              fields={fieldsFor(selected.kind)}
+              noun={labels[selected.kind]?.noun ?? "file"}
+              onsaved={() => undefined}
+              ondeleted={() => router.replaceQuery({ file: undefined })}
+              onduplicate={selected.kind === "memory" ? undefined : () => openAction("duplicate", selected)}
+              onrename={selected.kind === "memory" ? undefined : () => openAction("rename", selected)}
+              onsaveastemplate={(text) =>
+                (savingTemplate = { kind: selected.kind, noun: labels[selected.kind]?.noun ?? "file", text, name: diskName(selected).toLowerCase().replace(/[^a-z0-9_-]+/g, "-") })}
+            />
+          {/key}
+        {:else}
+          <div class="bg-surface rounded-surface border-[length:var(--border-w)]">
+            <EmptyState
+              icon={FilePlus}
+              title={items.length === 0 ? `No ${title.toLowerCase()} yet` : "Choose one from the list"}
+              description={items.length === 0 ? "Create one to get started. Each is a plain Markdown file you can also edit by hand." : "Its settings and contents open here."}
+            />
+          </div>
+        {/if}
+      </div>
+    </div>
+  {/if}
+</Page>
+
+<Dialog bind:open={dialogOpen}>
+  <DialogContent class="sm:max-w-md">
+    <form
+      class="flex flex-col gap-4"
+      onsubmit={(event) => {
+        event.preventDefault();
+        void plan();
+      }}
+    >
+      <DialogHeader>
+        <DialogTitle>New {labels[newKind]?.noun}</DialogTitle>
+        <DialogDescription>Nothing is written until you save it.</DialogDescription>
+      </DialogHeader>
+      <div class="flex flex-col gap-1.5">
+        <Label>Where</Label>
+        {#if scopesFor.length === 0}
+          <p class="text-fg-muted">Choose a project to create one there.</p>
+        {:else}
+          <Segmented
+            label="Where"
+            value={newScope}
+            options={scopesFor.map((scope) => ({ value: scope, label: scopeMeta[scope].label, title: scopeMeta[scope].affects }))}
+            onchange={(scope) => (newScope = scope)}
+          />
+          <p class="text-fg-muted text-xs">{scopeMeta[newScope].affects}.</p>
+        {/if}
+      </div>
+      {#if needsName}
+        <div class="flex flex-col gap-1.5">
+          <Label for="new-doc-name">Name</Label>
+          <Input id="new-doc-name" bind:value={newName} placeholder="lowercase-with-hyphens" spellcheck={false} autocomplete="off" class="font-mono" />
+          <p class="text-fg-muted text-xs">Lowercase letters, digits, hyphens and underscores. This becomes the file name.</p>
+        </div>
+      {/if}
+      <TemplatePicker templates={templatesFor} noun={labels[newKind]?.noun ?? "file"} value={templateChoice} onchange={(next) => (templateChoice = next)} />
+      <DialogFooter>
+        <Button type="button" variant="outline" onclick={() => (dialogOpen = false)}>Cancel</Button>
+        <Button type="submit" disabled={planning || scopesFor.length === 0 || (needsName && !newName.trim())}>Continue</Button>
+      </DialogFooter>
+    </form>
+  </DialogContent>
+</Dialog>
+
+<SaveTemplateDialog request={savingTemplate} existing={templates.data ?? []} onclose={() => (savingTemplate = null)} />
+
+<Dialog open={acting !== null} onOpenChange={(open) => !open && (acting = null)}>
+  <DialogContent class="sm:max-w-md">
+    {#if acting}
+      <form
+        class="flex flex-col gap-4"
+        onsubmit={(event) => {
+          event.preventDefault();
+          void act();
+        }}
+      >
+        <DialogHeader>
+          <DialogTitle>{acting.mode === "duplicate" ? "Duplicate" : "Rename"} the {actingNoun} "{acting.item.name}"</DialogTitle>
+          <DialogDescription>
+            {#if acting.mode === "duplicate" && acting.item.kind === "skill"}
+              Everything in the skill's folder is copied. A skill that is only its main file opens for you to check before it is saved.
+            {:else if acting.mode === "duplicate"}
+              The copy opens for you to check. Nothing is written until you save it.
+            {:else if acting.item.kind === "skill"}
+              Every file in the skill's folder moves to a folder with the new name, and the name written in its main file changes too. Empty folders stay where they are. History keeps every step, so you can undo it.
+            {:else}
+              The file gets the new name, and so does the name written inside it. History keeps the old file.
+            {/if}
+          </DialogDescription>
+        </DialogHeader>
+        {#if acting.mode === "duplicate"}
+          <div class="flex flex-col gap-1.5">
+            <Label>Where</Label>
+            {#if actingScopes.length === 0}
+              <p class="text-fg-muted">Choose a project to make a copy there.</p>
+            {:else}
+              <Segmented
+                label="Where"
+                value={actingScope}
+                options={actingScopes.map((scope) => ({ value: scope, label: scopeMeta[scope].label, title: scopeMeta[scope].affects }))}
+                onchange={(scope) => (actingScope = scope)}
+              />
+              <p class="text-fg-muted text-xs">{scopeMeta[actingScope].affects}.</p>
+            {/if}
+          </div>
+        {/if}
+        <div class="flex flex-col gap-1.5">
+          <Label for="doc-action-name">{acting.mode === "duplicate" ? "Name of the copy" : "New name"}</Label>
+          <Input id="doc-action-name" bind:value={actingName} placeholder="lowercase-with-hyphens" spellcheck={false} autocomplete="off" class="font-mono" />
+          <p class="text-fg-muted text-xs">Lowercase letters, digits, hyphens and underscores. This becomes the file name.</p>
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" onclick={() => (acting = null)}>Cancel</Button>
+          <Button type="submit" disabled={working || !actingName.trim() || (acting.mode === "duplicate" && actingScopes.length === 0)}>
+            {acting.mode === "duplicate" ? "Continue" : "Rename"}
+          </Button>
+        </DialogFooter>
+      </form>
+    {/if}
+  </DialogContent>
+</Dialog>

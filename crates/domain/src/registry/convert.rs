@@ -1,0 +1,708 @@
+//! Turns provider output (help text, docs pages, schema, observed files)
+//! into registry entries. Each function records where its facts came from
+//! and how sure it is; nothing is invented when a source is silent.
+
+use serde_json::json;
+
+use super::model::{AcceptedValue, CapabilityEntry, CapabilityKind, Confidence, SourceKind, SourceRef, SupportStatus, ValueSpec, ValueType};
+use super::overlay;
+use crate::Json;
+use crate::cli_help::{HelpDoc, HelpOption};
+use crate::docs_catalog::{CLI_REFERENCE_URL, DocCommand, DocEnvVar, DocFlag, DocHookEvent, DocSetting, ENV_VARS_URL, HOOKS_URL, SETTINGS_REFERENCE_URL};
+use crate::schema::SchemaCatalog;
+use crate::scope::ConfigScope;
+
+fn source(kind: SourceKind, detail: impl Into<String>, at: &str, confidence: Confidence) -> SourceRef {
+    SourceRef { kind, detail: detail.into(), discovered_at: at.to_owned(), confidence }
+}
+
+fn command_line(command_path: &[String]) -> String {
+    std::iter::once("claude").chain(command_path.iter().map(String::as_str)).collect::<Vec<_>>().join(" ")
+}
+
+// ---------------------------------------------------------------------------
+// CLI help
+// ---------------------------------------------------------------------------
+
+/// Entries for one command: the command itself, its options and arguments.
+pub fn entries_from_help(command_path: &[String], doc: &HelpDoc, at: &str) -> Vec<CapabilityEntry> {
+    let detail = format!("{} --help", command_line(command_path));
+    let mut entries = Vec::new();
+
+    let command_name = command_path.last().map_or("claude", String::as_str);
+    let mut command = CapabilityEntry::new(CapabilityKind::CliCommand, command_path, command_name);
+    command.name = command_line(command_path);
+    command.description = doc.description.clone();
+    command.confidence = Confidence::High;
+    command.sources.push(source(SourceKind::CliHelp, &detail, at, Confidence::High));
+    command.raw = Some(json!({ "usage": doc.usage, "unparsed": doc.unparsed }));
+    entries.push(command);
+
+    for argument in &doc.arguments {
+        let mut entry = CapabilityEntry::new(CapabilityKind::CliArgument, command_path, &argument.name);
+        entry.description = argument.description.clone();
+        entry.value = Some(ValueSpec::of(ValueType::String));
+        entry.confidence = Confidence::High;
+        entry.sources.push(source(SourceKind::CliHelp, &detail, at, Confidence::High));
+        entries.push(entry);
+    }
+
+    // Subcommands that are only listed, not crawled (see `subcommand_names`).
+    for listed in doc.commands.iter().filter(|c| c.group.is_some()) {
+        let mut path = command_path.to_vec();
+        path.push(listed.name.clone());
+        let mut entry = CapabilityEntry::new(CapabilityKind::CliCommand, &path, &listed.name);
+        entry.name = command_line(&path);
+        entry.aliases = listed.aliases.clone();
+        entry.description = listed.description.clone();
+        entry.confidence = Confidence::Medium;
+        entry.sources.push(source(SourceKind::CliHelp, &detail, at, Confidence::Medium));
+        entry.raw = Some(json!({ "usage": format!("{} {}", command_line(&path), listed.args).trim(), "listedUnder": listed.group }));
+        entries.push(entry);
+    }
+
+    let all_names: Vec<&str> = doc.options.iter().map(HelpOption::name).collect();
+    for option in &doc.options {
+        entries.push(entry_from_help_option(command_path, option, &all_names, &detail, at));
+    }
+    entries
+}
+
+fn entry_from_help_option(command_path: &[String], option: &HelpOption, siblings: &[&str], detail: &str, at: &str) -> CapabilityEntry {
+    let name = option.name();
+    let mut entry = CapabilityEntry::new(CapabilityKind::CliOption, command_path, name);
+    entry.aliases = option.long.iter().chain(option.short.iter()).filter(|flag| flag.as_str() != name).cloned().collect();
+    if option.negatable {
+        entry.aliases.push(format!("--no-{}", name.trim_start_matches('-')));
+    }
+    entry.description = option.description.clone();
+    entry.env_var = option.env.clone();
+    entry.category = option.group.clone();
+
+    let (spec, understood) = spec_from_help_option(option);
+    entry.value = Some(spec);
+    entry.understood = understood && !option.from_usage_only;
+    entry.confidence = if option.from_usage_only { Confidence::Medium } else { Confidence::High };
+    entry.sources.push(source(SourceKind::CliHelp, detail, at, entry.confidence));
+
+    if let Some(positive) = name.strip_prefix("--no-") {
+        let positive = format!("--{positive}");
+        if siblings.contains(&positive.as_str()) {
+            entry.negates = Some(positive);
+        }
+    }
+    let lower = option.description.to_ascii_lowercase();
+    if lower.contains("deprecated") {
+        entry.deprecated = Some(option.description.clone());
+    }
+    if lower.contains("experimental") || lower.contains("research preview") {
+        entry.status = SupportStatus::Experimental;
+    }
+    entry.security_sensitive = overlay::is_security_sensitive_flag(name);
+    entry.raw = Some(json!({
+        "term": option.raw_term,
+        "group": option.group,
+        "preset": option.preset,
+        "fromUsageOnly": option.from_usage_only,
+    }));
+    entry
+}
+
+/// Infers the value shape of an option from what the help text states.
+fn spec_from_help_option(option: &HelpOption) -> (ValueSpec, bool) {
+    let Some(value) = &option.value else {
+        let mut spec = ValueSpec::of(ValueType::Boolean);
+        spec.default = option.default.as_deref().map(parse_default);
+        return (spec, true);
+    };
+
+    let mut understood = true;
+    let scalar = if !option.choices.is_empty() {
+        ValueType::Enum
+    } else if is_numeric_placeholder(&value.name) {
+        ValueType::Number
+    } else {
+        ValueType::String
+    };
+    let value_type = if value.variadic {
+        ValueType::list_of(scalar)
+    } else if !value.required {
+        ValueType::OptionalString
+    } else {
+        scalar
+    };
+
+    let mut spec = ValueSpec::of(value_type);
+    spec.placeholder = Some(value.name.clone());
+    spec.repeatable = value.variadic || option.description.to_ascii_lowercase().contains("repeatable");
+    spec.default = option.default.as_deref().map(parse_default);
+    if !option.choices.is_empty() {
+        spec.accepted = option.choices.iter().map(AcceptedValue::plain).collect();
+        spec.accepted_is_exhaustive = true;
+    } else {
+        // Values hinted at in the placeholder (`<on|off>`) or in prose
+        // (`(low, medium, high)`) are offered as suggestions only.
+        let suggestions =
+            if value.name.contains('|') { value.name.split('|').map(str::to_owned).collect() } else { suggestions_from_description(&option.description) };
+        if !suggestions.is_empty() {
+            spec.accepted = suggestions.into_iter().map(AcceptedValue::plain).collect();
+            spec.accepted_is_exhaustive = false;
+        }
+        if value.name.contains('|') && value.name.split('|').any(|part| part.contains('_') || part.contains(' ')) {
+            understood = false; // alternatives are kinds of value, not literals
+        }
+    }
+    (spec, understood)
+}
+
+fn is_numeric_placeholder(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "number" | "n" | "count" | "amount" | "port" | "seconds" | "ms" | "milliseconds" | "turns" | "tokens" | "limit" | "size" | "bytes"
+    )
+}
+
+fn parse_default(text: &str) -> Json {
+    match text {
+        "true" => Json::Bool(true),
+        "false" => Json::Bool(false),
+        "[]" => Json::Array(Vec::new()),
+        other => other
+            .parse::<f64>()
+            .ok()
+            .and_then(serde_json::Number::from_f64)
+            .filter(|_| !other.is_empty() && other.chars().all(|c| c.is_ascii_digit() || c == '.'))
+            .map_or_else(|| Json::String(other.to_owned()), Json::Number),
+    }
+}
+
+/// Finds a parenthesised list of simple words such as `(low, medium, high)`
+/// or `(local, user, or project)`.
+pub(crate) fn suggestions_from_description(description: &str) -> Vec<String> {
+    let mut rest = description;
+    while let Some(open) = rest.find('(') {
+        let after = &rest[open + 1..];
+        let Some(close) = after.find(')') else { break };
+        let inner = &after[..close];
+        let items: Vec<&str> = inner.split(',').map(|item| item.trim().trim_start_matches("or ").trim()).collect();
+        let simple = items.len() >= 2
+            && items.iter().all(|item| !item.is_empty() && item.len() <= 24 && item.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
+        if simple {
+            return items.into_iter().map(str::to_owned).collect();
+        }
+        rest = &after[close + 1..];
+    }
+    Vec::new()
+}
+
+/// Names of subcommands whose own `--help` is safe to request: the ones in
+/// a standard `Commands:` section, where the option parser handles
+/// `--help` before anything runs.
+pub fn subcommand_names(doc: &HelpDoc) -> Vec<String> {
+    doc.commands.iter().filter(|c| c.group.is_none()).map(|c| c.name.clone()).collect()
+}
+
+// ---------------------------------------------------------------------------
+// Official documentation
+// ---------------------------------------------------------------------------
+
+pub fn entries_from_doc_settings(settings: &[DocSetting], fetched_at: &str) -> Vec<CapabilityEntry> {
+    settings
+        .iter()
+        .map(|doc| {
+            let mut entry = CapabilityEntry::new(CapabilityKind::Setting, &[], &doc.key);
+            entry.description = doc.summary.clone();
+            entry.category = (!doc.topic.is_empty()).then(|| doc.topic.clone());
+            let (scopes, global_config) = scopes_from_label(&doc.scope);
+            entry.scopes = scopes;
+            entry.global_config = global_config;
+            let (spec, understood) = spec_from_doc_type(doc);
+            entry.value = Some(spec);
+            entry.understood = understood;
+            entry.confidence = Confidence::High;
+            entry.doc_url = Some(format!("{SETTINGS_REFERENCE_URL}#{}", doc.anchor));
+            entry.sources.push(source(SourceKind::OfficialDocs, "Settings reference", fetched_at, Confidence::High));
+
+            let lower = doc.summary.to_ascii_lowercase();
+            if lower.starts_with("deprecated") {
+                entry.deprecated = Some(doc.summary.clone());
+            }
+            if let Some(version) = version_after(&doc.summary, "Removed in v") {
+                entry.removed_in = Some(version);
+                entry.deprecated.get_or_insert_with(|| doc.summary.clone());
+            }
+            entry.security_sensitive = overlay::is_security_sensitive_setting(&doc.key, &doc.topic);
+            entry.advanced = !overlay::is_essential_setting(&doc.key) || entry.scopes == [ConfigScope::Managed];
+            if let Some(overrides) = &doc.overrides {
+                entry.env_var = first_env_var(overrides);
+            }
+            entry.raw = Some(json!({
+                "details": doc.description,
+                "typeText": doc.type_text,
+                "defaultText": doc.default_text,
+                "scopeText": doc.scope,
+                "overrides": doc.overrides,
+            }));
+            entry
+        })
+        .collect()
+}
+
+fn version_after(text: &str, marker: &str) -> Option<String> {
+    let start = text.find(marker)? + marker.len();
+    let version: String = text[start..].chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+    let version = version.trim_end_matches('.').to_owned();
+    (!version.is_empty()).then_some(version)
+}
+
+fn first_env_var(text: &str) -> Option<String> {
+    text.split(|c: char| !(c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_'))
+        .find(|token| token.len() >= 6 && token.contains('_') && token.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
+        .map(str::to_owned)
+}
+
+/// Maps the docs' scope label to the scopes that honour the key.
+pub fn scopes_from_label(label: &str) -> (Vec<ConfigScope>, bool) {
+    use ConfigScope::{Local, Managed, Project, User};
+    match label.to_ascii_lowercase().as_str() {
+        "any file" => (vec![User, Project, Local, Managed], false),
+        "managed" => (vec![Managed], false),
+        "user or managed" => (vec![User, Managed], false),
+        "user, local, or managed" => (vec![User, Local, Managed], false),
+        "user" => (vec![User], false),
+        "global config" => (Vec::new(), true),
+        _ => (Vec::new(), false),
+    }
+}
+
+/// Reads the docs' prose type (`Boolean`, `string, one of:`, `array of
+/// strings`, ...) into a value spec.
+fn spec_from_doc_type(doc: &DocSetting) -> (ValueSpec, bool) {
+    let text = doc.type_text.trim();
+    let lower = text.to_ascii_lowercase();
+    let mut understood = true;
+
+    let value_type = if lower.starts_with("boolean") {
+        ValueType::Boolean
+    } else if lower.starts_with("the string") || (lower.starts_with("string") && !doc.values.is_empty() && is_closed_choice(&lower)) {
+        ValueType::Enum
+    } else if lower.starts_with("string") {
+        if lower.contains(", or array") || lower.contains("or `null`") && lower.contains("array") {
+            understood = false;
+        }
+        ValueType::String
+    } else if lower.starts_with("integer") || lower.contains("whole number") {
+        ValueType::Integer
+    } else if lower.starts_with("number") {
+        ValueType::Number
+    } else if lower.starts_with("array") {
+        let item = if lower.contains("object") {
+            understood = false;
+            ValueType::Object
+        } else {
+            ValueType::String
+        };
+        ValueType::list_of(item)
+    } else if lower.starts_with("object mapping") {
+        if lower.contains("to string") || lower.contains("string val") || lower.contains("provider model id") {
+            ValueType::map_of(ValueType::String)
+        } else if lower.contains("true") && lower.contains("false") || lower.contains("to a boolean") {
+            ValueType::map_of(ValueType::Boolean)
+        } else {
+            understood = false;
+            ValueType::map_of(ValueType::Unknown)
+        }
+    } else if lower.starts_with("object") {
+        ValueType::Object
+    } else {
+        understood = false;
+        ValueType::Unknown
+    };
+
+    let mut spec = ValueSpec::of(value_type.clone());
+    if !doc.values.is_empty() {
+        spec.accepted = doc
+            .values
+            .iter()
+            .map(|v| AcceptedValue { value: v.value.clone(), description: (!v.description.is_empty()).then(|| v.description.clone()) })
+            .collect();
+        spec.accepted_is_exhaustive = value_type == ValueType::Enum;
+    }
+    spec.default = default_from_doc_text(&doc.default_text, &value_type);
+    if let Some((min, max)) = range_from_text(&lower) {
+        spec.minimum = Some(min);
+        spec.maximum = Some(max);
+    } else if let Some(min) = number_after(&lower, "minimum ") {
+        spec.minimum = Some(min);
+    }
+    (spec, understood)
+}
+
+/// `string "a"/"b"` and `string, one of ...` list every allowed value;
+/// `string, any language name, such as ...` only gives examples.
+fn is_closed_choice(lower_type: &str) -> bool {
+    lower_type.starts_with("string \"") || lower_type.contains("one of") && !lower_type.contains("such as")
+}
+
+fn default_from_doc_text(text: &str, value_type: &ValueType) -> Option<Json> {
+    let text = text.trim();
+    let first = text.split([',', ';', ' ']).next().unwrap_or("").trim_end_matches('.');
+    match value_type {
+        ValueType::Boolean => match first {
+            "true" => Some(Json::Bool(true)),
+            "false" => Some(Json::Bool(false)),
+            _ => None,
+        },
+        ValueType::Number | ValueType::Integer => first
+            .parse::<f64>()
+            .ok()
+            .and_then(serde_json::Number::from_f64)
+            .map(|n| if n.as_f64().is_some_and(|f| f.fract() == 0.0) { json!(n.as_f64().unwrap_or_default() as i64) } else { Json::Number(n) }),
+        ValueType::String | ValueType::Enum => text.strip_prefix('"').and_then(|rest| rest.find('"').map(|end| Json::String(rest[..end].to_owned()))),
+        _ => None,
+    }
+}
+
+fn range_from_text(lower: &str) -> Option<(f64, f64)> {
+    let start = lower.find("from ")? + 5;
+    let rest = &lower[start..];
+    let (min_text, tail) = rest.split_once(" to ")?;
+    let min = min_text.trim().parse::<f64>().ok()?;
+    let max_text: String = tail.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+    let max = max_text.trim_end_matches('.').parse::<f64>().ok()?;
+    Some((min, max))
+}
+
+fn number_after(lower: &str, marker: &str) -> Option<f64> {
+    let start = lower.find(marker)? + marker.len();
+    let digits: String = lower[start..].chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+    digits.trim_end_matches('.').parse().ok()
+}
+
+pub fn entries_from_doc_env_vars(vars: &[DocEnvVar], fetched_at: &str) -> Vec<CapabilityEntry> {
+    vars.iter()
+        .map(|doc| {
+            let mut entry = CapabilityEntry::new(CapabilityKind::EnvVar, &[], &doc.name);
+            entry.description = doc.purpose.clone();
+            let (value_type, understood) = overlay::env_var_type(&doc.name);
+            entry.value = Some(ValueSpec::of(value_type));
+            // The shape is inferred from the name, so it is a suggestion.
+            entry.understood = understood;
+            entry.confidence = Confidence::High;
+            entry.category = Some(overlay::env_var_family(&doc.name).to_owned());
+            entry.advanced = !overlay::is_essential_env_var(&doc.name);
+            entry.security_sensitive = crate::redaction::is_secret_key(&doc.name);
+            entry.doc_url = Some(ENV_VARS_URL.to_owned());
+            let lower = doc.purpose.to_ascii_lowercase();
+            if lower.starts_with("deprecated") || lower.contains("is deprecated") {
+                entry.deprecated = Some(doc.purpose.clone());
+            }
+            entry.sources.push(source(SourceKind::OfficialDocs, "Environment variables reference", fetched_at, Confidence::High));
+            entry
+        })
+        .collect()
+}
+
+pub fn entries_from_doc_flags(flags: &[DocFlag], fetched_at: &str) -> Vec<CapabilityEntry> {
+    flags
+        .iter()
+        .filter_map(|doc| {
+            let name = doc.names.iter().find(|n| n.starts_with("--")).or(doc.names.first())?;
+            let mut entry = CapabilityEntry::new(CapabilityKind::CliOption, &[], name);
+            entry.aliases = doc.names.iter().filter(|n| *n != name).cloned().collect();
+            entry.description = doc.description.clone();
+            entry.doc_url = Some(format!("{CLI_REFERENCE_URL}#cli-flags"));
+            // The docs table does not state value shapes. A placeholder or the
+            // example gives a hint; the entry stays "not fully understood" so
+            // it gets the generic editor unless --help confirms the shape.
+            let (spec, _) = spec_from_doc_flag(doc, name);
+            entry.value = Some(spec);
+            entry.understood = false;
+            entry.confidence = Confidence::Medium;
+            let lower = doc.description.to_ascii_lowercase();
+            if lower.starts_with("deprecated") || lower.contains("deprecated alias") {
+                entry.deprecated = Some(doc.description.clone());
+            }
+            if let Some(version) = version_after(&doc.description, "Removed in v") {
+                entry.removed_in = Some(version);
+            }
+            entry.security_sensitive = overlay::is_security_sensitive_flag(name);
+            entry.sources.push(source(SourceKind::OfficialDocs, "CLI reference", fetched_at, Confidence::Medium));
+            entry.raw = Some(json!({ "example": doc.example, "placeholder": doc.placeholder }));
+            Some(entry)
+        })
+        .collect()
+}
+
+fn spec_from_doc_flag(doc: &DocFlag, name: &str) -> (ValueSpec, bool) {
+    if let Some(placeholder) = &doc.placeholder {
+        let mut spec = ValueSpec::of(ValueType::String);
+        spec.placeholder = Some(placeholder.trim_matches(|c| matches!(c, '<' | '>' | '[' | ']')).to_owned());
+        return (spec, true);
+    }
+    // Look at what follows the flag in the example.
+    let tokens: Vec<&str> = doc.example.split_whitespace().collect();
+    let next = tokens.iter().position(|t| *t == name || doc.names.iter().any(|n| n == t)).and_then(|i| tokens.get(i + 1));
+    match next {
+        Some(token) if token.parse::<f64>().is_ok() => (ValueSpec::of(ValueType::Number), true),
+        Some(token) if !token.starts_with('-') && !token.starts_with('"') => (ValueSpec::of(ValueType::String), true),
+        _ => (ValueSpec::of(ValueType::Unknown), false),
+    }
+}
+
+pub fn entries_from_doc_hook_events(events: &[DocHookEvent], fetched_at: &str) -> Vec<CapabilityEntry> {
+    events
+        .iter()
+        .map(|doc| {
+            let mut entry = CapabilityEntry::new(CapabilityKind::HookEvent, &[], &doc.name);
+            entry.description = doc.description.clone();
+            entry.confidence = Confidence::High;
+            entry.doc_url = Some(format!("{HOOKS_URL}#{}", doc.name.to_ascii_lowercase()));
+            entry.sources.push(source(SourceKind::OfficialDocs, "Hooks reference", fetched_at, Confidence::High));
+            entry
+        })
+        .collect()
+}
+
+pub fn entries_from_doc_commands(commands: &[DocCommand], fetched_at: &str) -> Vec<CapabilityEntry> {
+    let mut entries: Vec<CapabilityEntry> = Vec::new();
+    for doc in commands {
+        let path: Vec<String> = doc
+            .command
+            .split_whitespace()
+            .skip(1)
+            .take_while(|token| token.chars().all(|c| c.is_ascii_lowercase() || c == '-') && !token.starts_with('-'))
+            .map(str::to_owned)
+            .collect();
+        if path.is_empty() {
+            continue; // `claude`, `claude -p "query"` and similar usage examples
+        }
+        let name = path.last().cloned().unwrap_or_default();
+        let mut entry = CapabilityEntry::new(CapabilityKind::CliCommand, &path, &name);
+        if entries.iter().any(|e| e.id == entry.id) {
+            continue;
+        }
+        entry.name = command_line(&path);
+        entry.description = doc.description.clone();
+        entry.confidence = Confidence::Medium;
+        entry.doc_url = Some(format!("{CLI_REFERENCE_URL}#cli-commands"));
+        entry.sources.push(source(SourceKind::OfficialDocs, "CLI reference", fetched_at, Confidence::Medium));
+        entry.raw = Some(json!({ "usage": doc.command, "example": doc.example }));
+        entries.push(entry);
+    }
+    entries
+}
+
+// ---------------------------------------------------------------------------
+// Settings schema
+// ---------------------------------------------------------------------------
+
+pub fn entries_from_schema(catalog: &SchemaCatalog, at: &str) -> Vec<CapabilityEntry> {
+    let mut entries: Vec<CapabilityEntry> = catalog
+        .properties
+        .iter()
+        .map(|prop| {
+            let mut entry = CapabilityEntry::new(CapabilityKind::Setting, &[], &prop.key);
+            entry.description = prop.description.clone();
+            entry.value = Some(prop.value.clone());
+            entry.understood = prop.understood;
+            entry.confidence = Confidence::Medium;
+            entry.advanced = !overlay::is_essential_setting(&prop.key);
+            if prop.deprecated {
+                entry.deprecated =
+                    Some(if prop.description.is_empty() { "Marked deprecated by the settings schema.".to_owned() } else { prop.description.clone() });
+            }
+            entry.security_sensitive = overlay::is_security_sensitive_setting(&prop.key, "");
+            entry.sources.push(source(SourceKind::SettingsSchema, "claude-code-settings.json schema", at, Confidence::Medium));
+            entry.raw = Some(json!({ "schema": prop.raw }));
+            entry
+        })
+        .collect();
+    for (name, description) in &catalog.hook_events {
+        let mut entry = CapabilityEntry::new(CapabilityKind::HookEvent, &[], name);
+        entry.description = description.clone();
+        entry.confidence = Confidence::Medium;
+        entry.sources.push(source(SourceKind::SettingsSchema, "claude-code-settings.json schema", at, Confidence::Medium));
+        entries.push(entry);
+    }
+    entries
+}
+
+// ---------------------------------------------------------------------------
+// Observed configuration
+// ---------------------------------------------------------------------------
+
+/// Entries for top-level settings keys found in the user's own files. They
+/// only matter when no other source describes the key: the merge keeps them
+/// as low-confidence, generic-editor entries so the key stays visible.
+pub fn entries_from_observed(settings: &Json, file_label: &str, at: &str) -> Vec<CapabilityEntry> {
+    let Some(map) = settings.as_object() else {
+        return Vec::new();
+    };
+    map.iter()
+        .filter(|(key, _)| key.as_str() != "$schema")
+        .map(|(key, value)| {
+            let mut entry = CapabilityEntry::new(CapabilityKind::Setting, &[], key);
+            entry.description = String::new();
+            entry.value = Some(ValueSpec::of(type_of_json(value)));
+            entry.understood = false;
+            entry.status = SupportStatus::Undocumented;
+            entry.confidence = Confidence::Low;
+            entry.advanced = true;
+            entry.sources.push(source(SourceKind::Observed, format!("present in {file_label}"), at, Confidence::Low));
+            entry
+        })
+        .collect()
+}
+
+fn type_of_json(value: &Json) -> ValueType {
+    match value {
+        Json::Bool(_) => ValueType::Boolean,
+        Json::String(_) => ValueType::String,
+        Json::Number(n) if n.is_i64() || n.is_u64() => ValueType::Integer,
+        Json::Number(_) => ValueType::Number,
+        Json::Array(items) => ValueType::list_of(items.first().map_or(ValueType::Unknown, type_of_json)),
+        Json::Object(_) | Json::Null => ValueType::Unknown,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cli_help::parse_help;
+    use crate::docs_catalog::{parse_cli_reference, parse_env_vars, parse_settings_reference};
+
+    const NOW: &str = "2026-11-17T00:00:00Z";
+
+    fn read(relative: &str) -> String {
+        let path = format!("{}/../../tests/fixtures/{relative}", env!("CARGO_MANIFEST_DIR"));
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read {path}: {e}"))
+    }
+
+    fn by_name<'a>(entries: &'a [CapabilityEntry], name: &str) -> &'a CapabilityEntry {
+        entries.iter().find(|e| e.name == name).unwrap_or_else(|| panic!("{name} missing"))
+    }
+
+    #[test]
+    fn help_options_get_typed_controls() {
+        let doc = parse_help(&read("cli-help/2.1.322/root.txt"));
+        let entries = entries_from_help(&[], &doc, NOW);
+
+        let print = by_name(&entries, "--print");
+        assert_eq!(print.id, "opt:claude:--print");
+        assert_eq!(print.aliases, vec!["-p"]);
+        assert_eq!(print.value.as_ref().map(|v| &v.value_type), Some(&ValueType::Boolean));
+        assert!(print.understood);
+
+        let format = by_name(&entries, "--output-format").value.as_ref().expect("value");
+        assert_eq!(format.value_type, ValueType::Enum);
+        assert!(format.accepted_is_exhaustive);
+
+        let effort = by_name(&entries, "--effort").value.as_ref().expect("value");
+        assert_eq!(effort.value_type, ValueType::String);
+        assert!(!effort.accepted_is_exhaustive);
+        assert_eq!(effort.accepted.iter().map(|a| a.value.as_str()).collect::<Vec<_>>(), vec!["low", "medium", "high", "xhigh", "max"]);
+
+        let dirs = by_name(&entries, "--add-dir").value.as_ref().expect("value");
+        assert!(matches!(&dirs.value_type, ValueType::List { .. }));
+        assert!(dirs.repeatable);
+
+        assert_eq!(by_name(&entries, "--debug").value.as_ref().map(|v| &v.value_type), Some(&ValueType::OptionalString));
+        assert_eq!(by_name(&entries, "--max-budget-usd").value.as_ref().map(|v| &v.value_type), Some(&ValueType::Number));
+        assert_eq!(by_name(&entries, "--no-chrome").negates.as_deref(), Some("--chrome"));
+        assert!(by_name(&entries, "--dangerously-skip-permissions").security_sensitive);
+
+        let command = entries.iter().find(|e| e.kind == CapabilityKind::CliCommand).expect("command entry");
+        assert_eq!(command.id, "cmd:claude");
+    }
+
+    #[test]
+    fn subcommand_entries_are_scoped_to_their_command() {
+        let path = vec!["mcp".to_owned(), "add".to_owned()];
+        let entries = entries_from_help(&path, &parse_help(&read("cli-help/2.1.322/mcp-add.txt")), NOW);
+        let scope = by_name(&entries, "--scope");
+        assert_eq!(scope.id, "opt:claude mcp add:--scope");
+        assert_eq!(scope.value.as_ref().and_then(|v| v.default.clone()), Some(json!("local")));
+        assert_eq!(
+            scope.value.as_ref().map(|v| v.accepted.iter().map(|a| a.value.clone()).collect::<Vec<_>>()),
+            Some(vec!["local".to_owned(), "user".to_owned(), "project".to_owned()])
+        );
+    }
+
+    #[test]
+    fn documented_settings_become_entries() {
+        let settings = parse_settings_reference(&read("docs/settings-reference.md"));
+        let entries = entries_from_doc_settings(&settings, NOW);
+
+        let model = by_name(&entries, "model");
+        assert_eq!(model.id, "setting:model");
+        assert_eq!(model.category.as_deref(), Some("Model and responses"));
+        assert_eq!(model.scopes.len(), 4);
+        assert_eq!(model.env_var.as_deref(), Some("ANTHROPIC_MODEL"));
+        assert!(!model.advanced);
+        assert!(model.doc_url.as_deref().is_some_and(|u| u.ends_with("#model")));
+
+        let mode = by_name(&entries, "permissions.defaultMode");
+        let spec = mode.value.as_ref().expect("value");
+        assert_eq!(spec.value_type, ValueType::Enum);
+        assert!(spec.accepted_is_exhaustive);
+        assert!(mode.security_sensitive);
+
+        assert_eq!(by_name(&entries, "autoCompactEnabled").value.as_ref().and_then(|v| v.default.clone()), Some(json!(true)));
+        assert_eq!(by_name(&entries, "cleanupPeriodDays").value.as_ref().and_then(|v| v.default.clone()), Some(json!(30)));
+        let window = by_name(&entries, "autoCompactWindow").value.as_ref().expect("value");
+        assert_eq!((window.minimum, window.maximum), (Some(100_000.0), Some(1_000_000.0)));
+        assert!(matches!(&by_name(&entries, "permissions.allow").value.as_ref().expect("v").value_type, ValueType::List { .. }));
+        assert!(matches!(&by_name(&entries, "env").value.as_ref().expect("v").value_type, ValueType::Map { .. }));
+
+        let managed = by_name(&entries, "allowManagedHooksOnly");
+        assert_eq!(managed.scopes, vec![ConfigScope::Managed]);
+        assert!(managed.advanced);
+        assert!(by_name(&entries, "autoConnectIde").global_config);
+        assert!(by_name(&entries, "includeCoAuthoredBy").deprecated.is_some());
+        assert_eq!(by_name(&entries, "teammateDefaultModel").removed_in.as_deref(), Some("2.1.234"));
+
+        let understood = entries.iter().filter(|e| e.understood).count();
+        assert!(understood * 10 >= entries.len() * 8, "only {understood}/{} settings understood", entries.len());
+    }
+
+    #[test]
+    fn documented_env_vars_and_flags() {
+        let vars = entries_from_doc_env_vars(&parse_env_vars(&read("docs/env-vars.md")), NOW);
+        let key = by_name(&vars, "ANTHROPIC_API_KEY");
+        assert!(key.security_sensitive);
+        assert_eq!(key.id, "env:ANTHROPIC_API_KEY");
+        assert_eq!(by_name(&vars, "DISABLE_TELEMETRY").value.as_ref().map(|v| &v.value_type), Some(&ValueType::Boolean));
+
+        let (commands, flags) = parse_cli_reference(&read("docs/cli-reference.md"));
+        let flags = entries_from_doc_flags(&flags, NOW);
+        let turns = by_name(&flags, "--max-turns");
+        assert!(!turns.understood);
+        assert_eq!(turns.confidence, Confidence::Medium);
+        assert_eq!(by_name(&flags, "--print").aliases, vec!["-p"]);
+
+        let commands = entries_from_doc_commands(&commands, NOW);
+        assert!(commands.iter().any(|c| c.id == "cmd:claude doctor"));
+        assert!(commands.iter().any(|c| c.id == "cmd:claude mcp login"));
+        assert!(commands.iter().all(|c| c.id != "cmd:claude"));
+    }
+
+    #[test]
+    fn observed_keys_are_low_confidence() {
+        let entries = entries_from_observed(&json!({"$schema": "x", "futureKey": {"a": 1}, "flag": true}), "user settings", NOW);
+        assert_eq!(entries.len(), 2);
+        let future = by_name(&entries, "futureKey");
+        assert!(!future.understood);
+        assert_eq!(future.status, SupportStatus::Undocumented);
+        assert_eq!(future.confidence, Confidence::Low);
+    }
+
+    #[test]
+    fn defaults_parse_conservatively() {
+        assert_eq!(parse_default("false"), json!(false));
+        assert_eq!(parse_default("local"), json!("local"));
+        assert_eq!(parse_default("[]"), json!([]));
+        assert_eq!(suggestions_from_description("Where it is saved (local, user, or project) (default: \"local\")"), vec!["local", "user", "project"]);
+        assert!(suggestions_from_description("Answer once and leave (handy in scripts)").is_empty());
+    }
+}

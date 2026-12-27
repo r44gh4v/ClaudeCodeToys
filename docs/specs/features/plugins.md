@@ -1,0 +1,141 @@
+# Plugins
+
+Status: describes the feature as built on 2026-11-23.
+
+Code: `apps/desktop/src/features/plugins/PluginsPage.svelte`, `stores/runner.svelte.ts`, `layouts/RunDialog.svelte`; `crates/application/src/plugins.rs`; `claude_manage` and `check_manage_args` in `crates/application/src/api.rs`; `crates/contracts/src/stream.rs`; `crates/infrastructure/src/process.rs`.
+
+## Purpose
+
+Show which Claude Code plugins and marketplaces are installed, whether each plugin is switched on and by which settings file, and let the user install, update, uninstall and switch them. Claude Code owns its plugin state, so the app reads it and asks the `claude` command to change it.
+
+## User stories
+
+- As a user I can see what a plugin brings: skills, agents, commands, hooks, MCP servers.
+- As a user I can switch a plugin off for myself without uninstalling it.
+- As a user I can install a plugin by name and watch the command's output.
+- As a user I am told when settings switch on a plugin that is not installed.
+
+## Functional requirements
+
+1. `plugins_list` reads `installed_plugins.json` and `known_marketplaces.json` in the plugins folder of the configuration directory, and the settings layers for the chosen environment and project.
+2. Each installed plugin shows name, marketplace, version, description (from the plugin's manifest), last update, and counts: skill folders, agent files, command files, whether a hooks file and an MCP file exist. Where a plugin has several install records, the first is shown.
+3. A plugin whose install folder is missing is marked "Files missing".
+4. Enablement: `enabled` is the effective value of `enabledPlugins.<id>`; `enablement` lists every settings file that sets it. The switch shows on unless the effective value is `false`.
+5. The switch writes `enabledPlugins.<id>` in the user settings file through the change flow. When a project, local or managed file also sets the plugin, a chip says which, because the switch may not change the result.
+6. Plugins switched on in the effective settings but not installed are listed as notices with an "Install it" button.
+7. Marketplaces show name, a short source description, last refresh and the number of installed plugins from each.
+8. Actions run the CLI through the `claude_manage` stream:
+
+   | Action | Arguments after `claude` |
+   |---|---|
+   | Install (form, or "Install it") | `plugin install <id> -s user` |
+   | Update | `plugin update <id>` |
+   | Uninstall, after a confirmation dialog | `plugin uninstall <id>` |
+   | Add marketplace | `plugin marketplace add <source>` |
+   | Refresh marketplace | `plugin marketplace update <name>` |
+   | Remove marketplace, after a confirmation dialog | `plugin marketplace remove <name>` |
+
+9. A run opens a dialog with the command line, output lines as they arrive (standard error marked), and the outcome. It cannot be closed while the command runs. One run at a time. Afterwards every query is refreshed.
+10. The stream sends `started` (the command line), `stdout` and `stderr` lines, then exactly one of `exit` (code, success when zero) or `failed` (an `ApiError`). The command line and every output line are redacted before they leave the backend.
+
+### The allow-list
+
+`check_manage_args` reads the words before the first argument that starts with a hyphen and accepts only:
+
+| First words | Allowed actions |
+|---|---|
+| `plugin` or `plugins`, then `marketplace` | `add`, `list`, `remove`, `rm`, `update` |
+| `plugin` or `plugins` | `install`, `i`, `uninstall`, `remove`, `enable`, `disable`, `update`, `list`, `details`, `validate`, `prune`, `autoremove` |
+| `mcp` | `add`, `add-json`, `remove`, `get`, `list`, `logout`, `reset-project-choices`, `add-from-claude-desktop` |
+
+Anything else is refused with `SECURITY_BLOCKED`. More than 64 arguments, an argument over 8,192 bytes, or a NUL character is `INVALID_INPUT`.
+
+## Non-functional requirements
+
+- The command is the active installation's executable with an argument vector. No shell string is built; in WSL it runs through `wsl.exe -d <distro> --exec`.
+- A run is stopped after 10 minutes.
+- Plugin state files are read-only under the file policy.
+
+## Inputs and outputs
+
+| Input | Output |
+|---|---|
+| Environment, optional project | Plugins, marketplaces, missing plugins, notes |
+| Plugin id and on/off | User settings file changed, history entry |
+| Management arguments, optional working folder | Stream of events ending in `exit` or `failed` |
+
+## Data contracts
+
+| Command or stream | Arguments | Result |
+|---|---|---|
+| `plugins_list` | `SettingsQuery` | `PluginsOverview` (`PluginInfo`, `PluginEnablement`, `MarketplaceInfo`, `missing`, `notes`) |
+| `settings_overview` | `SettingsQuery` | The user layer for the switch |
+| `config_preview`, `config_commit` | `ChangeRequest` with a `set` edit | `ChangePreview`, `CommitResult` |
+| Stream `claude_manage` | `ClaudeManageArgs` (`environment`, `args`, `cwd`) | `StreamEvent` (`started`, `stdout`, `stderr`, `exit`, `failed`) |
+
+## Dependencies
+
+Environments (the active installation), Settings (enablement), the change flow. The MCP servers page uses the same stream, and a second stream request (`mcp_edit`) that is not part of this feature.
+
+## Edge cases
+
+- No `installed_plugins.json`: an empty list. A file that does not parse: an empty list and a note with the parse error.
+- A plugin id without `@` has an empty marketplace, shown as "no marketplace".
+- A plugin that no settings file mentions has `enabled` absent and its switch shows on.
+- A plugin set by a managed file adds a note that some plugins cannot be changed here. The switch still writes the user file.
+- `cwd`, when given, must be the path of a registered project. This page sends none.
+- A stream that ends without `exit` or `failed` is shown as failed.
+
+## Error handling
+
+| Situation | Behaviour |
+|---|---|
+| Claude Code not installed in the environment | `failed` with `CLI_NOT_FOUND` |
+| Command not on the allow-list | `failed` with `SECURITY_BLOCKED`, before anything runs |
+| Non-zero exit | `exit` with `success` false; the dialog points to the output |
+| Timeout | `failed` with `TIMEOUT` |
+| `plugins_list` fails | Error state with retry |
+
+## Security implications
+
+- The app runs `claude` only for plugin, marketplace and MCP management. Commands that start a session, serve, evaluate, update the CLI or change authentication are refused.
+- A leading option does not hide a command: with a hyphen first there are no words to match, so the request is refused.
+- Installing a plugin lets its author's hooks and servers run. The page says so beside the install form; the CLI does the install.
+- The command line and the output shown are redacted, so a credential the CLI echoes is masked.
+- The network is used by the CLI, not by the app.
+
+## Acceptance criteria
+
+1. Installed plugins report name, marketplace, description, content counts and presence of files.
+2. Enablement lists each settings file and the effective state follows settings precedence.
+3. A plugin switched on in settings but not installed is reported as missing.
+4. Marketplace sources are summarised and installed plugins counted per marketplace.
+5. The allow-list accepts the listed management commands and refuses everything else, including a request that starts with an option.
+6. In WSL the command is an argument vector passed with `--exec`, with no shell.
+7. Output lines arrive in order.
+8. The stream ends with exactly one `exit` or `failed`, and a working folder that is not a registered project is refused.
+9. The switch changes only `enabledPlugins.<id>` in the user file.
+10. Uninstall and marketplace removal ask first.
+
+## Testing
+
+| Criterion | Covered by |
+|---|---|
+| 1, 2, 3 | `feature_tests::plugins_report_enablement_and_missing_files` |
+| 4 | Same test; `application/src/plugins.rs::summarises_marketplace_sources` |
+| 5 | `application/src/api.rs::management_allow_list` |
+| 6 | `infrastructure/src/process.rs::wsl_commands_use_exec_and_never_a_shell_string` |
+| 7 | `process.rs::streams_lines_in_order` |
+| 8 | No test of the `claude_manage` request or its working-folder check. `run_stream` is exercised for the other request, the MCP edit, by `feature_tests::a_server_claude_code_keeps_is_edited_through_its_commands_without_showing_its_credentials`, which shows the closing `exit` or `failed` event and masked output through the shared runner |
+| 9 | No test through the page; the edit itself is covered by `jsondoc.rs` |
+| 10 | The uninstall dialog is opened in the dialog accessibility audit. Nothing checks that the command runs only after confirming |
+
+There is no journey for this page.
+
+## Not built
+
+- Browsing a marketplace's catalogue: a plugin is installed by typing `name@marketplace`.
+- Choosing the install level: install always passes `-s user`.
+- Switching a plugin on or off in a project or local file from this page.
+- Cancelling a running command.
+- Listing what a plugin contains by name. Only counts are shown.

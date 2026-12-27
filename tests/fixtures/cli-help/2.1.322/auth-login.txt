@@ -1,0 +1,10 @@
+Usage: claude auth login [options]
+
+Structure-only sample of a help screen. The program's own wording is not reproduced.
+
+Options:
+  --claudeai  Explained by Claude Code's own help.
+  --console  Explained by Claude Code's own help.
+  --email <email>  Explained by Claude Code's own help.
+  -h, --help  Show this help.
+  --sso  Explained by Claude Code's own help.

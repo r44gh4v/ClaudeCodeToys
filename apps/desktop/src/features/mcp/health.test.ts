@@ -1,0 +1,74 @@
+import { describe, expect, it } from "vitest";
+import type { McpConnectionReport, McpServer, McpServerHealth } from "@/lib/ipc";
+import { explain, healthFor, startPlan, summary, unlisted } from "./health";
+
+function server(name: string, over: Partial<McpServer> = {}): McpServer {
+  return {
+    name,
+    scope: "user",
+    owner: "user",
+    transport: "stdio",
+    command: "npx",
+    args: [name],
+    envKeys: [],
+    headerKeys: [],
+    config: {},
+    source: "/home/me/.claude.json",
+    approval: "not-needed",
+    problems: [],
+    ...over,
+  };
+}
+
+const result = (name: string, health: McpServerHealth["health"], detail: string | null = null): McpServerHealth => ({ name, health, endpoint: `npx ${name}`, detail });
+
+function report(servers: McpServerHealth[]): McpConnectionReport {
+  return { environment: "host", checkedAt: "2026-12-05T10:00:00Z", commandLine: "claude mcp list", servers, output: [], exitCode: 0, timedOut: false };
+}
+
+describe("a check's result on each server card", () => {
+  const check = report([result("notes", "connected"), result("wiki", "needsAuth"), result("plugin:tools:lint", "connected")]);
+
+  it("matches by name, and only the server Claude Code uses", () => {
+    expect(healthFor(check, server("notes"))).toMatchObject({ health: "connected" });
+    expect(healthFor(check, server("notes", { scope: "project", shadowedBy: "local" }))).toBeNull();
+    expect(healthFor(check, server("calendar"))).toBe("missing");
+    expect(healthFor(null, server("notes"))).toBeNull();
+  });
+
+  it("lists what the check found that the page does not show", () => {
+    expect(unlisted(check, [server("notes"), server("wiki")]).map((item) => item.name)).toEqual(["plugin:tools:lint"]);
+  });
+
+  it("sums the results up in words", () => {
+    expect(summary(check)).toBe("2 connected, 1 needs sign-in.");
+    expect(summary(report([]))).toBe("Claude Code reported no servers.");
+    expect(summary(report([result("a", "failed"), result("b", "unknown")]))).toBe("1 could not connect, 1 unclear result.");
+  });
+
+  it("explains each result in a sentence", () => {
+    expect(explain(result("a", "connected"))).toBeNull();
+    expect(explain(result("a", "failed", "refused"))).toBe("Claude Code said: refused");
+    expect(explain(result("a", "failed"))).toBe("Claude Code gave no reason.");
+    expect(explain(result("wiki", "needsAuth"))).toContain("claude mcp login wiki");
+    expect(explain(result("a", "notChecked", "Pending approval"))).toContain("Pending approval");
+    expect(explain(result("a", "unknown", "??"))).toContain("did not recognise");
+  });
+});
+
+describe("what a check will start", () => {
+  it("names the servers it starts and those Claude Code leaves alone", () => {
+    const plan = startPlan([
+      server("notes"),
+      server("web", { transport: "http", url: "https://example.com/mcp" }),
+      server("shared", { scope: "project", approval: "pending" }),
+      server("off", { scope: "project", approval: "rejected" }),
+      server("notes", { scope: "project", shadowedBy: "user", approval: "approved" }),
+    ]);
+    expect(plan.starting.map((item) => item.name)).toEqual(["notes", "web"]);
+    expect(plan.skipped.map((item) => [item.server.name, item.reason])).toEqual([
+      ["shared", "waiting for your approval"],
+      ["off", "turned off"],
+    ]);
+  });
+});

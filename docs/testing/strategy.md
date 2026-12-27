@@ -1,0 +1,66 @@
+# Testing strategy
+
+What is tested at each layer, with what, and how to run it.
+
+## Layers
+
+| Layer | What it proves | Tooling | Where | Run |
+|---|---|---|---|---|
+| Domain | Parsers, lossless edits, settings resolution, registry merge and diff, permissions analysis, redaction, install channel. Pure functions, strings in and values out | `cargo test` | `crates/domain/src/**` (tests beside the code) | `cargo test -p cct-domain` |
+| Application | Use cases end to end against in-memory ports: the safe-write path, history and restore, file policy, discovery, documents, MCP, plugins, profiles, diagnostics | `cargo test`, `tokio` | `crates/application/src/pipeline_tests.rs`, `feature_tests.rs` | `cargo test -p cct-application` |
+| Infrastructure | Real adapters against temporary folders and a real SQLite file: atomic writes, processes, WSL command building, migrations | `cargo test`, `tempfile` | `crates/infrastructure/src/**` | `cargo test -p cct-infrastructure` |
+| Contract | The committed TypeScript matches what the Rust contract generates; every command round-trips | `cargo test` | `crates/contracts/src/**` | `cargo test -p cct-contracts` |
+| Frontend units | Value-editor mapping, formatting, the first-run decision, key combinations, the shortcut registry, saved orders and layouts, and the shortcut editor as a component (Testing Library) | Vitest | `apps/desktop/src/**/*.test.ts` | `pnpm test` |
+| Browser journeys | The main user journeys, through the real interface and the real backend code on sample data, checked against what the backend holds afterwards | Playwright | `apps/desktop/tests/e2e/` | `pnpm e2e` |
+| Accessibility | WCAG A and AA rules on every page, and on the dialogs, menus and forms that open later, in every theme and mode | axe, run by Playwright | `apps/desktop/tests/e2e/accessibility.spec.ts`, `accessibility-dialogs.spec.ts`, `tests/a11y/audit-in-page.js` | `pnpm e2e` ([details](accessibility.md)) |
+| Architecture | Crate direction, no HTTP client in the shipped app, feature isolation, no colour literals outside the design system, theme token contract | A script | `scripts/check-layers.mjs` | `pnpm layers:check` |
+| Dependencies | Licenses within policy, no known vulnerabilities, sources | `cargo deny`, `pnpm audit` | `deny.toml` | `pnpm deps:check` |
+| Reference wording | Nothing Anthropic wrote is in the tracked files | A script | `scripts/check-no-reference-text.mjs` | `pnpm reference:check` (needs the reference folder) |
+| Release scripts | One version everywhere, notes taken from the changelog, artifact names, `SHA256SUMS`, the SBOM, filled templates. Pure helpers, text in and text out | Node's test runner | `scripts/lib/release.test.mjs` | `pnpm test:scripts` |
+| Windows installer | A silent per-user install, the app starting and reporting its install channel, a second install over the first, a silent uninstall and what it leaves, inside Windows Sandbox | A script | `scripts/try-installer-in-sandbox.mjs` | `pnpm release:try` after `pnpm build` (Windows, by hand) |
+
+`pnpm verify` runs the Rust and frontend checks and the release script tests. `pnpm e2e` is separate because it starts servers and takes about four minutes.
+
+## How the browser journeys stay safe
+
+They save, delete and restore, so they must never reach a real machine.
+
+- Playwright starts its own backend with `--fake` on port 1431 and its own dev server on port 1430, with its own handoff file. A developer's running session on the usual ports is neither used nor disturbed.
+- The fixture asks the backend for its version before every test and refuses to run unless it is the sample-data build.
+- The sample backend keeps everything in memory. One instance serves the whole run, so tests take turns (one worker) and each starts by resetting the session.
+- It is started with `--channel direct`, so it says it came from the downloadable installer and the About section shows what those users see. `cargo run -p cct-devbridge -- --fake --channel <name>` shows any other channel in a browser.
+
+## Fixtures
+
+`tests/fixtures/` holds input written for the project: help screens reduced to their structure, and short pages in the layout of Anthropic's reference. Tests that need Anthropic's real pages or real `--help` captures read them from a `reference` folder outside the repository and skip themselves when it is absent ([decision 0014](../decisions/0014-facts-not-wording.md)).
+
+## Quitting the desktop app (Windows, checked by hand on 2026-12-11)
+
+A debug build was started against throwaway folders (`CLAUDE_CONFIG_DIR`, `CCT_DATA_DIR`) and asked to quit in four ways. After each, the app's process and every WebView2 process started for it (found by their data folder) were checked six seconds later.
+
+| How it was asked to quit | Result |
+|---|---|
+| The Close button on the title bar, pressed through UI Automation | Process and web view exited |
+| `taskkill /PID <pid>` without `/F` | Process and web view exited |
+| The taskbar's "Close window" (`WM_SYSCOMMAND` with `SC_CLOSE`) | Process and web view exited |
+| The messages of a session end (`WM_QUERYENDSESSION`, then `WM_ENDSESSION` saying the session ends), sent by hand | The app agreed and kept running. In a real sign-out or shutdown Windows ends the process once those messages are answered, so nothing is left; sent by hand, no such end follows |
+
+A debug build also opens a console window; a tool that picks a window by process can find two, and should target the one titled ClaudeCodeToys.
+
+## What is not tested yet
+
+| Gap | Plan |
+|---|---|
+| The desktop window itself | Exercised by hand on Windows through the web view's debugging port. Playwright can attach the same way (`connectOverCDP`); automating that is next for Windows. macOS and Linux have no such port in their web views and need the WebDriver route |
+| macOS and native Linux | The CI workflow is written to run the Rust tests there; it has never run. Nothing has been run by hand |
+| Writing into WSL | Tested against a scripted runner. A real write has not been done |
+| Frontend components in isolation | One so far: the shortcut editor (`features/preferences/ShortcutsSection.test.ts`). The rest are covered by the journeys. Add component tests where a journey cannot reach a state |
+| Expanded rows, tooltips and hover states under axe | Not automated; pages, dialogs, menus and late-opening forms are. Button hover contrast has its own browser test |
+| Installers | The Windows installer and the Microsoft Store test package are tried in Windows Sandbox by hand (`pnpm release:try`, `pnpm package:msix:try`). The macOS and Linux packages have never been built |
+| Performance | Not measured |
+
+## Rules
+
+- A failing test is fixed at its cause, never skipped or weakened. A test may skip itself only when it needs the reference folder and the folder is absent.
+- A bug found by hand gets a test before or with its fix.
+- New behaviour comes with a test at the lowest layer that can show it, and a journey when a user would notice it.

@@ -1,0 +1,33 @@
+Usage: claude plugin eval [options] [command] [target]
+
+Structure-only sample of a help screen. The program's own wording is not reproduced.
+
+Options:
+  --ablation <mode>  Explained by Claude Code's own help.
+  --allow-real-servers  Explained by Claude Code's own help.
+  --allow-tools <tools...>  Explained by Claude Code's own help.
+  --case <glob>  Explained by Claude Code's own help.
+  -j, --concurrency <n>  Explained by Claude Code's own help.
+  --disallow-tools <tools...>  Explained by Claude Code's own help.
+  --eval-dir <dir>  Explained by Claude Code's own help. [experimental]
+  -h, --help  Show this help.
+  --json [path]  Explained by Claude Code's own help.
+  --judge-model <model>  Explained by Claude Code's own help. (default: haiku)
+  --keep-temp  Explained by Claude Code's own help.
+  --max-cost-usd <usd>  Explained by Claude Code's own help.
+  --mocks <mode>  Explained by Claude Code's own help.
+  --model <model>  Choose the model for this session.
+  --no-publish  Explained by Claude Code's own help.
+  --no-scaffold  Explained by Claude Code's own help.
+  --output-dir <dir>  Explained by Claude Code's own help. (default: ./<eval dir>/results/<timestamp>/)
+  --publish-report  Explained by Claude Code's own help.
+  --report <path>  Explained by Claude Code's own help.
+  --runs <n>  Explained by Claude Code's own help. (default: case.runs ?? 3)
+  --scaffold  Explained by Claude Code's own help.
+  --tag <tag...>  Explained by Claude Code's own help. [repeatable]
+  --threshold <0..1>  Explained by Claude Code's own help. (default: 1.0)
+  --trust-plugin  Explained by Claude Code's own help.
+  --verbose  Show more of what is happening.
+
+Commands:
+  init [options] [name]  A subcommand.

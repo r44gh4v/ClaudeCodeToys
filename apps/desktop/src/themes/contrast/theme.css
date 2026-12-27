@@ -1,0 +1,120 @@
+/*
+ * High contrast: maximum legibility.
+ * Pure black and white, solid 2px borders, no translucency, larger text.
+ * Every text pair is at least 7:1.
+ */
+[data-theme="contrast"] {
+  --font-ui: "Geist Variable", system-ui, "Segoe UI", sans-serif;
+  --font-heading: "Geist Variable", system-ui, "Segoe UI", sans-serif;
+  --font-code: "Geist Mono Variable", ui-monospace, Consolas, monospace;
+  --weight-display: 700;
+
+  --shape-control: 0.25rem;
+  --shape-surface: 0.375rem;
+  --shape-overlay: 0.5rem;
+  --border-w: 2px;
+
+  --type-xs: 0.75rem;
+  --type-sm: 0.875rem;
+  --type-base: 0.9375rem;
+
+  --bg-app: #ffffff;
+  --bg-sidebar: #ffffff;
+  --bg-surface: #ffffff;
+  --bg-raised: #ffffff;
+  --bg-sunken: #f1f1f1;
+  --bg-overlay: rgb(0 0 0 / 0.7);
+  --bg-hover: #e2e2e2;
+  --bg-active: #cfcfcf;
+  --bg-selected: #cfe6ff;
+
+  --fg: #000000;
+  --fg-muted: #1f1f1f;
+  --fg-subtle: #333333;
+  --fg-disabled: #595959;
+  --fg-on-brand: #ffffff;
+
+  --line-subtle: #595959;
+  --line: #000000;
+  --line-strong: #000000;
+
+  --brand: #003d99;
+  --brand-hover: #002b6e;
+  --brand-active: #001f52;
+  --brand-subtle: #cfe6ff;
+  --brand-fg: #002b6e;
+  --focus: #b3006b;
+
+  --success: #005a1e;
+  --success-subtle: #d6f5df;
+  --success-fg: #00401a;
+  --warning: #6b4700;
+  --warning-subtle: #ffecb8;
+  --warning-fg: #4d3300;
+  --danger: #a30000;
+  --danger-subtle: #ffdada;
+  --danger-fg: #7a0000;
+  --info: #003d99;
+  --info-subtle: #cfe6ff;
+  --info-fg: #002b6e;
+
+  --scope-user: #333333;
+  --scope-project: #005a4e;
+  --scope-local: #5b1f9e;
+  --scope-managed: #6b4700;
+
+  --elev-raised: none;
+  --elev-floating: 0 0 0 2px #000000;
+  --elev-modal: 0 0 0 3px #000000;
+}
+
+[data-theme="contrast"][data-mode="dark"] {
+  --bg-app: #000000;
+  --bg-sidebar: #000000;
+  --bg-surface: #000000;
+  --bg-raised: #000000;
+  --bg-sunken: #161616;
+  --bg-overlay: rgb(0 0 0 / 0.8);
+  --bg-hover: #2b2b2b;
+  --bg-active: #404040;
+  --bg-selected: #003a66;
+
+  --fg: #ffffff;
+  --fg-muted: #ebebeb;
+  --fg-subtle: #d6d6d6;
+  --fg-disabled: #a3a3a3;
+  --fg-on-brand: #000000;
+
+  --line-subtle: #a3a3a3;
+  --line: #ffffff;
+  --line-strong: #ffffff;
+
+  --brand: #7cc4ff;
+  --brand-hover: #a6d7ff;
+  --brand-active: #cce8ff;
+  --brand-subtle: #003a66;
+  --brand-fg: #a6d7ff;
+  --focus: #ffe14d;
+
+  --success: #6ee79a;
+  --success-subtle: #003d17;
+  --success-fg: #9af0b8;
+  --warning: #ffd24d;
+  --warning-subtle: #4d3800;
+  --warning-fg: #ffe08a;
+  --danger: #ff8a8a;
+  --danger-subtle: #5c0000;
+  --danger-fg: #ffb3b3;
+  --info: #7cc4ff;
+  --info-subtle: #003a66;
+  --info-fg: #a6d7ff;
+
+  --scope-user: #d6d6d6;
+  --scope-project: #6ee7d2;
+  --scope-local: #d0a6ff;
+  --scope-managed: #ffd24d;
+
+  --elev-raised: none;
+  --elev-floating: 0 0 0 2px #ffffff;
+  --elev-modal: 0 0 0 3px #ffffff;
+}

@@ -1,0 +1,11 @@
+Usage: claude import [options] [source]
+
+Structure-only sample of a help screen. The program's own wording is not reproduced.
+
+Arguments:
+  source  A value given on the command line.
+
+Options:
+  --dry-run  Explained by Claude Code's own help.
+  -h, --help  Show this help.
+  --yes  Explained by Claude Code's own help.

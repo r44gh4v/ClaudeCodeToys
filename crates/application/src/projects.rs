@@ -1,0 +1,155 @@
+//! Registered projects and project discovery.
+
+use std::sync::Arc;
+
+use cct_contracts::dto::{AddProjectArgs, DiscoveredProject, EnvironmentId, EnvironmentInfo, Project, UpdateProjectArgs};
+use cct_contracts::error::{ApiError, ApiResult};
+use cct_domain::pathutil::{PathStyle, file_name, is_absolute, join, normalize, parent};
+use cct_domain::scope::ClaudePaths;
+
+use crate::environments::EnvironmentService;
+use crate::ports::{Clock, EnvFs, IdGen, ProjectRepo};
+
+/// The registered project root matching `root`. Project files are only
+/// opened for folders the user has registered.
+pub async fn registered_root(repo: &dyn ProjectRepo, env: &EnvironmentInfo, root: &str) -> ApiResult<String> {
+    let normal = normalize(env.path_style, root);
+    repo.list(Some(&env.id))
+        .await?
+        .iter()
+        .find(|project| normalize(env.path_style, &project.path) == normal)
+        .map(|project| project.path.clone())
+        .ok_or_else(|| ApiError::invalid("Add this folder as a project first."))
+}
+
+pub struct ProjectService {
+    environments: Arc<EnvironmentService>,
+    fs: Arc<dyn EnvFs>,
+    repo: Arc<dyn ProjectRepo>,
+    clock: Arc<dyn Clock>,
+    ids: Arc<dyn IdGen>,
+}
+
+impl ProjectService {
+    pub fn new(environments: Arc<EnvironmentService>, fs: Arc<dyn EnvFs>, repo: Arc<dyn ProjectRepo>, clock: Arc<dyn Clock>, ids: Arc<dyn IdGen>) -> Self {
+        Self { environments, fs, repo, clock, ids }
+    }
+
+    /// Registered projects, with their on-disk facts refreshed for
+    /// environments that are already reachable. A stopped WSL distribution
+    /// is not started just to check folders.
+    pub async fn list(&self, environment: Option<&EnvironmentId>) -> ApiResult<Vec<Project>> {
+        let mut projects = self.repo.list(environment).await?;
+        let reachable = self.environments.list(false).await?;
+        for project in &mut projects {
+            if let Some(env) = reachable.iter().find(|env| env.id == project.environment && env.available && !env.home.is_empty()) {
+                self.refresh_facts(env, project).await;
+            }
+        }
+        projects.sort_by(|a, b| {
+            b.favorite.cmp(&a.favorite).then_with(|| b.last_opened_at.cmp(&a.last_opened_at)).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        });
+        Ok(projects)
+    }
+
+    async fn refresh_facts(&self, env: &EnvironmentInfo, project: &mut Project) {
+        let style = env.path_style;
+        let is_dir = |path: String| async move { self.fs.stat(env, &path).await.map(|s| s.exists && s.is_dir).unwrap_or(false) };
+        let is_file = |path: String| async move { self.fs.stat(env, &path).await.map(|s| s.exists && !s.is_dir).unwrap_or(false) };
+        project.exists = is_dir(project.path.clone()).await;
+        project.has_claude_dir = is_dir(join(style, &project.path, &[".claude"])).await;
+        project.has_claude_md =
+            is_file(join(style, &project.path, &["CLAUDE.md"])).await || is_file(join(style, &project.path, &[".claude", "CLAUDE.md"])).await;
+        project.has_mcp_json = is_file(join(style, &project.path, &[".mcp.json"])).await;
+    }
+
+    pub async fn add(&self, args: &AddProjectArgs) -> ApiResult<Project> {
+        let env = self.environments.ready(&args.environment).await?;
+        let style = env.path_style;
+        let path = args.path.trim();
+        if path.is_empty() || path.contains('\0') || !is_absolute(style, path) {
+            return Err(ApiError::invalid("Choose a folder using its full path."));
+        }
+        let path = normalize(style, path);
+        if parent(style, &path).is_none() {
+            return Err(ApiError::invalid("A whole drive or the filesystem root cannot be registered as a project."));
+        }
+        let same = |a: &str, b: &str| match style {
+            PathStyle::Windows => a.eq_ignore_ascii_case(b),
+            PathStyle::Posix => a == b,
+        };
+        if same(&path, &normalize(style, &env.home)) {
+            return Err(ApiError::invalid("Your home folder cannot be registered as a project. Choose the folder of a specific project."));
+        }
+        let stat = self.fs.stat(&env, &path).await?;
+        if !stat.exists || !stat.is_dir {
+            return Err(ApiError::invalid(format!("The folder \"{path}\" does not exist in {}.", env.label)));
+        }
+        if let Some(existing) = self.repo.list(Some(&env.id)).await?.into_iter().find(|p| same(&normalize(style, &p.path), &path)) {
+            return Ok(existing);
+        }
+        let name = args.name.as_deref().map(str::trim).filter(|name| !name.is_empty()).unwrap_or_else(|| file_name(style, &path)).chars().take(80).collect();
+        let mut project = Project {
+            id: self.ids.new_id(),
+            environment: env.id.clone(),
+            path,
+            name,
+            favorite: false,
+            last_opened_at: None,
+            exists: true,
+            has_claude_dir: false,
+            has_claude_md: false,
+            has_mcp_json: false,
+        };
+        self.refresh_facts(&env, &mut project).await;
+        self.repo.upsert(&project).await?;
+        Ok(project)
+    }
+
+    pub async fn update(&self, args: &UpdateProjectArgs) -> ApiResult<Project> {
+        let mut project = self.repo.get(&args.id).await?.ok_or_else(|| ApiError::not_found("That project is no longer registered."))?;
+        if let Some(name) = args.name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+            project.name = name.chars().take(80).collect();
+        }
+        if let Some(favorite) = args.favorite {
+            project.favorite = favorite;
+        }
+        if args.touch {
+            project.last_opened_at = Some(self.clock.now());
+        }
+        self.repo.upsert(&project).await?;
+        Ok(project)
+    }
+
+    pub async fn remove(&self, id: &str) -> ApiResult<()> {
+        Ok(self.repo.remove(id).await?)
+    }
+
+    /// Folders Claude Code has been used in, read from the project keys of
+    /// `~/.claude.json`. Only the key names are read, never their content.
+    pub async fn discover(&self, environment: &EnvironmentId) -> ApiResult<Vec<DiscoveredProject>> {
+        let env = self.environments.ready(environment).await?;
+        let style = env.path_style;
+        let registered: Vec<String> = self.repo.list(Some(&env.id)).await?.into_iter().map(|p| normalize(style, &p.path)).collect();
+        let global = ClaudePaths::new(&env).global_config_file();
+        let mut found: Vec<DiscoveredProject> = Vec::new();
+        if let Some(bytes) = self.fs.read(&env, &global).await?
+            && let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes)
+        {
+            for key in value.get("projects").and_then(|p| p.as_object()).into_iter().flat_map(|m| m.keys()) {
+                let path = normalize(style, key);
+                if !is_absolute(style, &path) || parent(style, &path).is_none() {
+                    continue;
+                }
+                let exists = self.fs.stat(&env, &path).await.map(|s| s.exists && s.is_dir).unwrap_or(false);
+                let already_registered = registered.iter().any(|r| match style {
+                    PathStyle::Windows => r.eq_ignore_ascii_case(&path),
+                    PathStyle::Posix => *r == path,
+                });
+                found.push(DiscoveredProject { path, sources: vec!["claude.json".to_owned()], exists, already_registered });
+            }
+        }
+        found.sort_by(|a, b| b.exists.cmp(&a.exists).then_with(|| a.path.to_lowercase().cmp(&b.path.to_lowercase())));
+        Ok(found)
+    }
+}

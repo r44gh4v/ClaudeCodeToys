@@ -1,0 +1,23 @@
+Structure-only sample of a help screen. The program's own wording is not reproduced.
+
+USAGE
+  claude remote-control [options]
+OPTIONS
+  --name <name>  Explained by Claude Code's own help.
+  --remote-control-session-name-prefix <prefix>  Explained by Claude Code's own help. (default: hostname; env: CLAUDE_REMOTE_CONTROL_SESSION_NAME_PREFIX)
+  -c, --continue  Carry on with the last conversation held in this folder.
+  --session-id <id>  Explained by Claude Code's own help.
+  --permission-mode <mode>  How strictly Claude asks before acting. (acceptEdits, auto, bypassPermissions, default, dontAsk, plan)
+  --settings <file>  Load more settings from a file or from JSON text.
+  --[no-]chrome  Explained by Claude Code's own help. (default: off)
+  -d, --debug[=<filter>]  Explained by Claude Code's own help.
+  --debug-file <path>  Explained by Claude Code's own help.
+  -v, --verbose  Show more of what is happening.
+  -h, --help  Show this help.
+  --spawn <mode>  Explained by Claude Code's own help. (default: same-dir)
+  --capacity <N>  Explained by Claude Code's own help. (default: 32)
+  --[no-]create-session-in-dir  Explained by Claude Code's own help. (default: on)
+
+DESCRIPTION
+
+NOTES

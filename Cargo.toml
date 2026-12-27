@@ -1,0 +1,50 @@
+[workspace]
+resolver = "3"
+members = [
+  "crates/domain",
+  "crates/contracts",
+  "crates/application",
+  "crates/infrastructure",
+  "crates/devbridge",
+  "apps/desktop/src-tauri",
+]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+license = "Apache-2.0"
+# The project's public address. The app links to its releases page; the
+# package manifests and the SBOM take it from here. The installers' support
+# link (bundle.homepage in tauri.conf.json) must say the same, which
+# `pnpm release:artifacts` checks.
+repository = "https://github.com/r44gh4v/ClaudeCodeToys"
+rust-version = "1.94"
+publish = false
+
+[workspace.dependencies]
+cct-domain = { path = "crates/domain" }
+cct-contracts = { path = "crates/contracts" }
+cct-application = { path = "crates/application" }
+cct-infrastructure = { path = "crates/infrastructure" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 1
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+opt-level = "s"
+panic = "abort"
+strip = true

@@ -1,0 +1,12 @@
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.icns binary
+*.woff2 binary
+# CLI help and config fixtures must be byte-exact
+tests/fixtures/** -text
+crates/**/fixtures/** -text
+# Kept out of GitHub's language statistics; generated files are also folded in diffs
+apps/desktop/src/lib/ipc/generated/* linguist-generated
+apps/desktop/src/design-system/vendor/** linguist-vendored
+crates/application/data/*.json linguist-generated

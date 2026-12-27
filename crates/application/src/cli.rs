@@ -1,0 +1,324 @@
+//! Building `claude` command lines from registry metadata.
+
+use cct_contracts::dto::{CapabilityEntry, CapabilityKind, ChangeWarning, ComposeArgs, ComposedCommand, Severity, ShellKind, ValueType};
+use cct_contracts::error::{ApiError, ApiResult};
+use cct_domain::registry::{ValueProblem, check_value};
+use serde_json::Value as Json;
+
+use crate::registry::unknown_entry;
+
+/// Composes a command from the options the user selected. The option list
+/// comes from the registry, so flags from a newer CLI work without changes
+/// here.
+pub fn compose(entries: &[CapabilityEntry], args: &ComposeArgs) -> ApiResult<ComposedCommand> {
+    let mut argv: Vec<String> = vec!["claude".to_owned()];
+    for part in &args.command_path {
+        if part.is_empty() || part.starts_with('-') || !part.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+            return Err(ApiError::invalid("The command name is not valid."));
+        }
+        argv.push(part.clone());
+    }
+    let mut warnings = Vec::new();
+
+    for selection in &args.selections {
+        let entry = entries.iter().find(|e| e.id == selection.id && e.kind == CapabilityKind::CliOption).ok_or_else(|| unknown_entry(&selection.id))?;
+        if entry.command_path != args.command_path {
+            return Err(ApiError::invalid(format!("{} does not belong to this command.", entry.name)));
+        }
+        let value = checked_number(entry, &selection.value)?;
+        push_option(&mut argv, entry, value.as_ref().unwrap_or(&selection.value))?;
+
+        if let Some(notice) = &entry.deprecated {
+            warnings.push(ChangeWarning {
+                severity: Severity::Warning,
+                code: "cli.deprecated".to_owned(),
+                message: format!("{} is deprecated. {notice}", entry.name),
+            });
+        }
+        if entry.name.contains("dangerously") {
+            warnings.push(ChangeWarning {
+                severity: Severity::Danger,
+                code: "cli.dangerous-flag".to_owned(),
+                message: format!("{} removes permission checks. Use it only inside a sandbox with no internet access.", entry.name),
+            });
+        }
+        if let (Some(spec), Some(text)) = (&entry.value, selection.value.as_str())
+            && spec.accepted_is_exhaustive
+            && !spec.accepted.iter().any(|a| a.value == text)
+        {
+            warnings.push(ChangeWarning {
+                severity: Severity::Warning,
+                code: "cli.unlisted-value".to_owned(),
+                message: format!("\"{text}\" is not one of the values {} lists.", entry.name),
+            });
+        }
+        if !entry.understood {
+            warnings.push(ChangeWarning {
+                severity: Severity::Info,
+                code: "cli.unverified-shape".to_owned(),
+                message: format!("{} is not described by your installed version's help, so its value format could not be checked.", entry.name),
+            });
+        }
+    }
+
+    for positional in &args.positionals {
+        if positional.contains('\0') {
+            return Err(ApiError::invalid("An argument contains an invalid character."));
+        }
+        argv.push(positional.clone());
+    }
+
+    let command_line = argv.iter().map(|arg| quote(arg, args.shell)).collect::<Vec<_>>().join(" ");
+    Ok(ComposedCommand { argv, command_line, warnings })
+}
+
+/// For an option that takes a number: the value as a number, checked
+/// against the registry's limits. Text that reads as a number is accepted,
+/// since a command line carries text anyway. `None` for other options.
+fn checked_number(entry: &CapabilityEntry, value: &Json) -> ApiResult<Option<Json>> {
+    let Some(spec) = entry.value.as_ref().filter(|spec| matches!(spec.value_type, ValueType::Number | ValueType::Integer)) else {
+        return Ok(None);
+    };
+    let number = match value {
+        // Read as JSON so "3" stays a whole number and is written back as 3, not 3.0.
+        Json::String(text) => match serde_json::from_str::<serde_json::Number>(text.trim()).ok() {
+            Some(number) => Json::Number(number),
+            None if text.trim().is_empty() => return Err(ApiError::invalid(format!("{} needs a value.", entry.name))),
+            None => return Err(ApiError::invalid(format!("{} takes a number, and \"{}\" is not one.", entry.name, text.trim()))),
+        },
+        other => other.clone(),
+    };
+    if let Some(problem) = check_value(spec, &number).into_iter().find(ValueProblem::blocks) {
+        return Err(ApiError::invalid(problem.describe(&entry.name)));
+    }
+    Ok(Some(number))
+}
+
+fn scalar_text(value: &Json) -> Option<String> {
+    match value {
+        Json::String(text) => Some(text.clone()),
+        Json::Number(number) => Some(number.to_string()),
+        Json::Bool(flag) => Some(flag.to_string()),
+        _ => None,
+    }
+}
+
+fn push_option(argv: &mut Vec<String>, entry: &CapabilityEntry, value: &Json) -> ApiResult<()> {
+    let name = entry.name.clone();
+    let bad = || ApiError::invalid(format!("The value given for {} has the wrong type.", entry.name));
+    let value_type = entry.value.as_ref().map(|spec| &spec.value_type);
+    match value_type {
+        Some(ValueType::Boolean) => match value {
+            Json::Bool(true) => argv.push(name),
+            Json::Bool(false) | Json::Null => {}
+            _ => return Err(bad()),
+        },
+        Some(ValueType::List { .. }) => {
+            let items: Vec<String> = match value {
+                Json::Array(items) => items.iter().map(scalar_text).collect::<Option<Vec<_>>>().ok_or_else(bad)?,
+                other => vec![scalar_text(other).ok_or_else(bad)?],
+            };
+            // One flag per value: a variadic flag followed by a prompt would
+            // otherwise swallow the prompt as another value.
+            for item in items.into_iter().filter(|item| !item.is_empty()) {
+                argv.push(name.clone());
+                argv.push(item);
+            }
+        }
+        // A flag that may or may not take a value, or whose shape is unknown.
+        Some(ValueType::OptionalString | ValueType::Unknown) | None => match value {
+            Json::Null | Json::Bool(true) => argv.push(name),
+            Json::Bool(false) => {}
+            Json::String(text) if text.is_empty() => argv.push(name),
+            other => {
+                argv.push(name);
+                argv.push(scalar_text(other).ok_or_else(bad)?);
+            }
+        },
+        Some(_) => {
+            let text = scalar_text(value).ok_or_else(bad)?;
+            if text.is_empty() {
+                return Err(ApiError::invalid(format!("{} needs a value.", entry.name)));
+            }
+            argv.push(name);
+            argv.push(text);
+        }
+    }
+    if argv.iter().any(|arg| arg.contains('\0')) {
+        return Err(ApiError::invalid("An argument contains an invalid character."));
+    }
+    Ok(())
+}
+
+/// Quotes one argument so the given shell passes it through unchanged.
+pub fn quote(arg: &str, shell: ShellKind) -> String {
+    let plain = !arg.is_empty() && arg.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/' | ':' | '=' | '@' | '+' | ','));
+    if plain {
+        return arg.to_owned();
+    }
+    match shell {
+        ShellKind::Posix => format!("'{}'", arg.replace('\'', r"'\''")),
+        ShellKind::PowerShell => format!("'{}'", arg.replace('\'', "''")),
+        ShellKind::Cmd => {
+            // Backslashes before a quote are doubled, the quote is escaped,
+            // and percent signs are doubled so they are not expanded.
+            let mut out = String::from("\"");
+            let mut backslashes = 0usize;
+            for c in arg.chars() {
+                match c {
+                    '\\' => backslashes += 1,
+                    '"' => {
+                        out.push_str(&"\\".repeat(backslashes * 2 + 1));
+                        out.push('"');
+                        backslashes = 0;
+                    }
+                    '%' => {
+                        out.push_str(&"\\".repeat(backslashes));
+                        out.push_str("%%");
+                        backslashes = 0;
+                    }
+                    other => {
+                        out.push_str(&"\\".repeat(backslashes));
+                        out.push(other);
+                        backslashes = 0;
+                    }
+                }
+            }
+            out.push_str(&"\\".repeat(backslashes * 2));
+            out.push('"');
+            out
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cct_contracts::dto::{EnvironmentId, OptionSelection};
+    use cct_contracts::error::ErrorCode;
+    use cct_domain::cli_help::parse_help;
+    use cct_domain::registry::convert::entries_from_help;
+    use serde_json::json;
+
+    fn root_entries() -> Vec<CapabilityEntry> {
+        let path = format!("{}/../../tests/fixtures/cli-help/2.1.322/root.txt", env!("CARGO_MANIFEST_DIR"));
+        let text = std::fs::read_to_string(path).expect("fixture");
+        entries_from_help(&[], &parse_help(&text), "2026-11-17T00:00:00Z")
+    }
+
+    fn args(selections: Vec<(&str, Json)>, positionals: &[&str], shell: ShellKind) -> ComposeArgs {
+        ComposeArgs {
+            environment: EnvironmentId::host(),
+            command_path: Vec::new(),
+            selections: selections.into_iter().map(|(name, value)| OptionSelection { id: format!("opt:claude:{name}"), value }).collect(),
+            positionals: positionals.iter().map(|p| (*p).to_owned()).collect(),
+            shell,
+        }
+    }
+
+    #[test]
+    fn composes_typed_options() {
+        let composed = compose(
+            &root_entries(),
+            &args(
+                vec![
+                    ("--print", json!(true)),
+                    ("--model", json!("opus")),
+                    ("--add-dir", json!(["../lib", "/tmp/my dir"])),
+                    ("--debug", Json::Null),
+                    ("--max-budget-usd", json!(2.5)),
+                    ("--verbose", json!(false)),
+                ],
+                &["fix the build"],
+                ShellKind::Posix,
+            ),
+        )
+        .expect("composes");
+        assert_eq!(
+            composed.argv,
+            vec![
+                "claude",
+                "--print",
+                "--model",
+                "opus",
+                "--add-dir",
+                "../lib",
+                "--add-dir",
+                "/tmp/my dir",
+                "--debug",
+                "--max-budget-usd",
+                "2.5",
+                "fix the build"
+            ]
+        );
+        assert_eq!(composed.command_line, "claude --print --model opus --add-dir ../lib --add-dir '/tmp/my dir' --debug --max-budget-usd 2.5 'fix the build'");
+        assert!(composed.warnings.is_empty());
+    }
+
+    #[test]
+    fn warns_about_dangerous_and_unlisted_values() {
+        let composed =
+            compose(&root_entries(), &args(vec![("--dangerously-skip-permissions", json!(true)), ("--output-format", json!("xml"))], &[], ShellKind::Posix))
+                .expect("composes");
+        let codes: Vec<&str> = composed.warnings.iter().map(|w| w.code.as_str()).collect();
+        assert_eq!(codes, vec!["cli.dangerous-flag", "cli.unlisted-value"]);
+    }
+
+    #[test]
+    fn rejects_unknown_options_and_wrong_types() {
+        let entries = root_entries();
+        let unknown = compose(&entries, &args(vec![("--not-a-flag", json!(true))], &[], ShellKind::Posix));
+        assert_eq!(unknown.map_err(|e| e.code), Err(ErrorCode::InvalidInput));
+        let wrong = compose(&entries, &args(vec![("--print", json!("yes"))], &[], ShellKind::Posix));
+        assert_eq!(wrong.map_err(|e| e.code), Err(ErrorCode::InvalidInput));
+        let empty = compose(&entries, &args(vec![("--model", json!(""))], &[], ShellKind::Posix));
+        assert_eq!(empty.map_err(|e| e.code), Err(ErrorCode::InvalidInput));
+    }
+
+    #[test]
+    fn checks_a_number_against_the_registry_limits() {
+        // A number option with limits, as the registry would hold it once a
+        // source gives them, and one that must be whole.
+        let mut entries = root_entries();
+        let budget = entries.iter_mut().find(|entry| entry.name == "--max-budget-usd").expect("budget option");
+        let spec = budget.value.as_mut().expect("value spec");
+        assert_eq!(spec.value_type, ValueType::Number, "the help describes a number");
+        spec.minimum = Some(0.5);
+        spec.maximum = Some(100.0);
+        let mut whole = budget.clone();
+        whole.id = "opt:claude:--whole".to_owned();
+        whole.name = "--whole".to_owned();
+        if let Some(spec) = whole.value.as_mut() {
+            spec.value_type = ValueType::Integer;
+        }
+        entries.push(whole);
+
+        let refused =
+            |name: &str, value: Json| compose(&entries, &args(vec![(name, value)], &[], ShellKind::Posix)).map(|_| ()).map_err(|e| (e.code, e.message));
+        assert_eq!(refused("--max-budget-usd", json!(0.25)), Err((ErrorCode::InvalidInput, "--max-budget-usd must be at least 0.5.".to_owned())));
+        assert_eq!(refused("--max-budget-usd", json!(250)), Err((ErrorCode::InvalidInput, "--max-budget-usd must be at most 100.".to_owned())));
+        assert_eq!(refused("--max-budget-usd", json!(true)), Err((ErrorCode::InvalidInput, "--max-budget-usd must be a number.".to_owned())));
+        assert_eq!(
+            refused("--max-budget-usd", json!("lots")),
+            Err((ErrorCode::InvalidInput, "--max-budget-usd takes a number, and \"lots\" is not one.".to_owned()))
+        );
+        assert_eq!(refused("--whole", json!(2.5)), Err((ErrorCode::InvalidInput, "--whole must be a whole number.".to_owned())));
+
+        // Inside the limits, and text that reads as a number.
+        let fine = compose(&entries, &args(vec![("--max-budget-usd", json!(" 2.5 ")), ("--whole", json!("3"))], &[], ShellKind::Posix)).expect("composes");
+        assert_eq!(fine.argv, vec!["claude", "--max-budget-usd", "2.5", "--whole", "3"], "a whole number typed as text stays whole");
+        let edge = compose(&entries, &args(vec![("--max-budget-usd", json!(100))], &[], ShellKind::Posix)).expect("the limit itself is allowed");
+        assert_eq!(edge.argv, vec!["claude", "--max-budget-usd", "100"]);
+    }
+
+    #[test]
+    fn quotes_for_each_shell() {
+        assert_eq!(quote("plain-arg_1.txt", ShellKind::Posix), "plain-arg_1.txt");
+        assert_eq!(quote("it's here", ShellKind::Posix), r"'it'\''s here'");
+        assert_eq!(quote("it's here", ShellKind::PowerShell), "'it''s here'");
+        assert_eq!(quote("$HOME; rm -rf /", ShellKind::Posix), "'$HOME; rm -rf /'");
+        assert_eq!(quote(r#"say "hi" 100%"#, ShellKind::Cmd), r#""say \"hi\" 100%%""#);
+        assert_eq!(quote(r"C:\dir with space\", ShellKind::Cmd), r#""C:\dir with space\\""#);
+        assert_eq!(quote("", ShellKind::Posix), "''");
+    }
+}

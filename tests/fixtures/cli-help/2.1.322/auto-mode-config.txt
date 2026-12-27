@@ -1,0 +1,6 @@
+Usage: claude auto-mode config [options]
+
+Structure-only sample of a help screen. The program's own wording is not reproduced.
+
+Options:
+  -h, --help  Show this help.

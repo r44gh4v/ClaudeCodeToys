@@ -1,0 +1,36 @@
+//! Use cases for ClaudeCodeToys.
+//!
+//! This crate orchestrates the domain rules through ports. It knows nothing
+//! about Tauri, SQLite or the operating system.
+
+pub mod api;
+pub mod cli;
+pub mod config;
+pub mod diagnostics;
+pub mod documents;
+pub mod environments;
+pub mod history;
+pub mod mcp;
+pub mod plugins;
+pub mod policy;
+pub mod ports;
+pub mod preferences;
+pub mod profiles;
+pub mod projects;
+pub mod registry;
+pub mod settings;
+pub mod templates;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
+pub mod themes;
+pub mod usage;
+pub mod values;
+
+#[cfg(test)]
+mod batch_tests;
+#[cfg(test)]
+mod feature_tests;
+#[cfg(test)]
+mod pipeline_tests;
+
+pub use api::{AppApi, Ports};

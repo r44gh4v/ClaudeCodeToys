@@ -1,0 +1,306 @@
+<script lang="ts">
+  import ArrowUpDown from "@lucide/svelte/icons/arrow-up-down";
+  import FolderOpen from "@lucide/svelte/icons/folder-open";
+  import FolderPlus from "@lucide/svelte/icons/folder-plus";
+  import Pencil from "@lucide/svelte/icons/pencil";
+  import Star from "@lucide/svelte/icons/star";
+  import Trash2 from "@lucide/svelte/icons/trash-2";
+  import { toast } from "svelte-sonner";
+  import ArrangeList from "@/components/ArrangeList.svelte";
+  import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+    Button,
+    Chip,
+    EmptyState,
+    ErrorState,
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+    Input,
+    Label,
+    LoadingRows,
+    Page,
+    Row,
+    Section,
+  } from "@/design-system";
+  import { cn } from "@/lib/cn";
+  import { BackendError, type Project, backend } from "@/lib/ipc";
+  import { relativeTime } from "@/lib/format";
+  import { inDesktopApp, pickFolder } from "@/lib/native";
+  import { moveId, sortBySaved } from "@/lib/ordering";
+  import { refresh, useCommand } from "@/lib/query";
+  import { useEnvironments, useProjects } from "@/stores/context.svelte";
+  import { preferences } from "@/stores/preferences.svelte";
+  import { session } from "@/stores/session.svelte";
+
+  const projects = useProjects();
+  const environments = useEnvironments();
+
+  // The order chosen here is kept per environment as a preference. Without
+  // one the backend's order applies: favourites, then most recently used.
+  const savedOrder = $derived(preferences.projectOrder[session.environment] ?? []);
+  const ordered = $derived(sortBySaved(projects.data ?? [], (project) => project.id, savedOrder));
+  let arranging = $state(false);
+
+  function moveProject(id: string, step: -1 | 1) {
+    preferences.setProjectOrder(
+      session.environment,
+      moveId(
+        ordered.map((project) => project.id),
+        id,
+        step,
+      ),
+    );
+  }
+  const env = $derived(environments.data?.find((item) => item.id === session.environment));
+  const discovered = useCommand("projects_discover", () => ({ environment: session.environment, refresh: false }));
+  const candidates = $derived((discovered.data ?? []).filter((item) => !item.alreadyRegistered && item.exists));
+
+  let path = $state("");
+  let adding = $state(false);
+  let removing = $state<Project | null>(null);
+  // The name is only a label in this app. The folder is not renamed.
+  let renaming = $state<Project | null>(null);
+  let newName = $state("");
+  async function rename() {
+    const project = renaming;
+    const name = newName.trim();
+    if (!project || !name) return;
+    renaming = null;
+    if (name !== project.name) await update(project, { name });
+  }
+
+  function report(error: unknown, fallback: string) {
+    toast.error(error instanceof BackendError ? error.message : fallback);
+  }
+
+  async function add(target: string) {
+    const folder = target.trim();
+    if (!folder) return;
+    adding = true;
+    try {
+      const project = await backend.call("projects_add", { environment: session.environment, path: folder, name: null });
+      await refresh("projects_list", "projects_discover");
+      session.setProject(project.id);
+      path = "";
+      toast.success(`Added ${project.name}`, { description: "It is now the active project." });
+    } catch (error) {
+      report(error, "The project could not be added.");
+    } finally {
+      adding = false;
+    }
+  }
+
+  async function browse() {
+    const folder = await pickFolder("Choose a project folder");
+    if (folder) await add(folder);
+  }
+
+  async function update(project: Project, change: { name?: string; favorite?: boolean }) {
+    try {
+      await backend.call("projects_update", { id: project.id, name: change.name ?? null, favorite: change.favorite ?? null, touch: false });
+      await refresh("projects_list");
+    } catch (error) {
+      report(error, "The project could not be updated.");
+    }
+  }
+
+  async function remove(project: Project) {
+    try {
+      await backend.call("projects_remove", { id: project.id });
+      if (session.projectId === project.id) session.setProject(null);
+      if (savedOrder.includes(project.id)) {
+        preferences.setProjectOrder(
+          session.environment,
+          savedOrder.filter((id) => id !== project.id),
+        );
+      }
+      await refresh("projects_list", "projects_discover");
+      toast.success(`Removed ${project.name} from the list`, { description: "Its files were not touched." });
+    } catch (error) {
+      report(error, "The project could not be removed.");
+    } finally {
+      removing = null;
+    }
+  }
+
+  function select(project: Project) {
+    session.setProject(project.id);
+    void backend.call("projects_update", { id: project.id, name: null, favorite: null, touch: true }).then(() => refresh("projects_list"));
+  }
+</script>
+
+<Page
+  title="Projects"
+  description="Folders you use Claude Code in. Choosing one shows its project and local settings, skills, agents and MCP servers alongside your own."
+>
+  <Section title="Add a project" description={env?.wsl ? `Use the path as it appears inside ${env.wsl.name}, for example /home/you/app.` : undefined} plain>
+    <form
+      class="flex gap-2"
+      onsubmit={(event) => {
+        event.preventDefault();
+        void add(path);
+      }}
+    >
+      <Input bind:value={path} aria-label="Project folder path" placeholder={env?.pathStyle === "windows" ? "C:\\Users\\you\\code\\app" : "/home/you/code/app"} class="flex-1 font-mono text-xs" spellcheck={false} />
+      {#if !env?.wsl && inDesktopApp()}
+        <Button type="button" variant="outline" onclick={browse} disabled={adding}><FolderOpen /> Browse…</Button>
+      {/if}
+      <Button type="submit" disabled={adding || !path.trim()}><FolderPlus /> Add</Button>
+    </form>
+  </Section>
+
+  <Section
+    title="Your projects"
+    description={ordered.length < 2
+      ? undefined
+      : arranging
+        ? "Move a project up or down. Projects you add later go at the end."
+        : savedOrder.length > 0
+          ? "In the order you chose. Projects you add later go at the end."
+          : "Favourites first, then the ones you used most recently."}
+  >
+    {#snippet aside()}
+      {#if arranging}
+        {#if savedOrder.length > 0}
+          <Button variant="ghost" size="sm" onclick={() => preferences.setProjectOrder(session.environment, [])}>Use the automatic order</Button>
+        {/if}
+        <Button size="sm" onclick={() => (arranging = false)}>Done</Button>
+      {:else if ordered.length > 1}
+        <Button variant="outline" size="sm" onclick={() => (arranging = true)}><ArrowUpDown /> Change order</Button>
+      {/if}
+    {/snippet}
+    {#if projects.isPending}
+      <LoadingRows rows={2} label="Loading projects" />
+    {:else if projects.error}
+      <div class="p-4"><ErrorState message={projects.error.message} detail={projects.error.detail} onretry={() => projects.refetch()} /></div>
+    {:else if (projects.data ?? []).length === 0}
+      <EmptyState
+        icon={FolderPlus}
+        title="No projects yet"
+        description="Add a folder above, or pick one Claude Code has already been used in from the list below."
+      />
+    {:else if arranging}
+      <ArrangeList
+        items={ordered.map((project) => ({ id: project.id, title: project.name, description: project.path }))}
+        label="Your projects, in order"
+        onmove={moveProject}
+      />
+    {:else}
+      {#each ordered as project (project.id)}
+        {@const active = project.id === session.projectId}
+        <Row title={project.name} class={cn(active && "bg-selected")}>
+          {#snippet meta()}
+            <code class="text-fg-muted text-xs break-all">{project.path}</code>
+            {#if !project.exists}<Chip tone="danger" title="The folder was moved or deleted">Folder not found</Chip>{/if}
+            {#if project.hasClaudeDir}<Chip>.claude</Chip>{/if}
+            {#if project.hasClaudeMd}<Chip>CLAUDE.md</Chip>{/if}
+            {#if project.hasMcpJson}<Chip>.mcp.json</Chip>{/if}
+            {#if project.lastOpenedAt}<span class="text-fg-subtle text-xs">opened {relativeTime(project.lastOpenedAt)}</span>{/if}
+          {/snippet}
+          {#snippet control()}
+            {#if active}<Chip tone="brand">Active</Chip>{:else}
+              <Button variant="outline" size="sm" disabled={!project.exists} onclick={() => select(project)}>Use</Button>
+            {/if}
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={project.favorite ? `Remove ${project.name} from favourites` : `Add ${project.name} to favourites`}
+              aria-pressed={project.favorite}
+              onclick={() => update(project, { favorite: !project.favorite })}
+            >
+              <Star class={project.favorite ? "fill-warning text-warning" : ""} />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Show ${project.name} in the file manager`}
+              disabled={!project.exists}
+              onclick={() => backend.call("reveal_path", { environment: project.environment, path: project.path }).catch((error) => report(error, "The folder could not be opened."))}
+            >
+              <FolderOpen />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Rename ${project.name}`}
+              title="Rename"
+              onclick={() => {
+                newName = project.name;
+                renaming = project;
+              }}
+            >
+              <Pencil />
+            </Button>
+            <Button variant="ghost" size="icon-sm" aria-label={`Remove ${project.name} from the list`} title="Remove from the list" onclick={() => (removing = project)}><Trash2 /></Button>
+          {/snippet}
+        </Row>
+      {/each}
+    {/if}
+  </Section>
+
+  {#if candidates.length > 0}
+    <Section title="Found in Claude Code's records" description="Folders Claude Code has been used in. Add the ones you want to manage here.">
+      {#each candidates as candidate (candidate.path)}
+        <Row title={candidate.path.split(/[\\/]/).filter(Boolean).pop() ?? candidate.path}>
+          {#snippet meta()}
+            <code class="text-fg-muted text-xs break-all">{candidate.path}</code>
+          {/snippet}
+          {#snippet control()}
+            <Button variant="outline" size="sm" disabled={adding} onclick={() => add(candidate.path)}>Add</Button>
+          {/snippet}
+        </Row>
+      {/each}
+    </Section>
+  {/if}
+</Page>
+
+<Dialog open={renaming !== null} onOpenChange={(open) => !open && (renaming = null)}>
+  <DialogContent class="sm:max-w-md">
+    <form
+      class="flex flex-col gap-4"
+      onsubmit={(event) => {
+        event.preventDefault();
+        void rename();
+      }}
+    >
+      <DialogHeader>
+        <DialogTitle>Rename the project "{renaming?.name}"</DialogTitle>
+        <DialogDescription>This changes the name shown in ClaudeCodeToys. The folder keeps its name and nothing in it is touched.</DialogDescription>
+      </DialogHeader>
+      <div class="flex flex-col gap-1.5">
+        <Label for="project-name">Name</Label>
+        <Input id="project-name" bind:value={newName} autocomplete="off" />
+      </div>
+      <DialogFooter>
+        <Button type="button" variant="outline" onclick={() => (renaming = null)}>Cancel</Button>
+        <Button type="submit" disabled={!newName.trim()}>Rename</Button>
+      </DialogFooter>
+    </form>
+  </DialogContent>
+</Dialog>
+
+<AlertDialog open={removing !== null} onOpenChange={(open) => !open && (removing = null)}>
+  <AlertDialogContent>
+    <AlertDialogHeader>
+      <AlertDialogTitle>Remove {removing?.name} from the list?</AlertDialogTitle>
+      <AlertDialogDescription>
+        This only forgets the project in ClaudeCodeToys. The folder and everything in it stay exactly as they are.
+      </AlertDialogDescription>
+    </AlertDialogHeader>
+    <AlertDialogFooter>
+      <AlertDialogCancel>Keep it</AlertDialogCancel>
+      <AlertDialogAction onclick={() => removing && remove(removing)}>Remove from list</AlertDialogAction>
+    </AlertDialogFooter>
+  </AlertDialogContent>
+</AlertDialog>

@@ -1,0 +1,7 @@
+Usage: claude mcp remove [options] <name>
+
+Structure-only sample of a help screen. The program's own wording is not reproduced.
+
+Options:
+  -h, --help  Show this help.
+  -s, --scope <scope>  Explained by Claude Code's own help. (local, user, project)

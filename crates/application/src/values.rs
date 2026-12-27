@@ -1,0 +1,185 @@
+//! Setting values checked against the registry before a save.
+//!
+//! The settings form, the JSON view and every other feature that writes a
+//! settings file go through the same preview, so the check lives there. It
+//! uses the settings the app ships knowledge of (the schema and the facts
+//! from the reference pages), which needs no installed Claude Code. A key no
+//! source knows is left alone, and so is a value the change does not touch:
+//! an old mistake elsewhere in the file does not block an unrelated save.
+
+use std::collections::BTreeMap;
+
+use cct_contracts::dto::{ChangeWarning, Severity};
+use cct_domain::registry::convert::entries_from_schema;
+use cct_domain::registry::{CapabilityKind, ValueSpec, ValueType, check_value, merge_entries};
+use serde_json::Value as Json;
+
+use crate::registry::BundledKnowledge;
+
+/// What a change to a settings file does wrong, by the registry's rules.
+#[derive(Debug, Default, PartialEq)]
+pub struct ValueFindings {
+    /// Sentences that refuse the save.
+    pub problems: Vec<String>,
+    /// Shown in the review; the save may go ahead.
+    pub warnings: Vec<ChangeWarning>,
+}
+
+/// The value shape of every setting the app knows, by dotted name.
+#[derive(Debug, Default)]
+pub struct SettingValues {
+    specs: BTreeMap<String, ValueSpec>,
+}
+
+impl SettingValues {
+    pub fn from_knowledge(knowledge: &BundledKnowledge) -> Self {
+        let entries = merge_entries(vec![entries_from_schema(&knowledge.schema, &knowledge.documented.fetched_at), knowledge.documented.entries.clone()]);
+        let specs = entries
+            .into_iter()
+            // Only shapes the sources state clearly; `~/.claude.json` keys are not settings-file keys.
+            .filter(|entry| entry.kind == CapabilityKind::Setting && entry.understood && !entry.global_config)
+            .filter_map(|entry| entry.value.map(|spec| (entry.name, spec)))
+            .collect();
+        Self { specs }
+    }
+
+    /// Checks the values that differ between two versions of a settings file.
+    pub fn check_change(&self, before: &Json, after: &Json) -> ValueFindings {
+        let mut findings = ValueFindings::default();
+        for (name, spec) in &self.specs {
+            let Some(value) = value_at(after, name) else { continue };
+            let Some(touched) = touched_part(&spec.value_type, value_at(before, name), value) else { continue };
+            for problem in check_value(spec, &touched) {
+                let message = problem.describe(name);
+                if problem.blocks() {
+                    findings.problems.push(message);
+                } else {
+                    findings.warnings.push(ChangeWarning { severity: Severity::Warning, code: format!("settings.{}", problem.code()), message });
+                }
+            }
+        }
+        findings
+    }
+
+    #[cfg(test)]
+    fn spec(&self, name: &str) -> Option<&ValueSpec> {
+        self.specs.get(name)
+    }
+}
+
+/// The part of `after` that a change touched, or `None` when it left the value
+/// as it was. A list or a map is taken entry by entry: adding one rule to a
+/// list must not bring an older bad entry of the same list into the check.
+fn touched_part(value_type: &ValueType, before: Option<&Json>, after: &Json) -> Option<Json> {
+    if before == Some(after) {
+        return None;
+    }
+    match (value_type, before, after) {
+        (ValueType::List { .. }, Some(Json::Array(old)), Json::Array(new)) => {
+            let added: Vec<Json> = new.iter().filter(|entry| !old.contains(entry)).cloned().collect();
+            (!added.is_empty()).then_some(Json::Array(added))
+        }
+        (ValueType::Map { .. }, Some(Json::Object(old)), Json::Object(new)) => {
+            let changed: serde_json::Map<String, Json> =
+                new.iter().filter(|(key, entry)| old.get(*key) != Some(*entry)).map(|(key, entry)| (key.clone(), entry.clone())).collect();
+            (!changed.is_empty()).then_some(Json::Object(changed))
+        }
+        _ => Some(after.clone()),
+    }
+}
+
+/// The value at a dotted settings name such as `permissions.defaultMode`.
+fn value_at<'a>(root: &'a Json, name: &str) -> Option<&'a Json> {
+    name.split('.').try_fold(root, |value, part| value.as_object()?.get(part))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn values() -> SettingValues {
+        SettingValues::from_knowledge(&BundledKnowledge::load())
+    }
+
+    #[test]
+    fn a_changed_value_of_the_wrong_shape_is_refused_and_an_unknown_key_is_not() {
+        let values = values();
+        assert!(matches!(values.spec("cleanupPeriodDays").map(|spec| &spec.value_type), Some(ValueType::Integer | ValueType::Number)));
+
+        let before = json!({ "cleanupPeriodDays": "soon", "model": "opus" });
+        let after = json!({
+            "cleanupPeriodDays": "soon",
+            "model": "sonnet",
+            "includeCoAuthoredBy": "yes",
+            "permissions": { "allow": ["Read", 3], "defaultMode": "turbo" },
+            "env": { "DEBUG": 1 },
+            "aKeyNobodyKnows": { "any": "thing" }
+        });
+        let findings = values.check_change(&before, &after);
+        assert_eq!(
+            findings.problems,
+            vec!["Each value in env must be text.", "includeCoAuthoredBy must be true or false.", "Each entry of permissions.allow must be text."],
+            "the untouched bad value and the unknown key are not reported"
+        );
+        assert_eq!(findings.warnings.len(), 1);
+        assert_eq!(findings.warnings[0].code, "settings.value.unlisted");
+        assert!(findings.warnings[0].message.contains("permissions.defaultMode"));
+    }
+
+    #[test]
+    fn an_old_bad_entry_of_a_list_or_map_does_not_block_a_good_new_one() {
+        let values = values();
+        let before = json!({ "permissions": { "allow": ["Read", 7] }, "env": { "MAX_THINKING_TOKENS": 31999 } });
+        let after = json!({ "permissions": { "allow": ["Read", 7, "Bash(ls)"] }, "env": { "MAX_THINKING_TOKENS": 31999, "DEBUG": "1" } });
+        assert_eq!(values.check_change(&before, &after), ValueFindings::default());
+
+        // A new bad entry is still refused, and so is an old one that is changed.
+        let worse = json!({ "permissions": { "allow": ["Read", 7, 8] }, "env": { "MAX_THINKING_TOKENS": 5 } });
+        assert_eq!(values.check_change(&before, &worse).problems, vec!["Each value in env must be text.", "Each entry of permissions.allow must be text."]);
+    }
+
+    #[test]
+    fn limits_from_the_registry_apply() {
+        let values = values();
+        let spec = values.spec("cleanupPeriodDays").expect("known setting");
+        let min = spec.minimum.expect("a lower limit is known");
+        let findings = values.check_change(&json!({}), &json!({ "cleanupPeriodDays": min - 1.0 }));
+        assert_eq!(findings.problems, vec![format!("cleanupPeriodDays must be at least {min}.")]);
+        assert!(values.check_change(&json!({}), &json!({ "cleanupPeriodDays": min + 1.0 })).problems.is_empty());
+    }
+
+    #[test]
+    fn every_documented_default_passes_its_own_check() {
+        // A shape read wrongly from a source would refuse good values. A
+        // default that fails its own spec is the cheapest sign of that.
+        let values = values();
+        let mut wrong = Vec::new();
+        for (name, spec) in &values.specs {
+            if let Some(default) = &spec.default
+                && check_value(spec, default).iter().any(|problem| problem.blocks())
+            {
+                wrong.push(format!("{name} = {default}"));
+            }
+        }
+        assert!(wrong.is_empty(), "defaults that fail their own spec: {wrong:?}");
+    }
+
+    #[test]
+    fn a_typical_settings_file_passes() {
+        let typical = json!({
+            "$schema": "https://json.schemastore.org/claude-code-settings.json",
+            "model": "opus",
+            "effortLevel": "high",
+            "cleanupPeriodDays": 30,
+            "permissions": { "allow": ["Bash(npm run *)"], "deny": ["Read(./.env)"], "ask": ["Bash(git push *)"], "defaultMode": "acceptEdits" },
+            "env": { "NODE_ENV": "development" },
+            "hooks": { "PostToolUse": [{ "matcher": "Edit|Write", "hooks": [{ "type": "command", "command": "prettier --write .", "timeout": 30 }] }] },
+            "enabledPlugins": { "formatter@claude-plugins-official": true },
+            "enableAllProjectMcpServers": false,
+            "sandbox": { "enabled": true }
+        });
+        let findings = values().check_change(&json!({}), &typical);
+        assert_eq!(findings, ValueFindings::default());
+    }
+}

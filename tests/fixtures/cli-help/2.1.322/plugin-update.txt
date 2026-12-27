@@ -1,0 +1,10 @@
+Usage: claude plugin update [options] <plugin>
+
+Structure-only sample of a help screen. The program's own wording is not reproduced.
+
+Options:
+  --accept-command <sha256>  Explained by Claude Code's own help.
+  -h, --help  Show this help.
+  --json  Explained by Claude Code's own help.
+  -s, --scope <scope>  Explained by Claude Code's own help. (default: auto-detect)
+  -y, --yes  Explained by Claude Code's own help.

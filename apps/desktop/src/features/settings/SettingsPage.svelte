@@ -1,0 +1,231 @@
+<script lang="ts">
+  import Search from "@lucide/svelte/icons/search";
+  import RawFileEditor from "@/components/RawFileEditor.svelte";
+  import { Button, EmptyState, ErrorState, Input, LoadingRows, Notice, Page, Section, Segmented, Switch, scopeMeta } from "@/design-system";
+  import { cn } from "@/lib/cn";
+  import type { JsonEdit, JsonValue } from "@/lib/ipc";
+  import { useCommand } from "@/lib/query";
+  import { router } from "@/navigation/router.svelte";
+  import { changes } from "@/stores/changes.svelte";
+  import { useProjects } from "@/stores/context.svelte";
+  import { session } from "@/stores/session.svelte";
+  import SettingRow from "@/components/settings/SettingRow.svelte";
+  import { type ScopeView, type SettingItem, buildItems, compareCategories, credentialSummary, layerFor, matchesSearch } from "@/components/settings/model";
+
+  const projects = useProjects();
+  const project = $derived(projects.data?.find((item) => item.id === session.projectId));
+
+  const overview = useCommand(
+    "settings_overview",
+    () => ({ environment: session.environment, projectRoot: project?.path ?? null }),
+    { enabled: () => !projects.isPending },
+  );
+  const registry = useCommand("registry_get", () => ({ environment: session.environment, kinds: ["setting"] }), { staleTime: 5 * 60_000 });
+
+  // The view is kept in the address so links and the palette can target it.
+  const query = $derived(router.location.query);
+  const scope = $derived.by((): ScopeView => {
+    const wanted = query.scope;
+    if (wanted === "effective" || wanted === "managed" || wanted === "user") return wanted;
+    if ((wanted === "project" || wanted === "local") && project) return wanted;
+    return "user";
+  });
+  const view = $derived(query.view === "raw" && scope !== "effective" ? "raw" : "form");
+  const focusKey = $derived(query.key ?? null);
+
+  let search = $state("");
+  let onlySet = $state(false);
+
+  const scopeOptions = $derived([
+    { value: "user" as const, label: "User", title: scopeMeta.user.affects },
+    { value: "project" as const, label: "Project", title: project ? scopeMeta.project.affects : "Choose a project first", disabled: !project },
+    { value: "local" as const, label: "Local", title: project ? scopeMeta.local.affects : "Choose a project first", disabled: !project },
+    { value: "managed" as const, label: "Managed", title: scopeMeta.managed.affects },
+    { value: "effective" as const, label: "In effect", title: "What Claude Code ends up using, and where each value comes from" },
+  ]);
+
+  const layer = $derived(overview.data ? layerFor(overview.data, scope) : undefined);
+  const editable = $derived(scope !== "effective" && scope !== "managed" && (layer?.writable ?? false) && !layer?.parseProblem);
+
+  // The JSON view shows the file as written and cannot mask it, so a file
+  // holding credentials is shown only after the user asks. The answer holds
+  // only while that file stays on screen in this view.
+  let revealed = $state<string | null>(null);
+  const layerKey = $derived(layer ? `${layer.file.environment} ${layer.file.path}` : null);
+  // A file that does not parse has no known credentials: the backend finds them in the parsed
+  // value, so for such a file the answer "none" would only mean "not looked for".
+  const unreadable = $derived((layer?.parseProblem ?? null) !== null);
+  const showRaw = $derived((!unreadable && (layer?.secretKeys.length ?? 0) === 0) || (layerKey !== null && revealed === layerKey));
+  // Forgotten however the file is left: the two switches here, a project or
+  // environment change, or a link that changes the address.
+  const onScreen = $derived(view === "raw" ? layerKey : null);
+  $effect(() => {
+    void onScreen;
+    revealed = null;
+  });
+
+  const items = $derived(overview.data && registry.data ? buildItems(registry.data.entries, overview.data, scope) : []);
+
+  const visible = $derived(
+    items.filter((item) => {
+      if (item.key === focusKey) return true;
+      if (!matchesSearch(item, search)) return false;
+      const isSet = scope === "effective" ? item.effective !== undefined : item.here !== undefined;
+      if (onlySet) return isSet;
+      // Advanced settings stay out of the way unless asked for, searched for or already set.
+      return session.advanced || search.trim() !== "" || isSet || !(item.entry?.advanced ?? true);
+    }),
+  );
+
+  const groups = $derived.by(() => {
+    // A local accumulator, rebuilt on every run and never observed, so a plain Map is right.
+    // (Map.groupBy would be shorter but is newer than the oldest WebKitGTK the app must run on.)
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity
+    const byCategory = new Map<string, SettingItem[]>();
+    for (const item of visible) {
+      const list = byCategory.get(item.category) ?? [];
+      list.push(item);
+      byCategory.set(item.category, list);
+    }
+    return [...byCategory.entries()].sort(([a], [b]) => compareCategories(a, b));
+  });
+
+  const hiddenAdvanced = $derived(session.advanced ? 0 : items.length - visible.length);
+
+  async function change(item: SettingItem, value: JsonValue | undefined) {
+    if (!layer) return;
+    const edit: JsonEdit = value === undefined ? { op: "remove", path: item.path } : { op: "set", path: item.path, value };
+    await changes.apply(
+      { file: layer.file, baseRevision: layer.revision ?? null, change: { kind: "jsonEdits", edits: [edit] } },
+      {
+        feature: "settings",
+        summary: value === undefined ? `Removed "${item.title}" from ${scopeMeta[layer.scope].label.toLowerCase()} settings` : `Changed "${item.title}"`,
+      },
+    );
+  }
+
+  function categoryId(category: string): string {
+    return `category-${category.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+  }
+
+  function jump(category: string) {
+    document.getElementById(categoryId(category))?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }
+</script>
+
+<Page title="Settings" description="Every setting Claude Code reads, with the file each value comes from. Changes are saved straight away and can be undone." wide>
+  {#snippet toolbar()}
+    <Segmented
+      label="Which settings file"
+      value={scope}
+      options={scopeOptions}
+      onchange={(next) => router.replaceQuery({ scope: next === "user" ? undefined : next, view: next === "effective" ? undefined : query.view })}
+    />
+    {#if scope !== "effective"}
+      <Segmented
+        label="Editor"
+        value={view}
+        options={[
+          { value: "form", label: "Form" },
+          { value: "raw", label: "JSON" },
+        ]}
+        onchange={(next) => router.replaceQuery({ view: next === "raw" ? "raw" : undefined })}
+      />
+    {/if}
+    <div class="flex-1"></div>
+    {#if view === "form"}
+      <label class="text-fg-muted flex items-center gap-2">
+        <Switch size="sm" checked={onlySet} onCheckedChange={(checked) => (onlySet = checked)} />
+        Only what is set
+      </label>
+      <div class="relative">
+        <Search class="text-fg-subtle pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2" />
+        <Input type="search" bind:value={search} placeholder="Filter settings" aria-label="Filter settings" class="w-56 pl-8" />
+      </div>
+    {/if}
+  {/snippet}
+
+  {#if overview.isPending || registry.isPending}
+    <LoadingRows rows={6} label="Loading settings" />
+  {:else if overview.error}
+    <ErrorState message={overview.error.message} detail={overview.error.detail} onretry={() => overview.refetch()} />
+  {:else if registry.error}
+    <ErrorState message={registry.error.message} detail={registry.error.detail} onretry={() => registry.refetch()} />
+  {:else}
+    {#if scope === "effective"}
+      <Notice tone="info" title="This is the combined result">
+        Claude Code merges every file: managed wins over local, local over project, project over user. Lists are joined. Choose a file above to change a value.
+      </Notice>
+    {:else if scope === "managed"}
+      <Notice tone="info" title="Managed settings are read-only">
+        {layer?.exists ? "These are set by your organisation and override everything else." : "No managed settings are installed on this computer."}
+      </Notice>
+    {:else if layer?.parseProblem}
+      <Notice tone="danger" title="This file is not valid JSON, so the form is read-only">
+        Line {layer.parseProblem.line}: {layer.parseProblem.message}. Claude Code ignores the file until it is fixed.
+        {#snippet actions()}
+          <button type="button" class="text-fg font-medium underline underline-offset-2" onclick={() => router.replaceQuery({ view: "raw" })}>Fix it as JSON</button>
+        {/snippet}
+      </Notice>
+    {:else if layer && !layer.exists}
+      <Notice tone="info">
+        <code class="text-xs break-all">{layer.file.path}</code> does not exist yet. It is created the first time you change a setting here.
+      </Notice>
+    {/if}
+
+    {#if view === "raw" && layer && !showRaw}
+      <Notice tone="warning" title={unreadable ? "This file may hold credentials" : "This file holds credentials"}>
+        {#if unreadable}
+          The file is not valid JSON, so the app cannot tell whether it holds credentials.
+        {:else}
+          {credentialSummary(layer.secretKeys)}
+        {/if}
+        The JSON view shows the file exactly as it is written, so {unreadable ? "any" : "they"} would be on screen. Check that no one else can see your screen first{unreadable
+          ? "."
+          : ", or use the form, which keeps them hidden."}
+        {#snippet actions()}
+          <Button variant="outline" size="sm" onclick={() => (revealed = layerKey)}>Show the file, including credentials</Button>
+        {/snippet}
+      </Notice>
+    {:else if view === "raw" && layer}
+      <RawFileEditor file={layer.file} feature="settings" summary={`Edited ${scopeMeta[layer.scope].label.toLowerCase()} settings as JSON`} template={"{\n  \n}\n"} />
+    {:else if groups.length === 0}
+      <EmptyState
+        title={search ? "No settings match" : "Nothing is set here"}
+        description={search ? "Try the key name, such as defaultMode, or part of the description." : "Turn off \"Only what is set\" to see every available setting."}
+      />
+    {:else}
+      <div class="flex items-start gap-8">
+        <nav aria-label="Setting categories" class="sticky top-0 hidden w-48 shrink-0 flex-col gap-px lg:flex">
+          {#each groups as [category, members] (category)}
+            <button
+              type="button"
+              onclick={() => jump(category)}
+              class="text-fg-muted hover:bg-hover hover:text-fg rounded-control flex items-center gap-2 px-2.5 py-1.5 text-left transition-colors"
+            >
+              <span class="min-w-0 flex-1 truncate">{category}</span>
+              <span class="text-fg-subtle text-xs tabular-nums">{members.length}</span>
+            </button>
+          {/each}
+        </nav>
+        <div class="flex min-w-0 flex-1 flex-col gap-8">
+          {#each groups as [category, members] (category)}
+            <div id={categoryId(category)} class="scroll-mt-4">
+              <Section title={category}>
+                {#each members as item (item.key)}
+                  <SettingRow {item} {scope} {editable} secretKeys={layer?.secretKeys ?? []} highlighted={item.key === focusKey} onchange={change} />
+                {/each}
+              </Section>
+            </div>
+          {/each}
+          {#if hiddenAdvanced > 0 && !onlySet}
+            <p class={cn("text-fg-muted text-center")}>
+              {hiddenAdvanced} advanced {hiddenAdvanced === 1 ? "setting is" : "settings are"} hidden.
+              <button type="button" class="text-brand-fg font-medium hover:underline" onclick={() => session.setAdvanced(true)}>Show them</button>
+            </p>
+          {/if}
+        </div>
+      </div>
+    {/if}
+  {/if}
+</Page>

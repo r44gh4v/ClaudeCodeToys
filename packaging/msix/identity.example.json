@@ -1,0 +1,7 @@
+{
+  "//": "Copy to identity.json and replace every value with the ones Partner Center shows under Product management > Product identity, exactly as shown. These values are not secret. The values below are made up and only good for a test package.",
+  "identityName": "00000TestPublisher.ClaudeCodeToys",
+  "publisher": "CN=00000000-0000-0000-0000-000000000000",
+  "publisherDisplayName": "Test publisher (not for upload)",
+  "displayName": "ClaudeCodeToys"
+}

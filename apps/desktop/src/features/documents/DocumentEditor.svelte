@@ -1,0 +1,361 @@
+<!--
+  Edits one Markdown document: its documented frontmatter fields as a form,
+  and the whole file as text. The text is the source of truth; a field
+  change rewrites only that field's lines (done by the backend), so
+  comments, unknown fields and the body stay exactly as they were.
+-->
+<script lang="ts">
+  import BookmarkPlus from "@lucide/svelte/icons/bookmark-plus";
+  import ChevronDown from "@lucide/svelte/icons/chevron-down";
+  import Copy from "@lucide/svelte/icons/copy";
+  import FolderOpen from "@lucide/svelte/icons/folder-open";
+  import Pencil from "@lucide/svelte/icons/pencil";
+  import Trash2 from "@lucide/svelte/icons/trash-2";
+  import { untrack } from "svelte";
+  import { toast } from "svelte-sonner";
+  import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+    Button,
+    Chip,
+    ErrorState,
+    Input,
+    Label,
+    Notice,
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    Switch,
+    Textarea,
+    scopeMeta,
+  } from "@/design-system";
+  import OwnerChip, { ownerMeta } from "@/components/OwnerChip.svelte";
+  import { cn } from "@/lib/cn";
+  import { BackendError, type DocItem, type DocKind, type FieldSpec, type FileRef, type JsonValue, backend } from "@/lib/ipc";
+  import { count } from "@/lib/format";
+  import { useCommand } from "@/lib/query";
+  import { changes } from "@/stores/changes.svelte";
+
+  interface Props {
+    kind: DocKind;
+    file: FileRef;
+    /** The listed document; null while creating a new one. */
+    item: DocItem | null;
+    /** Starting text for a new document. */
+    template?: string;
+    fields: readonly FieldSpec[];
+    /** What to call this kind of thing, e.g. "skill". */
+    noun: string;
+    onsaved: () => void;
+    ondeleted: () => void;
+    /** Offered when this kind of document can be copied under another name. */
+    onduplicate?: () => void;
+    /** Offered when this document can be given another name. */
+    onrename?: () => void;
+    /** Offered for an existing document: keep its text, as it is in the editor, as a template. */
+    onsaveastemplate?: (text: string) => void;
+  }
+
+  let { kind, file, item, template = "", fields, noun, onsaved, ondeleted, onduplicate, onrename, onsaveastemplate }: Props = $props();
+
+  const isNew = $derived(item === null);
+  const loaded = useCommand("config_read", () => file, { enabled: () => !isNew });
+  const writable = $derived(isNew || (loaded.data?.writable ?? false));
+
+  const savedText = $derived(isNew ? "" : (loaded.data?.text ?? ""));
+  let draft = $state<string | null>(null);
+  $effect(() => {
+    // A different file, or the file changing on disk, resets the draft.
+    void file.path;
+    void loaded.data?.revision;
+    draft = null;
+  });
+  const text = $derived(draft ?? (isNew ? template : savedText));
+  const dirty = $derived(isNew ? text.trim() !== "" : draft !== null && draft !== savedText);
+
+  // The draft is checked by the backend: at once when the text first
+  // arrives, then shortly after typing stops. Nothing is checked before the
+  // file has loaded, or an empty draft would be reported as a faulty one.
+  const ready = $derived(isNew || loaded.data !== undefined);
+  let inspected = $state<string | null>(null);
+  $effect(() => {
+    const current = text;
+    if (!ready) return;
+    if (untrack(() => inspected) === null) {
+      inspected = current;
+      return;
+    }
+    const timer = setTimeout(() => (inspected = current), 250);
+    return () => clearTimeout(timer);
+  });
+  const inspection = useCommand("docs_inspect", () => ({ kind, text: inspected ?? "" }), {
+    enabled: () => kind !== "memory" && inspected !== null,
+    // The last result stays on screen while the next one is fetched, so the form does not blink while typing.
+    keepPrevious: true,
+  });
+  const values = $derived((inspection.data?.frontmatter ?? {}) as Record<string, JsonValue>);
+  const problems = $derived(inspection.data?.problems ?? []);
+  const blocking = $derived(problems.filter((problem) => problem.level === "error"));
+
+  let showAll = $state(false);
+  const primary = $derived(fields.filter((field) => field.primary));
+  const secondary = $derived(fields.filter((field) => !field.primary));
+  const setSecondary = $derived(secondary.filter((field) => values[field.key] !== undefined));
+  const shownFields = $derived(showAll ? fields : [...primary, ...setSecondary]);
+
+  async function setField(field: FieldSpec, value: JsonValue | undefined) {
+    try {
+      const result = await backend.call("frontmatter_apply", { text, edits: [{ key: field.key, value: value ?? null }] });
+      draft = result.text;
+      inspected = result.text;
+    } catch (error) {
+      toast.error(error instanceof BackendError ? error.message : "That field could not be changed.");
+    }
+  }
+
+  function listText(value: JsonValue | undefined): string {
+    if (Array.isArray(value)) return value.join(", ");
+    return typeof value === "string" ? value : "";
+  }
+
+  function setList(field: FieldSpec, raw: string) {
+    const parts = raw
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (parts.length === 0) return setField(field, undefined);
+    // Keep the form the file already uses; glob lists are always lists.
+    const asList = Array.isArray(values[field.key]) || field.key === "paths";
+    return setField(field, asList ? parts : parts.join(", "));
+  }
+
+  async function save() {
+    const saved = await changes.apply(
+      { file, baseRevision: isNew ? null : (loaded.data?.revision ?? null), change: { kind: "replaceText", text } },
+      { feature: "documents", summary: isNew ? `Created the ${noun} "${displayName}"` : `Edited the ${noun} "${displayName}"` },
+    );
+    if (saved) {
+      draft = null;
+      onsaved();
+    }
+  }
+
+  let confirmingDelete = $state(false);
+  async function remove() {
+    confirmingDelete = false;
+    const removed = await changes.apply(
+      { file, baseRevision: loaded.data?.revision ?? null, change: { kind: "delete" } },
+      { feature: "documents", summary: `Deleted the ${noun} "${displayName}"` },
+    );
+    if (removed) ondeleted();
+  }
+
+  const displayName = $derived(item?.name ?? (typeof values.name === "string" && values.name ? values.name : (file.path.split(/[\\/]/).filter(Boolean).at(kind === "skill" ? -2 : -1) ?? "")));
+  const UNSET = "\u0000unset";
+  // Copying and renaming work on the saved file, so they wait for the draft.
+  const finishFirst = $derived(dirty ? "Save or discard your changes first" : undefined);
+</script>
+
+<div class="flex flex-col gap-5">
+  <div class="flex items-start gap-3">
+    <div class="min-w-0 flex-1">
+      <h2 class="text-fg text-lg">{isNew ? `New ${noun}` : displayName}</h2>
+      <div class="mt-1 flex flex-wrap items-center gap-2">
+        {#if item}
+          <Chip class={scopeMeta[item.scope].text}>{scopeMeta[item.scope].label}</Chip>
+          <OwnerChip owner={item.owner} />
+          <span class="text-fg-subtle text-xs tabular-nums" title="About four characters per token. An estimate.">
+            about {count(inspection.data?.approxTokens ?? item.approxTokens)} tokens
+          </span>
+          {#if item.note}<Chip>{item.note}</Chip>{/if}
+        {:else}
+          <Chip tone="info">Not saved yet</Chip>
+        {/if}
+      </div>
+      <code class="text-fg-muted mt-1.5 block text-xs break-all">{file.path}</code>
+    </div>
+    {#if !isNew}
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label="Show in the file manager"
+        onclick={() => backend.call("reveal_path", file).catch(() => toast.error("The file could not be shown."))}
+      >
+        <FolderOpen />
+      </Button>
+      {#if onduplicate}
+        <Button variant="ghost" size="icon-sm" aria-label={`Duplicate this ${noun}`} title={finishFirst ?? "Duplicate"} disabled={dirty} onclick={onduplicate}><Copy /></Button>
+      {/if}
+      {#if onsaveastemplate && ready}
+        <Button variant="ghost" size="icon-sm" aria-label={`Save this ${noun} as a template`} title="Save as a template" onclick={() => onsaveastemplate(text)}><BookmarkPlus /></Button>
+      {/if}
+      {#if writable}
+        {#if onrename}
+          <Button variant="ghost" size="icon-sm" aria-label={`Rename this ${noun}`} title={finishFirst ?? "Rename"} disabled={dirty} onclick={onrename}><Pencil /></Button>
+        {/if}
+        <Button variant="ghost" size="icon-sm" aria-label={`Delete this ${noun}`} title="Delete" onclick={() => (confirmingDelete = true)}><Trash2 /></Button>
+      {/if}
+    {/if}
+  </div>
+
+  {#if !isNew && loaded.isPending}
+    <p class="text-fg-muted">Reading the file…</p>
+  {:else if loaded.error}
+    <ErrorState message={loaded.error.message} detail={loaded.error.detail} onretry={() => loaded.refetch()} />
+  {:else}
+    {#if !writable}
+      <Notice tone="info" title="Read-only">
+        {loaded.data?.readOnlyReason ?? (item ? ownerMeta[item.owner].why : "This file cannot be changed here.")}
+        {#if onduplicate}Duplicate it to make a version of your own.{/if}
+      </Notice>
+    {/if}
+    {#each problems as problem (problem.message)}
+      <Notice tone={problem.level === "error" ? "danger" : problem.level === "warning" ? "warning" : "info"}>{problem.message}</Notice>
+    {/each}
+
+    {#if item && item.imports.length > 0}
+      <div>
+        <h3 class="text-fg mb-1.5 text-base">Imported files</h3>
+        <ul class="divide-line-subtle rounded-control divide-y border">
+          {#each item.imports as imported (imported.raw)}
+            <li class="flex items-center gap-3 px-3 py-2">
+              <code class="text-fg min-w-0 flex-1 truncate text-xs" title={imported.resolved}>@{imported.raw}</code>
+              <span class="text-fg-subtle text-xs">line {imported.line}</span>
+              {#if imported.exists}<Chip tone="success">Found</Chip>{:else}<Chip tone="danger" title={`Looked for ${imported.resolved}`}>Not found</Chip>{/if}
+            </li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
+
+    {#if fields.length > 0 && inspection.data && blocking.every((problem) => !problem.message.includes("not valid YAML"))}
+      <div class="bg-surface rounded-surface shadow-raised flex flex-col gap-4 border-[length:var(--border-w)] p-4">
+        {#each shownFields as field (field.key)}
+          {@const value = values[field.key]}
+          {@const id = `field-${field.key}`}
+          <div class={cn("grid gap-x-4 gap-y-1", field.shape === "paragraph" || field.shape === "structured" ? "grid-cols-1" : "grid-cols-[13rem_1fr] items-start")}>
+            <div>
+              <Label for={id} class="text-fg font-medium">{field.label}{#if field.required}<span class="text-danger" aria-hidden="true"> *</span>{/if}</Label>
+              <p class="text-fg-muted mt-0.5 text-xs">{field.help}</p>
+            </div>
+            <div class="flex items-center justify-end">
+              {#if field.shape === "boolean"}
+                <Switch {id} checked={value === true || value === "true" || value === "yes"} disabled={!writable} onCheckedChange={(checked) => setField(field, checked)} />
+              {:else if field.shape === "choice"}
+                <Select type="single" value={typeof value === "string" ? value : UNSET} disabled={!writable} onValueChange={(next) => setField(field, next === UNSET ? undefined : next)}>
+                  <SelectTrigger {id} class="w-full">{typeof value === "string" ? value : "Not set"}</SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={UNSET} label="Not set"><span class="text-fg-muted">Not set</span></SelectItem>
+                    {#each field.choices as choice (choice)}<SelectItem value={choice} label={choice}>{choice}</SelectItem>{/each}
+                  </SelectContent>
+                </Select>
+              {:else if field.shape === "number"}
+                <Input
+                  {id}
+                  type="number"
+                  class="w-32 text-right tabular-nums"
+                  value={typeof value === "number" ? value : ""}
+                  disabled={!writable}
+                  onchange={(event) => {
+                    const raw = (event.currentTarget as HTMLInputElement).value.trim();
+                    void setField(field, raw === "" ? undefined : Number(raw));
+                  }}
+                />
+              {:else if field.shape === "list"}
+                <Input
+                  {id}
+                  class="w-full font-mono text-xs"
+                  spellcheck={false}
+                  placeholder="Separate entries with commas"
+                  value={listText(value)}
+                  disabled={!writable}
+                  onchange={(event) => setList(field, (event.currentTarget as HTMLInputElement).value)}
+                />
+              {:else if field.shape === "paragraph"}
+                <Textarea
+                  {id}
+                  rows={2}
+                  class="w-full"
+                  value={typeof value === "string" ? value : ""}
+                  disabled={!writable}
+                  onchange={(event) => setField(field, (event.currentTarget as HTMLTextAreaElement).value.trim() || undefined)}
+                />
+              {:else if field.shape === "structured"}
+                <p class="text-fg-subtle w-full text-xs">{value === undefined ? "Not set." : "Set."} This field holds nested values: edit it in the text below.</p>
+              {:else}
+                <Input
+                  {id}
+                  class="w-full"
+                  spellcheck={false}
+                  list={field.choices.length > 0 ? `${id}-choices` : undefined}
+                  value={typeof value === "string" || typeof value === "number" ? String(value) : ""}
+                  disabled={!writable}
+                  onchange={(event) => setField(field, (event.currentTarget as HTMLInputElement).value.trim() || undefined)}
+                />
+                {#if field.choices.length > 0}
+                  <datalist id={`${id}-choices`}>{#each field.choices as choice (choice)}<option value={choice}></option>{/each}</datalist>
+                {/if}
+              {/if}
+            </div>
+          </div>
+        {/each}
+        {#if secondary.length > setSecondary.length || showAll}
+          <button type="button" class="text-brand-fg flex items-center gap-1 self-start font-medium hover:underline" onclick={() => (showAll = !showAll)}>
+            <ChevronDown class={cn("size-4 transition-transform", showAll && "rotate-180")} />
+            {showAll ? "Show fewer fields" : `Show ${secondary.length - setSecondary.length} more fields`}
+          </button>
+        {/if}
+      </div>
+    {/if}
+
+    <div class="flex flex-col gap-2">
+      <Label for="document-text" class="text-fg text-base font-medium">{fields.length > 0 ? "The whole file" : "Contents"}</Label>
+      <Textarea
+        id="document-text"
+        class="min-h-72 font-mono text-xs leading-5"
+        spellcheck={false}
+        value={text}
+        readonly={!writable}
+        oninput={(event) => (draft = (event.currentTarget as HTMLTextAreaElement).value)}
+      />
+    </div>
+
+    {#if writable}
+      <!--
+        Sticks to the very bottom of the page body: the negative offset and
+        margin take up the body's bottom padding (py-6), which would otherwise
+        leave a strip of the text box showing under the bar; the small side
+        overhang covers the text box's focus ring. The line on top
+        keeps the bar apart from the text it covers.
+      -->
+      <div class="bg-app border-line-subtle sticky -bottom-6 z-10 -mx-2 -mb-6 flex items-center justify-end gap-2 border-t px-2 pt-3 pb-6" data-save-bar>
+        {#if dirty}<span class="text-fg-muted mr-auto">Unsaved changes</span>{/if}
+        {#if !isNew}<Button variant="ghost" disabled={!dirty} onclick={() => (draft = null)}>Discard</Button>{/if}
+        <Button disabled={!dirty || changes.busy} onclick={save}>{isNew ? `Create ${noun}` : "Save"}</Button>
+      </div>
+    {/if}
+  {/if}
+</div>
+
+<AlertDialog open={confirmingDelete} onOpenChange={(open) => (confirmingDelete = open)}>
+  <AlertDialogContent>
+    <AlertDialogHeader>
+      <AlertDialogTitle>Delete the {noun} "{displayName}"?</AlertDialogTitle>
+      <AlertDialogDescription>
+        The file is removed. A copy is kept in History, so you can restore it.
+        {#if kind === "skill"}The skill's folder goes too, unless it holds other files: those are left where they are.{/if}
+      </AlertDialogDescription>
+    </AlertDialogHeader>
+    <AlertDialogFooter>
+      <AlertDialogCancel>Keep it</AlertDialogCancel>
+      <AlertDialogAction onclick={remove}>Delete</AlertDialogAction>
+    </AlertDialogFooter>
+  </AlertDialogContent>
+</AlertDialog>

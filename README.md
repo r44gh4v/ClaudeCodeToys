@@ -1,0 +1,105 @@
+# ClaudeCodeToys
+
+A desktop toolbox for Claude Code: see what is installed, change settings safely, and manage skills, agents, hooks, MCP servers, plugins and permissions without editing JSON by hand.
+
+> **Independent project.** ClaudeCodeToys is not made, endorsed or supported by Anthropic. "Claude" and "Claude Code" are trademarks of Anthropic, PBC, used here only to say what this tool works with.
+
+> **Status: in development, not released.** Nothing can be downloaded yet. Every page has been exercised in a browser against sample data. In the desktop app on Windows the pages have loaded, except the two newest (Status line and Preferences), which have not been tried there; a save and an undo have been performed there against trial folders. A Windows installer can be built, and has been tried in Windows Sandbox; no other platform has been run. The CI and release workflows have never run. The table under Platforms says what has actually been run.
+
+## What it does
+
+- **Shows your setup.** Which Claude Code is installed where (including inside WSL distributions), its version, and what your settings add up to once user, project, local and organisation files are combined, with the source of every value.
+- **Edits settings without breaking them.** Changes keep your formatting, the order of keys and any keys the app does not know, show a diff where there is something to check, are recorded, and can be undone from History. A file that does not parse is never overwritten, and a settings file with comments is left alone until you remove them, because Claude Code requires strict JSON there.
+- **Follows your installed version.** Command-line options are read from the help of the Claude Code you have installed. Settings, environment variables and hook events come from reference facts shipped with the app, which can lag behind a new release; a setting the app does not know is still shown and kept. After a Claude Code update it tells you which options were added, removed or changed.
+- **Warns before weakening protection.** Changes that loosen permissions or turn off safeguards say so in plain words and need a second confirmation.
+- **Manages the extras.** Skills, commands, agents, output styles, rules and instruction files, with templates of your own; hooks; the status line; MCP servers, with a connection check; plugins and marketplaces; permission rules; reusable profiles.
+- **Puts changes back.** The files changed by one operation are one entry in History with "Undo all". History can be deleted, and you can choose how long it is kept.
+- **Fits the way you work.** Keyboard shortcuts you can change, a sidebar and Overview you can arrange, your own project order, and themes of your own.
+- **Explains usage.** Token use per day, model and project, read from Claude Code's own session records on your machine.
+- **Checks for problems.** A diagnostics page that reads your configuration and points at what to fix.
+
+Pages: Overview, Settings, Launch options, Permissions, Instructions, Status line, Skills and commands, Agents, Hooks, MCP servers, Plugins, Projects, Profiles, Environments, History, Usage, Diagnostics, Appearance, Preferences.
+
+## Privacy
+
+The app works entirely on your computer. It has no telemetry and makes no network requests of its own. Details in [PRIVACY.md](PRIVACY.md).
+
+## Platforms
+
+| Platform | State |
+|---|---|
+| Windows 11 | Developed here. Backend and frontend tests pass. A development build of the desktop app has loaded its pages against trial folders, saved and undone a change, and exported and imported a profile. User themes, document templates, preferences, the status line page, the MCP connection check, renaming or duplicating a skill with other files, Undo all and deleting history have only been tried in a browser |
+| WSL2 | Discovery from Windows verified. Writing into a distribution is implemented, not yet tried for real |
+| macOS | Implemented, never run. Nothing has been tried on a real Mac |
+| Linux | Implemented, never run on a native Linux system |
+
+All four are meant to be supported equally. A platform will be called supported once the app has been installed and used on it. Tests that apply only to Unix systems, such as those for file permissions, have never run.
+
+## Known issues
+
+- The MCP connection check reads what `claude mcp list` prints. It has been tested only against made-up output, not compared with a real run, so a result may show as unclear.
+- When a restore from History would put back a setting of the wrong type or outside its limits, the History page does not say so unless the restore opens the review for another reason.
+- Setting values are checked against the facts built into the app. A setting known only from your installed version is not checked, and text is not checked against a pattern.
+- A running command cannot be cancelled in the app; it is stopped after its time limit (10 minutes for plugin and MCP commands, 90 seconds for the connection check). Processes it started may keep running, inside WSL in particular. This has not been checked.
+- A credential inside a hook or status line command is masked in lists and reviews, but the form for changing it, the text editor of a project's `.mcp.json` and the document editor show the stored text without asking.
+- The set of themes, including themes of your own, is expected to be reduced before the first release.
+
+## Install
+
+No release has been published, so there is nothing to download yet. When there is, it will be on the project's releases page, with a checksum for every file.
+
+What has been tried so far, on Windows 11:
+
+- `pnpm build` makes a Windows installer, `ClaudeCodeToys_<version>_x64-setup.exe`. It installs for your user account only, into `%LOCALAPPDATA%\ClaudeCodeToys`, without asking for administrator rights, and adds the app to the Start menu and to Apps and Features.
+- In Windows Sandbox, that installer installed silently, the app started and showed its window, installing the same version again over it kept the app's data, and a silent uninstall removed the program and its shortcuts. Your settings and history stayed in `%APPDATA%\io.github.r44gh4v.claudecodetoys` after uninstalling.
+- The app does not update itself.
+
+Not tried yet: installing a newer version over an older one (only one version exists), and the uninstaller's "Delete the application data" option.
+
+Installers for macOS (a disk image) and Linux (a `.deb` package) are set up but have not been built or tried. Packages for Homebrew and the AUR are prepared for after the first release. How a release is made: [docs/distribution/releasing.md](docs/distribution/releasing.md).
+
+## Building from source
+
+You need:
+
+- Rust 1.94 or newer (`rustup`)
+- Node.js 22 (22.22.2 or newer), 24 (24.15 or newer), or 26 and later and pnpm (the version in `package.json`)
+- The [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your system: the Visual Studio C++ Build Tools and WebView2 on Windows, Xcode Command Line Tools on macOS, the WebKitGTK development packages on Linux
+
+```sh
+pnpm install
+pnpm dev            # the desktop app
+```
+
+To work on the interface in a browser with sample data, which touches nothing on your machine:
+
+```sh
+cargo run -p cct-devbridge -- --fake   # keeps running; leave it open
+pnpm dev:web   # in a second terminal, then open http://127.0.0.1:1420
+```
+
+Checks:
+
+```sh
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+pnpm check
+```
+
+## How it is built
+
+Tauri 2 with a Rust backend in layers (domain, application, infrastructure, desktop host) and a Svelte 5 frontend that talks to it only through a generated, typed contract. Themes are separate from features: the whole look can be replaced without touching them.
+
+- [Architecture overview](docs/architecture/overview.md)
+- [Decisions and their reasons](docs/decisions/README.md)
+- [Security model](docs/architecture/security.md)
+
+## Contributing
+
+Contributions are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md). Please report security problems privately, as described in [SECURITY.md](SECURITY.md). Everyone taking part is expected to follow the [code of conduct](CODE_OF_CONDUCT.md).
+
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE). The reasons for the choice are in [docs/decisions/0009-license.md](docs/decisions/0009-license.md).
+
+Third-party software and fonts used by the project are listed in [docs/legal/third-party-audit.md](docs/legal/third-party-audit.md).
