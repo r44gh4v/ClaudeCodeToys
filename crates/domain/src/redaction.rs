@@ -279,9 +279,29 @@ pub fn mask_secrets_in_line(line: &str, secrets: &[String]) -> String {
     out
 }
 
-fn is_variable_reference(text: &str) -> bool {
+/// Text that only names a variable and holds nothing else: `${NAME}` or
+/// `$NAME`, alone or after an authentication scheme such as `Bearer`. A
+/// default (`${NAME:-value}`) is a value, and so is anything written around
+/// the reference. Without braces the name must be in capitals, so that a
+/// password that happens to start with `$` is not taken for one.
+pub fn is_variable_reference(text: &str) -> bool {
     let text = text.trim();
-    text.starts_with("${") && text.ends_with('}') && !text[2..text.len() - 1].contains('}')
+    let text = match text.split_once(' ') {
+        Some((scheme, rest)) if is_scheme(scheme) => rest.trim_start(),
+        _ => text,
+    };
+    let Some(name) = text.strip_prefix('$') else {
+        return false;
+    };
+    let (name, braced) = match name.strip_prefix('{') {
+        Some(rest) => match rest.strip_suffix('}') {
+            Some(name) => (name, true),
+            None => return false,
+        },
+        None => (name, false),
+    };
+    name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && name.starts_with(|c: char| c == '_' || c.is_ascii_uppercase() || (braced && c.is_ascii_lowercase()))
 }
 
 /// Masks the credentials an address can carry: a password (or a token used
@@ -489,6 +509,16 @@ fn redact_token(token: &str, pending: Pending, out: &mut String) -> Pending {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn only_a_whole_reference_is_one() {
+        for text in ["$TOKEN", "${token}", "Bearer ${TOKEN}", "basic $_X", "Token ${A_1}"] {
+            assert!(is_variable_reference(text), "{text}");
+        }
+        for text in ["$uper9secret", "${A:-value}", "pre-${A}", "${A}${B}", "Bearer abc", "$", "${}", "$1X"] {
+            assert!(!is_variable_reference(text), "{text}");
+        }
+    }
 
     #[test]
     fn recognises_secret_keys() {

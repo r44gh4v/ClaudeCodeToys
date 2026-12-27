@@ -21,7 +21,7 @@ use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_domain::jsondoc::{JsonEdit, PathSeg, parse_json};
 use cct_domain::mcp_health::{parse_mcp_list, strip_terminal_codes};
 use cct_domain::pathutil::PathStyle;
-use cct_domain::redaction::{MASK, is_secret_key, looks_like_secret_value, redact_args, redact_text};
+use cct_domain::redaction::{MASK, is_secret_key, is_variable_reference, looks_like_secret_value, redact_args, redact_text, secret_strings};
 use cct_domain::scope::{ClaudePaths, global_config_project_key};
 use serde_json::Value as Json;
 
@@ -58,7 +58,7 @@ fn mask_entry(entry: &Json) -> Json {
                 members
                     .iter()
                     .map(|(name, member)| {
-                        let keep = member.as_str().is_some_and(|text| is_reference(text) || text.is_empty());
+                        let keep = member.as_str().is_some_and(|text| is_variable_reference(text) || text.is_empty());
                         (name.clone(), if keep { member.clone() } else { Json::String(MASK.to_owned()) })
                     })
                     .collect(),
@@ -299,7 +299,7 @@ pub fn check_entry(name: &str, scope: McpScope, entry: &Json) -> Vec<String> {
     if scope == McpScope::Project {
         for field in ["env", "headers"] {
             for (key, value) in entry.get(field).and_then(Json::as_object).into_iter().flatten() {
-                let plain = value.as_str().is_some_and(|text| !text.is_empty() && !is_reference(text));
+                let plain = value.as_str().is_some_and(|text| !text.is_empty() && !is_variable_reference(text));
                 if plain && (field == "headers" || is_secret_key(key) || value.as_str().is_some_and(looks_like_secret_value)) {
                     problems.push(format!(
                         "\"{key}\" holds a value in a file that is shared with the project. Use a reference such as ${{{}}} and set the real value in your environment.",
@@ -353,7 +353,7 @@ impl References {
     /// An `env` or `headers` value. Anything that is not already a reference
     /// is taken out: a value need not look like a credential to be one.
     fn member(&mut self, key: &str, text: &str) -> String {
-        if text.is_empty() || (is_reference(text) && redact_text(text) == text) || (is_harmless(text) && !is_secret_key(key)) {
+        if text.is_empty() || is_variable_reference(text) || (is_harmless(text) && !is_secret_key(key)) {
             return text.to_owned();
         }
         match text.split_once(' ') {
@@ -372,13 +372,13 @@ impl References {
         }
         match text.split_once('=') {
             Some((flag, value)) if is_secret_key(flag.trim_start_matches('-')) => {
-                if value.starts_with('$') {
+                if is_variable_reference(value) {
                     text.to_owned()
                 } else {
                     format!("{flag}={}", self.name(flag, value))
                 }
             }
-            _ if text.starts_with('$') => text.to_owned(),
+            _ if is_variable_reference(text) => text.to_owned(),
             _ => self.name(wanted, text),
         }
     }
@@ -621,9 +621,9 @@ impl McpService {
         Ok(McpOverview { servers, project_file, approves_all_project_servers: approves_all, managed_only, notes })
     }
 
-    /// Reads one server from where its level keeps it. The project's file
-    /// must be one that can be changed.
-    async fn stored(&self, env: &EnvironmentInfo, root: Option<&str>, scope: McpScope, name: &str) -> ApiResult<Stored> {
+    /// Reads one server from where its level keeps it. With `to_write` set,
+    /// the project's file must be one that can be changed.
+    async fn stored(&self, env: &EnvironmentInfo, root: Option<&str>, scope: McpScope, name: &str, to_write: bool) -> ApiResult<Stored> {
         let paths = ClaudePaths::new(env);
         let need_project = || ApiError::invalid("Choose a project first.");
         let entry_in = |container: Option<&Json>| container.and_then(|value| value.get("mcpServers")).and_then(|servers| servers.get(name)).cloned();
@@ -634,7 +634,7 @@ impl McpService {
             McpScope::Project => {
                 let root = root.ok_or_else(need_project)?;
                 let state = self.config.read(&FileRef { environment: env.id.clone(), path: paths.project_mcp_file(root) }).await?;
-                if !state.writable {
+                if to_write && !state.writable {
                     return Err(ApiError::new(
                         ErrorCode::PermissionDenied,
                         state.read_only_reason.unwrap_or_else(|| "This file cannot be changed here.".to_owned()),
@@ -668,7 +668,7 @@ impl McpService {
         let env = self.environments.ready(&args.environment).await?;
         let root = self.root_of(&env, args.project_root.as_ref()).await?;
         let mut problems = check_entry(&args.name, args.scope, &args.config);
-        if args.scope != McpScope::Managed && self.stored(&env, root.as_deref(), args.scope, &args.name).await?.0.is_some() {
+        if args.scope != McpScope::Managed && self.stored(&env, root.as_deref(), args.scope, &args.name, true).await?.0.is_some() {
             problems.push(format!("A server called \"{}\" is already there. Choose another name, or change that one.", args.name));
         }
         Ok(problems)
@@ -686,9 +686,9 @@ impl McpService {
         if args.scope == args.to_scope && same_folder {
             return Err(ApiError::invalid("The server is already there."));
         }
-        let (original, source_file) = self.stored(&env, root.as_deref(), args.scope, &args.name).await?;
+        let (original, source_file) = self.stored(&env, root.as_deref(), args.scope, &args.name, args.remove_source).await?;
         let original = original.ok_or_else(|| ApiError::not_found("That server is no longer there. Refresh the list and try again."))?;
-        let (taken, target_file) = self.stored(&env, to_root.as_deref(), args.to_scope, &args.name).await?;
+        let (taken, target_file) = self.stored(&env, to_root.as_deref(), args.to_scope, &args.name, true).await?;
         if taken.is_some() {
             return Err(ApiError::invalid(format!("A server called \"{}\" is already there. Nothing was copied.", args.name)));
         }
@@ -702,7 +702,7 @@ impl McpService {
                     "Moving it would lose values that may not be written into a shared file. Copy it, set the variables, then remove the original.",
                 ));
             }
-            if !cct_domain::redaction::secret_strings(&next).is_empty() {
+            if !secret_strings(&next).is_empty() {
                 return Err(ApiError::invalid(
                     "This server holds a credential the app cannot replace with a reference, so it is not copied into a shared file.",
                 ));
@@ -732,10 +732,13 @@ impl McpService {
             let entry = if args.scope == McpScope::Managed {
                 return Err(ApiError::new(ErrorCode::PermissionDenied, Owner::Managed.read_only_reason().unwrap_or_default()));
             } else {
-                self.stored(&env, root.as_deref(), args.scope, &name).await?.0
+                self.stored(&env, root.as_deref(), args.scope, &name, false).await?.0
             };
             if let Some(entry) = entry {
                 let (entry, references) = with_references(&name, &entry);
+                if !secret_strings(&entry).is_empty() {
+                    return Err(ApiError::invalid(format!("\"{name}\" holds a credential the app cannot replace with a reference, so nothing was exported.")));
+                }
                 left_out += references.len();
                 servers.insert(name, entry);
             }
@@ -779,7 +782,7 @@ impl McpService {
             None => None,
         };
         let gone = || ApiError::not_found("That server is no longer there. Refresh the list and try again.");
-        let (original, project_file) = self.stored(&env, root.as_deref(), edit.scope, &edit.name).await?;
+        let (original, project_file) = self.stored(&env, root.as_deref(), edit.scope, &edit.name, true).await?;
         let original = original.ok_or_else(gone)?;
 
         let next = apply_edit(&original, edit)?;

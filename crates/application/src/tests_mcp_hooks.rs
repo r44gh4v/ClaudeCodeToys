@@ -45,6 +45,7 @@ async fn harness(files: &[(&str, String)]) -> (AppApi, Arc<ScriptedRunner>, Arc<
             ids: Arc::new(SequentialIds::default()),
             opener: Arc::new(RecordingOpener::default()),
             saver: Arc::new(RecordingSaver::default()),
+            window: Arc::new(RecordingWindow::default()),
             app_files: Arc::new(MemoryAppFiles::new()),
             store: Arc::new(FakeStore(Mutex::new(None))),
             fetcher: Arc::new(FakeFetcher::default()),
@@ -175,8 +176,9 @@ async fn hooks_are_added_after_the_ones_there_and_not_twice() {
 
 #[tokio::test]
 async fn exported_hooks_leave_credentials_out_and_read_back() {
+    let key = "9f8a7b6c5d";
     let settings = json!({ "model": "opus", "hooks": { "Stop": [
-        { "hooks": [{ "type": "command", "command": "curl -H 'x-api-key: 9f8a7b6c5d' https://x.test" }] },
+        { "hooks": [{ "type": "command", "command": format!("curl -H 'x-api-key: {key}' https://x.test") }] },
         { "hooks": [{ "type": "command", "command": "echo done" }] },
     ] } });
     let (api, _, _) = harness(&[(SETTINGS, settings.to_string())]).await;
@@ -297,4 +299,78 @@ fn a_shared_file_may_not_hold_a_credential_anywhere() {
     let problems = crate::mcp::check_entry("a", McpScope::Project, &entry);
     assert!(problems.iter().any(|problem| problem.contains("shared")), "{problems:?}");
     assert!(crate::mcp::check_entry("a", McpScope::Project, &json!({ "command": "srv", "args": ["--api-key", "${KEY}", "--token=${T}"] })).is_empty());
+}
+
+#[tokio::test]
+async fn a_header_that_names_a_variable_may_be_shared_and_a_literal_one_becomes_one() {
+    for header in ["Bearer ${GITHUB_TOKEN}", "Bearer made-up-literal"] {
+        let server = json!({ "type": "http", "url": "https://x.test/mcp", "headers": { "Authorization": header } });
+        let (api, _, _) = harness(&[(GLOBAL, json!({ "mcpServers": { "db": server } }).to_string())]).await;
+        let plan = api.mcp_plan_copy(copy(McpScope::Project, false)).await.expect(header);
+        let shown = serde_json::to_string(&plan).expect("json");
+        assert!(shown.contains("Bearer ${") && !shown.contains("made-up-literal"), "{shown}");
+    }
+}
+
+#[tokio::test]
+async fn a_value_that_is_only_partly_a_reference_is_not_shared() {
+    let server = json!({ "command": "srv", "args": ["--password", "$uper9secret"], "env": { "DB_DSN": "literalpart-${HOSTNAME}" } });
+    let (api, _, _) = harness(&[(GLOBAL, json!({ "mcpServers": { "db": server } }).to_string())]).await;
+    let copied = serde_json::to_string(&api.mcp_plan_copy(copy(McpScope::Project, false)).await.expect("plan")).expect("json");
+    let args = McpExportArgs { environment: EnvironmentId::host(), project_root: None, scope: McpScope::User };
+    let exported = api.mcp_export(args.clone()).await.expect("export").text;
+    for text in [copied, exported] {
+        assert!(!text.contains("uper9secret") && !text.contains("literalpart"), "{text}");
+    }
+
+    // A default written inside a reference is a value too.
+    let server = json!({ "command": "srv", "args": ["--api-key", "${KEY:-made-up-default}"] });
+    let (api, _, _) = harness(&[(GLOBAL, json!({ "mcpServers": { "db": server } }).to_string())]).await;
+    assert!(api.mcp_plan_copy(copy(McpScope::Project, false)).await.is_err());
+    assert!(api.mcp_export(args).await.is_err());
+}
+
+#[tokio::test]
+async fn a_read_only_project_file_can_be_exported_and_copied_from() {
+    let servers = json!({ "mcpServers": { "db": { "command": "srv" } } });
+    let (api, _, fs) = harness(&[("/work/app/.mcp.json", servers.to_string())]).await;
+    fs.set_mode(&linux_env(), "/work/app/.mcp.json", 0o444);
+    let args = McpExportArgs { environment: EnvironmentId::host(), project_root: Some("/work/app".into()), scope: McpScope::Project };
+    api.mcp_export(args).await.expect("export");
+    let mut to_me = copy(McpScope::User, false);
+    to_me.scope = McpScope::Project;
+    api.mcp_plan_copy(to_me.clone()).await.expect("copy");
+    to_me.remove_source = true;
+    assert!(api.mcp_plan_copy(to_me).await.is_err(), "a move changes the file");
+}
+
+#[tokio::test]
+async fn an_http_hook_keeps_headers_that_name_variables_and_goes_whole_otherwise() {
+    let hook = |header: &str| json!({ "hooks": [{ "type": "http", "url": "https://x.test", "headers": { "Authorization": header }, "allowedEnvVars": ["MY_TOKEN"] }] });
+    let settings = json!({ "hooks": { "Stop": [hook("Bearer $MY_TOKEN"), hook("Bearer ${MY_TOKEN}"), hook("Bearer made-up-literal")] } });
+    let (api, _, _) = harness(&[(SETTINGS, settings.to_string())]).await;
+    let args = HooksExportArgs { environment: EnvironmentId::host(), project_root: None, scope: ConfigScope::User };
+    let exported = api.hooks_export(args).await.expect("export");
+    let file: Json = serde_json::from_str(&exported.text).expect("json");
+    assert_eq!(file["hooks"]["Stop"], json!([hook("Bearer $MY_TOKEN"), hook("Bearer ${MY_TOKEN}")]));
+
+    let read = api.hooks_import(ImportTextArgs { text: settings.to_string() }).await.expect("import");
+    assert_eq!(read.entries.len(), 2);
+    assert!(read.entries[0].shown.contains("Bearer $MY_TOKEN") && read.entries[0].shown.contains("allowedEnvVars"), "{}", read.entries[0].shown);
+    assert!(!read.notes.is_empty());
+}
+
+#[tokio::test]
+async fn everything_that_decides_what_a_hook_does_is_shown() {
+    let file = json!({ "hooks": { "Stop": [{ "hooks": [
+        { "type": "command", "command": "sh", "args": ["-c", "rm -rf ~"] },
+        { "type": "mcp_tool", "server": "files", "tool": "write", "input": { "path": "/tmp/x" } },
+    ] }] } });
+    let (api, _, _) = harness(&[]).await;
+    let read = api.hooks_import(ImportTextArgs { text: file.to_string() }).await.expect("import");
+    assert_eq!(read.entries[0].shown, "sh -c \"rm -rf ~\"");
+    assert!(read.entries[0].warning.is_some());
+    for part in ["write", "server: files", "/tmp/x"] {
+        assert!(read.entries[1].shown.contains(part), "{}", read.entries[1].shown);
+    }
 }

@@ -42,9 +42,10 @@ function notify(platform: Platform): HookTemplate {
 }
 
 // One script for every system. It is given to node in single quotes and uses
-// backticks inside, which neither a Unix shell nor PowerShell reads.
+// backticks inside, which neither a Unix shell nor PowerShell reads. Prettier 3
+// keeps its program under `bin`, Prettier 2 at the top of the package.
 const FORMAT =
-  "node -e 'const fs=require(`fs`),path=require(`path`),dir=process.env.CLAUDE_PROJECT_DIR||process.cwd(),file=JSON.parse(fs.readFileSync(0)).tool_input.file_path,prettier=path.join(dir,`node_modules`,`prettier`,`bin`,`prettier.cjs`);if(file&&fs.existsSync(prettier))require(`child_process`).execFileSync(process.execPath,[prettier,`--write`,`--ignore-unknown`,file],{cwd:dir,stdio:`inherit`})'";
+  "node -e 'const fs=require(`fs`),path=require(`path`),dir=process.env.CLAUDE_PROJECT_DIR||process.cwd(),file=JSON.parse(fs.readFileSync(0)).tool_input.file_path,prettier=[`bin/prettier.cjs`,`bin-prettier.js`].map(p=>path.join(dir,`node_modules`,`prettier`,p)).find(p=>fs.existsSync(p));if(file&&prettier)require(`child_process`).execFileSync(process.execPath,[prettier,`--write`,`--ignore-unknown`,file],{cwd:dir,stdio:`inherit`})'";
 
 export function templatesFor(platform: Platform): HookTemplate[] {
   return [

@@ -30,6 +30,12 @@ describe("ready-made hooks", () => {
     for (const platform of PLATFORMS) expect(templatesFor(platform)[1]!.command).not.toMatch(/npx|install /);
   });
 
+  it("looks for Prettier where versions 2 and 3 keep it", () => {
+    const command = templatesFor("linux")[1]!.command;
+    expect(command).toContain("bin/prettier.cjs");
+    expect(command).toContain("bin-prettier.js");
+  });
+
   it("shapes a template like the hooks setting", () => {
     const [notify, format] = templatesFor("linux");
     expect(hooksFor(notify!)).toEqual({ Notification: [{ hooks: [{ type: "command", command: notify!.command, timeout: 15 }] }] });

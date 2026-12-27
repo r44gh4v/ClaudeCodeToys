@@ -131,7 +131,7 @@ pub fn edits_for(fragment: &Json) -> Vec<JsonEdit> {
 
 /// [`redact_json`], which judges a string by its key and overall shape, plus
 /// the text inside it: a command line can hold a credential too.
-fn mask_credentials(value: &Json) -> Json {
+pub(crate) fn mask_credentials(value: &Json) -> Json {
     fn walk(original: &Json, masked: &mut Json) {
         match (original, masked) {
             (Json::String(text), masked) if redact_text(text) != *text => *masked = Json::String(MASK.to_owned()),
@@ -173,7 +173,7 @@ pub(crate) fn without_secrets(value: &Json) -> Json {
                 let kept: serde_json::Map<String, Json> =
                     map.iter().filter_map(|(key, child)| strip(child, masked_map.get(key)?).map(|kept| (key.clone(), kept))).collect();
                 let lost = |key: &str| map.contains_key(key) && map.get(key) != kept.get(key);
-                let handler = map.get("type").is_some_and(Json::is_string) && ["command", "args", "prompt", "url"].into_iter().any(lost);
+                let handler = map.get("type").is_some_and(Json::is_string) && ["command", "args", "prompt", "url", "headers", "input"].into_iter().any(lost);
                 // A hook matcher whose hooks are all gone.
                 let empty_group = map.get("hooks").is_some_and(Json::is_array) && !kept.contains_key("hooks");
                 (!handler && !empty_group && (map.is_empty() || !kept.is_empty())).then_some(Json::Object(kept))

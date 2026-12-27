@@ -50,10 +50,10 @@ Show the hooks set up in a settings file, say plainly what each one runs and whe
     Every addition, duplicate or change made in the dialog opens the review before it is saved, whether or not the backend asks for confirmation, so the user always sees the exact change. Removing a hook is saved at once with Undo.
 
 11. Managed and In effect are read-only. A settings file that is not valid JSON is read-only here.
-12. In every view, hooks that come from plugins (`hooks/hooks.json`, what `plugin.json` names, and their skills), skills and agents are listed with their source, masked and read-only. Those of a plugin that is turned off say so. A file that a link leads out of the plugin is not read.
+12. In every view, hooks that come from plugins (`hooks/hooks.json`, what `plugin.json` names, and their skills), skills and agents are listed with their source, masked and read-only, with their arguments and every other field that decides what they do. Those of a plugin that is turned off say so. A file that a link leads out of the plugin is not read.
 13. Entries Claude Code cannot use (an event that is not a list, a group without hooks, a hook without a type, a broken plugin file) are reported.
-14. Ready-made hooks are offered when the level can be edited: a notification (macOS, Linux) or sound (Windows, WSL) when Claude Code waits, and formatting a changed file with the project's own Prettier. Each command is shown in full, and adding one opens the review.
-15. One level's hooks can be exported to a file, leaving out any hook that holds a credential. A hooks file, or a settings file, can be imported: its hooks are listed with their warnings and added after the review. `hooks_plan_add` adds after the hooks already there, never twice, and only to a settings file.
+14. Ready-made hooks are offered when the level can be edited: a notification (macOS, Linux) or sound (Windows, WSL) when Claude Code waits, and formatting a changed file with the project's own Prettier (version 2 or 3). Each command is shown in full, and adding one opens the review.
+15. One level's hooks can be exported to a file, leaving out any hook that holds a credential; a header that only names a variable, such as `Bearer $TOKEN`, is not one. A hooks file, or a settings file, can be imported: its hooks are listed with everything that decides what they do and their warnings, and added after the review. `hooks_plan_add` adds after the hooks already there, never twice, and only to a settings file.
 
 ## Non-functional requirements
 

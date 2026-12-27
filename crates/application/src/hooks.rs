@@ -16,7 +16,7 @@ use cct_contracts::error::{ApiError, ApiResult};
 use cct_domain::frontmatter;
 use cct_domain::jsondoc::{JsonEdit, PathSeg, parse_json};
 use cct_domain::pathutil::{PathStyle, file_name};
-use cct_domain::redaction::redact_text;
+use cct_domain::redaction::{redact_args, redact_text};
 use cct_domain::security::destructive_reason;
 use serde_json::{Value as Json, json};
 
@@ -25,7 +25,7 @@ use crate::documents::DocumentService;
 use crate::environments::EnvironmentService;
 use crate::plugins::PluginService;
 use crate::ports::EnvFs;
-use crate::profiles::{credentials_in, without_secrets};
+use crate::profiles::{credentials_in, mask_credentials, without_secrets};
 use crate::settings::SettingsService;
 
 const EXPORT_KIND: &str = "claudecodetoys.hooks";
@@ -50,9 +50,42 @@ impl Found<'_> {
         self.handler.get("type").and_then(Json::as_str)
     }
 
-    /// The text that says what it runs.
-    fn body(&self) -> Option<&str> {
-        ["command", "url", "prompt", "tool"].iter().find_map(|key| self.handler.get(*key).and_then(Json::as_str)).filter(|text| !text.is_empty())
+    /// Everything that decides what it does, as it may be shown: what it
+    /// runs with its arguments, then every other field, one to a line.
+    fn shown(&self) -> Option<String> {
+        let main =
+            ["command", "url", "prompt", "tool"].into_iter().find_map(|key| Some((key, self.handler.get(key)?.as_str().filter(|text| !text.is_empty())?)));
+        let mut lines = Vec::new();
+        if let Some((_, text)) = main {
+            let mut line = redact_text(text);
+            for arg in redact_args(&self.args()) {
+                line.push(' ');
+                if arg.is_empty() || arg.contains(char::is_whitespace) {
+                    line.push_str(&format!("{arg:?}"));
+                } else {
+                    line.push_str(&arg);
+                }
+            }
+            lines.push(line);
+        }
+        let masked = mask_credentials(&Json::Object(self.handler.clone()));
+        for (key, value) in masked.as_object().into_iter().flatten() {
+            // Said elsewhere, or nothing to do with what runs.
+            let said = matches!(key.as_str(), "type" | "timeout" | "statusMessage" | "args") || main.is_some_and(|(main, _)| main == key);
+            if !said {
+                lines.push(format!("{key}: {}", value.as_str().map_or_else(|| value.to_string(), str::to_owned)));
+            }
+        }
+        (!lines.is_empty()).then(|| lines.join("\n"))
+    }
+
+    fn args(&self) -> Vec<&str> {
+        self.handler.get("args").and_then(Json::as_array).map(|items| items.iter().filter_map(Json::as_str).collect()).unwrap_or_default()
+    }
+
+    fn warning(&self) -> Option<String> {
+        let command = self.handler.get("command").and_then(Json::as_str)?;
+        command_warning(&[&[command][..], &self.args()].concat().join(" "))
     }
 }
 
@@ -117,8 +150,8 @@ fn collect(hooks: &Json, origin: &Origin<'_>, out: &mut HooksOverview) {
             handler_index: u32::try_from(item.handler_index).unwrap_or(u32::MAX),
             matcher: item.matcher.to_owned(),
             kind: item.kind().map(str::to_owned),
-            shown: item.body().map(redact_text),
-            warning: item.handler.get("command").and_then(Json::as_str).and_then(command_warning),
+            shown: item.shown(),
+            warning: item.warning(),
             timeout: item.handler.get("timeout").and_then(Json::as_f64),
             active: origin.active,
         });
@@ -351,8 +384,8 @@ impl HookService {
             .map(|item| HookPreview {
                 event: item.event.to_owned(),
                 matcher: item.matcher.to_owned(),
-                shown: item.body().map_or_else(|| item.kind().unwrap_or_default().to_owned(), redact_text),
-                warning: item.handler.get("command").and_then(Json::as_str).and_then(command_warning),
+                shown: item.shown().unwrap_or_else(|| item.kind().unwrap_or_default().to_owned()),
+                warning: item.warning(),
             })
             .collect();
         if entries.is_empty() {
