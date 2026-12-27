@@ -39,7 +39,7 @@ What the app reads, and what it keeps.
 | Credentials | Not read | Nothing | No |
 | App preferences, profiles | Entered by the user | SQLite database in the app data directory | Only a profile, or the shortcuts and layouts, that the user exports, to a place they choose |
 | Themes and document templates of the user's own | Made in the app, imported from a file, or copied into the data folder by hand | Files in the app data directory: `themes/<id>/theme.json` and `theme.css`, `templates/<kind>/<name>.md`. A template holds the text of the document it was saved from, so it holds whatever that text held | Only a theme the user exports, to a place they choose |
-| Logs | Produced by the app | Daily files in the app log directory: command names, error codes and messages (values that look like credentials masked), paths. A message can repeat a refused value. No file contents, no environment values | No |
+| Logs | Produced by the app | Daily files in the app log directory: command names, error codes and messages (values that look like credentials masked), paths. A message can repeat a refused value. No file contents, no environment values. A crash is appended to `crash.log` in the same directory (time, version, place in the code and message, credentials masked); it is not rotated and is kept until the user deletes it | No |
 
 History holds full file content (and, for deleted or created files, their permission bits), so it can hold whatever secrets the files held. It stays in the app data directory and its summaries are redacted. It is never exported as a whole; the user can save a copy of the version from before one change, exactly as it was, after a second confirmation when it holds what looks like a credential.
 
@@ -49,7 +49,7 @@ How long history is kept:
 - **Deleting.** The History page deletes recorded changes older than a number of days (1 to 3650), or all of them, after saying how many recorded steps will go and that they can no longer be undone. A change of several files goes only as a whole. The files themselves are not touched.
 - **Retention.** The user can choose to keep changes for 30 days, 90 days or a year (the app preference `history`). Older changes are deleted each time the app starts.
 - Deleting runs with SQLite's secure delete, which overwrites the freed space, and clears the write-ahead log afterwards.
-- **Not reached by deleting:** the copy of the database made before it is upgraded to a new version (`claudecodetoys.db.pre-migration`) and the copy kept when the file could not be opened (`claudecodetoys.db.unreadable`), both in the app data directory. Each holds whatever history the database held when it was made, until the user deletes it there.
+- **Copies of the database** kept beside it (made before an upgrade, or set aside when a fresh one was started) hold history too. Deleting all history removes the copies made before an upgrade; deleting older changes does not. A database set aside also holds profiles and projects and stays until the user deletes it.
 
 ## Network use
 
@@ -91,5 +91,5 @@ There is none: no analytics, crash reporting or usage reporting. If any is ever 
 
 1. Each requirement S1 to S11 has at least one automated test or a configuration file that enforces it, named in the table.
 2. `pnpm layers:check` lists the shipped crates and fails if a networking crate appears.
-3. A seeded credential placed in every kind of file the app reads never appears in any API response other than an explicit raw-file read of that file, nor in logs. Not met in full: the forms for changing a hook or the status line receive the stored command.
+3. A seeded credential placed in every kind of file the app reads never appears in any API response other than an explicit raw-file read of that file, nor in logs. Not met in full: the interface receives the stored command of a hook or the status line, and shows it in a form only when asked.
 4. `PRIVACY.md` contains no statement that is not backed by a row in this document.

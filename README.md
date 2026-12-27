@@ -40,7 +40,7 @@ All four are meant to be supported equally. A platform will be called supported 
 - The MCP connection check reads what `claude mcp list` prints. It has been tested only against made-up output, not compared with a real run, so a result may show as unclear.
 - Setting values are checked against the facts built into the app. A setting known only from your installed version is not checked, and text is not checked against a pattern.
 - Cancelling a command does not undo what it had already changed. Ending processes it started has been tried on Windows, Linux and WSL, not on macOS. A program that deliberately detaches itself can still survive.
-- A credential inside a hook or status line command is masked in lists and reviews, but the form for changing it, the text editor of a project's `.mcp.json` and the document editor show the stored text without asking.
+- A credential inside a hook or status line command is masked in lists and reviews, and the form for changing it shows it only when you ask. The text editor of a project's `.mcp.json` and the document editor show the stored text without asking.
 - The set of themes, including themes of your own, is expected to be reduced before the first release.
 
 ## Install

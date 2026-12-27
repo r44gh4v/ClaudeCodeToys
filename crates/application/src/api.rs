@@ -7,13 +7,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::mcp::masked_command;
 use cct_contracts::ApiHandler;
 use cct_contracts::dto::*;
 use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_contracts::stream::{ClaudeManageArgs, StreamEvent, StreamRequest};
 use cct_domain::pathutil::wsl_to_unc;
 use cct_domain::permissions::{analyse_rule, explain_rule};
-use cct_domain::redaction::redact_text;
+use cct_domain::redaction::{mask_secrets_in_line, redact_text};
 
 use crate::cli;
 use crate::config::ConfigService;
@@ -27,7 +28,7 @@ use crate::plugins::PluginService;
 use crate::policy::check_file;
 use crate::ports::{
     AppFiles, AppWindow, Clock, EnvFs, EnvironmentProbe, FileSaver, HistoryRepo, IdGen, OutputChunk, OutputSink, PortError, PrefRepo, ProcessRunner,
-    ProcessSpec, ProfileRepo, ProjectRepo, ReferenceFetcher, RegistryRepo, SystemOpener,
+    ProcessSpec, ProfileRepo, ProjectRepo, ReferenceFetcher, RegistryRepo, Store, SystemOpener,
 };
 use crate::preferences;
 use crate::profiles::ProfileService;
@@ -56,6 +57,7 @@ const MCP_CHECK_MAX_LINES: usize = 2000;
 
 /// Everything the application needs from its host.
 pub struct Ports {
+    pub store: Arc<dyn Store>,
     pub fs: Arc<dyn EnvFs>,
     pub runner: Arc<dyn ProcessRunner>,
     pub probe: Arc<dyn EnvironmentProbe>,
@@ -108,6 +110,7 @@ impl AppApi {
             ports.clock.clone(),
             ports.ids.clone(),
             knowledge.clone(),
+            ports.store.clone(),
         ));
         let history = Arc::new(HistoryService::new(config.clone(), ports.history.clone(), ports.clock.clone()));
         let registry = Arc::new(RegistryService::new(
@@ -201,6 +204,9 @@ impl AppApi {
 
     async fn claude_manage(&self, args: ClaudeManageArgs, emit: &(dyn Fn(StreamEvent) + Send + Sync)) -> ApiResult<Option<i32>> {
         check_manage_args(&args.args)?;
+        if !only_reads(&args.args) {
+            self.require_database()?;
+        }
         check_plugin_scope(&args.args, args.cwd.as_deref())?;
         let (env, installation) = self.environments.active_claude(&args.environment).await?;
         if let Some(cwd) = &args.cwd {
@@ -209,8 +215,18 @@ impl AppApi {
                 return Err(ApiError::invalid("The working folder must be a registered project."));
             }
         }
-        emit(StreamEvent::Started { command_line: redact_text(&format!("claude {}", args.args.join(" "))) });
+        let (shown, _) = masked_command(&args.args);
+        emit(StreamEvent::Started { command_line: format!("claude {}", shown.join(" ")) });
         self.run_claude(&env, installation.path, args.args, args.cwd, MANAGE_TIMEOUT, emit).await
+    }
+
+    /// A command that changes Claude Code's files is refused like a save is:
+    /// the notice about the database says that nothing is changed.
+    fn require_database(&self) -> ApiResult<()> {
+        if self.ports.store.status().problem.is_some() {
+            return Err(ApiError::unsupported("Nothing was changed: the app's database cannot be used. The notice at the top of the window says what to do."));
+        }
+        Ok(())
     }
 
     /// Runs `claude` with an argument vector and forwards its output. What
@@ -226,17 +242,20 @@ impl AppApi {
         emit: &(dyn Fn(StreamEvent) + Send + Sync),
     ) -> ApiResult<Option<i32>> {
         let env_vars = self.environments.claude_env(env).await;
+        // A credential given to the command may come back in what it prints.
+        let (_, hidden) = masked_command(&args);
         let spec = ProcessSpec { program, args, cwd, env_vars, timeout };
-        struct Forward<'a>(&'a (dyn Fn(StreamEvent) + Send + Sync));
+        struct Forward<'a>(&'a (dyn Fn(StreamEvent) + Send + Sync), Vec<String>);
         impl OutputSink for Forward<'_> {
             fn send(&self, chunk: OutputChunk) {
+                let mask = |line: String| redact_text(&mask_secrets_in_line(&line, &self.1));
                 (self.0)(match chunk {
-                    OutputChunk::Stdout(line) => StreamEvent::Stdout { line: redact_text(&line) },
-                    OutputChunk::Stderr(line) => StreamEvent::Stderr { line: redact_text(&line) },
+                    OutputChunk::Stdout(line) => StreamEvent::Stdout { line: mask(line) },
+                    OutputChunk::Stderr(line) => StreamEvent::Stderr { line: mask(line) },
                 });
             }
         }
-        Ok(self.ports.runner.run_streaming(env, spec, &Forward(emit)).await?)
+        Ok(self.ports.runner.run_streaming(env, spec, &Forward(emit, hidden)).await?)
     }
 
     /// Changes a server Claude Code keeps in its own records. Claude Code
@@ -250,6 +269,7 @@ impl AppApi {
                 return Err(ApiError::unsupported("Only a server Claude Code keeps for you is changed this way."));
             }
         };
+        self.require_database()?;
         let planned = self.mcp.planned(&args).await?;
         let (env, installation) = self.environments.active_claude(&args.environment).await?;
         let cwd = if args.scope == McpScope::Local { planned.root.clone() } else { None };
@@ -392,6 +412,15 @@ pub fn check_manage_args(args: &[String]) -> ApiResult<()> {
     if allowed { Ok(()) } else { Err(refuse()) }
 }
 
+/// True for the commands of [`check_manage_args`] that only look.
+fn only_reads(args: &[String]) -> bool {
+    let words: Vec<&str> = args.iter().map(String::as_str).take_while(|a| !a.starts_with('-')).collect();
+    matches!(
+        words.as_slice(),
+        ["plugin" | "plugins", "marketplace", "list", ..] | ["plugin" | "plugins", "list" | "details" | "validate", ..] | ["mcp", "get" | "list", ..]
+    )
+}
+
 /// A plugin command for a project or local level acts on the folder it runs
 /// in, so it needs one; the organisation's level is never changed.
 fn check_plugin_scope(args: &[String], cwd: Option<&str>) -> ApiResult<()> {
@@ -449,6 +478,15 @@ impl ApiHandler for AppApi {
     async fn run_cancel(&self, args: IdArgs) -> ApiResult<()> {
         self.runs.cancel(&args.id);
         Ok(())
+    }
+
+    async fn database_status(&self, _: ()) -> ApiResult<DatabaseStatus> {
+        Ok(self.ports.store.status())
+    }
+
+    async fn database_start_fresh(&self, _: ()) -> ApiResult<DatabaseStatus> {
+        self.ports.store.start_fresh().await?;
+        Ok(self.ports.store.status())
     }
 
     async fn open_external(&self, args: UrlArgs) -> ApiResult<()> {

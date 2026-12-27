@@ -9,7 +9,8 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use cct_contracts::dto::{
-    EnvKind, EnvironmentId, EnvironmentInfo, HistoryEntry, HistoryQuery, OsFamily, PathStyle, PrefEntry, Profile, Project, RegistryChangeNotice, WindowReport,
+    DatabaseProblem, DatabaseStatus, EnvKind, EnvironmentId, EnvironmentInfo, HistoryEntry, HistoryQuery, OsFamily, PathStyle, PrefEntry, Profile, Project,
+    RegistryChangeNotice, WindowReport,
 };
 use cct_domain::pathutil::{is_within, normalize, parent};
 use cct_domain::registry::RegistrySnapshot;
@@ -17,7 +18,7 @@ use cct_domain::registry::RegistrySnapshot;
 use crate::ports::{
     AppFiles, AppWindow, Clock, DirEntry, EnvFs, EnvironmentProbe, EnvironmentProbeResult, FileSaver, FileStat, FoundExecutable, HistoryRecord, HistoryRepo,
     IdGen, OutputChunk, OutputSink, PortError, PortResult, PrefRepo, ProcessOutput, ProcessRunner, ProcessSpec, ProfileRepo, ProjectRepo, ReferenceFetcher,
-    RegistryRepo, SystemOpener,
+    RegistryRepo, Store, SystemOpener,
 };
 
 /// A Linux-like environment for tests.
@@ -660,6 +661,22 @@ impl AppFiles for MemoryAppFiles {
 }
 
 // ---------------------------------------------------------------------------
+
+/// A database that is healthy unless a test says what is wrong with it.
+#[derive(Default)]
+pub struct FakeStore(pub Mutex<Option<DatabaseProblem>>);
+
+#[async_trait]
+impl Store for FakeStore {
+    fn status(&self) -> DatabaseStatus {
+        DatabaseStatus { problem: *self.0.lock().expect("lock"), path: "/data/claudecodetoys.db".into(), detail: None }
+    }
+
+    async fn start_fresh(&self) -> PortResult<()> {
+        *self.0.lock().expect("lock") = None;
+        Ok(())
+    }
+}
 
 #[derive(Default)]
 pub struct MemoryHistory {

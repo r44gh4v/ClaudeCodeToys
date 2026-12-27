@@ -50,6 +50,7 @@ async fn real() -> Real {
             opener: Arc::new(RecordingOpener::default()),
             saver: Arc::new(RecordingSaver::default()),
             window: Arc::new(cct_application::testing::RecordingWindow::default()),
+            store: database.clone(),
             history: database,
             prefs: Arc::new(MemoryPrefs::default()),
             projects: Arc::new(MemoryProjects::default()),

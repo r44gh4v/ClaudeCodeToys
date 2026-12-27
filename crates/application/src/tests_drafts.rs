@@ -34,6 +34,7 @@ async fn a_recorded_change_says_whether_the_file_has_moved_on_since() {
             opener: Arc::new(RecordingOpener::default()),
             saver: Arc::new(RecordingSaver::default()),
             window: Arc::new(crate::testing::RecordingWindow::default()),
+            store: Arc::new(crate::testing::FakeStore::default()),
             app_files: Arc::new(MemoryAppFiles::new()),
             fetcher: Arc::new(FakeFetcher::default()),
             history: Arc::new(MemoryHistory::default()),

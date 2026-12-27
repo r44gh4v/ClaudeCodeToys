@@ -235,14 +235,16 @@ fn build_state(app: &tauri::App) -> Result<AppState, Box<dyn std::error::Error>>
         Some(dir) => (dir.clone(), dir.join("logs")),
         None => (app.path().app_data_dir()?, app.path().app_log_dir()?),
     };
-    std::fs::create_dir_all(&data_dir)?;
+    let _ = LOG_DIR.set(log_dir.clone());
+    std::fs::create_dir_all(&data_dir).map_err(|error| format!("The app's data folder {} could not be used: {error}", data_dir.display()))?;
     let log_guard = start_logging(&log_dir);
 
     let (mut ports, outcome) = tauri::async_runtime::block_on(cct_infrastructure::build_ports(&data_dir))?;
     ports.saver = Arc::new(DialogSaver { app: app.handle().clone() });
     ports.window = Arc::new(MainWindow { app: app.handle().clone() });
-    if let cct_infrastructure::OpenOutcome::Degraded { reason, kept_at } = &outcome {
-        tracing::error!(%reason, ?kept_at, "the application database could not be opened; history and preferences are in memory for this session");
+    if let cct_infrastructure::OpenOutcome::Degraded { problem, reason } = &outcome {
+        // The window says so too: it asks for the database's state.
+        tracing::error!(%reason, ?problem, "the application database could not be opened; history and preferences are in memory for this session");
     }
     let info = AppInfo {
         name: app.package_info().name.clone(),
@@ -260,25 +262,22 @@ fn build_state(app: &tauri::App) -> Result<AppState, Box<dyn std::error::Error>>
     Ok(AppState { api: Arc::new(api), _log_guard: log_guard })
 }
 
-/// Says, in a dialog of the operating system's own, why the window could not open, then quits.
+/// Where a panic is written, once the folder is known.
+static LOG_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+/// Says, in a dialog of the operating system's own, why the app could not start, then quits.
 fn explain_startup_failure(handle: &tauri::AppHandle, error: &str) {
     use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
-    // On Windows a missing or damaged WebView2 runtime is the usual reason, and the web view
-    // has already said so, with where to get the runtime. A second message would repeat it.
-    if cfg!(windows) && error.to_lowercase().contains("webview") {
+    let Some(message) = cct_infrastructure::crash::startup_message(error, cfg!(windows)) else {
         handle.exit(1);
         return;
-    }
+    };
     let quit = handle.clone();
-    handle
-        .dialog()
-        .message(format!("ClaudeCodeToys could not open its window. Starting it again may help.\n\nWhat went wrong: {error}"))
-        .title("ClaudeCodeToys could not start")
-        .kind(MessageDialogKind::Error)
-        .show(move |_| quit.exit(1));
+    handle.dialog().message(message).title("ClaudeCodeToys could not start").kind(MessageDialogKind::Error).show(move |_| quit.exit(1));
 }
 
 pub fn run() {
+    cct_infrastructure::crash::record_panics(&LOG_DIR, env!("CARGO_PKG_VERSION"));
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -300,11 +299,17 @@ pub fn run() {
             }
         })
         .setup(|app| {
-            let state = build_state(app)?;
-            app.manage(state);
+            // An error returned from here makes Tauri end the process with a crash, so the
+            // user would never learn why. The system's own dialog needs no web view.
+            match build_state(app) {
+                Ok(state) => app.manage(state),
+                Err(error) => {
+                    tracing::error!(%error, "the app could not start");
+                    explain_startup_failure(app.handle(), &error.to_string());
+                    return Ok(());
+                }
+            };
             if let Err(error) = create_main_window(app) {
-                // An error returned from here makes Tauri end the process with a crash, so the
-                // user would never learn why. The system's own dialog needs no web view.
                 tracing::error!(%error, "the main window could not be created");
                 explain_startup_failure(app.handle(), &error.to_string());
             }

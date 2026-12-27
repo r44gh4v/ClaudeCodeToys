@@ -54,6 +54,7 @@ fn harness_with(claude_paths: &[&str]) -> Harness {
             saver: Arc::new(RecordingSaver::default()),
             window: Arc::new(crate::testing::RecordingWindow::default()),
             app_files: Arc::new(MemoryAppFiles::new()),
+            store: Arc::new(FakeStore::default()),
             fetcher: Arc::new(FakeFetcher::default()),
             history: history.clone(),
             prefs: Arc::new(MemoryPrefs::default()),

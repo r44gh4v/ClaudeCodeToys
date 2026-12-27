@@ -5,6 +5,7 @@
 //! and the development bridge.
 
 pub mod appfiles;
+pub mod crash;
 pub mod fetch;
 pub mod fs;
 pub mod probe;
@@ -39,6 +40,7 @@ pub async fn build_ports(data_dir: &Path) -> PortResult<(Ports, OpenOutcome)> {
         saver: Arc::new(system::NoSaver),
         window: Arc::new(system::NoWindow),
         app_files: Arc::new(appfiles::DataDirFiles::new(data_dir)),
+        store: database.clone(),
         history: database.clone(),
         prefs: database.clone(),
         projects: database.clone(),

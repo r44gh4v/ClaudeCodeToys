@@ -276,17 +276,14 @@ impl RegistryService {
                     notes.push(DiscoveryNote {
                         source: SourceKind::CliHelp,
                         level: NoteLevel::Warning,
-                        message: format!(
-                            "{} help lines could not be interpreted. Some options may be missing; they are still usable from a terminal.",
-                            crawl.unparsed
-                        ),
+                        message: unparsed_note(crawl.unparsed),
                     });
                 }
                 if crawl.failed > 0 {
                     notes.push(DiscoveryNote {
                         source: SourceKind::CliHelp,
                         level: NoteLevel::Warning,
-                        message: format!("{} commands did not answer --help and were skipped.", crawl.failed),
+                        message: failed_note(crawl.failed),
                     });
                 }
                 groups.push(crawl.entries);
@@ -414,6 +411,19 @@ struct HelpCrawl {
     lost: Vec<Vec<String>>,
 }
 
+fn unparsed_note(lines: usize) -> String {
+    let lines = if lines == 1 { "1 help line".to_owned() } else { format!("{lines} help lines") };
+    format!("{lines} could not be interpreted. Some options may be missing; they are still usable from a terminal.")
+}
+
+fn failed_note(commands: usize) -> String {
+    if commands == 1 {
+        "1 command did not answer --help and was skipped.".to_owned()
+    } else {
+        format!("{commands} commands did not answer --help and were skipped.")
+    }
+}
+
 /// Whether a list holds options that this command's own help gave.
 fn read_from_help(snapshot: &RegistrySnapshot, path: &[String]) -> bool {
     snapshot.entries.iter().any(|entry| {
@@ -459,6 +469,14 @@ pub fn unknown_entry(id: &str) -> ApiError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notes_about_the_help_count_in_words_that_agree() {
+        assert!(unparsed_note(1).starts_with("1 help line could"));
+        assert!(unparsed_note(2).starts_with("2 help lines could"));
+        assert!(failed_note(1).contains("1 command did not answer --help and was skipped"));
+        assert!(failed_note(3).contains("3 commands did not answer --help and were skipped"));
+    }
 
     #[test]
     fn bundled_knowledge_loads() {

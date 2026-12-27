@@ -20,7 +20,7 @@ use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_domain::jsondoc::{JsonEdit, PathSeg, parse_json};
 use cct_domain::mcp_health::{parse_mcp_list, strip_terminal_codes};
 use cct_domain::pathutil::PathStyle;
-use cct_domain::redaction::{MASK, is_secret_key, looks_like_secret_value, redact_text};
+use cct_domain::redaction::{MASK, is_secret_key, looks_like_secret_value, redact_args, redact_text};
 use cct_domain::scope::{ClaudePaths, global_config_project_key};
 use serde_json::Value as Json;
 
@@ -63,20 +63,11 @@ fn mask_entry(entry: &Json) -> Json {
                     .collect(),
             ),
             (_, Json::String(text)) if is_secret_key(key) || looks_like_secret_value(text) => Json::String(MASK.to_owned()),
-            ("args", Json::Array(items)) => Json::Array(
-                items
-                    .iter()
-                    .map(|item| match item.as_str() {
-                        Some(text)
-                            if looks_like_secret_value(text) || text.split_once('=').is_some_and(|(name, _)| is_secret_key(name.trim_start_matches('-'))) =>
-                        {
-                            Json::String(MASK.to_owned())
-                        }
-                        Some(text) => Json::String(redact_text(text)),
-                        None => item.clone(),
-                    })
-                    .collect(),
-            ),
+            ("args", Json::Array(items)) => {
+                let texts: Vec<&str> = items.iter().filter_map(Json::as_str).collect();
+                let mut shown = redact_args(&texts).into_iter();
+                Json::Array(items.iter().map(|item| if item.is_string() { shown.next().map_or(Json::Null, Json::String) } else { item.clone() }).collect())
+            }
             (_, Json::Object(_)) => mask_entry(value),
             (_, Json::String(text)) => Json::String(redact_text(text)),
             _ => value.clone(),
@@ -86,15 +77,42 @@ fn mask_entry(entry: &Json) -> Json {
     Json::Object(masked)
 }
 
+/// The texts of `entry` that are shown as nothing but a mask, to be masked
+/// wherever a command repeats them.
+fn hidden_values(entry: &Json, shown: &Json, out: &mut Vec<String>) {
+    match (entry, shown) {
+        (Json::String(text), Json::String(masked)) if masked == MASK && text != MASK => out.push(text.clone()),
+        (Json::Array(items), Json::Array(masked)) => items.iter().zip(masked).for_each(|(item, masked)| hidden_values(item, masked, out)),
+        (Json::Object(map), Json::Object(masked)) => {
+            map.iter().filter_map(|(key, value)| Some((value, masked.get(key)?))).for_each(|(value, masked)| hidden_values(value, masked, out));
+        }
+        _ => {}
+    }
+}
+
+/// The arguments of a `claude` command as they may be shown, and the
+/// credentials among them. A server's entry given as JSON is masked as the
+/// server list shows it.
+pub fn masked_command(args: &[String]) -> (Vec<String>, Vec<String>) {
+    let mut shown = redact_args(args);
+    let mut hidden = Vec::new();
+    for (arg, shown) in args.iter().zip(&mut shown) {
+        match serde_json::from_str::<Json>(arg) {
+            Ok(entry @ Json::Object(_)) => {
+                let masked = mask_entry(&entry);
+                hidden_values(&entry, &masked, &mut hidden);
+                *shown = masked.to_string();
+            }
+            _ if shown == MASK => hidden.push(arg.clone()),
+            _ => {}
+        }
+    }
+    (shown, hidden)
+}
+
 /// One text as the list shows it: masked when it is, or holds, a credential.
 fn shown_text(key: &str, text: &str) -> String {
-    let masked = mask_entry(&serde_json::json!({ key: [text] }));
-    let wrapped = if key == "args" { masked } else { mask_entry(&serde_json::json!({ key: text })) };
-    match wrapped.get(key) {
-        Some(Json::Array(items)) => items.first().and_then(Json::as_str).unwrap_or(MASK).to_owned(),
-        Some(Json::String(text)) => text.clone(),
-        _ => MASK.to_owned(),
-    }
+    mask_entry(&serde_json::json!({ key: text })).get(key).and_then(Json::as_str).unwrap_or(MASK).to_owned()
 }
 
 /// The stored entry of a server together with what an edit makes of it.
@@ -106,6 +124,41 @@ pub struct PlannedEdit {
     pub next: Json,
     /// The project's file, when the server lives there.
     project_file: Option<(FileRef, Option<String>)>,
+}
+
+/// The arguments an edit stands for. A masked one is the stored argument that
+/// was shown the same way. Several can look alike (every value after a secret
+/// flag does), so the argument shown before it tells them apart. `None` when
+/// that does not settle which value is meant.
+fn resolve_args(stored: &[&str], incoming: &[String]) -> Option<Vec<Json>> {
+    // How an argument is shown depends on the one before it, so the stored
+    // list is masked as a whole.
+    let shown = redact_args(stored);
+    let before = |list: &[String], at: usize| at.checked_sub(1).map(|i| list[i].clone());
+    let differ = |alike: &[usize]| alike.windows(2).any(|pair| stored[pair[0]] != stored[pair[1]]);
+    let mut used = vec![false; stored.len()];
+    let mut next = Vec::with_capacity(incoming.len());
+    for (at, arg) in incoming.iter().enumerate() {
+        if !arg.contains(MASK) {
+            next.push(Json::String(arg.clone()));
+            continue;
+        }
+        let mut alike: Vec<usize> = (0..stored.len()).filter(|i| shown[*i] == *arg).collect();
+        if differ(&alike) {
+            let previous = before(incoming, at);
+            alike.retain(|i| before(&shown, *i) == previous);
+            // With one of two such pairs gone, nothing says which is left.
+            let wanted = (0..incoming.len()).filter(|i| incoming[*i] == *arg && before(incoming, *i) == previous).count();
+            if differ(&alike) && wanted != alike.len() {
+                return None;
+            }
+        }
+        // Each stored argument is used once.
+        let found = alike.into_iter().find(|i| !used[*i])?;
+        used[found] = true;
+        next.push(Json::String(stored[found].to_owned()));
+    }
+    Some(next)
 }
 
 /// Applies an edit to a stored entry. Only what the edit names changes. A
@@ -132,17 +185,9 @@ pub fn apply_edit(original: &Json, edit: &McpEditArgs) -> ApiResult<Json> {
         entry.insert("url".to_owned(), Json::String(resolve("url", url.trim()).ok_or_else(|| hidden("The address"))?));
     }
     if let Some(args) = &edit.args {
-        let mut kept: Vec<&str> = stored.get("args").and_then(Json::as_array).map(|items| items.iter().filter_map(Json::as_str).collect()).unwrap_or_default();
-        let mut next = Vec::with_capacity(args.len());
-        for arg in args {
-            if arg.contains(MASK) {
-                // The stored argument that was shown this way, each used once.
-                let position = kept.iter().position(|candidate| shown_text("args", candidate) == *arg).ok_or_else(|| hidden("An argument"))?;
-                next.push(Json::String(kept.remove(position).to_owned()));
-            } else {
-                next.push(Json::String(arg.clone()));
-            }
-        }
+        let stored_args: Vec<&str> =
+            stored.get("args").and_then(Json::as_array).map(|items| items.iter().filter_map(Json::as_str).collect()).unwrap_or_default();
+        let next = resolve_args(&stored_args, args).ok_or_else(|| hidden("An argument"))?;
         if next.is_empty() {
             entry.shift_remove("args");
         } else {
@@ -595,7 +640,7 @@ mod tests {
         assert_eq!(apply_edit(&stored, &edit(&[], &[])).expect("edit"), stored);
 
         // The arguments come back as they were shown, with one changed and one added.
-        let shown: Vec<String> = stored["args"].as_array().expect("args").iter().map(|arg| shown_text("args", arg.as_str().expect("text"))).collect();
+        let shown = server("s", McpScope::User, &stored, "x").args;
         assert_eq!(shown[2], MASK, "the token is not shown");
         let mut args = shown.clone();
         args[3] = "changed".into();
@@ -674,5 +719,23 @@ mod tests {
         assert!(problems[0].contains("${API_KEY}") || problems[1].contains("${API_KEY}"));
         // The same entry is fine where it is not shared.
         assert!(check_entry("a", McpScope::User, &entry).is_empty());
+    }
+
+    #[test]
+    fn a_masked_value_is_never_given_to_another_flag() {
+        let stored = serde_json::json!({ "command": "srv", "args": ["--api-key", "first", "--token", "second"] });
+        let after = |stored: &Json, args: &[&str]| {
+            let args = Some(args.iter().map(|arg| (*arg).to_owned()).collect());
+            apply_edit(stored, &McpEditArgs { args, ..edit(&[], &[]) }).map(|entry| entry["args"].clone())
+        };
+        // One pair removed, and the two swapped: each value stays with its flag.
+        assert_eq!(after(&stored, &["--token", MASK]).expect("edit"), serde_json::json!(["--token", "second"]));
+        assert_eq!(after(&stored, &["--token", MASK, "--api-key", MASK]).expect("edit"), serde_json::json!(["--token", "second", "--api-key", "first"]));
+        // A flag that was not there says nothing about which value is meant.
+        assert!(after(&stored, &["--secret", MASK]).is_err());
+
+        let repeated = serde_json::json!({ "command": "srv", "args": ["--token", "first", "--token", "second"] });
+        assert_eq!(after(&repeated, &["--token", MASK, "--token", MASK]).expect("edit"), repeated["args"]);
+        assert!(after(&repeated, &["--token", MASK]).is_err());
     }
 }

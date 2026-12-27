@@ -27,7 +27,7 @@ use tokio::sync::Mutex;
 use crate::environments::EnvironmentService;
 use crate::knowledge::Knowledge;
 use crate::policy::{Access, check_file};
-use crate::ports::{CHANGED_ON_DISK, Clock, EnvFs, HistoryRecord, HistoryRepo, IdGen, PortError, ProjectRepo};
+use crate::ports::{CHANGED_ON_DISK, Clock, EnvFs, HistoryRecord, HistoryRepo, IdGen, PortError, ProjectRepo, Store};
 
 /// Largest file the pipeline will load. Configuration files are small;
 /// anything bigger is not something this application should be editing.
@@ -90,9 +90,11 @@ pub struct ConfigService {
     knowledge: Arc<Knowledge>,
     /// One lock per file so two commits to the same file cannot interleave.
     locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    store: Arc<dyn Store>,
 }
 
 impl ConfigService {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         environments: Arc<EnvironmentService>,
         fs: Arc<dyn EnvFs>,
@@ -101,8 +103,9 @@ impl ConfigService {
         clock: Arc<dyn Clock>,
         ids: Arc<dyn IdGen>,
         knowledge: Arc<Knowledge>,
+        store: Arc<dyn Store>,
     ) -> Self {
-        Self { environments, fs, projects, history, clock, ids, knowledge, locks: Mutex::new(HashMap::new()) }
+        Self { environments, fs, projects, history, clock, ids, knowledge, locks: Mutex::new(HashMap::new()), store }
     }
 
     async fn load(&self, file: &FileRef) -> ApiResult<Current> {
@@ -373,6 +376,13 @@ impl ConfigService {
         batch: Option<&str>,
         mode: Option<u32>,
     ) -> ApiResult<CommitResult> {
+        // Without a database the way back would be kept in memory only, and
+        // be gone when the app closes.
+        if self.store.status().problem.is_some() {
+            return Err(ApiError::unsupported(
+                "Nothing was changed: the app's database cannot be used, so the change could not be kept in History. The notice at the top of the window says what to do.",
+            ));
+        }
         let lock = {
             let key = self.lock_key(&commit.request.file).await;
             let mut locks = self.locks.lock().await;
@@ -574,7 +584,11 @@ fn redacted_diff(
 ) -> TextDiffResult {
     let mut diff = diff_text(before.unwrap_or(""), after.unwrap_or(""));
     let mut secrets: Vec<String> = Vec::new();
+    // Text inside a JSON string is escaped in the file, a line break as `\n`
+    // among others, so each string is also judged as what it says.
+    let mut rewritten: Vec<(String, String)> = Vec::new();
     for value in [before_value, after_value].into_iter().flatten() {
+        masked_strings(value, &mut rewritten);
         for secret in secret_strings(value) {
             if !secrets.contains(&secret) {
                 secrets.push(secret);
@@ -585,10 +599,32 @@ fn redacted_diff(
         for line in &mut hunk.lines {
             // A JSON value can hold free text with a credential inside it, such
             // as a hook's command line, so those lines get both treatments.
-            line.text = if kind == FileKind::Text { redact_text(&line.text) } else { redact_text(&mask_secrets_in_line(&line.text, &secrets)) };
+            line.text = if kind == FileKind::Text {
+                redact_text(&line.text)
+            } else {
+                let masked = rewritten.iter().fold(mask_secrets_in_line(&line.text, &secrets), |line, (written, shown)| line.replace(written, shown));
+                redact_text(&masked)
+            };
         }
     }
     diff
+}
+
+/// Every string of `value` that holds a credential in free text, as it is
+/// written in the file and as it may be shown.
+fn masked_strings(value: &serde_json::Value, out: &mut Vec<(String, String)>) {
+    match value {
+        serde_json::Value::String(text) => {
+            let shown = redact_text(text);
+            if shown != *text {
+                let written = |text: &str| serde_json::Value::from(text).to_string();
+                out.push((written(text), written(&shown)));
+            }
+        }
+        serde_json::Value::Array(items) => items.iter().for_each(|item| masked_strings(item, out)),
+        serde_json::Value::Object(map) => map.values().for_each(|item| masked_strings(item, out)),
+        _ => {}
+    }
 }
 
 /// Redacted diff between two stored versions of a file, for history.

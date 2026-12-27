@@ -5,12 +5,16 @@
 
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
+use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard};
 
 use async_trait::async_trait;
-use cct_application::ports::{HistoryRecord, HistoryRepo, PortError, PortResult, PrefRepo, ProfileRepo, ProjectRepo, RegistryRepo};
-use cct_contracts::dto::{EnvironmentId, FileRef, HistoryEntry, HistoryKind, HistoryQuery, PrefEntry, Profile, Project, RegistryChangeNotice};
+use cct_application::ports::{HistoryRecord, HistoryRepo, PortError, PortResult, PrefRepo, ProfileRepo, ProjectRepo, RegistryRepo, Store};
+use cct_contracts::dto::{
+    DatabaseProblem, DatabaseStatus, EnvironmentId, FileRef, HistoryEntry, HistoryKind, HistoryQuery, PrefEntry, Profile, Project, RegistryChangeNotice,
+};
 use cct_domain::preferences;
 use cct_domain::registry::{RegistryDiff, RegistrySnapshot};
+use sqlx::migrate::MigrateError;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteRow};
 use sqlx::{Row, SqlitePool};
 
@@ -22,7 +26,15 @@ fn storage(error: impl std::fmt::Display) -> PortError {
 
 #[derive(Clone)]
 pub struct Database {
+    /// Shared and replaceable: starting fresh swaps the pool under every repository.
+    state: Arc<RwLock<State>>,
+}
+
+struct State {
     pool: SqlitePool,
+    /// The file the app uses, also while it cannot be opened.
+    path: Option<PathBuf>,
+    problem: Option<(DatabaseProblem, String)>,
 }
 
 /// How the database was opened.
@@ -30,10 +42,10 @@ pub struct Database {
 pub enum OpenOutcome {
     Ready,
     /// The file could not be opened or migrated. The application runs with
-    /// an empty in-memory database; the original file is kept at `kept_at`.
+    /// an empty in-memory database, and the file is left as it is.
     Degraded {
+        problem: DatabaseProblem,
         reason: String,
-        kept_at: Option<PathBuf>,
     },
 }
 
@@ -61,69 +73,231 @@ fn keep_private(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-impl Database {
-    /// Opens (creating if needed) the database file and applies migrations.
-    /// The file is copied before any migration runs, so a failed migration
-    /// cannot lose data.
-    pub async fn open(path: &Path) -> PortResult<Self> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(storage)?;
-        }
-        keep_private(path).map_err(storage)?;
-        let options = SqliteConnectOptions::new()
-            .filename(path)
-            .create_if_missing(true)
-            .journal_mode(SqliteJournalMode::Wal)
-            .foreign_keys(true)
-            .busy_timeout(std::time::Duration::from_secs(5));
-        let pool = SqlitePoolOptions::new().max_connections(4).connect_with(options).await.map_err(storage)?;
-        let database = Self { pool };
+/// The copies of the database the app may leave beside it.
+const COPIES: [&str; 3] = [".pre-migration", ".unreadable", ".set-aside"];
 
-        if database.needs_upgrade().await {
-            // Flush the write-ahead log so the copy is complete on its own.
-            let _ = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)").execute(&database.pool).await;
-            let backup = path.with_extension("db.pre-migration");
-            std::fs::copy(path, &backup).map_err(storage)?;
+/// The ones that are there for their history, and go when all of it is
+/// deleted. A database set aside is a whole one, with the profiles and
+/// projects in it, so only the user removes it.
+const PURGED_COPIES: [&str; 2] = [".pre-migration", ".unreadable"];
+
+/// `claudecodetoys.db` with `suffix` after it.
+fn beside(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+/// A name beside the database that nothing has yet, so that no kept copy is
+/// ever written over. A log left under a name takes that name too.
+fn unused(path: &Path, suffix: &str) -> PathBuf {
+    let mut candidate = beside(path, suffix);
+    let mut number = 1;
+    while ["", "-wal", "-shm"].iter().any(|side| beside(&candidate, side).exists()) {
+        number += 1;
+        candidate = beside(path, &format!("{suffix}.{number}"));
+    }
+    candidate
+}
+
+/// Renames every file that is there, or none of them. Gives back what moved,
+/// so that undoing it never touches anything else.
+fn move_together(files: &[(PathBuf, PathBuf)]) -> std::io::Result<Vec<&(PathBuf, PathBuf)>> {
+    let mut moved = Vec::new();
+    for file in files {
+        let (from, to) = file;
+        if !from.exists() {
+            continue;
         }
-        MIGRATOR.run(&database.pool).await.map_err(storage)?;
-        Ok(database)
+        if let Err(error) = std::fs::rename(from, to) {
+            move_back(&moved)?;
+            return Err(error);
+        }
+        moved.push(file);
+    }
+    Ok(moved)
+}
+
+fn move_back(moved: &[&(PathBuf, PathBuf)]) -> std::io::Result<()> {
+    moved.iter().try_for_each(|(from, to)| std::fs::rename(to, from))
+}
+
+/// Every copy of these kinds beside the database, with what SQLite keeps next to them.
+fn copies(path: &Path, kinds: &[&str]) -> std::io::Result<Vec<PathBuf>> {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name().and_then(|name| name.to_str())) else {
+        return Ok(Vec::new());
+    };
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_name().to_str().and_then(|file| file.strip_prefix(name)).is_some_and(|rest| kinds.iter().any(|copy| rest.starts_with(copy))) {
+            found.push(entry.path());
+        }
+    }
+    Ok(found)
+}
+
+fn problem_of(error: &str) -> DatabaseProblem {
+    if error.contains("not a database") || error.contains("malformed") { DatabaseProblem::Damaged } else { DatabaseProblem::Unavailable }
+}
+
+/// Why bringing the database up to date failed. What the computer refuses
+/// (space, permission, another program) passes; what the file holds does not,
+/// and only starting fresh gets past it.
+fn migration_problem(error: &MigrateError) -> DatabaseProblem {
+    const PASSING: [&str; 7] = ["readonly", "read-only", "disk is full", "disk I/O", "is locked", "unable to open", "out of memory"];
+    let text = error.to_string();
+    match error {
+        MigrateError::VersionMissing(_) => DatabaseProblem::Newer,
+        _ if problem_of(&text) == DatabaseProblem::Damaged => DatabaseProblem::Damaged,
+        MigrateError::VersionMismatch(_) | MigrateError::Dirty(_) => DatabaseProblem::Upgrade,
+        MigrateError::Execute(_) | MigrateError::ExecuteMigration(..) if !PASSING.iter().any(|passing| text.contains(passing)) => DatabaseProblem::Upgrade,
+        _ => DatabaseProblem::Unavailable,
+    }
+}
+
+/// Opens (creating if needed) the database file and applies migrations.
+/// The file is copied before any migration runs, so a failed migration
+/// cannot lose data.
+async fn open_pool(path: &Path) -> Result<SqlitePool, (DatabaseProblem, String)> {
+    let failed = |error: &dyn std::fmt::Display| {
+        let text = error.to_string();
+        (problem_of(&text), text)
+    };
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|error| failed(&error))?;
+    }
+    keep_private(path).map_err(|error| failed(&error))?;
+    let options = SqliteConnectOptions::new()
+        .filename(path)
+        .create_if_missing(true)
+        .journal_mode(SqliteJournalMode::Wal)
+        .foreign_keys(true)
+        .busy_timeout(std::time::Duration::from_secs(5));
+    let pool = SqlitePoolOptions::new().max_connections(4).connect_with(options).await.map_err(|error| failed(&error))?;
+
+    let outcome = async {
+        if needs_upgrade(&pool).await {
+            // Flush the write-ahead log so the copy is complete on its own.
+            let _ = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)").execute(&pool).await;
+            keep_copy(path).map_err(|error| failed(&error))?;
+        }
+        MIGRATOR.run(&pool).await.map_err(|error| (migration_problem(&error), error.to_string()))
+    }
+    .await;
+    match outcome {
+        Ok(()) => Ok(pool),
+        Err(error) => {
+            pool.close().await;
+            Err(error)
+        }
+    }
+}
+
+/// Copies the file before an upgrade, unless an identical copy is there from
+/// an attempt that failed.
+fn keep_copy(path: &Path) -> std::io::Result<()> {
+    let now = std::fs::read(path)?;
+    let kept = copies(path, &COPIES)?.into_iter().any(|copy| std::fs::read(copy).is_ok_and(|bytes| bytes == now));
+    if !kept {
+        std::fs::copy(path, unused(path, ".pre-migration"))?;
+    }
+    Ok(())
+}
+
+async fn memory_pool() -> PortResult<SqlitePool> {
+    let options = SqliteConnectOptions::from_str("sqlite::memory:").map_err(storage)?.foreign_keys(true);
+    // One connection: each in-memory connection is its own database.
+    let pool = SqlitePoolOptions::new().max_connections(1).connect_with(options).await.map_err(storage)?;
+    MIGRATOR.run(&pool).await.map_err(storage)?;
+    Ok(pool)
+}
+
+/// True when the file already holds data from an earlier version and has
+/// migrations still to apply. A brand-new file needs no backup.
+async fn needs_upgrade(pool: &SqlitePool) -> bool {
+    let applied: Vec<i64> = sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success = 1").fetch_all(pool).await.unwrap_or_default();
+    !applied.is_empty() && MIGRATOR.iter().any(|migration| !applied.contains(&migration.version))
+}
+
+impl Database {
+    fn with(pool: SqlitePool, path: Option<PathBuf>, problem: Option<(DatabaseProblem, String)>) -> Self {
+        Self { state: Arc::new(RwLock::new(State { pool, path, problem })) }
+    }
+
+    fn read(&self) -> RwLockReadGuard<'_, State> {
+        self.state.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn pool(&self) -> SqlitePool {
+        self.read().pool.clone()
+    }
+
+    pub async fn open(path: &Path) -> PortResult<Self> {
+        let pool = open_pool(path).await.map_err(|(_, reason)| PortError::Storage(reason))?;
+        Ok(Self::with(pool, Some(path.to_owned()), None))
     }
 
     /// An empty database held in memory.
     pub async fn in_memory() -> PortResult<Self> {
-        let options = SqliteConnectOptions::from_str("sqlite::memory:").map_err(storage)?.foreign_keys(true);
-        // One connection: each in-memory connection is its own database.
-        let pool = SqlitePoolOptions::new().max_connections(1).connect_with(options).await.map_err(storage)?;
-        MIGRATOR.run(&pool).await.map_err(storage)?;
-        Ok(Self { pool })
+        Ok(Self::with(memory_pool().await?, None, None))
     }
 
     /// Opens the file, falling back to memory so the application still
-    /// starts when the database is corrupt or cannot be migrated.
+    /// starts, and can say what is wrong, when the database cannot be used.
     pub async fn open_or_degrade(path: &Path) -> PortResult<(Self, OpenOutcome)> {
-        match Self::open(path).await {
-            Ok(database) => Ok((database, OpenOutcome::Ready)),
-            Err(error) => {
-                let kept_at = path.exists().then(|| {
-                    let kept = path.with_extension("db.unreadable");
-                    let _ = std::fs::copy(path, &kept);
-                    kept
-                });
-                tracing::error!(%error, "application database unavailable; continuing in memory");
-                Ok((Self::in_memory().await?, OpenOutcome::Degraded { reason: error.to_string(), kept_at }))
+        match open_pool(path).await {
+            Ok(pool) => Ok((Self::with(pool, Some(path.to_owned()), None), OpenOutcome::Ready)),
+            Err((problem, reason)) => {
+                tracing::error!(%reason, ?problem, "application database unavailable; continuing in memory");
+                let database = Self::with(memory_pool().await?, Some(path.to_owned()), Some((problem, reason.clone())));
+                Ok((database, OpenOutcome::Degraded { problem, reason }))
             }
         }
     }
 
-    /// True when the file already holds data from an earlier version and
-    /// has migrations still to apply. A brand-new file needs no backup.
-    async fn needs_upgrade(&self) -> bool {
-        let applied: Vec<i64> = sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success = 1").fetch_all(&self.pool).await.unwrap_or_default();
-        !applied.is_empty() && MIGRATOR.iter().any(|migration| !applied.contains(&migration.version))
+    pub async fn close(&self) {
+        self.pool().close().await;
+    }
+}
+
+#[async_trait]
+impl Store for Database {
+    fn status(&self) -> DatabaseStatus {
+        let state = self.read();
+        DatabaseStatus {
+            problem: state.problem.as_ref().map(|(problem, _)| *problem),
+            path: state.path.as_ref().map(|path| path.to_string_lossy().into_owned()).unwrap_or_default(),
+            detail: state.problem.as_ref().map(|(_, reason)| reason.clone()),
+        }
     }
 
-    pub async fn close(&self) {
-        self.pool.close().await;
+    async fn start_fresh(&self) -> PortResult<()> {
+        let path = match (&self.read().path, &self.read().problem) {
+            (Some(path), Some((DatabaseProblem::Damaged | DatabaseProblem::Newer | DatabaseProblem::Upgrade, _))) => path.clone(),
+            _ => return Err(PortError::Storage("there is no database to set aside".into())),
+        };
+        let kept = unused(&path, ".set-aside");
+        // The write-ahead log belongs to the file and moves with it.
+        let files = ["", "-wal", "-shm"].map(|suffix| (beside(&path, suffix), beside(&kept, suffix)));
+        // The log belongs with its database: neither is left without the other.
+        let moved = move_together(&files).map_err(storage)?;
+        match open_pool(&path).await {
+            Ok(pool) => {
+                let mut state = self.state.write().unwrap_or_else(PoisonError::into_inner);
+                state.pool = pool;
+                state.problem = None;
+                Ok(())
+            }
+            Err((_, reason)) => {
+                // Whatever is there now was made by the attempt to start again.
+                for (made, _) in &files {
+                    let _ = std::fs::remove_file(made);
+                }
+                move_back(&moved).map_err(storage)?;
+                Err(PortError::Storage(reason))
+            }
+        }
     }
 }
 
@@ -200,14 +374,14 @@ impl HistoryRepo for Database {
         .bind(&record.after)
         .bind(&entry.batch)
         .bind(record.mode.map(i64::from))
-        .execute(&self.pool)
+        .execute(&self.pool())
         .await
         .map_err(storage)?;
         Ok(())
     }
 
     async fn remove(&self, id: &str) -> PortResult<()> {
-        sqlx::query("DELETE FROM change_history WHERE id = ?").bind(id).execute(&self.pool).await.map_err(storage)?;
+        sqlx::query("DELETE FROM change_history WHERE id = ?").bind(id).execute(&self.pool()).await.map_err(storage)?;
         Ok(())
     }
 
@@ -221,7 +395,7 @@ impl HistoryRepo for Database {
             .bind(query.environment.as_ref().map(EnvironmentId::as_str))
             .bind(query.path.as_deref())
             .bind(i64::from(query.limit))
-            .fetch_all(&self.pool)
+            .fetch_all(&self.pool())
             .await
             .map_err(storage)?;
         rows.iter().map(history_entry).collect()
@@ -229,7 +403,7 @@ impl HistoryRepo for Database {
 
     async fn get(&self, id: &str) -> PortResult<Option<HistoryRecord>> {
         let sql = format!("SELECT {HISTORY_COLUMNS}, before_text, after_text, mode FROM change_history WHERE id = ?");
-        let row = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(id).fetch_optional(&self.pool).await.map_err(storage)?;
+        let row = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(id).fetch_optional(&self.pool()).await.map_err(storage)?;
         row.as_ref().map(history_record).transpose()
     }
 
@@ -237,7 +411,7 @@ impl HistoryRepo for Database {
         // The row order is the order the steps were recorded in, even when
         // several share a second.
         let sql = format!("SELECT {HISTORY_COLUMNS}, before_text, after_text, mode FROM change_history WHERE batch = ? ORDER BY rowid");
-        let rows = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(batch).fetch_all(&self.pool).await.map_err(storage)?;
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(batch).fetch_all(&self.pool()).await.map_err(storage)?;
         rows.iter().map(history_record).collect()
     }
 
@@ -245,7 +419,7 @@ impl HistoryRepo for Database {
         if dry_run {
             let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM change_history WHERE {PURGE_WHERE}")))
                 .bind(before)
-                .fetch_one(&self.pool)
+                .fetch_one(&self.pool())
                 .await
                 .map_err(storage)?;
             return Ok(u32::try_from(count).unwrap_or(u32::MAX));
@@ -253,11 +427,22 @@ impl HistoryRepo for Database {
         // History can hold credentials that were in the files. With secure
         // delete on, the freed pages are overwritten instead of left in the
         // file; the checkpoint then moves them out of the write-ahead log.
-        let mut connection = self.pool.acquire().await.map_err(storage)?;
+        let mut connection = self.pool().acquire().await.map_err(storage)?;
         sqlx::query("PRAGMA secure_delete = ON").execute(&mut *connection).await.map_err(storage)?;
         let deleted = sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM change_history WHERE {PURGE_WHERE}"))).bind(before).execute(&mut *connection).await;
         let _ = sqlx::query("PRAGMA secure_delete = OFF").execute(&mut *connection).await;
         let removed = deleted.map_err(storage)?.rows_affected();
+        // The copies kept beside the database hold history too. While the database cannot be
+        // used they may be the only good ones, so they stay.
+        let path = {
+            let state = self.read();
+            state.path.clone().filter(|_| before.is_none() && state.problem.is_none())
+        };
+        if let Some(path) = path {
+            for copy in copies(&path, &PURGED_COPIES).map_err(storage)? {
+                std::fs::remove_file(&copy).map_err(storage)?;
+            }
+        }
         if removed > 0
             && let Err(error) = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)").execute(&mut *connection).await
         {
@@ -273,7 +458,7 @@ const ARRANGED: [&str; 4] = [preferences::SHORTCUTS, preferences::SIDEBAR, prefe
 #[async_trait]
 impl PrefRepo for Database {
     async fn all(&self) -> PortResult<Vec<PrefEntry>> {
-        let rows = sqlx::query("SELECT key, value FROM preferences ORDER BY key").fetch_all(&self.pool).await.map_err(storage)?;
+        let rows = sqlx::query("SELECT key, value FROM preferences ORDER BY key").fetch_all(&self.pool()).await.map_err(storage)?;
         Ok(rows
             .iter()
             .filter_map(|row| {
@@ -294,12 +479,12 @@ impl PrefRepo for Database {
 
     async fn set(&self, entry: &PrefEntry) -> PortResult<()> {
         if entry.value.is_null() {
-            sqlx::query("DELETE FROM preferences WHERE key = ?").bind(&entry.key).execute(&self.pool).await.map_err(storage)?;
+            sqlx::query("DELETE FROM preferences WHERE key = ?").bind(&entry.key).execute(&self.pool()).await.map_err(storage)?;
         } else {
             sqlx::query("INSERT INTO preferences (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
                 .bind(&entry.key)
                 .bind(entry.value.to_string())
-                .execute(&self.pool)
+                .execute(&self.pool())
                 .await
                 .map_err(storage)?;
         }
@@ -328,14 +513,14 @@ impl ProjectRepo for Database {
     async fn list(&self, environment: Option<&EnvironmentId>) -> PortResult<Vec<Project>> {
         let rows = sqlx::query("SELECT * FROM projects WHERE (?1 IS NULL OR environment = ?1) ORDER BY name COLLATE NOCASE")
             .bind(environment.map(EnvironmentId::as_str))
-            .fetch_all(&self.pool)
+            .fetch_all(&self.pool())
             .await
             .map_err(storage)?;
         rows.iter().map(project).collect()
     }
 
     async fn get(&self, id: &str) -> PortResult<Option<Project>> {
-        let row = sqlx::query("SELECT * FROM projects WHERE id = ?").bind(id).fetch_optional(&self.pool).await.map_err(storage)?;
+        let row = sqlx::query("SELECT * FROM projects WHERE id = ?").bind(id).fetch_optional(&self.pool()).await.map_err(storage)?;
         row.as_ref().map(project).transpose()
     }
 
@@ -358,14 +543,14 @@ impl ProjectRepo for Database {
         .bind(i64::from(project.has_claude_dir))
         .bind(i64::from(project.has_claude_md))
         .bind(i64::from(project.has_mcp_json))
-        .execute(&self.pool)
+        .execute(&self.pool())
         .await
         .map_err(storage)?;
         Ok(())
     }
 
     async fn remove(&self, id: &str) -> PortResult<()> {
-        sqlx::query("DELETE FROM projects WHERE id = ?").bind(id).execute(&self.pool).await.map_err(storage)?;
+        sqlx::query("DELETE FROM projects WHERE id = ?").bind(id).execute(&self.pool()).await.map_err(storage)?;
         Ok(())
     }
 }
@@ -385,12 +570,12 @@ fn profile(row: &SqliteRow) -> Option<Profile> {
 #[async_trait]
 impl ProfileRepo for Database {
     async fn list(&self) -> PortResult<Vec<Profile>> {
-        let rows = sqlx::query("SELECT * FROM profiles ORDER BY name COLLATE NOCASE").fetch_all(&self.pool).await.map_err(storage)?;
+        let rows = sqlx::query("SELECT * FROM profiles ORDER BY name COLLATE NOCASE").fetch_all(&self.pool()).await.map_err(storage)?;
         Ok(rows.iter().filter_map(profile).collect())
     }
 
     async fn get(&self, id: &str) -> PortResult<Option<Profile>> {
-        let row = sqlx::query("SELECT * FROM profiles WHERE id = ?").bind(id).fetch_optional(&self.pool).await.map_err(storage)?;
+        let row = sqlx::query("SELECT * FROM profiles WHERE id = ?").bind(id).fetch_optional(&self.pool()).await.map_err(storage)?;
         Ok(row.as_ref().and_then(profile))
     }
 
@@ -405,14 +590,14 @@ impl ProfileRepo for Database {
         .bind(&profile.description)
         .bind(profile.settings.to_string())
         .bind(&profile.updated_at)
-        .execute(&self.pool)
+        .execute(&self.pool())
         .await
         .map_err(storage)?;
         Ok(())
     }
 
     async fn remove(&self, id: &str) -> PortResult<()> {
-        sqlx::query("DELETE FROM profiles WHERE id = ?").bind(id).execute(&self.pool).await.map_err(storage)?;
+        sqlx::query("DELETE FROM profiles WHERE id = ?").bind(id).execute(&self.pool()).await.map_err(storage)?;
         Ok(())
     }
 }
@@ -422,7 +607,7 @@ impl RegistryRepo for Database {
     async fn latest(&self, environment: &EnvironmentId) -> PortResult<Option<RegistrySnapshot>> {
         let payload: Option<String> = sqlx::query_scalar("SELECT payload FROM registry_snapshots WHERE environment = ?")
             .bind(environment.as_str())
-            .fetch_optional(&self.pool)
+            .fetch_optional(&self.pool())
             .await
             .map_err(storage)?;
         // A snapshot written by an incompatible version is treated as absent:
@@ -440,7 +625,7 @@ impl RegistryRepo for Database {
         .bind(&snapshot.cli_version)
         .bind(&snapshot.created_at)
         .bind(payload)
-        .execute(&self.pool)
+        .execute(&self.pool())
         .await
         .map_err(storage)?;
         Ok(())
@@ -451,7 +636,7 @@ impl RegistryRepo for Database {
             "SELECT id, created_at, payload, acknowledged FROM registry_changes WHERE environment = ? ORDER BY created_at DESC, rowid DESC LIMIT 50",
         )
         .bind(environment.as_str())
-        .fetch_all(&self.pool)
+        .fetch_all(&self.pool())
         .await
         .map_err(storage)?;
         Ok(rows
@@ -478,14 +663,14 @@ impl RegistryRepo for Database {
             .bind(&notice.created_at)
             .bind(payload)
             .bind(i64::from(notice.acknowledged))
-            .execute(&self.pool)
+            .execute(&self.pool())
             .await
             .map_err(storage)?;
         Ok(())
     }
 
     async fn acknowledge(&self, id: &str) -> PortResult<()> {
-        sqlx::query("UPDATE registry_changes SET acknowledged = 1 WHERE id = ?").bind(id).execute(&self.pool).await.map_err(storage)?;
+        sqlx::query("UPDATE registry_changes SET acknowledged = 1 WHERE id = ?").bind(id).execute(&self.pool()).await.map_err(storage)?;
         Ok(())
     }
 }
@@ -586,7 +771,7 @@ mod tests {
         .expect("a change recorded by version 2");
         MIGRATOR.run(&pool).await.expect("upgrade");
 
-        let db = Database { pool };
+        let db = Database::with(pool, None, None);
         let record = HistoryRepo::get(&db, "earlier").await.expect("get").expect("kept");
         assert_eq!((record.entry.batch, record.before.as_deref(), record.after.as_deref()), (None, Some("a"), Some("b")));
         db.insert(&step("later", "2026-12-01T10:00:00Z", "batch-1")).await.expect("a step of a batch");
@@ -629,7 +814,7 @@ mod tests {
     async fn a_damaged_arrangement_is_handed_on_to_be_reported() {
         let db = Database::in_memory().await.expect("db");
         for key in ["appearance", "shortcuts"] {
-            sqlx::query("INSERT INTO preferences (key, value) VALUES (?, ?)").bind(key).bind(r#"{"search": "Mo"#).execute(&db.pool).await.expect("insert");
+            sqlx::query("INSERT INTO preferences (key, value) VALUES (?, ?)").bind(key).bind(r#"{"search": "Mo"#).execute(&db.pool()).await.expect("insert");
         }
         assert_eq!(db.all().await.expect("all"), vec![PrefEntry { key: "shortcuts".into(), value: json!(r#"{"search": "Mo"#) }]);
     }
@@ -736,18 +921,135 @@ mod tests {
         db.close().await;
     }
 
+    fn degraded(outcome: OpenOutcome) -> DatabaseProblem {
+        match outcome {
+            OpenOutcome::Degraded { problem, .. } => problem,
+            OpenOutcome::Ready => panic!("must not open as ready"),
+        }
+    }
+
+    const GARBAGE: &[u8] = b"this is not a sqlite database at all, just some text padding";
+
     #[tokio::test]
-    async fn corrupt_database_degrades_instead_of_failing() {
+    async fn corrupt_database_is_left_alone_until_it_is_set_aside() {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("app.db");
-        std::fs::write(&path, b"this is not a sqlite database at all, just some text padding").expect("write");
+        std::fs::write(&path, GARBAGE).expect("write");
+        std::fs::write(dir.path().join("app.db.set-aside"), b"an earlier one").expect("write");
+
         let (db, outcome) = Database::open_or_degrade(&path).await.expect("opens in memory");
-        match outcome {
-            OpenOutcome::Degraded { kept_at, .. } => assert!(kept_at.is_some_and(|kept| kept.exists()), "the unreadable file is kept"),
-            OpenOutcome::Ready => panic!("a corrupt file must not open as ready"),
-        }
+        assert_eq!(degraded(outcome), DatabaseProblem::Damaged);
+        assert_eq!(db.status().problem, Some(DatabaseProblem::Damaged));
         // The in-memory fallback works.
         db.set(&PrefEntry { key: "k".into(), value: json!(true) }).await.expect("set");
-        assert_eq!(std::fs::read(&path).expect("original").len(), 60, "the original file is untouched");
+        assert_eq!(std::fs::read(&path).expect("original"), GARBAGE, "the original file is untouched");
+        // Deleting history now must not take the copies with it.
+        db.purge(None, false).await.expect("purge");
+        assert!(dir.path().join("app.db.set-aside").exists());
+
+        db.start_fresh().await.expect("start fresh");
+        assert_eq!(db.status().problem, None);
+        assert_eq!(std::fs::read(dir.path().join("app.db.set-aside")).expect("earlier"), b"an earlier one");
+        assert_eq!(std::fs::read(dir.path().join("app.db.set-aside.2")).expect("kept"), GARBAGE);
+        db.set(&PrefEntry { key: "k".into(), value: json!(2) }).await.expect("set");
+        db.close().await;
+        assert_eq!(Database::open(&path).await.expect("reopen").all().await.expect("all").len(), 1);
+    }
+
+    #[test]
+    fn a_log_that_cannot_move_leaves_the_database_where_it_was() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("app.db");
+        let log = dir.path().join("app.db-wal");
+        std::fs::write(&path, GARBAGE).expect("write");
+        std::fs::write(&log, b"log").expect("log");
+        // A folder with something in it cannot be renamed over.
+        let in_the_way = dir.path().join("kept-wal");
+        std::fs::create_dir_all(in_the_way.join("something")).expect("folder");
+
+        let files = [(path.clone(), dir.path().join("kept")), (log.clone(), in_the_way.clone())];
+        assert!(move_together(&files).is_err());
+        assert_eq!(std::fs::read(&path).expect("back"), GARBAGE);
+        assert_eq!(std::fs::read(&log).expect("log"), b"log");
+        assert!(in_the_way.join("something").is_dir(), "what was never moved stays");
+        assert!(!dir.path().join("kept").exists());
+    }
+
+    #[tokio::test]
+    async fn a_log_left_by_an_earlier_set_aside_is_not_taken_for_this_one() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("app.db");
+        std::fs::write(&path, GARBAGE).expect("write");
+        let (db, _) = Database::open_or_degrade(&path).await.expect("opens in memory");
+        std::fs::write(dir.path().join("app.db-wal"), b"log").expect("log");
+        std::fs::write(dir.path().join("app.db.set-aside-wal"), b"an earlier log").expect("earlier");
+
+        db.start_fresh().await.expect("start fresh");
+        assert_eq!(std::fs::read(dir.path().join("app.db.set-aside-wal")).expect("earlier"), b"an earlier log");
+        assert_eq!(std::fs::read(dir.path().join("app.db.set-aside.2")).expect("kept"), GARBAGE);
+        assert_eq!(std::fs::read(dir.path().join("app.db.set-aside.2-wal")).expect("its log"), b"log");
+        db.close().await;
+    }
+
+    #[tokio::test]
+    async fn a_database_from_a_newer_version_is_told_apart() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("app.db");
+        {
+            let db = Database::open(&path).await.expect("open");
+            sqlx::query("INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (9999, 'later', 1, x'00', 0)")
+                .execute(&db.pool())
+                .await
+                .expect("insert");
+            db.close().await;
+        }
+        let (_, outcome) = Database::open_or_degrade(&path).await.expect("opens in memory");
+        assert_eq!(degraded(outcome), DatabaseProblem::Newer);
+    }
+
+    #[tokio::test]
+    async fn a_database_that_cannot_be_upgraded_can_be_set_aside() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("app.db");
+        {
+            let db = Database::open(&path).await.expect("open");
+            sqlx::query("UPDATE _sqlx_migrations SET checksum = x'00' WHERE version = 1").execute(&db.pool()).await.expect("update");
+            db.close().await;
+        }
+        let (db, outcome) = Database::open_or_degrade(&path).await.expect("opens in memory");
+        assert_eq!(degraded(outcome), DatabaseProblem::Upgrade);
+        db.start_fresh().await.expect("start fresh");
+        assert_eq!(db.status().problem, None);
+        assert!(dir.path().join("app.db.set-aside").exists());
+    }
+
+    #[tokio::test]
+    async fn a_database_that_cannot_be_opened_is_not_called_damaged() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        // A folder where the file belongs refuses every user, also an administrator.
+        let path = dir.path().join("app.db");
+        std::fs::create_dir(&path).expect("folder");
+        let (db, outcome) = Database::open_or_degrade(&path).await.expect("opens in memory");
+        assert_eq!(degraded(outcome), DatabaseProblem::Unavailable);
+        assert!(db.start_fresh().await.is_err(), "nothing is moved aside");
+        assert!(path.is_dir());
+    }
+
+    #[tokio::test]
+    async fn deleting_all_history_removes_the_kept_copies() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("app.db");
+        let db = Database::open(&path).await.expect("open");
+        let kept = ["app.db.pre-migration", "app.db.unreadable", "app.db.set-aside.2", "app.db.set-aside.2-wal"].map(|name| dir.path().join(name));
+        for copy in &kept {
+            std::fs::write(copy, b"old history").expect("write");
+        }
+        db.purge(Some("2020-01-01T00:00:00Z"), false).await.expect("older");
+        assert!(kept.iter().all(|copy| copy.exists()), "deleting only old changes keeps them");
+        db.purge(None, false).await.expect("all");
+        let (set_aside, history): (Vec<_>, Vec<_>) = kept.iter().partition(|copy| copy.to_string_lossy().contains("set-aside"));
+        assert!(history.iter().all(|copy| !copy.exists()));
+        assert!(set_aside.iter().all(|copy| copy.exists()), "a database set aside holds more than history");
+        assert!(path.exists());
     }
 }

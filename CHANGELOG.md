@@ -21,7 +21,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - A command palette.
 - Skills, commands, agents, output styles and rules can be duplicated, renamed and deleted. A copy opens for checking before anything is written; a rename and a delete are both kept in History. Deleting a skill removes its folder when nothing else is in it.
 - A hook can be changed and duplicated, not only added and removed. Changing one keeps everything about it that the form does not show.
-- A profile can be exported to a file and shared, and a profile file imported. An imported profile opens for checking first; credentials in it are left out, and nothing is applied until you choose to. To share your current settings, start a profile from them and export it.
+- A profile can be exported to a file and shared, and a profile file imported. An imported profile opens for checking first; credentials in it are left out (a hook or status line with one in its command is left out whole), and nothing is applied until you choose to. To share your current settings, start a profile from them and export it.
 - Deleting a profile can be undone from the message that confirms it.
 - An MCP server can be changed after it is added. Credentials it already has stay hidden and are kept; you name only what to add, replace or remove.
 - Anything you cannot change (built in, from a plugin, set by your organisation, kept by Claude Code) is marked as such and says why.
@@ -47,7 +47,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - The Plugins page lets you search what your marketplaces offer, with what each plugin contains and needs, and install it for yourself or for a project. Every installed copy is listed with its level, and updating or removing acts on that copy.
 - A skill that keeps other files in its folder can be renamed and duplicated. Every file goes with it, and a renamed, copied or restored file keeps its permissions on macOS, Linux and WSL.
 - History shows the files changed by one operation as one change, with "Undo all" to take them back together.
-- History can be deleted, by age or entirely, and you can choose how long changes are kept (30 days, 90 days or a year; applied when the app starts). Until you choose, everything is kept. Deleted content is overwritten; your files are not touched, and copies of the database made before an upgrade are not reached.
+- History can be deleted, by age or entirely, and you can choose how long changes are kept (30 days, 90 days or a year; applied when the app starts). Until you choose, everything is kept. Deleted content is overwritten; your files are not touched. Deleting all of it also removes the copies of the app's database made before an upgrade; a database you set aside is kept.
 - Check connections on the MCP servers page asks first, then shows a result on each server card (connected, could not connect with the reason, needs sign-in, not checked) with the time of the check. Plugin servers and claude.ai connectors are listed with their results, and what Claude Code printed can be opened.
 - Warnings about hook commands say what the command does ("deletes files and folders", "runs with administrator rights"). A hook that only contacts the network, as a notification hook does, is shown before saving.
 - About on the Appearance page shows how the app was installed and how it is updated. A downloaded copy says it does not update itself, explains how to update by hand, and offers a button that opens the releases page.
@@ -56,6 +56,8 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - A setting of the wrong type, or a number outside its limits, is refused before a save, from the form, the JSON view and the launch command builder.
 - A running plugin or MCP command, and a running connection check, can be cancelled. Cancelling, running out of time and quitting the app also end the processes the command started, inside WSL too. A change to an existing MCP server is the exception: it is allowed to finish, and quitting waits for it.
 - The app runs the `claude` your terminal runs, with your shell's `PATH` and configuration folder, on Linux and WSL, including installations made with a Node version manager. macOS is handled the same way but has not been run.
+- When the app's database cannot be used (damaged, written by a newer version, or not writable), a notice says so, and until it is solved no configuration file is saved and no Claude Code command that changes something is run. A database that is damaged, newer or cannot be upgraded can be set aside, kept, and a fresh one started.
+- When the app cannot start, a message says why instead of the app just closing, and a crash is written to `crash.log` in the log folder.
 - The Settings JSON view asks before showing a file that holds credentials, or a file too broken to read so that credentials cannot be ruled out. The Form view keeps credentials hidden.
 - A linked or junctioned Claude Code folder or project (also a mapped drive, or a folder under `/tmp` on macOS) works. A single linked file that leads outside those places opens read-only and says why. A link to a session, password or token file is not opened at all.
 - Applying a profile never empties a list or a group of settings because the profile holds an empty one.
@@ -74,7 +76,8 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - New settings files, temporary files written during a save and the app's database can be read only by their owner on macOS, Linux and WSL.
 - The command line copied for Command Prompt or PowerShell can no longer run a second command or lose quotes when an argument holds special characters.
 - If changing an MCP server fails or gets no answer, the server is added back as it was; when even that fails, you are shown what it was, with credentials masked.
-- A credential typed inside a hook command is masked in the list of hooks, in the review before saving and in History. The form for changing a hook shows the command as it is stored. A password or token inside a web address is masked too, including the address and arguments of an MCP server.
+- A credential that follows its name, as in `--api-key VALUE` or `x-api-key: VALUE`, is masked wherever commands and settings are shown, also when nothing about the value gives it away. Adding an MCP server shows its command line with the credentials masked, and masks them in what Claude Code prints.
+- A credential typed inside a hook command is masked in the list of hooks, in the review before saving and in History. The forms for changing a hook or the status line hide such a command until you ask to see it. A password or token inside a web address is masked too, including the address and arguments of an MCP server.
 - A user theme can only set design tokens. It cannot import style sheets, load web addresses, style elements directly or run anything. The app reads and writes its own files only inside its data folder and does not follow links or junctions there.
 - A shortcut that comes from an imported file or a hand-edited value cannot take keys that this computer keeps for editing text or for the system (for example Ctrl+Y or Ctrl+C); such shortcuts are left out and shown as left out in the import preview.
 
