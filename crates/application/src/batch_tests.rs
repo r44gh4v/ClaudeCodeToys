@@ -52,6 +52,7 @@ async fn harness() -> Harness {
             ids: Arc::new(SequentialIds::default()),
             opener: Arc::new(RecordingOpener::default()),
             saver: Arc::new(RecordingSaver::default()),
+            window: Arc::new(crate::testing::RecordingWindow::default()),
             history: history.clone(),
             prefs: Arc::new(MemoryPrefs::default()),
             projects: Arc::new(MemoryProjects::default()),

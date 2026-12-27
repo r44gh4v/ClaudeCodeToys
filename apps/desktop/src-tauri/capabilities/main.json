@@ -1,15 +1,13 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "Least-privilege capability for the main window: window basics (including closing it after asking about unsaved text), events and the native folder picker. All product functionality goes through the two application commands.",
+  "description": "Least-privilege capability for the main window: events and the native folder picker. All product functionality goes through the two application commands; closing the window is decided by the host.",
   "windows": [
     "main"
   ],
   "permissions": [
     "core:app:default",
     "core:event:default",
-    "core:window:default",
-    "core:window:allow-destroy",
     "core:webview:default",
     "dialog:allow-open"
   ]

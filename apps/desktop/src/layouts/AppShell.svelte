@@ -11,7 +11,7 @@
   import { preferences } from "@/stores/preferences.svelte";
   import { session } from "@/stores/session.svelte";
   import { appearance } from "@/themes/appearance.svelte";
-  import { guardWindowClose } from "@/lib/native";
+  import { guardWindowClose, reportUnsaved } from "@/lib/native";
   import { drafts } from "@/stores/drafts.svelte";
   import CommandPalette from "./CommandPalette.svelte";
   import DraftDialog from "./DraftDialog.svelte";
@@ -49,6 +49,8 @@
 
   router.blocker = { blocks: () => drafts.unsaved().length > 0, confirm: () => drafts.confirmLeave() };
   onMount(() => guardWindowClose(() => drafts.unsaved().length > 0, () => drafts.confirmLeave()));
+  const unsaved = $derived(drafts.unsaved().length > 0);
+  $effect(() => reportUnsaved(unsaved));
 
   // The link stays a link for assistive technology, but must not change the
   // address: the router reads the part after "#" as the page to show.

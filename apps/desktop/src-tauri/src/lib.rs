@@ -4,14 +4,16 @@
 //! to the application layer and forwards IPC requests to it. There is no
 //! product logic here.
 
+mod close;
+
 use std::sync::Arc;
 
 use cct_application::AppApi;
-use cct_contracts::dto::{AppInfo, InstallInfo};
+use cct_contracts::dto::{AppInfo, InstallInfo, WindowReport};
 use cct_contracts::stream::{StreamEvent, StreamRequest};
 use cct_contracts::{ApiError, CONTRACT_VERSION, Request, dispatch};
-use tauri::Manager;
 use tauri::ipc::Channel;
+use tauri::{Emitter, Manager};
 
 /// The system's "Save as" dialog. The folder is chosen there and nowhere
 /// else, which is what makes it safe to write outside the managed files.
@@ -43,6 +45,93 @@ impl cct_application::ports::FileSaver for DialogSaver {
         .await;
         outcome.map_err(|error| PortError::Io(error.to_string()))?
     }
+}
+
+/// How long the page has to say it received a request to close.
+const PAGE_ANSWERS_WITHIN: std::time::Duration = std::time::Duration::from_secs(4);
+/// The event that asks the page to put the question about unsaved text.
+const CLOSE_ASKED: &str = "cct://close-asked";
+
+/// Carries out what [`close::CloseGuard`] decides, on the real window.
+struct MainWindow {
+    app: tauri::AppHandle,
+}
+
+impl cct_application::ports::AppWindow for MainWindow {
+    fn report(&self, report: WindowReport) {
+        let guard = self.app.state::<close::SharedGuard>();
+        match report {
+            WindowReport::Unsaved { unsaved } => guard.lock().set_unsaved(unsaved),
+            WindowReport::CloseReceived => guard.lock().page_received(),
+            WindowReport::Close => destroy_main_window(&self.app),
+        }
+    }
+}
+
+/// Closes the window without any further question.
+fn destroy_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main")
+        && let Err(error) = window.destroy()
+    {
+        tracing::error!(%error, "the window could not be closed");
+    }
+}
+
+/// Brings the window in front of the user, out of the taskbar or Dock.
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// The window is being asked to close. Tauri's own `close-requested` listener
+/// is not used: while a page has one, a page that no longer runs can never be
+/// closed. So the decision is made here.
+fn close_requested(app: &tauri::AppHandle, api: &tauri::CloseRequestApi) {
+    let action = app.state::<close::SharedGuard>().lock().close_requested();
+    if action == close::OnClose::Close {
+        return;
+    }
+    api.prevent_close();
+    // A question in a minimised window would look like nothing happening.
+    show_main_window(app);
+    let close::OnClose::AskPage(ticket) = action else {
+        return;
+    };
+    if let Err(error) = app.emit_to("main", CLOSE_ASKED, ()) {
+        tracing::warn!(%error, "the page could not be asked about closing");
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(PAGE_ANSWERS_WITHIN);
+        if app.state::<close::SharedGuard>().lock().page_silent(ticket) {
+            ask_natively(&app);
+        }
+    });
+}
+
+/// The page did not answer, so the system's own dialog asks.
+fn ask_natively(app: &tauri::AppHandle) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    tracing::warn!("the page did not answer a request to close");
+    let mut dialog = app
+        .dialog()
+        .message("The window is not responding. You have text that is not saved, and it would be lost.\n\nClose ClaudeCodeToys anyway?")
+        .title("ClaudeCodeToys is not responding")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom("Close anyway".to_owned(), "Wait".to_owned()));
+    if let Some(window) = app.get_webview_window("main") {
+        dialog = dialog.parent(&window);
+    }
+    let app = app.clone();
+    dialog.show(move |close_anyway| {
+        app.state::<close::SharedGuard>().lock().native_answered();
+        if close_anyway {
+            destroy_main_window(&app);
+        }
+    });
 }
 
 struct AppState {
@@ -151,6 +240,7 @@ fn build_state(app: &tauri::App) -> Result<AppState, Box<dyn std::error::Error>>
 
     let (mut ports, outcome) = tauri::async_runtime::block_on(cct_infrastructure::build_ports(&data_dir))?;
     ports.saver = Arc::new(DialogSaver { app: app.handle().clone() });
+    ports.window = Arc::new(MainWindow { app: app.handle().clone() });
     if let cct_infrastructure::OpenOutcome::Degraded { reason, kept_at } = &outcome {
         tracing::error!(%reason, ?kept_at, "the application database could not be opened; history and preferences are in memory for this session");
     }
@@ -193,11 +283,22 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             // A second launch focuses the window that is already open.
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
+            show_main_window(app);
         }))
+        .manage(close::SharedGuard::default())
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event
+                && window.label() == "main"
+            {
+                close_requested(window.app_handle(), api);
+            }
+        })
+        .on_page_load(|webview, payload| {
+            // A page that is loaded anew holds nothing typed.
+            if payload.event() == tauri::webview::PageLoadEvent::Started {
+                webview.state::<close::SharedGuard>().lock().page_loaded();
+            }
+        })
         .setup(|app| {
             let state = build_state(app)?;
             app.manage(state);

@@ -65,6 +65,7 @@ async fn permissions_survive_copy_rename_and_undo_all() {
             ids: Arc::new(SequentialIds::default()),
             opener: Arc::new(RecordingOpener::default()),
             saver: Arc::new(RecordingSaver::default()),
+            window: Arc::new(cct_application::testing::RecordingWindow::default()),
             history: database.clone(),
             prefs: Arc::new(MemoryPrefs::default()),
             projects: Arc::new(MemoryProjects::default()),

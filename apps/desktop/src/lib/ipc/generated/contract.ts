@@ -1448,6 +1448,12 @@ repeatable: boolean, minimum?: number | null, maximum?: number | null, pattern?:
 export type ValueType = { "type": "boolean" } | { "type": "string" } | { "type": "number" } | { "type": "integer" } | { "type": "enum" } | { "type": "optional-string" } | { "type": "list", item: ValueType, } | { "type": "map", value: ValueType, } | { "type": "object" } | { "type": "unknown" };
 
 /**
+ * What the page tells the desktop window, which decides whether closing it
+ * needs a question.
+ */
+export type WindowReport = { "kind": "unsaved", unsaved: boolean, } | { "kind": "closeReceived" } | { "kind": "close" };
+
+/**
  * WSL-specific facts about a distribution.
  */
 export type WslDistro = { name: string, 
@@ -1595,6 +1601,9 @@ export interface Commands {
   /** Asks the user where to keep an exported file and writes it there. */
   /** Only the desktop app can do this. */
   export_save: { args: SaveExportArgs; result: SavedExport };
+  /** What the page tells the desktop window about closing it. Does nothing */
+  /** where there is no desktop window. */
+  window_report: { args: WindowReport; result: null };
   /** Builds a `claude` command line from selected options. */
   cli_compose: { args: ComposeArgs; result: ComposedCommand };
   /** The user's themes from the app's data folder, each checked, with the */
@@ -1671,6 +1680,7 @@ export const COMMAND_NAMES = [
   "profiles_export",
   "profiles_import",
   "export_save",
+  "window_report",
   "cli_compose",
   "themes_list",
   "themes_save",

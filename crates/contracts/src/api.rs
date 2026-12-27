@@ -248,6 +248,11 @@ define_api! {
     /// Only the desktop app can do this.
     export_save => ExportSave(SaveExportArgs) -> SavedExport;
 
+    // ---- Window -------------------------------------------------------------
+    /// What the page tells the desktop window about closing it. Does nothing
+    /// where there is no desktop window.
+    window_report => WindowReport(WindowReport) -> ();
+
     // ---- CLI command builder ----------------------------------------------
     /// Builds a `claude` command line from selected options.
     cli_compose => CliCompose(ComposeArgs) -> ComposedCommand;

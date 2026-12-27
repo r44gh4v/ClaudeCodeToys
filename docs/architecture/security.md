@@ -21,7 +21,7 @@ ClaudeCodeToys runs locally with the user's privileges. It reads and writes deve
 
 ## Tauri hardening
 
-- Capabilities: a single `main` capability for the `main` window with the core defaults, the application's own two commands, `core:window:allow-destroy` (closing the window once the user has agreed to lose unsaved text) and `dialog:allow-open` (the folder picker). No `shell`, `fs`, `http` or `process` plugin permissions for the webview.
+- Capabilities: a single `main` capability for the `main` window with the core defaults other than the window ones, the application's own two commands and `dialog:allow-open` (the folder picker). The page cannot close or move the window: it reports whether text is unsaved, and the host decides what a request to close does. No `shell`, `fs`, `http` or `process` plugin permissions for the webview.
 - CSP: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`.
 - Navigation: the webview may only load the bundled app. External URLs are opened in the system browser by a backend command that accepts `https:` links only and rejects everything else.
 - `withGlobalTauri` disabled; the frontend imports the API module.

@@ -25,8 +25,8 @@ use crate::mcp::{CheckOutput, McpService, connection_outcome};
 use crate::plugins::PluginService;
 use crate::policy::check_file;
 use crate::ports::{
-    AppFiles, Clock, EnvFs, EnvironmentProbe, FileSaver, HistoryRepo, IdGen, OutputChunk, OutputSink, PortError, PrefRepo, ProcessRunner, ProcessSpec,
-    ProfileRepo, ProjectRepo, RegistryRepo, SystemOpener,
+    AppFiles, AppWindow, Clock, EnvFs, EnvironmentProbe, FileSaver, HistoryRepo, IdGen, OutputChunk, OutputSink, PortError, PrefRepo, ProcessRunner,
+    ProcessSpec, ProfileRepo, ProjectRepo, RegistryRepo, SystemOpener,
 };
 use crate::preferences;
 use crate::profiles::ProfileService;
@@ -62,6 +62,7 @@ pub struct Ports {
     pub ids: Arc<dyn IdGen>,
     pub opener: Arc<dyn SystemOpener>,
     pub saver: Arc<dyn FileSaver>,
+    pub window: Arc<dyn AppWindow>,
     /// The app's own files in its data folder: user themes and templates.
     pub app_files: Arc<dyn AppFiles>,
     pub history: Arc<dyn HistoryRepo>,
@@ -673,6 +674,11 @@ impl ApiHandler for AppApi {
             return Err(ApiError::invalid("That is too large to save as one file."));
         }
         Ok(SavedExport { path: self.ports.saver.save_text(name, &args.text, false).await? })
+    }
+
+    async fn window_report(&self, report: WindowReport) -> ApiResult<()> {
+        self.ports.window.report(report);
+        Ok(())
     }
 
     async fn cli_compose(&self, args: ComposeArgs) -> ApiResult<ComposedCommand> {

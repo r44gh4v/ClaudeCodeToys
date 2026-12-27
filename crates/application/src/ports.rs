@@ -6,7 +6,9 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
-use cct_contracts::dto::{DiscoveredProject, EnvironmentId, EnvironmentInfo, HistoryEntry, HistoryQuery, PrefEntry, Profile, Project, RegistryChangeNotice};
+use cct_contracts::dto::{
+    DiscoveredProject, EnvironmentId, EnvironmentInfo, HistoryEntry, HistoryQuery, PrefEntry, Profile, Project, RegistryChangeNotice, WindowReport,
+};
 use cct_contracts::error::{ApiError, ErrorCode};
 use cct_domain::registry::RegistrySnapshot;
 
@@ -249,6 +251,11 @@ pub trait FileSaver: Send + Sync {
     /// `private` file is readable by its owner only, where the system has
     /// such permissions.
     async fn save_text(&self, suggested_name: &str, text: &str, private: bool) -> PortResult<Option<String>>;
+}
+
+/// The window the interface is shown in.
+pub trait AppWindow: Send + Sync {
+    fn report(&self, report: WindowReport);
 }
 
 // ---------------------------------------------------------------------------

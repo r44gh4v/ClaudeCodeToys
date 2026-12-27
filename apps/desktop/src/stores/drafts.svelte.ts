@@ -6,7 +6,7 @@
  * editor can ask first. Things that hold input but are not one file's text
  * (a profile being edited, an open form) register a guard instead.
  */
-import { SvelteMap } from "svelte/reactivity";
+import { SvelteMap, SvelteSet } from "svelte/reactivity";
 
 export interface TextDraft {
   text: string;
@@ -36,7 +36,7 @@ export function sameText(a: string, b: string): boolean {
 
 class Drafts {
   private texts = new SvelteMap<string, TextDraft>();
-  private guards = new Set<Guard>();
+  private guards = new SvelteSet<Guard>();
   /** The question waiting for the user, rendered by DraftDialog. */
   pending = $state<Question | null>(null);
 
