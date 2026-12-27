@@ -211,15 +211,47 @@ fn an_export_replaces_the_chosen_file_whole_and_writes_through_a_link() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("export.json");
     put(&path, "the earlier, longer export");
-    cct_infrastructure::fs::save_export(&path, b"new").expect("save");
+    cct_infrastructure::fs::save_export(&path, b"new", false).expect("save");
     assert_eq!(std::fs::read_to_string(&path).expect("read"), "new");
     assert_eq!(std::fs::read_dir(dir.path()).expect("list").count(), 1, "no temporary file left");
     #[cfg(unix)]
     {
         let link = dir.path().join("link.json");
         std::os::unix::fs::symlink(&path, &link).expect("symlink");
-        cct_infrastructure::fs::save_export(&link, b"through").expect("save");
+        cct_infrastructure::fs::save_export(&link, b"through", false).expect("save");
         assert_eq!(std::fs::read_to_string(&path).expect("read"), "through");
         assert!(std::fs::symlink_metadata(&link).expect("link").file_type().is_symlink());
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_private_export_is_readable_by_its_owner_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mode = |path: &std::path::Path| std::fs::metadata(path).expect("metadata").permissions().mode() & 0o777;
+    let new = dir.path().join("new.json");
+    cct_infrastructure::fs::save_export(&new, b"token", true).expect("save");
+    assert_eq!(mode(&new), 0o600);
+
+    let existing = dir.path().join("existing.json");
+    std::fs::write(&existing, "old").expect("write");
+    std::fs::set_permissions(&existing, std::fs::Permissions::from_mode(0o644)).expect("chmod");
+    cct_infrastructure::fs::save_export(&existing, b"token", true).expect("save");
+    assert_eq!(mode(&existing), 0o600);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn database_side_files_left_open_to_others_are_closed() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("app.db");
+    // As after an unclean exit: the log is still there, with its old permissions.
+    let first = cct_infrastructure::sqlite::Database::open(&path).await.expect("open");
+    let wal = dir.path().join("app.db-wal");
+    std::fs::set_permissions(&wal, std::fs::Permissions::from_mode(0o644)).expect("chmod");
+    let _second = cct_infrastructure::sqlite::Database::open(&path).await.expect("open again");
+    assert_eq!(std::fs::metadata(&wal).expect("metadata").permissions().mode() & 0o777, 0o600);
+    drop(first);
 }

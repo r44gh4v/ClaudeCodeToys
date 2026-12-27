@@ -38,13 +38,23 @@ pub enum OpenOutcome {
 }
 
 /// History holds file content, credentials included, so only its owner may
-/// read the database. SQLite gives its side files the same permissions.
+/// read the database. SQLite gives new side files the same permissions; ones
+/// left by an unclean exit keep theirs, so they are tightened too. A mount
+/// that refuses `chmod` does not stop the database from opening.
 fn keep_private(path: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
         std::fs::OpenOptions::new().append(true).create(true).mode(0o600).open(path)?;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+        for suffix in ["", "-wal", "-shm"] {
+            let mut file = path.as_os_str().to_owned();
+            file.push(suffix);
+            if let Err(error) = std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600))
+                && error.kind() != std::io::ErrorKind::NotFound
+            {
+                tracing::warn!(file = %file.display(), %error, "the database could not be closed to other users");
+            }
+        }
     }
     #[cfg(not(unix))]
     let _ = path;

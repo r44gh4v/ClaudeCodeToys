@@ -49,11 +49,11 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - No shortcut runs while a dialog or menu is open. In a text box, only shortcuts that use Ctrl or Cmd run.
 - A setting of the wrong type, or a number outside its limits, is refused before a save, from the form, the JSON view and the launch command builder.
 - The Settings JSON view asks before showing a file that holds credentials, or a file too broken to read so that credentials cannot be ruled out. The Form view keeps credentials hidden.
-- A linked or junctioned Claude Code folder or project (also a mapped drive, or a folder under `/tmp` on macOS) works. A single linked file that leads outside those places opens read-only and says why.
+- A linked or junctioned Claude Code folder or project (also a mapped drive, or a folder under `/tmp` on macOS) works. A single linked file that leads outside those places opens read-only and says why. A link to a session, password or token file is not opened at all.
 - Applying a profile never empties a list or a group of settings because the profile holds an empty one.
 - A save either happens completely or not at all. A change made by another program just before the save stops it, a save that fails leaves no entry in History, and a file set to read-only is shown as such and left alone.
 - A save keeps a text file's line endings. A file with the same key written twice in one object, or too large to open again, is not rewritten.
-- An earlier version with a problem (comments, invalid JSON, a value out of range) can be put back after a confirmation, and History can save a copy of the version from before a change wherever you choose. A copy that holds what looks like a password or token is written only after you confirm it.
+- An earlier version with a problem (comments, invalid JSON, a value out of range) can be put back after a confirmation, and History can save a copy of the version from before a change wherever you choose. A copy that holds what looks like a password or token is written only after you confirm it, and on macOS and Linux every such copy is readable only by you.
 
 ### Security
 

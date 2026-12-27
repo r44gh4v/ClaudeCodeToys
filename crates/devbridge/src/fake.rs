@@ -152,6 +152,10 @@ pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
     // Written by hand, with a comment Claude Code would not accept: an earlier
     // version like this can still be put back from History.
     fs.put(&host, "/work/website/.claude/settings.json", "{\n  // Keep transcripts longer.\n  \"cleanupPeriodDays\": 60\n}\n");
+    // Set to read-only on disk, so the pages can say why they offer no changes.
+    let locked = "/work/website/.claude/settings.local.json";
+    fs.put(&host, locked, "{}\n");
+    fs.set_mode(&host, locked, 0o400);
     fs.put(&host, "/etc/claude-code/managed-settings.json", "{\n  \"cleanupPeriodDays\": 14\n}\n");
 
     fs.put(&wsl, "/home/dev/.claude/settings.json", "{\n  \"model\": \"haiku\",\n  \"sandbox\": { \"enabled\": true }\n}\n");

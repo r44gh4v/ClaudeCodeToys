@@ -1,6 +1,7 @@
 //! No save, restore or profile apply loses or damages a file.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use async_trait::async_trait;
 use cct_contracts::ApiHandler;
@@ -169,6 +170,35 @@ async fn no_link_makes_a_credential_readable() {
     h.fs.link("/home/me/.claude.json", "/home/me/dotfiles/claude.json");
     h.fs.link(USER_SETTINGS, "/home/me/dotfiles/claude.json");
     assert_eq!(read(&h, USER_SETTINGS).await.map(|_| ()), Err(ErrorCode::SecurityBlocked));
+}
+
+/// A link in a project, as a cloned repository can bring one, to a file that
+/// holds a session key or a token.
+#[tokio::test]
+async fn a_project_link_cannot_read_session_files_or_token_files() {
+    for (folder_link, target) in [
+        (None, "/home/me/.claude/sessions/1234.json"),
+        (None, "/home/me/.claude/daemon/control.json"),
+        // The configuration folder is itself a link.
+        (Some(("/home/me/.claude", "/home/me/dotfiles/claude")), "/home/me/dotfiles/claude/sessions/1234.json"),
+        // One of its session folders is.
+        (Some(("/home/me/.claude/ide", "/home/me/elsewhere/ide")), "/home/me/elsewhere/ide/1.json"),
+        (None, "/home/me/.codex/auth.json"),
+        (None, "/home/me/.config/tool/auth.json"),
+        (None, "/home/me/.config/tool/access_token.json"),
+        (None, "/home/me/.config/gh/config.json"),
+        (None, "/home/me/.config/tool/hosts.json"),
+    ] {
+        let h = harness();
+        h.fs.put(&h.env, target, "private");
+        if let Some((link, real)) = folder_link {
+            h.fs.link(link, real);
+        }
+        h.fs.put(&h.env, "/work/app/CLAUDE.md", "");
+        h.api.projects_add(project_env(&h, "/work/app")).await.expect("add");
+        h.fs.link("/work/app/.claude/notes.json", target);
+        assert_eq!(read(&h, "/work/app/.claude/notes.json").await.map(|_| ()), Err(ErrorCode::SecurityBlocked), "{target}");
+    }
 }
 
 #[tokio::test]
@@ -359,6 +389,7 @@ async fn a_stored_version_can_be_saved_elsewhere_even_when_the_file_cannot_be_re
     assert!(saver.saved.lock().expect("lock").is_empty());
     h.api.history_export(HistoryExportArgs { id, confirmed: true }).await.expect("export");
     assert_eq!(*saver.saved.lock().expect("lock"), vec![("earlier-settings.json".to_owned(), earlier.to_owned())]);
+    assert_eq!(*saver.private.lock().expect("lock"), vec!["earlier-settings.json".to_owned()]);
 }
 
 #[tokio::test]
@@ -373,4 +404,61 @@ async fn a_file_with_a_key_written_twice_is_not_edited() {
     assert_eq!(refused.code, ErrorCode::MalformedFile);
     assert!(refused.message.contains("\"model\"") && refused.message.contains("line 3"), "{}", refused.message);
     assert_eq!(h.fs.text(&h.env, USER_SETTINGS).as_deref(), Some(text));
+}
+
+/// History that is slow to record, and counts how many saves are recording at
+/// once.
+#[derive(Default)]
+struct Slow {
+    inner: MemoryHistory,
+    now: AtomicUsize,
+    most: Arc<AtomicUsize>,
+}
+
+#[async_trait]
+impl HistoryRepo for Slow {
+    async fn insert(&self, record: &HistoryRecord) -> PortResult<()> {
+        self.most.fetch_max(self.now.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+        for _ in 0..50 {
+            tokio::task::yield_now().await;
+        }
+        self.now.fetch_sub(1, Ordering::SeqCst);
+        self.inner.insert(record).await
+    }
+    async fn remove(&self, id: &str) -> PortResult<()> {
+        self.inner.remove(id).await
+    }
+    async fn list(&self, query: &HistoryQuery) -> PortResult<Vec<HistoryEntry>> {
+        self.inner.list(query).await
+    }
+    async fn get(&self, id: &str) -> PortResult<Option<HistoryRecord>> {
+        self.inner.get(id).await
+    }
+    async fn batch(&self, batch: &str) -> PortResult<Vec<HistoryRecord>> {
+        self.inner.batch(batch).await
+    }
+    async fn purge(&self, before: Option<&str>, dry_run: bool) -> PortResult<u32> {
+        self.inner.purge(before, dry_run).await
+    }
+}
+
+#[tokio::test]
+async fn saves_to_one_file_wait_for_each_other_through_a_link_too() {
+    let most = Arc::new(AtomicUsize::new(0));
+    let seen = most.clone();
+    let h = harness_with(move |_, _| Arc::new(Slow { most: seen.clone(), ..Slow::default() }));
+    h.fs.put(&h.env, "/home/me/dotfiles/claude/CLAUDE.md", "mine");
+    h.fs.link("/home/me/.claude", "/home/me/dotfiles/claude");
+    let linked = read(&h, INSTRUCTIONS).await.expect("read");
+    let mut real = replace(&linked, "second");
+    real.request.file = file("/home/me/dotfiles/claude/CLAUDE.md");
+
+    // What is read is named by its real path, so the first save names the link itself.
+    let mut through = replace(&linked, "first");
+    through.request.file = file(INSTRUCTIONS);
+
+    let (first, second) = tokio::join!(h.api.config_commit(through), h.api.config_commit(real));
+    assert_eq!(first.map(|_| ()).map_err(|e| e.code), Ok(()));
+    assert_eq!(second.map(|_| ()).map_err(|e| e.code), Err(ErrorCode::Conflict));
+    assert_eq!(most.load(Ordering::SeqCst), 1, "the second save started before the first had finished");
 }

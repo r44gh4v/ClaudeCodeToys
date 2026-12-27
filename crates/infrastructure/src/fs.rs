@@ -120,13 +120,34 @@ fn host_mode(_metadata: &std::fs::Metadata) -> Option<u32> {
     None
 }
 
+/// True when permissions that could not be applied leave something private
+/// open: owner-only was asked for and others can get at the file, or nothing
+/// says they cannot.
+fn left_exposed(wanted: u32, now: Option<u32>) -> bool {
+    wanted & 0o077 == 0 && now.is_none_or(|now| now & 0o077 != 0)
+}
+
+/// Applies permissions where the file system lets us. Some network and
+/// foreign mounts refuse `chmod`, and a save must still work there unless the
+/// content has to be private and is not.
+fn apply_mode(path: &Path, mode: u32) -> std::io::Result<()> {
+    let Err(error) = set_host_mode(path, mode) else { return Ok(()) };
+    if left_exposed(mode, std::fs::metadata(path).ok().as_ref().and_then(host_mode)) {
+        return Err(error);
+    }
+    tracing::warn!(path = %path.display(), %error, "permissions could not be set");
+    Ok(())
+}
+
 /// Creates the temporary file closed to others, so content that holds a
 /// credential is never readable by them. Also says which permissions a new
 /// file gets here, for one that has none to take over.
 fn create_temp(path: &Path) -> std::io::Result<(std::fs::File, Option<u32>)> {
     let file = std::fs::OpenOptions::new().write(true).create_new(true).open(path)?;
     let usual = host_mode(&file.metadata()?);
-    set_host_mode(path, 0o600)?;
+    if let Err(error) = set_host_mode(path, 0o600) {
+        tracing::warn!(path = %path.display(), %error, "the temporary file could not be closed to others");
+    }
     Ok((file, usual))
 }
 
@@ -156,11 +177,11 @@ pub(crate) fn write_atomic_host(target: &Path, content: &[u8], mode: Option<u32>
         drop(file);
         // The permissions asked for, or else those of the file being replaced.
         if let Some(mode) = mode {
-            set_host_mode(&temp, mode)?;
+            apply_mode(&temp, mode)?;
         } else if let Ok(metadata) = std::fs::metadata(target) {
             let _ = std::fs::set_permissions(&temp, metadata.permissions());
         } else if let Some(usual) = usual {
-            set_host_mode(&temp, usual)?;
+            apply_mode(&temp, usual)?;
         }
         if let Some(expected) = expected {
             still_holds(target, expected)?;
@@ -176,10 +197,102 @@ pub(crate) fn write_atomic_host(target: &Path, content: &[u8], mode: Option<u32>
 }
 
 /// Writes a file the user chose in the system's own dialog, so that a failure
-/// half-way leaves the file that was there. A link is written through.
-pub fn save_export(path: &Path, content: &[u8]) -> std::io::Result<()> {
+/// half-way leaves the file that was there. A link is written through. A
+/// `private` copy is closed to other users, whether or not it replaces a file.
+pub fn save_export(path: &Path, content: &[u8], private: bool) -> std::io::Result<()> {
     let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    write_atomic_host(&target, content, None, None)
+    write_atomic_host(&target, content, private.then_some(0o600), None)
+}
+
+/// What writing into a WSL distribution needs from it.
+#[async_trait]
+trait Distro: Sync {
+    /// Runs one program inside the distribution and returns what it printed.
+    async fn run(&self, env: &EnvironmentInfo, program: &str, args: &[&str], input: Option<&[u8]>) -> PortResult<String>;
+    async fn permissions(&self, env: &EnvironmentInfo, path: &str) -> PortResult<Option<u32>>;
+    async fn content(&self, env: &EnvironmentInfo, path: &str) -> PortResult<Option<Vec<u8>>>;
+}
+
+#[async_trait]
+impl Distro for SystemFs {
+    async fn run(&self, env: &EnvironmentInfo, program: &str, args: &[&str], input: Option<&[u8]>) -> PortResult<String> {
+        self.wsl(env, program, args, input).await
+    }
+
+    async fn permissions(&self, env: &EnvironmentInfo, path: &str) -> PortResult<Option<u32>> {
+        self.mode(env, path).await
+    }
+
+    async fn content(&self, env: &EnvironmentInfo, path: &str) -> PortResult<Option<Vec<u8>>> {
+        self.read(env, path).await
+    }
+}
+
+/// `chmod` inside the distribution, tolerated as on the host when a mounted
+/// drive refuses it.
+async fn chmod_in(distro: &dyn Distro, env: &EnvironmentInfo, path: &str, mode: u32) -> PortResult<()> {
+    let Err(error) = distro.run(env, "chmod", &[&format!("{mode:o}"), "--", path], None).await else { return Ok(()) };
+    if left_exposed(mode, distro.permissions(env, path).await.ok().flatten()) {
+        return Err(error);
+    }
+    tracing::warn!(path, %error, "permissions could not be set");
+    Ok(())
+}
+
+/// Writes a file inside a WSL distribution using Linux tools, without a
+/// shell: keep the old file's owner on a temporary file closed to others,
+/// fill and flush it, check that all of it arrived, give it the old
+/// permissions (or `mode`), then rename it over the target.
+async fn write_atomic_wsl(
+    distro: &dyn Distro,
+    env: &EnvironmentInfo,
+    path: &str,
+    content: &[u8],
+    mode: Option<u32>,
+    expected: Option<Option<&[u8]>>,
+) -> PortResult<()> {
+    let dir = parent(PathStyle::Posix, path).ok_or_else(|| PortError::Io(format!("{path} has no parent folder")))?;
+    let temp = format!("{path}.cct-{}.tmp", uuid::Uuid::new_v4().simple());
+    distro.run(env, "mkdir", &["-p", "--", &dir], None).await?;
+    let current = distro.permissions(env, path).await?;
+    let filled = async {
+        let usual = if let Some(current) = current {
+            distro.run(env, "cp", &["-p", "--", path, &temp], None).await?;
+            current
+        } else {
+            // What a new file gets here, by the distribution's own rules.
+            distro.run(env, "touch", &["--", &temp], None).await?;
+            distro.permissions(env, &temp).await?.unwrap_or(0o600)
+        };
+        if let Err(error) = distro.run(env, "chmod", &["600", "--", &temp], None).await {
+            tracing::warn!(path = %temp, %error, "the temporary file could not be closed to others");
+        }
+        distro.run(env, "dd", &[&format!("of={temp}"), "conv=fsync", "status=none"], Some(content)).await?;
+        let size = distro.run(env, "stat", &["-c", "%s", "--", &temp], None).await?;
+        if size.trim().parse::<usize>().ok() != Some(content.len()) {
+            return Err(PortError::Io(format!("Only part of {path} arrived, so it was left as it was.")));
+        }
+        chmod_in(distro, env, &temp, mode.unwrap_or(usual) & 0o777).await?;
+        if let Some(expected) = expected
+            && distro.content(env, path).await?.as_deref() != expected
+        {
+            return Err(PortError::Changed);
+        }
+        distro.run(env, "mv", &["-f", "--", &temp, path], None).await?;
+        Ok(())
+    }
+    .await;
+    match filled {
+        Ok(()) => {
+            // The rename is not on disk until its folder is.
+            let _ = distro.run(env, "sync", &["--", &dir], None).await;
+            Ok(())
+        }
+        Err(error) => {
+            let _ = distro.run(env, "rm", &["-f", "--", &temp], None).await;
+            Err(error)
+        }
+    }
 }
 
 impl SystemFs {
@@ -200,7 +313,7 @@ impl SystemFs {
 
     async fn write(&self, env: &EnvironmentInfo, path: &str, content: &[u8], mode: Option<u32>, expected: Option<Option<&[u8]>>) -> PortResult<()> {
         if env.id.wsl_distro().is_some() {
-            return self.write_atomic_wsl(env, path, content, mode, expected).await;
+            return write_atomic_wsl(self, env, path, content, mode, expected).await;
         }
         let target = host_path(env, path);
         let bytes = content.to_vec();
@@ -219,53 +332,6 @@ impl SystemFs {
             Err(PortError::PermissionDenied(output.stderr.trim().to_owned()))
         } else {
             Err(PortError::Io(format!("{program} failed: {}", output.stderr.trim())))
-        }
-    }
-
-    /// Writes a file inside a WSL distribution using Linux tools, without a
-    /// shell: keep the old file's owner on a temporary file closed to others,
-    /// fill and flush it, check that all of it arrived, give it the old
-    /// permissions (or `mode`), then rename it over the target.
-    async fn write_atomic_wsl(&self, env: &EnvironmentInfo, path: &str, content: &[u8], mode: Option<u32>, expected: Option<Option<&[u8]>>) -> PortResult<()> {
-        let dir = parent(PathStyle::Posix, path).ok_or_else(|| PortError::Io(format!("{path} has no parent folder")))?;
-        let temp = format!("{path}.cct-{}.tmp", uuid::Uuid::new_v4().simple());
-        self.wsl(env, "mkdir", &["-p", "--", &dir], None).await?;
-        let current = self.mode(env, path).await?;
-        let filled = async {
-            let usual = if let Some(current) = current {
-                self.wsl(env, "cp", &["-p", "--", path, &temp], None).await?;
-                current
-            } else {
-                // What a new file gets here, by the distribution's own rules.
-                self.wsl(env, "touch", &["--", &temp], None).await?;
-                self.mode(env, &temp).await?.unwrap_or(0o600)
-            };
-            self.wsl(env, "chmod", &["600", "--", &temp], None).await?;
-            self.wsl(env, "dd", &[&format!("of={temp}"), "conv=fsync", "status=none"], Some(content)).await?;
-            let size = self.wsl(env, "stat", &["-c", "%s", "--", &temp], None).await?;
-            if size.trim().parse::<usize>().ok() != Some(content.len()) {
-                return Err(PortError::Io(format!("Only part of {path} arrived, so it was left as it was.")));
-            }
-            self.wsl(env, "chmod", &[&format!("{:o}", mode.unwrap_or(usual) & 0o777), "--", &temp], None).await?;
-            if let Some(expected) = expected
-                && self.read(env, path).await?.as_deref() != expected
-            {
-                return Err(PortError::Changed);
-            }
-            self.wsl(env, "mv", &["-f", "--", &temp, path], None).await?;
-            Ok(())
-        }
-        .await;
-        match filled {
-            Ok(()) => {
-                // The rename is not on disk until its folder is.
-                let _ = self.wsl(env, "sync", &["--", &dir], None).await;
-                Ok(())
-            }
-            Err(error) => {
-                let _ = self.wsl(env, "rm", &["-f", "--", &temp], None).await;
-                Err(error)
-            }
         }
     }
 }
@@ -527,6 +593,92 @@ mod tests {
         let resolved = fs.resolve(&env, &format!("{link}/inner.json")).await.expect("resolve");
         let real_resolved = fs.resolve(&env, &real).await.expect("resolve real");
         assert_eq!(resolved, format!("{real_resolved}/inner.json"));
+    }
+
+    #[test]
+    fn a_refused_chmod_matters_only_for_private_content_others_can_get_at() {
+        assert!(left_exposed(0o600, Some(0o755)));
+        assert!(left_exposed(0o600, None));
+        assert!(!left_exposed(0o600, Some(0o700)));
+        assert!(!left_exposed(0o644, Some(0o777)));
+    }
+
+    /// A distribution that only records what it is asked to run.
+    #[derive(Default)]
+    struct FakeDistro {
+        commands: std::sync::Mutex<Vec<String>>,
+        /// What `stat -c %s` answers.
+        size: usize,
+        refuses_chmod: bool,
+        old_mode: Option<u32>,
+    }
+
+    #[async_trait]
+    impl Distro for FakeDistro {
+        async fn run(&self, _env: &EnvironmentInfo, program: &str, args: &[&str], _input: Option<&[u8]>) -> PortResult<String> {
+            // The temporary file's name is random, so it is shortened.
+            let shown: Vec<String> = args.iter().map(|arg| arg.split_once(".cct-").map_or((*arg).to_owned(), |(start, _)| format!("{start}.tmp"))).collect();
+            self.commands.lock().expect("lock").push(format!("{program} {}", shown.join(" ")));
+            match program {
+                "stat" => Ok(format!("{}\n", self.size)),
+                "chmod" if self.refuses_chmod => Err(PortError::Io("Operation not permitted".into())),
+                _ => Ok(String::new()),
+            }
+        }
+
+        async fn permissions(&self, _env: &EnvironmentInfo, path: &str) -> PortResult<Option<u32>> {
+            Ok(if path.ends_with(".tmp") { Some(0o755) } else { self.old_mode })
+        }
+
+        async fn content(&self, _env: &EnvironmentInfo, _path: &str) -> PortResult<Option<Vec<u8>>> {
+            Ok(Some(b"old".to_vec()))
+        }
+    }
+
+    impl FakeDistro {
+        async fn write(&self, mode: Option<u32>) -> (PortResult<()>, Vec<String>) {
+            let outcome = write_atomic_wsl(self, &env(), "/home/me/s.json", b"new text", mode, Some(Some(b"old"))).await;
+            (outcome, self.commands.lock().expect("lock").clone())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_wsl_write_is_flushed_checked_and_renamed_into_place() {
+        let distro = FakeDistro { size: 8, old_mode: Some(0o640), ..FakeDistro::default() };
+        let (outcome, commands) = distro.write(None).await;
+        outcome.expect("write");
+        assert_eq!(
+            commands,
+            [
+                "mkdir -p -- /home/me",
+                "cp -p -- /home/me/s.json /home/me/s.json.tmp",
+                "chmod 600 -- /home/me/s.json.tmp",
+                "dd of=/home/me/s.json.tmp conv=fsync status=none",
+                "stat -c %s -- /home/me/s.json.tmp",
+                "chmod 640 -- /home/me/s.json.tmp",
+                "mv -f -- /home/me/s.json.tmp /home/me/s.json",
+                "sync -- /home/me",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_wsl_write_that_arrives_short_leaves_the_target_alone() {
+        let distro = FakeDistro { size: 3, old_mode: Some(0o600), ..FakeDistro::default() };
+        let (outcome, commands) = distro.write(None).await;
+        assert!(outcome.is_err());
+        assert!(!commands.iter().any(|command| command.starts_with("mv ")), "{commands:?}");
+        assert_eq!(commands.last().map(String::as_str), Some("rm -f -- /home/me/s.json.tmp"));
+    }
+
+    #[tokio::test]
+    async fn a_refused_chmod_in_wsl_stops_only_a_private_write() {
+        let usual = FakeDistro { size: 8, refuses_chmod: true, old_mode: Some(0o644), ..FakeDistro::default() };
+        usual.write(None).await.0.expect("an ordinary file is still saved");
+        let private = FakeDistro { size: 8, refuses_chmod: true, ..FakeDistro::default() };
+        let (outcome, commands) = private.write(Some(0o600)).await;
+        assert!(outcome.is_err());
+        assert!(!commands.iter().any(|command| command.starts_with("mv ")), "{commands:?}");
     }
 
     #[test]

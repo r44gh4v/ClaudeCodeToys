@@ -62,13 +62,13 @@ Per environment, `policy::check_access` answers read-write, read-only or blocked
 | The managed (organisation) settings directory | Read-only |
 | Anything else | Blocked with `SECURITY_BLOCKED` |
 
-The check runs on the path as given and again on the path after links are resolved. The configuration folder and project folders are resolved the same way before they are compared, so a linked or junctioned folder works. A single linked configuration file that leads outside the allowed places is read-only, with the reason shown; credential files and places stay blocked however they are reached.
+The check runs on the path as given and again on the path after links are resolved. The configuration folder and project folders are resolved the same way before they are compared, so a linked or junctioned folder works. A single linked configuration file that leads outside the allowed places is read-only, with the reason shown; credential files and places stay blocked however they are reached, and nothing the configuration folder refuses is opened through a link.
 
 ## Saving a file
 
 - The size and kind of a file are checked before it is read. Anything that is not a plain file, or is over 4 MB, is not opened, and a result over 4 MB is not saved. A file set to read-only is reported as not writable.
 - Saves of one file take turns, by where the file really is. The history entry is recorded first; just before the file is replaced or removed it is compared with what the change was made for, and if the save fails or the file differs the entry is taken back.
-- The content goes to a temporary file readable only by its owner, which is flushed and renamed over the target; on macOS and Linux the folder is flushed too, and in WSL the written size is checked. New settings files and the app's database are private to their owner. A temporary file left by a crash is not copied or moved with a skill.
+- The content goes to a temporary file readable only by its owner, which is flushed and renamed over the target; on macOS and Linux the folder is flushed too, and in WSL the written size is checked. New settings files, saved copies of earlier versions and the app's database are private to their owner. Where a mount refuses to change permissions the save still happens, unless content that must be private would be readable by others. A temporary file left by a crash is not copied or moved with a skill.
 - Editing text keeps the file's line endings. A file with a key written twice in one object is not rewritten.
 - A restore puts back exactly what was there. What would refuse an edit (invalid JSON, comments, a wrong value) only asks for confirmation.
 

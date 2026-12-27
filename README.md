@@ -38,7 +38,6 @@ All four are meant to be supported equally. A platform will be called supported 
 ## Known issues
 
 - The MCP connection check reads what `claude mcp list` prints. It has been tested only against made-up output, not compared with a real run, so a result may show as unclear.
-- When a restore from History would put back a setting of the wrong type or outside its limits, the History page does not say so unless the restore opens the review for another reason.
 - Setting values are checked against the facts built into the app. A setting known only from your installed version is not checked, and text is not checked against a pattern.
 - A running command cannot be cancelled in the app; it is stopped after its time limit (10 minutes for plugin and MCP commands, 90 seconds for the connection check). Processes it started may keep running, inside WSL in particular. This has not been checked.
 - A credential inside a hook or status line command is masked in lists and reviews, but the form for changing it, the text editor of a project's `.mcp.json` and the document editor show the stored text without asking.

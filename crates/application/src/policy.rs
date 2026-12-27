@@ -34,6 +34,9 @@ impl Access {
     }
 }
 
+/// Folders under the config directory that hold credentials or session keys.
+const SESSION_FOLDERS: [&str; 6] = ["sessions", "ide", "daemon", "session-env", "paste-cache", "debug"];
+
 /// Files under the config directory that hold credentials or session keys.
 fn is_credential_file(relative: &str) -> bool {
     let lower = relative.to_ascii_lowercase();
@@ -41,12 +44,7 @@ fn is_credential_file(relative: &str) -> bool {
     name == ".credentials.json"
         || name.ends_with(".key")
         || name.ends_with(".pem")
-        || lower.starts_with("sessions/")
-        || lower.starts_with("ide/")
-        || lower.starts_with("daemon/")
-        || lower.starts_with("session-env/")
-        || lower.starts_with("paste-cache/")
-        || lower.starts_with("debug/")
+        || lower.split_once('/').is_some_and(|(folder, _)| SESSION_FOLDERS.contains(&folder))
         || name == "history.jsonl"
         || name == "mcp-needs-auth-cache.json"
 }
@@ -146,11 +144,16 @@ async fn check_under_roots(fs: &dyn EnvFs, env: &EnvironmentInfo, projects: &[Pr
 
 /// A target that may hold a credential, which no link makes readable.
 fn may_hold_secrets(path: &str) -> bool {
-    const PRIVATE_FOLDERS: [&str; 8] = [".ssh", ".aws", ".gnupg", ".kube", ".docker", ".azure", "gcloud", ".password-store"];
+    const PRIVATE_FOLDERS: [&str; 9] = [".ssh", ".aws", ".gnupg", ".kube", ".docker", ".azure", ".codex", "gcloud", ".password-store"];
     let lower = path.replace('\\', "/").to_ascii_lowercase();
     let name = lower.rsplit('/').next().unwrap_or(&lower);
     lower.split('/').any(|part| PRIVATE_FOLDERS.contains(&part))
+        || lower.contains("/.config/gh/")
         || name == ".claude.json"
+        || name == "auth.json"
+        || name.contains("token")
+        || name == "hosts"
+        || name.starts_with("hosts.")
         || name.contains("cred")
         || name.contains("secret")
         || name.starts_with(".env")
@@ -180,9 +183,22 @@ pub async fn check_file(fs: &dyn EnvFs, env: &EnvironmentInfo, projects: &[Proje
     if !same_kind || same_path(style, requested, resolved) || may_hold_secrets(resolved) {
         return Err(refused);
     }
-    // Claude Code's own credential files stay closed, even when they are links themselves.
     let (real, _) = resolved_roots(fs, env, projects).await?;
     let paths = ClaudePaths::new(env);
+    // A refusal from inside the configuration folder stands: what it holds is
+    // closed because it is a credential or session file.
+    if !env.config_dir.is_empty() {
+        if [env, &real].iter().any(|seen| relative_to(style, resolved, &seen.config_dir).is_some()) {
+            return Err(refused);
+        }
+        // Its session folders can be links themselves.
+        for folder in SESSION_FOLDERS {
+            if is_within(style, resolved, &fs.resolve(env, &paths.user_dir(folder)).await?) {
+                return Err(refused);
+            }
+        }
+    }
+    // Claude Code's own credential files stay closed, even when they are links themselves.
     let mut private = vec![ClaudePaths::new(&real).global_config_file()];
     if !env.config_dir.is_empty() {
         private.push(fs.resolve(env, &paths.global_config_file()).await?);

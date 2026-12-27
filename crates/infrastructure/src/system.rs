@@ -101,7 +101,7 @@ pub struct NoSaver;
 
 #[async_trait]
 impl cct_application::ports::FileSaver for NoSaver {
-    async fn save_text(&self, _suggested_name: &str, _text: &str) -> PortResult<Option<String>> {
+    async fn save_text(&self, _suggested_name: &str, _text: &str, _private: bool) -> PortResult<Option<String>> {
         Err(PortError::EnvUnavailable("Choosing where to save a file needs the desktop app.".to_owned()))
     }
 }

@@ -609,7 +609,8 @@ impl ApiHandler for AppApi {
 
     async fn history_export(&self, args: HistoryExportArgs) -> ApiResult<SavedExport> {
         let (name, text) = self.history.earlier_version(&args.id, args.confirmed).await?;
-        Ok(SavedExport { path: self.ports.saver.save_text(&name, &text).await? })
+        // An earlier version is unmasked and may hold tokens.
+        Ok(SavedExport { path: self.ports.saver.save_text(&name, &text, true).await? })
     }
 
     async fn export_save(&self, args: SaveExportArgs) -> ApiResult<SavedExport> {
@@ -623,7 +624,7 @@ impl ApiHandler for AppApi {
         if args.text.len() > MAX_EXPORT_BYTES {
             return Err(ApiError::invalid("That is too large to save as one file."));
         }
-        Ok(SavedExport { path: self.ports.saver.save_text(name, &args.text).await? })
+        Ok(SavedExport { path: self.ports.saver.save_text(name, &args.text, false).await? })
     }
 
     async fn cli_compose(&self, args: ComposeArgs) -> ApiResult<ComposedCommand> {

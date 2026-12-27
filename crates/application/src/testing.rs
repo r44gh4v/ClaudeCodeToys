@@ -459,14 +459,19 @@ impl SystemOpener for RecordingOpener {
 #[derive(Default)]
 pub struct RecordingSaver {
     pub saved: Mutex<Vec<(String, String)>>,
+    /// The names of the saves that asked for an owner-only file.
+    pub private: Mutex<Vec<String>>,
     pub cancel: bool,
 }
 
 #[async_trait]
 impl FileSaver for RecordingSaver {
-    async fn save_text(&self, suggested_name: &str, text: &str) -> PortResult<Option<String>> {
+    async fn save_text(&self, suggested_name: &str, text: &str, private: bool) -> PortResult<Option<String>> {
         if self.cancel {
             return Ok(None);
+        }
+        if private {
+            self.private.lock().expect("lock").push(suggested_name.to_owned());
         }
         self.saved.lock().expect("lock").push((suggested_name.to_owned(), text.to_owned()));
         Ok(Some(format!("/exports/{suggested_name}")))

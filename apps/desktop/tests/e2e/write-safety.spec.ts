@@ -73,3 +73,15 @@ test("a copy of a version holding a token is saved only after a second yes", asy
 
   await save(backend, USER_SETTINGS, before);
 });
+
+test("a file set to read-only says so on every page that would change it", async ({ app, backend }) => {
+  const website = await backend.call<{ id: string }>("projects_add", { environment: "host", path: "/work/website", name: "Website" });
+  await backend.call("prefs_set", { key: "session", value: { environment: "host", projects: { host: website.id }, advanced: false } });
+  await app.reload();
+  for (const name of ["Settings", "Permissions", "Hooks", "Status line"]) {
+    await openPage(app, name);
+    await app.getByRole("main").getByText("Local", { exact: true }).click();
+    await expect(app.getByText("This file is set to read-only on disk")).toBeVisible();
+  }
+  await backend.call("projects_remove", { id: website.id });
+});

@@ -21,7 +21,7 @@ struct DialogSaver {
 
 #[async_trait::async_trait]
 impl cct_application::ports::FileSaver for DialogSaver {
-    async fn save_text(&self, suggested_name: &str, text: &str) -> cct_application::ports::PortResult<Option<String>> {
+    async fn save_text(&self, suggested_name: &str, text: &str, private: bool) -> cct_application::ports::PortResult<Option<String>> {
         use cct_application::ports::PortError;
         use tauri_plugin_dialog::DialogExt;
 
@@ -36,7 +36,7 @@ impl cct_application::ports::FileSaver for DialogSaver {
                 return Ok(None);
             };
             let path = chosen.into_path().map_err(|error| PortError::Io(error.to_string()))?;
-            cct_infrastructure::fs::save_export(&path, text.as_bytes())
+            cct_infrastructure::fs::save_export(&path, text.as_bytes(), private)
                 .map_err(|error| PortError::Io(format!("could not write {}: {error}", path.display())))?;
             Ok(Some(path.to_string_lossy().into_owned()))
         })

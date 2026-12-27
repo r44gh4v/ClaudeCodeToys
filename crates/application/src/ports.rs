@@ -242,8 +242,10 @@ pub trait SystemOpener: Send + Sync {
 #[async_trait]
 pub trait FileSaver: Send + Sync {
     /// Asks where to save, offering `suggested_name`, and writes `text`
-    /// there. `None` when the user closes the dialog without choosing.
-    async fn save_text(&self, suggested_name: &str, text: &str) -> PortResult<Option<String>>;
+    /// there. `None` when the user closes the dialog without choosing. A
+    /// `private` file is readable by its owner only, where the system has
+    /// such permissions.
+    async fn save_text(&self, suggested_name: &str, text: &str, private: bool) -> PortResult<Option<String>>;
 }
 
 // ---------------------------------------------------------------------------
