@@ -17,8 +17,8 @@
 //
 // Writes into <release>/packages/:
 //   winget/manifests/r/r44gh4v/ClaudeCodeToys/<version>/  three files in the winget-pkgs layout (not submitted; see releasing.md)
-//   homebrew/Casks/claudecodetoys.rb                      for the project's own tap
 //   aur/PKGBUILD and aur/.SRCINFO                         for the AUR package claudecodetoys-bin
+// The Homebrew tap writes its own cask from the published release.
 // A package manager whose file is not in the release is skipped, and the reason printed.
 
 import { createHash } from "node:crypto";
@@ -26,7 +26,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { VERSION_FILES, artifactName, aurPkgver, checkBaseUrl, fillTemplate, parseSha256sums, tomlString, versionProblems, versionsFrom } from "./lib/release.mjs";
+import { VERSION_FILES, artifactName, aurRecipe, checkBaseUrl, fillTemplate, parseSha256sums, tomlString, versionProblems, versionsFrom } from "./lib/release.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -92,7 +92,7 @@ const skip = (manager, files) => results.push(`skipped   ${manager}: the release
 
 // winget: the Windows installer, run with /CHANNEL=winget.
 {
-  const installer = artifactName(version, "windows", "x64", "-setup.exe");
+  const installer = artifactName(version, "windows", null, "-setup.exe");
   const sum = checksumOf(installer);
   if (!sum) skip("winget", [installer]);
   else {
@@ -105,25 +105,23 @@ const skip = (manager, files) => results.push(`skipped   ${manager}: the release
   }
 }
 
-// Homebrew: the two macOS disk images.
+// AUR: the .deb packages, repackaged. The release already carries a filled PKGBUILD; this
+// adds the .SRCINFO the AUR wants beside it.
 {
-  const arm = artifactName(version, "macos", "aarch64", ".dmg");
-  const intel = artifactName(version, "macos", "x64", ".dmg");
-  const armSum = checksumOf(arm);
-  const intelSum = checksumOf(intel);
-  if (!armSum || !intelSum) skip("Homebrew", [!armSum && arm, !intelSum && intel].filter(Boolean));
-  else results.push(`wrote     ${write("homebrew/claudecodetoys.rb", "homebrew/Casks/claudecodetoys.rb", { ...common, macosAarch64Sha256: armSum, macosX64Sha256: intelSum })}`);
-}
-
-// AUR: the .deb, repackaged.
-{
-  const deb = artifactName(version, "linux", "amd64", ".deb");
-  const sum = checksumOf(deb);
-  if (!sum) skip("AUR", [deb]);
+  const debs = {};
+  for (const arch of ["amd64", "arm64"]) {
+    const deb = artifactName(version, "linux", arch, ".deb");
+    const sum = checksumOf(deb);
+    if (sum) debs[arch] = { url: `${baseUrl}/${deb}`, sha256: sum };
+  }
+  if (!debs.amd64) skip("AUR", [artifactName(version, "linux", "amd64", ".deb")]);
   else {
-    const values = { ...common, aurPkgver: aurPkgver(version), linuxAmd64DebUrl: `${baseUrl}/${deb}`, linuxAmd64DebSha256: sum };
-    results.push(`wrote     ${write("aur/PKGBUILD", "aur/PKGBUILD", values)}`);
-    results.push(`wrote     ${write("aur/.SRCINFO", "aur/.SRCINFO", values)}`);
+    for (const name of ["PKGBUILD", ".SRCINFO"]) {
+      const text = aurRecipe(readFileSync(join(root, "packaging", "aur", name), "utf8"), { version, repository, debs }, `packaging/aur/${name}`);
+      mkdirSync(join(packages, "aur"), { recursive: true });
+      writeFileSync(join(packages, "aur", name), text);
+      results.push(`wrote     aur/${name}`);
+    }
   }
 }
 

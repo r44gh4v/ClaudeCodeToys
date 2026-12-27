@@ -111,6 +111,15 @@ define_api! {
     /// Sets a damaged or newer database aside, keeping it, and starts an
     /// empty one.
     database_start_fresh => DatabaseStartFresh(()) -> DatabaseStatus;
+    /// Where the app's own data is, and what removing it would delete.
+    app_data => AppData(()) -> AppData;
+    /// Shows the app's data folder in the system file manager.
+    app_data_reveal => AppDataReveal(()) -> ();
+    /// Quits the app and deletes its own data. Claude Code's files are never
+    /// touched.
+    app_data_remove => AppDataRemove(()) -> ();
+    /// The licence texts of the app and what it is built from.
+    app_licenses => AppLicenses(()) -> AppLicenses;
 
     // ---- Environments ----------------------------------------------------
     /// The host and every usable WSL distribution.
@@ -220,6 +229,14 @@ define_api! {
     /// Says which commands deserve a warning before they are left to run
     /// unattended. Nothing is executed.
     hooks_assess => HooksAssess(AssessCommandsArgs) -> Vec<CommandAssessment>;
+    /// Every hook, from settings, plugins, skills and agents, masked.
+    hooks_list => HooksList(SettingsQuery) -> HooksOverview;
+    /// The change that adds hooks to a settings file. Writes nothing.
+    hooks_plan_add => HooksPlanAdd(HooksAddArgs) -> ChangeRequest;
+    /// One level's hooks as the text of a file to share, without credentials.
+    hooks_export => HooksExport(HooksExportArgs) -> ExportedFile;
+    /// Reads a hooks file. Nothing is saved.
+    hooks_import => HooksImport(ImportTextArgs) -> HooksImport;
 
     // ---- MCP ------------------------------------------------------------------
     /// MCP servers from every scope, with credentials masked.
@@ -233,6 +250,12 @@ define_api! {
     /// into a status per server. This starts local servers and contacts
     /// remote ones, so it runs only when the user asks.
     mcp_check_connections => McpCheckConnections(McpConnectionArgs) -> McpConnectionReport;
+    /// What copying or moving a server would change. Writes nothing.
+    mcp_plan_copy => McpPlanCopy(McpCopyArgs) -> McpCopyPlan;
+    /// One level's servers as the text of a file to share, without credentials.
+    mcp_export => McpExport(McpExportArgs) -> ExportedFile;
+    /// Reads a file of servers. Nothing is saved.
+    mcp_import => McpImport(ImportTextArgs) -> McpImport;
 
     // ---- Plugins ------------------------------------------------------------
     /// Installed plugins, their enablement and the known marketplaces.

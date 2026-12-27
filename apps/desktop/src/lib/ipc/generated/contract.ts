@@ -21,6 +21,23 @@ detail?: string | null,
  */
 retryable: boolean, };
 
+/**
+ * The app's own data on this computer.
+ */
+export type AppData = { 
+/**
+ * The folder that holds it.
+ */
+folder: string, 
+/**
+ * What "Remove app data" deletes; empty when it is not offered.
+ */
+removes: Array<string>, 
+/**
+ * Why it is not offered.
+ */
+unavailable: string | null, };
+
 export type AppInfo = { name: string, version: string, 
 /**
  * Version of this contract. The frontend refuses to run against a
@@ -32,6 +49,15 @@ contractVersion: string, os: OsFamily, dataDir: string, logDir: string, debugBui
  * policy from here.
  */
 install: InstallInfo, };
+
+/**
+ * The licence texts a copy of the app carries.
+ */
+export type AppLicenses = { license: string, notice: string, 
+/**
+ * The third-party licence texts; released builds carry them.
+ */
+thirdParty: string | null, privacyUrl: string, };
 
 export type AssessCommandsArgs = { commands: Array<string>, };
 
@@ -695,6 +721,68 @@ export type HistoryQuery = { environment?: EnvironmentId | null,
  */
 path?: string | null, limit: number, };
 
+/**
+ * One hook handler, wherever it comes from. Its text is masked.
+ */
+export type HookItem = { source: HookSource, 
+/**
+ * The settings level, or the level of the skill or agent.
+ */
+scope?: ConfigScope | null, 
+/**
+ * The plugin, skill or agent that brings it.
+ */
+origin?: string | null, 
+/**
+ * The file it is written in.
+ */
+path: string, event: string, 
+/**
+ * Where it sits in its event's list.
+ */
+groupIndex: number, handlerIndex: number, matcher: string, 
+/**
+ * `command`, `prompt`, `http` or whatever the handler declares.
+ */
+kind?: string | null, 
+/**
+ * What it runs, with anything that looks like a credential masked.
+ */
+shown?: string | null, warning?: string | null, timeout?: number | null, 
+/**
+ * False for a hook of a plugin that is turned off.
+ */
+active: boolean, };
+
+/**
+ * One hook of a file that was read in, as it may be shown.
+ */
+export type HookPreview = { event: string, matcher: string, shown: string, warning?: string | null, };
+
+/**
+ * Where a hook is written down.
+ */
+export type HookSource = "settings" | "plugin" | "skill" | "agent";
+
+/**
+ * Hooks to add to a settings file, shaped like its `hooks` setting.
+ */
+export type HooksAddArgs = { file: FileRef, hooks: JsonValue, };
+
+export type HooksExportArgs = { environment: EnvironmentId, projectRoot?: string | null, scope: ConfigScope, };
+
+export type HooksImport = { 
+/**
+ * What would be added, with credentials left out.
+ */
+hooks: JsonValue, entries: Array<HookPreview>, notes: Array<string>, };
+
+export type HooksOverview = { hooks: Array<HookItem>, 
+/**
+ * Entries Claude Code cannot use, said in plain words.
+ */
+problems: Array<string>, };
+
 export type IdArgs = { id: string, };
 
 export type IgnoredValue = { scope: ConfigScope, source: string, 
@@ -720,6 +808,8 @@ export type ImportProfileArgs = {
  * The content of the file the user chose.
  */
 text: string, };
+
+export type ImportTextArgs = { text: string, };
 
 export type ImportThemeArgs = { 
 /**
@@ -761,7 +851,7 @@ export type ImportedTheme = { theme: UserTheme,
  */
 notes: Array<string>, };
 
-export type InstallChannel = "direct" | "winget" | "ms-store" | "homebrew" | "mac-app-store" | "deb" | "rpm" | "aur" | "flatpak" | "app-image" | "portable" | "dev" | "unknown";
+export type InstallChannel = "direct" | "winget" | "ms-store" | "homebrew" | "mac-app-store" | "deb" | "rpm" | "aur" | "flatpak" | "portable" | "dev" | "unknown";
 
 /**
  * The install channel with its consequences spelled out, so the frontend
@@ -829,7 +919,11 @@ source: string, lastUpdated?: string | null, installedPlugins: number, };
 
 export type McpApproval = "not-needed" | "approved" | "rejected" | "pending";
 
-export type McpCheckArgs = { name: string, scope: McpScope, config: JsonValue, };
+export type McpCheckArgs = { name: string, scope: McpScope, config: JsonValue, 
+/**
+ * Where it would be added, to refuse a name that is taken there.
+ */
+environment: EnvironmentId, projectRoot?: string | null, };
 
 /**
  * One line of output from the check, masked.
@@ -880,6 +974,39 @@ output: Array<McpCheckLine>, exitCode?: number | null,
 timedOut: boolean, };
 
 /**
+ * Copying or moving a server to another level or project. The server's
+ * values stay in the backend.
+ */
+export type McpCopyArgs = { environment: EnvironmentId, 
+/**
+ * The project the server is in now.
+ */
+projectRoot?: string | null, name: string, scope: McpScope, toScope: McpScope, 
+/**
+ * The project it goes to.
+ */
+toProjectRoot?: string | null, 
+/**
+ * Remove it from where it is now once it has been added.
+ */
+removeSource: boolean, };
+
+export type McpCopyPlan = { 
+/**
+ * The change to the destination's .mcp.json. Absent when Claude Code
+ * keeps the destination, so the copy is run instead.
+ */
+change?: ChangeRequest | null, 
+/**
+ * The change that removes the original from its .mcp.json, for a move.
+ */
+remove?: ChangeRequest | null, 
+/**
+ * Environment variables the copy reads its values from, which you set.
+ */
+references: Array<string>, };
+
+/**
  * A change to an existing MCP server. Only what is named changes: the
  * interface never holds a server's credentials, so a variable or header
  * it does not mention keeps the value it has.
@@ -907,10 +1034,20 @@ set: { [key in string]: string },
  */
 remove: Array<string>, };
 
+export type McpExportArgs = { environment: EnvironmentId, projectRoot?: string | null, scope: McpScope, };
+
 /**
  * What the check found out about one server.
  */
 export type McpHealth = "connected" | "failed" | "needsAuth" | "notChecked" | "unknown";
+
+export type McpImport = { servers: Array<McpImportedServer>, notes: Array<string>, };
+
+export type McpImportedServer = { name: string, 
+/**
+ * The entry, with every credential written as a reference.
+ */
+config: JsonValue, };
 
 export type McpOverview = { servers: Array<McpServer>, 
 /**
@@ -926,6 +1063,11 @@ approvesAllProjectServers: boolean,
  * A managed MCP file is deployed: only its servers load.
  */
 managedOnly: boolean, notes: Array<string>, };
+
+/**
+ * A place that turns a server off.
+ */
+export type McpRejection = "user" | "project" | "local" | "managed" | "claude-record";
 
 /**
  * Where an MCP server is defined, lowest precedence first.
@@ -957,6 +1099,10 @@ config: JsonValue,
  * File the entry lives in.
  */
 source: string, approval: McpApproval, 
+/**
+ * Where a rejected server was turned off, so that it can be changed there.
+ */
+rejectedIn: Array<McpRejection>, 
 /**
  * A same-named server in a higher-precedence scope replaces this one.
  */
@@ -1402,7 +1548,7 @@ export type StreamEvent = { "type": "started", commandLine: string, } | { "type"
 /**
  * A long-running operation the frontend can start and watch.
  */
-export type StreamRequest = { "cmd": "claude_manage", "args": ClaudeManageArgs } | { "cmd": "mcp_edit", "args": McpEditArgs };
+export type StreamRequest = { "cmd": "claude_manage", "args": ClaudeManageArgs } | { "cmd": "mcp_edit", "args": McpEditArgs } | { "cmd": "mcp_copy", "args": McpCopyArgs };
 
 /**
  * How official a capability is.
@@ -1643,6 +1789,15 @@ export interface Commands {
   /** Sets a damaged or newer database aside, keeping it, and starts an */
   /** empty one. */
   database_start_fresh: { args: null; result: DatabaseStatus };
+  /** Where the app's own data is, and what removing it would delete. */
+  app_data: { args: null; result: AppData };
+  /** Shows the app's data folder in the system file manager. */
+  app_data_reveal: { args: null; result: null };
+  /** Quits the app and deletes its own data. Claude Code's files are never */
+  /** touched. */
+  app_data_remove: { args: null; result: null };
+  /** The licence texts of the app and what it is built from. */
+  app_licenses: { args: null; result: AppLicenses };
   /** The host and every usable WSL distribution. */
   environments_list: { args: RefreshArgs; result: Array<EnvironmentInfo> };
   /** Claude Code installations found in one environment. */
@@ -1734,6 +1889,14 @@ export interface Commands {
   /** Says which commands deserve a warning before they are left to run */
   /** unattended. Nothing is executed. */
   hooks_assess: { args: AssessCommandsArgs; result: Array<CommandAssessment> };
+  /** Every hook, from settings, plugins, skills and agents, masked. */
+  hooks_list: { args: SettingsQuery; result: HooksOverview };
+  /** The change that adds hooks to a settings file. Writes nothing. */
+  hooks_plan_add: { args: HooksAddArgs; result: ChangeRequest };
+  /** One level's hooks as the text of a file to share, without credentials. */
+  hooks_export: { args: HooksExportArgs; result: ExportedFile };
+  /** Reads a hooks file. Nothing is saved. */
+  hooks_import: { args: ImportTextArgs; result: HooksImport };
   /** MCP servers from every scope, with credentials masked. */
   mcp_list: { args: SettingsQuery; result: McpOverview };
   /** Checks a server entry before it is added. Returns problems found. */
@@ -1745,6 +1908,12 @@ export interface Commands {
   /** into a status per server. This starts local servers and contacts */
   /** remote ones, so it runs only when the user asks. */
   mcp_check_connections: { args: McpConnectionArgs; result: McpConnectionReport };
+  /** What copying or moving a server would change. Writes nothing. */
+  mcp_plan_copy: { args: McpCopyArgs; result: McpCopyPlan };
+  /** One level's servers as the text of a file to share, without credentials. */
+  mcp_export: { args: McpExportArgs; result: ExportedFile };
+  /** Reads a file of servers. Nothing is saved. */
+  mcp_import: { args: ImportTextArgs; result: McpImport };
   /** Installed plugins, their enablement and the known marketplaces. */
   plugins_list: { args: SettingsQuery; result: PluginsOverview };
   /** What the downloaded marketplaces offer. */
@@ -1803,6 +1972,10 @@ export const COMMAND_NAMES = [
   "run_cancel",
   "database_status",
   "database_start_fresh",
+  "app_data",
+  "app_data_reveal",
+  "app_data_remove",
+  "app_licenses",
   "environments_list",
   "environment_status",
   "config_read",
@@ -1844,10 +2017,17 @@ export const COMMAND_NAMES = [
   "docs_new_from_template",
   "permissions_explain",
   "hooks_assess",
+  "hooks_list",
+  "hooks_plan_add",
+  "hooks_export",
+  "hooks_import",
   "mcp_list",
   "mcp_check",
   "mcp_plan_edit",
   "mcp_check_connections",
+  "mcp_plan_copy",
+  "mcp_export",
+  "mcp_import",
   "plugins_list",
   "plugins_catalog",
   "diagnostics_run",

@@ -43,6 +43,7 @@
   import { useProjects } from "@/stores/context.svelte";
   import { session } from "@/stores/session.svelte";
   import { layerFor } from "@/components/settings/model";
+  import HookExtras from "./HookExtras.svelte";
   import { type Handler, type HandlerKind, type HookDraft, appendHook, draftOf, isEditable, isRecord, locateHook, removeHook, replaceHook } from "./model";
   import { assessInBatches } from "./assess";
 
@@ -298,6 +299,13 @@
     {:else if scope !== "effective" && layer && !layer.writable}
       <Notice tone="info" title="Read-only">{layer.readOnlyReason ?? "This file cannot be changed here."}</Notice>
     {/if}
+
+    <HookExtras
+      projectRoot={project?.path ?? null}
+      {scope}
+      target={editable ? layer : undefined}
+      canExport={scope !== "effective" && shown.length > 0}
+    />
 
     {#if shown.length === 0}
       <div class="bg-surface rounded-surface border-[length:var(--border-w)]">

@@ -41,16 +41,19 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "app", "dmg", "deb"],
+    "targets": ["nsis", "app", "dmg", "deb", "rpm"],
     "useLocalToolsDir": true,
     "category": "DeveloperTool",
     "publisher": "r44gh4v",
     "homepage": "https://github.com/r44gh4v/ClaudeCodeToys",
     "copyright": "Copyright 2026 Raaghav Rathi (r44gh4v)",
     "license": "Apache-2.0",
-    "licenseFile": "../../../LICENSE",
     "shortDescription": "Independent desktop toolbox for Claude Code, not affiliated with Anthropic.",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "macOS": {
+      "signingIdentity": "-",
+      "minimumSystemVersion": "13.3"
+    },
     "windows": {
       "allowDowngrades": false,
       "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },

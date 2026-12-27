@@ -33,6 +33,7 @@
   import { welcome } from "@/stores/welcome.svelte";
   import { type Density, type ModePreference, type Motion, appearance } from "@/themes/appearance.svelte";
   import { USER_PREFIX, isUserThemeId, userThemes } from "@/themes/user.svelte";
+  import AboutData from "./AboutData.svelte";
   import ThemeEditor from "./ThemeEditor.svelte";
   import YourThemes from "./YourThemes.svelte";
 
@@ -239,14 +240,7 @@
           {/snippet}
         </Row>
         <Row title="Updates" description={info.data.install.updateNote} control={info.data.install.releasesUrl ? releasesLink : undefined} />
-        <Row title="Application data" description="History, backups, preferences and your own themes and templates are stored here, on this computer only.">
-          {#snippet meta()}
-            <code class="text-fg-muted text-xs break-all">{info.data.dataDir}</code>
-          {/snippet}
-          {#snippet control()}
-            <CopyButton text={info.data.dataDir} ariaLabel="Copy the data folder path" />
-          {/snippet}
-        </Row>
+        <AboutData />
         <Row title="Logs" description="Useful when reporting a problem. Logs never contain file contents or secrets.">
           {#snippet meta()}
             <code class="text-fg-muted text-xs break-all">{info.data.logDir}</code>

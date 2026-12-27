@@ -22,12 +22,12 @@ In its own data folder on your computer:
 - Your preferences for the app, the projects you registered, and profiles you saved.
 - Themes and document templates you made or added. A template holds the text of the document you saved it from.
 - A history of every change it made to a configuration file, with the file's content before and after, so that you can undo it. If a file contained a credential, that history contains it too. History is never sent anywhere, and never exported as a whole. You can save a copy of the version from before one change to a place you choose.
-- History is kept until you delete it. On the History page you can delete changes older than a number of days, or all of them, and you can choose to keep changes for 30 days, 90 days or a year instead, in which case older ones are deleted each time the app starts. Copies of the app's database kept beside it can hold history too: one made before upgrading to a new version (`claudecodetoys.db.pre-migration`), and a database you set aside to start fresh (`claudecodetoys.db.set-aside`). Deleting all history removes the copy made before an upgrade; deleting older changes does not. A database you set aside also holds your profiles and projects, so it stays until you delete the file yourself.
+- History is kept until you delete it. On the History page you can delete changes older than a number of days, or all of them, and you can choose to keep changes for 30 days, 90 days or a year instead, in which case older ones are deleted each time the app starts. Copies of the app's database kept beside it can hold history too: one made before upgrading to a new version (`claudecodetoys.db.pre-migration`, deleted after the next successful start), and a database you set aside to start fresh (`claudecodetoys.db.set-aside`). Deleting all history removes the copy made before an upgrade; deleting older changes does not. A database you set aside also holds your profiles and projects, so it stays until you delete the file yourself.
 - What it discovered about your Claude Code version's settings and options, and, if you downloaded it, a newer copy of the reference information.
 - Launch commands you saved. One that holds something that looks like a password or key is refused.
 - Log files with the names of operations, error codes and messages, and file paths. Values in a message that look like credentials are masked; a message can still repeat another value you typed that was refused. No file contents and no environment variable values. If the app crashes, what went wrong and where is added to `crash.log` in the same folder, with credentials masked.
 
-The Appearance page shows where the data and log folders are.
+All of it is in one folder. The Appearance page shows where it and the logs are, and "Remove app data" there deletes it (on macOS also the folders the system keeps for the app); it never touches Claude Code's files. A Microsoft Store copy's data goes when you uninstall it.
 
 ## What leaves your computer
 
@@ -45,9 +45,10 @@ Those sites receive an ordinary page request: your network address, the time, an
 
 Some things you ask for use the network through other programs:
 
-- Opening a documentation link, or the releases page from About, opens your web browser.
+- Opening a documentation link, or the releases or privacy page from About, opens your web browser.
 - Installing or updating a plugin, adding a marketplace or adding an MCP server runs the `claude` command, which contacts whatever services that command needs. The app shows the command's output.
 - Check connections on the MCP servers page asks first, then runs `claude mcp list`, which starts your local MCP servers and contacts your remote ones.
+- If you got the app from the Microsoft Store, Microsoft records the installation under its own privacy terms and gives the publisher summary figures such as numbers of installs and crashes. The app itself sends nothing.
 - The Windows installer downloads Microsoft's WebView2 runtime only if it is missing from your computer, as it is needed to show the app's window. Windows 11 already has it.
 
 ## Planned features that would use the network

@@ -10,7 +10,7 @@ pub use cct_domain::mcp_health::McpHealth;
 pub use cct_domain::permissions::{RuleAnalysis, RuleBreadth, RuleList};
 pub use cct_domain::usage::{TokenTotals, UsageByModel, UsageByProject, UsageDay, UsageSummary};
 
-use crate::dto::{ConfigScope, EnvironmentId, FileRef, Owner, ParseProblem, Severity};
+use crate::dto::{ChangeRequest, ConfigScope, EnvironmentId, FileRef, Owner, ParseProblem, Severity};
 
 type Json = serde_json::Value;
 
@@ -309,6 +309,99 @@ pub struct CommandAssessment {
     pub warning: Option<String>,
 }
 
+/// Where a hook is written down.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum HookSource {
+    Settings,
+    Plugin,
+    Skill,
+    Agent,
+}
+
+/// One hook handler, wherever it comes from. Its text is masked.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct HookItem {
+    pub source: HookSource,
+    /// The settings level, or the level of the skill or agent.
+    #[ts(optional = nullable)]
+    pub scope: Option<ConfigScope>,
+    /// The plugin, skill or agent that brings it.
+    #[ts(optional = nullable)]
+    pub origin: Option<String>,
+    /// The file it is written in.
+    pub path: String,
+    pub event: String,
+    /// Where it sits in its event's list.
+    pub group_index: u32,
+    pub handler_index: u32,
+    pub matcher: String,
+    /// `command`, `prompt`, `http` or whatever the handler declares.
+    #[ts(optional = nullable)]
+    pub kind: Option<String>,
+    /// What it runs, with anything that looks like a credential masked.
+    #[ts(optional = nullable)]
+    pub shown: Option<String>,
+    #[ts(optional = nullable)]
+    pub warning: Option<String>,
+    #[ts(optional = nullable)]
+    pub timeout: Option<f64>,
+    /// False for a hook of a plugin that is turned off.
+    pub active: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct HooksOverview {
+    pub hooks: Vec<HookItem>,
+    /// Entries Claude Code cannot use, said in plain words.
+    pub problems: Vec<String>,
+}
+
+/// Hooks to add to a settings file, shaped like its `hooks` setting.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct HooksAddArgs {
+    pub file: FileRef,
+    pub hooks: Json,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct HooksExportArgs {
+    pub environment: EnvironmentId,
+    #[ts(optional = nullable)]
+    pub project_root: Option<String>,
+    pub scope: ConfigScope,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportTextArgs {
+    pub text: String,
+}
+
+/// One hook of a file that was read in, as it may be shown.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct HookPreview {
+    pub event: String,
+    pub matcher: String,
+    pub shown: String,
+    #[ts(optional = nullable)]
+    pub warning: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct HooksImport {
+    /// What would be added, with credentials left out.
+    pub hooks: Json,
+    pub entries: Vec<HookPreview>,
+    pub notes: Vec<String>,
+}
+
 // ---------------------------------------------------------------------------
 // MCP servers
 // ---------------------------------------------------------------------------
@@ -338,6 +431,18 @@ pub enum McpApproval {
     Pending,
 }
 
+/// A place that turns a server off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "kebab-case")]
+pub enum McpRejection {
+    User,
+    Project,
+    Local,
+    Managed,
+    /// Claude Code's own record of the project.
+    ClaudeRecord,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct McpServer {
@@ -361,6 +466,8 @@ pub struct McpServer {
     /// File the entry lives in.
     pub source: String,
     pub approval: McpApproval,
+    /// Where a rejected server was turned off, so that it can be changed there.
+    pub rejected_in: Vec<McpRejection>,
     /// A same-named server in a higher-precedence scope replaces this one.
     #[ts(optional = nullable)]
     pub shadowed_by: Option<McpScope>,
@@ -461,6 +568,67 @@ pub struct McpCheckArgs {
     pub name: String,
     pub scope: McpScope,
     pub config: Json,
+    /// Where it would be added, to refuse a name that is taken there.
+    pub environment: EnvironmentId,
+    #[ts(optional = nullable)]
+    pub project_root: Option<String>,
+}
+
+/// Copying or moving a server to another level or project. The server's
+/// values stay in the backend.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct McpCopyArgs {
+    pub environment: EnvironmentId,
+    /// The project the server is in now.
+    #[ts(optional = nullable)]
+    pub project_root: Option<String>,
+    pub name: String,
+    pub scope: McpScope,
+    pub to_scope: McpScope,
+    /// The project it goes to.
+    #[ts(optional = nullable)]
+    pub to_project_root: Option<String>,
+    /// Remove it from where it is now once it has been added.
+    pub remove_source: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct McpCopyPlan {
+    /// The change to the destination's .mcp.json. Absent when Claude Code
+    /// keeps the destination, so the copy is run instead.
+    #[ts(optional = nullable)]
+    pub change: Option<ChangeRequest>,
+    /// The change that removes the original from its .mcp.json, for a move.
+    #[ts(optional = nullable)]
+    pub remove: Option<ChangeRequest>,
+    /// Environment variables the copy reads its values from, which you set.
+    pub references: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct McpExportArgs {
+    pub environment: EnvironmentId,
+    #[ts(optional = nullable)]
+    pub project_root: Option<String>,
+    pub scope: McpScope,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct McpImportedServer {
+    pub name: String,
+    /// The entry, with every credential written as a reference.
+    pub config: Json,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct McpImport {
+    pub servers: Vec<McpImportedServer>,
+    pub notes: Vec<String>,
 }
 
 /// A change to an existing MCP server. Only what is named changes: the

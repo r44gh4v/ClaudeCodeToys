@@ -7,11 +7,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::hooks::{HookService, command_warning};
 use crate::mcp::masked_command;
 use cct_contracts::ApiHandler;
 use cct_contracts::dto::*;
 use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_contracts::stream::{ClaudeManageArgs, StreamEvent, StreamRequest};
+use cct_domain::distribution::InstallChannel;
 use cct_domain::pathutil::wsl_to_unc;
 use cct_domain::permissions::{analyse_rule, explain_rule};
 use cct_domain::redaction::{mask_secrets_in_line, redact_text};
@@ -27,8 +29,8 @@ use crate::mcp::{CheckOutput, McpService, connection_outcome};
 use crate::plugins::PluginService;
 use crate::policy::check_file;
 use crate::ports::{
-    AppFiles, AppWindow, Clock, EnvFs, EnvironmentProbe, FileSaver, HistoryRepo, IdGen, OutputChunk, OutputSink, PortError, PrefRepo, ProcessRunner,
-    ProcessSpec, ProfileRepo, ProjectRepo, ReferenceFetcher, RegistryRepo, Store, SystemOpener,
+    AppFiles, AppHost, AppWindow, Clock, EnvFs, EnvironmentProbe, FileSaver, HistoryRepo, IdGen, NoHost, OutputChunk, OutputSink, PortError, PrefRepo,
+    ProcessRunner, ProcessSpec, ProfileRepo, ProjectRepo, ReferenceFetcher, RegistryRepo, Store, SystemOpener,
 };
 use crate::preferences;
 use crate::profiles::ProfileService;
@@ -89,6 +91,7 @@ pub struct AppApi {
     pub documents: Arc<DocumentService>,
     pub mcp: Arc<McpService>,
     pub plugins: Arc<PluginService>,
+    pub hooks: Arc<HookService>,
     pub usage: Arc<UsageService>,
     pub profiles: Arc<ProfileService>,
     pub diagnostics: Arc<DiagnosticsService>,
@@ -96,9 +99,30 @@ pub struct AppApi {
     pub templates: Arc<TemplateService>,
     pub reference: Arc<ReferenceService>,
     pub runs: Runs,
+    host: Arc<dyn AppHost>,
 }
 
 impl AppApi {
+    /// Adds what only the desktop app can do.
+    pub fn with_host(mut self, host: Arc<dyn AppHost>) -> Self {
+        self.host = host;
+        self
+    }
+
+    /// Run as the app quits: ends what is still running and closes the database.
+    pub async fn shut_down(&self) {
+        self.runs.shut_down().await;
+        self.ports.store.close().await;
+    }
+
+    /// Why this copy cannot remove its own data, or the places it would.
+    fn removable(&self) -> Result<Vec<String>, String> {
+        if self.info.install.channel == InstallChannel::MsStore {
+            return Err("Windows removes this data when you uninstall ClaudeCodeToys.".into());
+        }
+        self.host.removal_list()
+    }
+
     pub fn new(info: AppInfo, ports: Ports) -> Self {
         let environments = Arc::new(EnvironmentService::new(ports.probe.clone(), ports.runner.clone(), ports.fs.clone(), ports.clock.clone()));
         let knowledge = Arc::new(Knowledge::bundled());
@@ -127,6 +151,7 @@ impl AppApi {
         let plugins = Arc::new(PluginService::new(environments.clone(), ports.fs.clone(), settings.clone(), ports.projects.clone()));
         let documents = Arc::new(DocumentService::new(environments.clone(), ports.fs.clone(), ports.projects.clone(), config.clone(), plugins.clone()));
         let mcp = Arc::new(McpService::new(environments.clone(), ports.fs.clone(), config.clone(), settings.clone(), ports.projects.clone()));
+        let hooks = Arc::new(HookService::new(environments.clone(), ports.fs.clone(), config.clone(), settings.clone(), documents.clone(), plugins.clone()));
         let usage = Arc::new(UsageService::new(environments.clone(), ports.fs.clone(), ports.clock.clone()));
         let profiles = Arc::new(ProfileService::new(
             environments.clone(),
@@ -149,6 +174,7 @@ impl AppApi {
         let templates = Arc::new(TemplateService::new(ports.app_files.clone()));
         let reference = Arc::new(ReferenceService::new(knowledge, ports.fetcher.clone(), ports.app_files.clone(), ports.prefs.clone(), ports.clock.clone()));
         Self {
+            host: Arc::new(NoHost),
             info,
             ports,
             environments,
@@ -160,6 +186,7 @@ impl AppApi {
             documents,
             mcp,
             plugins,
+            hooks,
             usage,
             profiles,
             diagnostics,
@@ -195,6 +222,7 @@ impl AppApi {
                 self.runs.cancellable(id.as_deref(), self.claude_manage(args, emit)).await
             }
             StreamRequest::McpEdit(args) => self.runs.uncancellable(self.mcp_edit(args, emit)).await,
+            StreamRequest::McpCopy(args) => self.runs.uncancellable(self.mcp_copy(args, emit)).await,
         };
         match outcome {
             Ok(code) => emit(StreamEvent::Exit { code, success: code == Some(0) }),
@@ -324,6 +352,43 @@ impl AppApi {
             say(&format!("It could not be put back either. Add it again with \"Add server\". It was: {}", McpService::masked(&planned.original)));
         }
         added
+    }
+
+    /// Adds a copy of a server to Claude Code's own records, and for a move
+    /// takes the original out of them once the copy is there.
+    async fn mcp_copy(&self, args: McpCopyArgs, emit: &(dyn Fn(StreamEvent) + Send + Sync)) -> ApiResult<Option<i32>> {
+        let (Some(to), from) = (claude_scope(args.to_scope), claude_scope(args.scope)) else {
+            return Err(ApiError::unsupported("A copy into a project's file is saved like any other change."));
+        };
+        self.require_database()?;
+        let copy = self.mcp.copy(&args).await?;
+        let (env, installation) = self.environments.active_claude(&args.environment).await?;
+        let name = &args.name;
+        let entry = copy.entry.to_string();
+        let add = ["mcp", "add-json", name, &entry, "-s", to].map(str::to_owned).to_vec();
+        emit(StreamEvent::Started { command_line: format!("claude mcp add-json {name} {} -s {to}", McpService::masked(&copy.entry)) });
+        let cwd = if args.to_scope == McpScope::Local { copy.to_root.clone() } else { None };
+        let added = self.run_claude(&env, installation.path.clone(), add, cwd, MCP_EDIT_TIMEOUT, emit).await?;
+        let Some(from) = from.filter(|_| args.remove_source && added == Some(0)) else {
+            return Ok(added);
+        };
+        let remove = ["mcp", "remove", name, "-s", from].map(str::to_owned).to_vec();
+        emit(StreamEvent::Started { command_line: format!("claude mcp remove {name} -s {from}") });
+        let cwd = if args.scope == McpScope::Local { copy.root.clone() } else { None };
+        let removed = self.run_claude(&env, installation.path, remove, cwd, MCP_EDIT_TIMEOUT, emit).await;
+        if !matches!(removed, Ok(Some(0))) {
+            emit(StreamEvent::Stderr { line: "The copy was added, but the original could not be removed. It is still where it was.".to_owned() });
+        }
+        removed
+    }
+}
+
+/// The name Claude Code's commands give a level it keeps itself.
+fn claude_scope(scope: McpScope) -> Option<&'static str> {
+    match scope {
+        McpScope::User => Some("user"),
+        McpScope::Local => Some("local"),
+        McpScope::Project | McpScope::Managed => None,
     }
 }
 
@@ -487,6 +552,32 @@ impl ApiHandler for AppApi {
     async fn database_start_fresh(&self, _: ()) -> ApiResult<DatabaseStatus> {
         self.ports.store.start_fresh().await?;
         Ok(self.ports.store.status())
+    }
+
+    async fn app_data(&self, _: ()) -> ApiResult<AppData> {
+        let (removes, unavailable) = match self.removable() {
+            Ok(removes) => (removes, None),
+            Err(reason) => (Vec::new(), Some(reason)),
+        };
+        Ok(AppData { folder: self.info.data_dir.clone(), removes, unavailable })
+    }
+
+    async fn app_data_reveal(&self, _: ()) -> ApiResult<()> {
+        Ok(self.ports.opener.reveal(&self.info.data_dir).await?)
+    }
+
+    async fn app_data_remove(&self, _: ()) -> ApiResult<()> {
+        self.removable().map_err(ApiError::unsupported)?;
+        Ok(self.host.remove_app_data().await?)
+    }
+
+    async fn app_licenses(&self, _: ()) -> ApiResult<AppLicenses> {
+        Ok(AppLicenses {
+            license: include_str!("../../../LICENSE").to_owned(),
+            notice: include_str!("../../../NOTICE").to_owned(),
+            third_party: self.host.third_party_notices(),
+            privacy_url: cct_domain::distribution::PRIVACY_PAGE.to_owned(),
+        })
     }
 
     async fn open_external(&self, args: UrlArgs) -> ApiResult<()> {
@@ -679,11 +770,26 @@ impl ApiHandler for AppApi {
             .into_iter()
             .take(500)
             .map(|command| {
-                let warning = cct_domain::security::destructive_reason(&command)
-                    .map(|reason| format!("Runs without asking, and {reason}. Make sure that is what you want."));
+                let warning = command_warning(&command);
                 CommandAssessment { shown: cct_domain::redaction::redact_text(&command), command, warning }
             })
             .collect())
+    }
+
+    async fn hooks_list(&self, args: SettingsQuery) -> ApiResult<HooksOverview> {
+        self.hooks.list(&args).await
+    }
+
+    async fn hooks_plan_add(&self, args: HooksAddArgs) -> ApiResult<ChangeRequest> {
+        self.hooks.plan_add(&args).await
+    }
+
+    async fn hooks_export(&self, args: HooksExportArgs) -> ApiResult<ExportedFile> {
+        self.hooks.export(&args).await
+    }
+
+    async fn hooks_import(&self, args: ImportTextArgs) -> ApiResult<HooksImport> {
+        HookService::import(&args.text)
     }
 
     async fn permissions_explain(&self, args: ExplainRulesArgs) -> ApiResult<Vec<RuleReport>> {
@@ -707,7 +813,19 @@ impl ApiHandler for AppApi {
     }
 
     async fn mcp_check(&self, args: McpCheckArgs) -> ApiResult<Vec<String>> {
-        Ok(McpService::check(&args))
+        self.mcp.check(&args).await
+    }
+
+    async fn mcp_plan_copy(&self, args: McpCopyArgs) -> ApiResult<McpCopyPlan> {
+        Ok(self.mcp.copy(&args).await?.plan)
+    }
+
+    async fn mcp_export(&self, args: McpExportArgs) -> ApiResult<ExportedFile> {
+        self.mcp.export(&args).await
+    }
+
+    async fn mcp_import(&self, args: ImportTextArgs) -> ApiResult<McpImport> {
+        McpService::import(&args.text)
     }
 
     async fn mcp_check_connections(&self, args: McpConnectionArgs) -> ApiResult<McpConnectionReport> {

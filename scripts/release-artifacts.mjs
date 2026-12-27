@@ -38,6 +38,7 @@ import { fileURLToPath } from "node:url";
 import {
   PRODUCT,
   VERSION_FILES,
+  aurRecipe,
   cargoChecksums,
   changelogSection,
   cycloneDx,
@@ -187,7 +188,7 @@ mkdirSync(out, { recursive: true });
 const ordered = [...artifacts.values()].sort((a, b) => (a.name < b.name ? -1 : 1));
 for (const artifact of ordered) copyFileSync(artifact.source, join(out, artifact.name));
 
-const targets = [...new Set(ordered.map((artifact) => artifact.target).filter(Boolean))].sort();
+const targets = [...new Set(ordered.flatMap((artifact) => artifact.targets))].sort();
 if (targets.length === 0) fail("none of the bundles is for a platform these scripts know.");
 
 // Notices, for every platform in this release at once.
@@ -288,18 +289,39 @@ const sbom = cycloneDx({
 const sbomName = `${PRODUCT}_${version}.cdx.json`;
 writeFileSync(join(out, sbomName), `${JSON.stringify(sbom, null, 2)}\n`);
 
+// --- The Arch recipe --------------------------------------------------------------
+
+const sha256 = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
+
+// Attached to the release, so that Arch users can build the package from the .deb; its
+// addresses are where this release's files will be once it is published.
+const debs = Object.fromEntries(
+  ordered
+    .filter((artifact) => artifact.kind === "Debian and Ubuntu package")
+    .map((artifact) => [artifact.arch, { url: `${repository}/releases/download/v${version}/${artifact.name}`, sha256: sha256(join(out, artifact.name)) }]),
+);
+const extras = [];
+if (debs.amd64) {
+  writeFileSync(join(out, "PKGBUILD"), aurRecipe(readFileSync(join(root, "packaging", "aur", "PKGBUILD"), "utf8"), { version, repository, debs }, "packaging/aur/PKGBUILD"));
+  extras.push("PKGBUILD");
+}
+
 // --- Release notes ---------------------------------------------------------------
 
 const describe = (artifact) => {
   const where = {
-    windows: { x64: "Windows on x64 PCs", arm64: "Windows on ARM PCs" },
-    macos: { aarch64: "Macs with Apple silicon", x64: "Macs with an Intel processor" },
-    linux: { amd64: "Linux on x86-64", aarch64: "Linux on ARM64", arm64: "Linux on ARM64" },
-  }[artifact.platform]?.[artifact.arch] ?? `${artifact.platform} ${artifact.arch}`;
+    "windows null": "Windows on x64 and ARM PCs",
+    "macos universal": "Macs with Apple silicon or an Intel processor",
+    "linux amd64": "Linux on x86-64",
+    "linux x86_64": "Linux on x86-64",
+    "linux arm64": "Linux on ARM64",
+    "linux aarch64": "Linux on ARM64",
+  }[`${artifact.platform} ${artifact.arch}`];
   const how = {
     "Windows installer": "installs for your user account only; no administrator rights needed",
     "macOS disk image": "open it and drag the app to Applications",
-    "Debian and Ubuntu package": "install it with your package manager",
+    "Debian and Ubuntu package": "`sudo apt install ./<file>`",
+    "RPM package": "`sudo dnf install ./<file>`",
   }[artifact.kind];
   return `| \`${artifact.name}\` | ${where}: ${how} |`;
 };
@@ -315,6 +337,7 @@ const notes = [
   "| File | For |",
   "|---|---|",
   ...ordered.map(describe),
+  ...(extras.length ? ["| `PKGBUILD` | Arch Linux: put it in an empty folder and run `makepkg -Csi` |"] : []),
   "",
   `\`SHA256SUMS\` lists the SHA-256 checksum of every file here. To check a download, compare its checksum with the list: \`Get-FileHash <file>\` in PowerShell, \`shasum -a 256 <file>\` on macOS, or \`sha256sum --ignore-missing -c SHA256SUMS\` on Linux.`,
   "",
@@ -333,10 +356,9 @@ writeFileSync(join(out, "RELEASE_NOTES.md"), notes.join("\n"));
 
 // --- Checksums, last, over every file the release page offers --------------------
 
-const sha256 = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
 // The notes become the release's text rather than one of its files.
 // Only the files written above: anything else already in the folder is not part of the release.
-const published = [...ordered.map((artifact) => artifact.name), "THIRD_PARTY_NOTICES.txt", sbomName];
+const published = [...ordered.map((artifact) => artifact.name), ...extras, "THIRD_PARTY_NOTICES.txt", sbomName];
 writeFileSync(join(out, "SHA256SUMS"), formatSha256sums(published.map((name) => ({ name, sha256: sha256(join(out, name)) }))));
 
 console.log(`release   ${PRODUCT} ${version}${tag ? ` (tag ${tag})` : ""}${commit ? ` at ${commit.slice(0, 12)}` : ""}`);

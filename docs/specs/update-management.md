@@ -27,10 +27,9 @@ The channel records how this copy of the app arrived on the machine.
 | `ms-store` | Microsoft Store | Never |
 | `homebrew` | Homebrew Cask | Never |
 | `mac-app-store` | Mac App Store | Never |
-| `deb`, `rpm` | Distribution package installed by the system package manager | Never |
-| `aur` | Arch User Repository | Never |
+| `deb`, `rpm` | Package downloaded from the releases page and installed with `apt` or `dnf`; updated by hand | Never |
+| `aur` | The Arch package, built from the release's `PKGBUILD` or by an AUR helper | Never |
 | `flatpak` | Flatpak | Never |
-| `app-image` | An AppImage file (the project does not make one) | Allowed by the channel rule in the code and in decision 0011, though no updater exists and the project publishes no AppImage |
 | `portable` | Unpacked archive, no installer | Never. The app may say a new version exists |
 | `dev` | Built from source | Never |
 | `unknown` | Could not be determined | Never. Treated as managed by something else |
@@ -43,12 +42,12 @@ In this order; the first that answers wins.
 
 1. **Marker file** named `install-channel`, containing one channel name. It is looked for beside the executable, then in the bundle's resources on macOS, then in the app's own folder of a Linux package (`/usr/lib/ClaudeCodeToys`, Tauri's resource folder; the executable is in `/usr/bin`). The installer or packager writes it:
    - the Windows installer writes `direct`, or the value of its `/CHANNEL=` switch; the winget manifest passes `/CHANNEL=winget` (`apps/desktop/src-tauri/windows/installer-hooks.nsh`);
-   - the AUR package writes `aur` into the Linux package folder (`packaging/aur/PKGBUILD`);
+   - the Arch package writes `aur` into the Linux package folder (`packaging/aur/PKGBUILD`);
    - the Microsoft Store package contains it, saying `ms-store`.
 
    Names are read without regard to case, separators or a leading byte-order mark. Only the first 65 bytes are read: a marker that is longer, or is not text, names no channel and so gives `unknown`. It never falls through to a later step, which might allow self-update.
-2. **Run-time signals** that cannot be faked by accident: the `APPIMAGE` variable (AppImage), `FLATPAK_ID` (Flatpak), an executable path under `WindowsApps` (Store), a Mac App Store receipt in the bundle, a Homebrew Caskroom entry for the app.
-3. **Build-time value**, in this order: `CCT_BUILD_CHANNEL` when the build sets it (the macOS release job sets `direct`, since a disk image has no installer to write a marker); `dev` for a debug build; otherwise the package type the Tauri bundler writes into the executable of each Linux package, so a `.deb` says `deb` and an `.rpm` says `rpm`. No AppImage is made, so the bundler's AppImage type is not read. The Windows installer's executable makes no claim here: its marker decides, and the same file copied elsewhere is `unknown`.
+2. **Run-time signals** that cannot be faked by accident: `FLATPAK_ID` (Flatpak), an executable path under `WindowsApps` (Store), a Mac App Store receipt in the bundle, a Homebrew Caskroom entry for the app.
+3. **Build-time value**, in this order: `CCT_BUILD_CHANNEL` when the build sets it (the macOS release job sets `direct`, since a disk image has no installer to write a marker); `dev` for a debug build; otherwise the package type the Tauri bundler writes into the executable of each Linux package, so a `.deb` says `deb` and an `.rpm` says `rpm`. The Windows installer's executable makes no claim here: its marker decides, and the same file copied elsewhere is `unknown`.
 4. Otherwise `unknown`.
 
 An unrecognised name in the marker file gives `unknown`, not an error.
@@ -57,14 +56,13 @@ An unrecognised name in the marker file gives `unknown`, not an error.
 
 | How it was installed | What tells the app | Channel | What About says about updates |
 |---|---|---|---|
-| Windows installer from the releases page | Marker written by the installer | `direct` | Updates are by hand for now: download the newest installer from the releases page (a button opens it) |
-| `winget install` | Marker, from `/CHANNEL=winget` | `winget` | winget updates it |
+| Windows installer from the releases page | Marker written by the installer | `direct` | By hand: download the newest installer from the releases page (a button opens it) |
+| `winget install` of the Store listing | Marker in the Store package | `ms-store` | The Store updates it |
 | Microsoft Store | Marker in the package; `WindowsApps` path | `ms-store` | The Store updates it |
-| macOS disk image | Built-in value from the release job | `direct` | As for the Windows installer |
+| macOS disk image | Built-in value from the release job | `direct` | By hand, as above; on a Mac the note also names the Homebrew command |
 | Homebrew cask | Caskroom entry, which outranks the built-in value | `homebrew` | Homebrew updates it |
-| `.deb` | Package type in the executable | `deb` | The system's package manager updates it |
-| AUR package (repackaged `.deb`) | Marker written by the PKGBUILD | `aur` | As for `.deb` |
-| AppImage, which the project does not make; for example one repackaged by someone else | `APPIMAGE` variable | `app-image` | It does not update itself; update it from wherever it came from. No releases-page button, since no AppImage is published there |
+| `.deb`, `.rpm` | Package type in the executable | `deb`, `rpm` | By hand: install the newer package from the releases page over this one (button) |
+| Arch package | Marker written by the PKGBUILD | `aur` | An AUR helper brings updates; otherwise a new `PKGBUILD` from the releases page (button) |
 
 Until the updater exists, no channel's note says the app updates itself; a domain test holds every note to that.
 
@@ -95,7 +93,7 @@ The request carries nothing about the user or the machine beyond what any HTTPS 
 
 ## Rollback
 
-There is no automatic downgrade. Database migrations are forward-only, and each one is preceded by a copy, which stays in the data folder until the user deletes it or the next upgrade replaces it, so a user who reinstalls the previous version can put the copy back. The release notes of any version with a migration say so.
+There is no automatic downgrade. Database migrations are forward-only, and each one is preceded by a copy, which stays in the data folder until the app has started once more after the upgrade (or the user deletes all history or removes the app's data). The release notes of any version with a migration say so.
 
 ## What is deliberately not done
 

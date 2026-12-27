@@ -15,6 +15,7 @@ function server(name: string, over: Partial<McpServer> = {}): McpServer {
     config: {},
     source: "/home/me/.claude.json",
     approval: "not-needed",
+    rejectedIn: [],
     problems: [],
     ...over,
   };

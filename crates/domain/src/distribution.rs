@@ -16,6 +16,9 @@ pub const MARKER_FILE: &str = "install-channel";
 /// place that address is written.
 pub const RELEASES_PAGE: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases");
 
+/// What the app keeps, sends and never does with a user's data.
+pub const PRIVACY_PAGE: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/blob/main/PRIVACY.md");
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "kebab-case")]
@@ -30,7 +33,6 @@ pub enum InstallChannel {
     Rpm,
     Aur,
     Flatpak,
-    AppImage,
     /// Unpacked archive without an installer.
     Portable,
     /// Built from source.
@@ -40,7 +42,7 @@ pub enum InstallChannel {
 }
 
 impl InstallChannel {
-    pub const ALL: [InstallChannel; 13] = [
+    pub const ALL: [InstallChannel; 12] = [
         Self::Direct,
         Self::Winget,
         Self::MsStore,
@@ -50,7 +52,6 @@ impl InstallChannel {
         Self::Rpm,
         Self::Aur,
         Self::Flatpak,
-        Self::AppImage,
         Self::Portable,
         Self::Dev,
         Self::Unknown,
@@ -68,7 +69,6 @@ impl InstallChannel {
             Self::Rpm => "rpm",
             Self::Aur => "aur",
             Self::Flatpak => "flatpak",
-            Self::AppImage => "app-image",
             Self::Portable => "portable",
             Self::Dev => "dev",
             Self::Unknown => "unknown",
@@ -86,7 +86,7 @@ impl InstallChannel {
 
     /// Whether the app owns its own files and may replace them.
     pub fn self_update_allowed(self) -> bool {
-        matches!(self, Self::Direct | Self::AppImage)
+        matches!(self, Self::Direct)
     }
 
     /// How the installation is described to the user.
@@ -99,9 +99,8 @@ impl InstallChannel {
             Self::MacAppStore => "Mac App Store",
             Self::Deb => "Debian package",
             Self::Rpm => "RPM package",
-            Self::Aur => "Arch User Repository",
+            Self::Aur => "Arch package",
             Self::Flatpak => "Flatpak",
-            Self::AppImage => "AppImage",
             Self::Portable => "Portable copy",
             Self::Dev => "Built from source",
             Self::Unknown => "Unknown",
@@ -109,13 +108,12 @@ impl InstallChannel {
     }
 
     /// Where a newer version is downloaded by hand: only for copies that
-    /// nothing else updates. A package manager, a store or a source
-    /// checkout brings its own updates, and pointing at the releases page
-    /// there would invite a second, competing copy. No AppImage is
-    /// published, so an AppImage copy
-    /// is not sent there either.
+    /// nothing else may be updating. A store, a package manager that fetches
+    /// for the user or a source checkout brings its own updates, and pointing
+    /// at the releases page there would invite a second, competing copy. A
+    /// `.deb`, an `.rpm` and the release's `PKGBUILD` are installed by hand.
     pub fn releases_page(self) -> Option<&'static str> {
-        matches!(self, Self::Direct | Self::Portable).then_some(RELEASES_PAGE)
+        matches!(self, Self::Direct | Self::Portable | Self::Deb | Self::Rpm | Self::Aur).then_some(RELEASES_PAGE)
     }
 
     /// How updates reach this installation, in a sentence or two.
@@ -128,14 +126,17 @@ impl InstallChannel {
             Self::Direct => {
                 "ClaudeCodeToys does not update itself. To update, download the newest version from the releases page and install it over this one. Your settings and history are kept."
             }
-            Self::AppImage => {
-                "This copy runs as an AppImage, which this project does not publish. ClaudeCodeToys does not update itself; update it from wherever this copy came from."
-            }
             Self::Winget => "Updates come through winget. ClaudeCodeToys never updates itself here.",
             Self::MsStore => "Updates come through the Microsoft Store. ClaudeCodeToys never updates itself here.",
             Self::Homebrew => "Updates come through Homebrew. ClaudeCodeToys never updates itself here.",
             Self::MacAppStore => "Updates come through the Mac App Store. ClaudeCodeToys never updates itself here.",
-            Self::Deb | Self::Rpm | Self::Aur => "Updates come through your system's package manager. ClaudeCodeToys never updates itself here.",
+            Self::Deb | Self::Rpm => {
+                "ClaudeCodeToys does not update itself. To update, download the newer package from the releases page and install it over this one. Your settings and history are kept."
+            }
+            // One marker covers both ways of installing the Arch package, so one note does too.
+            Self::Aur => {
+                "If you installed with an AUR helper, it brings updates. Otherwise download the new PKGBUILD from the releases page and run makepkg -Csi. ClaudeCodeToys never updates itself here."
+            }
             Self::Flatpak => "Updates come through Flatpak. ClaudeCodeToys never updates itself here.",
             Self::Portable => "To update, download a newer copy from the releases page and replace this one. Your data is kept separately.",
             Self::Dev => "This copy was built from source. Update it by pulling the source and building again.",
@@ -149,8 +150,6 @@ impl InstallChannel {
 pub struct ChannelSignals {
     /// Content of the marker file, when there is one.
     pub marker: Option<String>,
-    /// Running from an AppImage.
-    pub app_image: bool,
     /// Running inside Flatpak.
     pub flatpak: bool,
     /// The executable is under the Windows Store's application folder.
@@ -173,9 +172,6 @@ pub fn resolve_channel(signals: &ChannelSignals) -> InstallChannel {
     }
     if signals.flatpak {
         return InstallChannel::Flatpak;
-    }
-    if signals.app_image {
-        return InstallChannel::AppImage;
     }
     if signals.windows_store_path {
         return InstallChannel::MsStore;
@@ -215,8 +211,8 @@ mod tests {
     #[test]
     fn names_are_read_leniently() {
         assert_eq!(InstallChannel::parse("  WinGet\r\n"), Some(InstallChannel::Winget));
-        assert_eq!(InstallChannel::parse("appimage"), Some(InstallChannel::AppImage));
-        assert_eq!(InstallChannel::parse("App_Image"), Some(InstallChannel::AppImage));
+        assert_eq!(InstallChannel::parse("appimage"), None, "no AppImage is made");
+        assert_eq!(InstallChannel::parse("Mac_App_Store"), Some(InstallChannel::MacAppStore));
         assert_eq!(InstallChannel::parse("msstore"), Some(InstallChannel::MsStore));
         assert_eq!(InstallChannel::parse("\u{feff}direct\r\n"), Some(InstallChannel::Direct));
         assert_eq!(InstallChannel::parse("snap"), None);
@@ -226,7 +222,7 @@ mod tests {
     #[test]
     fn only_channels_that_own_their_files_may_self_update() {
         let allowed: Vec<_> = InstallChannel::ALL.into_iter().filter(|channel| channel.self_update_allowed()).collect();
-        assert_eq!(allowed, [InstallChannel::Direct, InstallChannel::AppImage]);
+        assert_eq!(allowed, [InstallChannel::Direct]);
     }
 
     #[test]
@@ -242,7 +238,6 @@ mod tests {
         // marker written by the installer tells them apart.
         let all = ChannelSignals {
             marker: Some("winget\n".into()),
-            app_image: true,
             flatpak: true,
             windows_store_path: true,
             mac_app_store_receipt: true,
@@ -268,7 +263,6 @@ mod tests {
     fn run_time_signals_win_over_the_built_value() {
         let cases = [
             (ChannelSignals { flatpak: true, ..signals() }, InstallChannel::Flatpak),
-            (ChannelSignals { app_image: true, ..signals() }, InstallChannel::AppImage),
             (ChannelSignals { windows_store_path: true, ..signals() }, InstallChannel::MsStore),
             (ChannelSignals { mac_app_store_receipt: true, ..signals() }, InstallChannel::MacAppStore),
             (ChannelSignals { homebrew_cask: true, ..signals() }, InstallChannel::Homebrew),
@@ -301,9 +295,9 @@ mod tests {
     }
 
     #[test]
-    fn only_copies_nothing_else_updates_point_at_the_releases_page() {
+    fn copies_installed_by_hand_point_at_the_releases_page() {
         let pointed: Vec<_> = InstallChannel::ALL.into_iter().filter(|channel| channel.releases_page().is_some()).collect();
-        assert_eq!(pointed, [InstallChannel::Direct, InstallChannel::Portable]);
+        assert_eq!(pointed, [InstallChannel::Direct, InstallChannel::Deb, InstallChannel::Rpm, InstallChannel::Aur, InstallChannel::Portable]);
         for channel in pointed {
             assert_eq!(channel.releases_page(), Some(RELEASES_PAGE));
         }
