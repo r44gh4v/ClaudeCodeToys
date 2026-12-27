@@ -8,8 +8,10 @@
 
   interface Props {
     entries: Record<string, string>;
-    /** Called with the complete new map. */
-    onchange: (entries: Record<string, string>) => void;
+    /** Called with the complete new map. Returns false, or resolves to it, when the map was not saved. */
+    onchange: (entries: Record<string, string>) => unknown;
+    /** True while a new pair is typed and not yet added. */
+    pending?: boolean;
     /** Accessible name, e.g. "Environment variables". */
     label: string;
     /** Keys whose values are credentials: masked until revealed. */
@@ -29,6 +31,7 @@
     valuePlaceholder = "value",
     disabled = false,
     empty = "Nothing set.",
+    pending = $bindable(false),
   }: Props = $props();
 
   let newKey = $state("");
@@ -41,21 +44,33 @@
   function addOnEnter(event: KeyboardEvent) {
     if (event.key !== "Enter") return;
     event.preventDefault();
-    if (newKey.trim()) add();
+    if (newKey.trim()) void add();
   }
 
-  function add() {
-    const key = newKey.trim();
+  $effect(() => {
+    pending = newKey.trim() !== "" || newValue !== "";
+  });
+
+  // The boxes keep what was typed until the new map has been accepted.
+  async function add() {
+    const typed = { key: newKey, value: newValue };
+    const key = typed.key.trim();
     if (!key) return;
-    onchange({ ...entries, [key]: newValue });
-    newKey = "";
-    newValue = "";
+    if ((await onchange({ ...entries, [key]: typed.value })) === false) return;
+    if (newKey === typed.key && newValue === typed.value) {
+      newKey = "";
+      newValue = "";
+    }
+  }
+
+  async function changeValue(key: string, input: HTMLInputElement) {
+    if ((await onchange({ ...entries, [key]: input.value })) === false) input.value = entries[key] ?? "";
   }
 
   function remove(key: string) {
     const next = { ...entries };
     delete next[key];
-    onchange(next);
+    void onchange(next);
   }
 </script>
 
@@ -76,7 +91,7 @@
             autocomplete="off"
             spellcheck={false}
             class="flex-1 font-mono text-xs"
-            onchange={(event) => onchange({ ...entries, [key]: (event.currentTarget as HTMLInputElement).value })}
+            onchange={(event) => void changeValue(key, event.currentTarget as HTMLInputElement)}
           />
           {#if secret}
             <Button
@@ -102,7 +117,7 @@
     <div class="flex gap-2" role="group" aria-label="Add an entry">
       <Input bind:value={newKey} placeholder={keyPlaceholder} aria-label="New name" onkeydown={addOnEnter} spellcheck={false} class="w-2/5 font-mono text-xs" />
       <Input bind:value={newValue} placeholder={valuePlaceholder} aria-label="New value" onkeydown={addOnEnter} spellcheck={false} autocomplete="off" class="flex-1 font-mono text-xs" />
-      <Button type="button" variant="outline" disabled={!newKey.trim()} onclick={add}><Plus /> Add</Button>
+      <Button type="button" variant="outline" disabled={!newKey.trim()} onclick={() => void add()}><Plus /> Add</Button>
     </div>
   {/if}
 </div>
