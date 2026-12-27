@@ -12,7 +12,7 @@ use cct_application::AppApi;
 use cct_contracts::dto::{AppInfo, InstallInfo, WindowReport};
 use cct_contracts::stream::{StreamEvent, StreamRequest};
 use cct_contracts::{ApiError, CONTRACT_VERSION, Request, dispatch};
-use cct_infrastructure::datadir::Places;
+use cct_infrastructure::datadir::{self, Places};
 use tauri::ipc::Channel;
 use tauri::{Emitter, Manager};
 
@@ -65,7 +65,11 @@ impl DesktopHost {
 #[async_trait::async_trait]
 impl cct_application::ports::AppHost for DesktopHost {
     fn removal_list(&self) -> Result<Vec<String>, String> {
-        Ok(Self::places()?.removal_list().into_iter().map(|place| place.to_string_lossy().into_owned()).collect())
+        let places = Self::places()?;
+        if let Some(problem) = places.removal_problem() {
+            return Err(problem);
+        }
+        Ok(places.removal_list().into_iter().map(|place| place.to_string_lossy().into_owned()).collect())
     }
 
     async fn remove_app_data(&self) -> cct_application::ports::PortResult<()> {
@@ -95,11 +99,13 @@ impl cct_application::ports::AppHost for DesktopHost {
 const PURGE_ARG: &str = "--purge-data";
 
 /// Waits for the app that started this run to end, then removes its data. The
-/// places are worked out here; none is taken from the command line.
-fn purge_data() -> i32 {
+/// places are worked out here; none is taken from the command line. Returns
+/// what to tell the user when something could not be removed.
+fn purge_data() -> Option<String> {
     let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
-    let Ok(places) = DesktopHost::places() else {
-        return 1;
+    let places = match DesktopHost::places() {
+        Ok(places) => places,
+        Err(problem) => return Some(datadir::removal_failure_message(&problem, &[])),
     };
     // The web view's processes can hold files a little longer than the app.
     let mut outcome = places.remove_app_data();
@@ -110,13 +116,29 @@ fn purge_data() -> i32 {
         std::thread::sleep(std::time::Duration::from_millis(250));
         outcome = places.remove_app_data();
     }
-    match outcome {
-        Ok(()) => 0,
-        Err(error) => {
-            eprintln!("Some of ClaudeCodeToys's data could not be removed. {error}");
-            1
-        }
+    outcome.err().map(|error| datadir::removal_failure_message(&error.to_string(), &places.removal_list()))
+}
+
+/// The only thing a removal run shows: there is no window left to say it in,
+/// and a release build has no console.
+fn report_failed_removal(message: String) {
+    let result = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(move |app| {
+            use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+            let quit = app.handle().clone();
+            app.dialog().message(message).title("ClaudeCodeToys").kind(MessageDialogKind::Error).show(move |_| quit.exit(1));
+            Ok(())
+        })
+        .run(context());
+    if let Err(error) = result {
+        eprintln!("{error}");
     }
+}
+
+/// Generated once: on macOS the macro embeds a symbol that must not repeat.
+fn context() -> tauri::Context {
+    tauri::generate_context!()
 }
 
 /// How long the page has to say it received a request to close.
@@ -369,7 +391,12 @@ fn explain_startup_failure(handle: &tauri::AppHandle, error: &str) {
 
 pub fn run() {
     if std::env::args_os().nth(1).is_some_and(|arg| arg == PURGE_ARG) {
-        std::process::exit(purge_data());
+        if let Some(message) = purge_data() {
+            eprintln!("{message}");
+            report_failed_removal(message);
+            std::process::exit(1);
+        }
+        return;
     }
     cct_infrastructure::crash::record_panics(&LOG_DIR, env!("CARGO_PKG_VERSION"));
     let result = tauri::Builder::default()
@@ -410,7 +437,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![cct_call, cct_stream])
-        .build(tauri::generate_context!());
+        .build(context());
     match result {
         Ok(app) => app.run(|handle, event| {
             // Commands still running are ended, with everything they started, and

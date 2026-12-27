@@ -21,6 +21,7 @@
   } from "@/design-system";
   import { BackendError, backend } from "@/lib/ipc";
   import { useCommand } from "@/lib/query";
+  import { drafts } from "@/stores/drafts.svelte";
 
   const data = useCommand("app_data", () => null, { staleTime: Infinity });
 
@@ -36,7 +37,9 @@
     backend.call("app_data_reveal").catch((error) => report(error, "The folder could not be opened."));
   }
 
-  function remove() {
+  async function remove() {
+    // The app quits without the window's own close question.
+    if (!(await drafts.confirmLeave())) return;
     backend.call("app_data_remove").then(
       () => toast.success("ClaudeCodeToys is closing and will remove its data."),
       (error) => report(error, "The data could not be removed."),

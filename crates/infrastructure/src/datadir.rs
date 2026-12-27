@@ -164,6 +164,12 @@ impl Places {
         overlaps.then_some("it overlaps a place that belongs to Claude Code")
     }
 
+    /// Why "Remove app data" would leave something behind here, known before
+    /// anything is deleted.
+    pub fn removal_problem(&self) -> Option<String> {
+        self.removal_list().iter().find_map(|place| self.refusal(place).map(|reason| format!("{} cannot be removed by the app: {reason}.", place.display())))
+    }
+
     /// Removes everything on the list that exists. A link is removed, never
     /// what it points to. Every place is tried; the first failure is reported.
     pub fn remove_app_data(&self) -> io::Result<()> {
@@ -197,11 +203,25 @@ impl Places {
         match move_folder(&old, &new) {
             Ok(()) => (new, None),
             Err(error) => {
+                // The old database goes on changing, so what was copied of its
+                // log must not wait here for a later attempt.
+                clear_partial_move(&new).ok();
                 let problem = format!("the app's data stays in {}, because it could not be moved to {}: {error}", old.display(), new.display());
                 (old, Some(problem))
             }
         }
     }
+}
+
+/// What to tell the user when the removal, which runs after the app has
+/// closed, could not finish.
+pub fn removal_failure_message(problem: &str, places: &[PathBuf]) -> String {
+    let left: Vec<String> = places.iter().filter(|place| std::fs::symlink_metadata(place).is_ok()).map(|place| place.display().to_string()).collect();
+    let mut message = format!("Some of ClaudeCodeToys's data could not be removed.\n\n{problem}");
+    if !left.is_empty() {
+        message.push_str(&format!("\n\nStill on this computer; you can delete it yourself:\n{}", left.join("\n")));
+    }
+    message
 }
 
 /// The path with every link in the part of it that exists followed.
@@ -267,11 +287,22 @@ fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Removes what belongs to the database in a folder that does not have it yet.
+fn clear_partial_move(new: &Path) -> io::Result<()> {
+    for suffix in ["-wal", "-shm", ".moving"] {
+        remove(&new.join(format!("{}{suffix}", crate::DATABASE_FILE)))?;
+    }
+    Ok(())
+}
+
 fn move_folder(old: &Path, new: &Path) -> io::Result<()> {
     if is_link(&std::fs::symlink_metadata(old)?) {
         return Err(io::Error::other(format!("{} is a link", old.display())));
     }
     std::fs::create_dir_all(new)?;
+    // Left by an attempt that stopped: SQLite would replay a stale log onto
+    // the database copied now.
+    clear_partial_move(new)?;
     let entries: Vec<_> = std::fs::read_dir(old)?.collect::<io::Result<_>>()?;
     let database = std::ffi::OsStr::new(crate::DATABASE_FILE);
     for entry in entries.iter().filter(|entry| entry.file_name() != database) {
@@ -416,8 +447,10 @@ mod tests {
         let mut places = places(Os::Linux, root.path());
         std::fs::create_dir_all(places.home.join(".claude")).expect("folder");
         link_folder(&places.home.join(".claude"), &root.path().join("data"));
+        assert_eq!(places.removal_problem(), None);
         places.xdg_data = Some(root.path().join("data"));
         write(&places.data_folder().join("file"), "kept");
+        assert!(places.removal_problem().is_some_and(|problem| problem.contains("Claude Code")));
         assert!(places.remove_app_data().is_err());
         assert!(places.home.join(".claude").join(APP_ID).join("file").exists());
 
@@ -477,6 +510,37 @@ mod tests {
         assert!(problem.is_some_and(|problem| problem.contains("is a link")));
         assert!(old.join(crate::DATABASE_FILE).exists() && old.join("themes").join("mine").join("theme.json").exists());
         assert!(!places.data_folder().join(crate::DATABASE_FILE).exists());
+    }
+
+    #[test]
+    fn a_log_from_a_failed_move_never_meets_a_later_database() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let (places, old) = earlier(root.path());
+        let new = places.data_folder();
+        let wal = format!("{}-wal", crate::DATABASE_FILE);
+        let elsewhere = root.path().join("elsewhere");
+        write(&elsewhere.join("template.md"), "kept");
+        link_folder(&elsewhere, &old.join("templates"));
+        assert!(places.adopt_previous_folder().1.is_some());
+        assert!(!new.join(&wal).exists());
+
+        // An attempt that was killed leaves its copies behind. The app then
+        // closes the old database, which takes the log with it.
+        write(&new.join(&wal), "stale log");
+        write(&new.join(format!("{}-shm", crate::DATABASE_FILE)), "stale");
+        remove(&old.join("templates")).expect("unlink");
+        std::fs::remove_file(old.join(&wal)).expect("checkpointed");
+        assert_eq!(places.adopt_previous_folder(), (new.clone(), None));
+        assert!(!new.join(&wal).exists() && !new.join(format!("{}-shm", crate::DATABASE_FILE)).exists());
+    }
+
+    #[test]
+    fn a_failed_removal_names_what_is_left() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let there = root.path().join("there");
+        write(&there.join("file"), "ours");
+        let message = removal_failure_message("a file is in use", &[there.clone(), root.path().join("gone")]);
+        assert!(message.contains("a file is in use") && message.contains(&there.display().to_string()) && !message.contains("gone"), "{message}");
     }
 
     #[test]

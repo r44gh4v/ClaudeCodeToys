@@ -59,7 +59,7 @@ What will be there, for 64-bit x64 and ARM64 computers:
 
 The builds are not signed, so Windows and macOS warn before the first start. Claude Code inside WSL is managed from the Windows app. The app does not update itself. To delete what it stored, use "Remove app data" under About (on the Appearance page) before uninstalling; Claude Code's own files are never touched.
 
-What has been tried so far: on Windows 11, an x64 installer of an earlier design was installed, started, installed over and uninstalled in Windows Sandbox. The installers above are built and installed by automated jobs on GitHub; none has been used by a person on macOS, Linux or an ARM64 computer.
+What has been tried so far: on Windows 11, an x64 installer of an earlier design was installed, started, installed over and uninstalled in Windows Sandbox. Automated jobs on GitHub are set up to build, install and remove the installers above, but they have not yet all passed, so treat the macOS, Linux and ARM64 files as untried; none has been used by a person on macOS, Linux or an ARM64 computer.
 
 Homebrew and winget are prepared for after the first release. How a release is made: [docs/distribution/releasing.md](docs/distribution/releasing.md).
 
