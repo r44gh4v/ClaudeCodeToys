@@ -19,6 +19,9 @@ pub fn compose(entries: &[CapabilityEntry], args: &ComposeArgs) -> ApiResult<Com
         argv.push(part.clone());
     }
     let mut warnings = Vec::new();
+    let options_start = argv.len();
+    // Set when an option could take the words after it as more of its values.
+    let mut open_ended = false;
 
     for selection in &args.selections {
         let entry = entries.iter().find(|e| e.id == selection.id && e.kind == CapabilityKind::CliOption).ok_or_else(|| unknown_entry(&selection.id))?;
@@ -26,7 +29,13 @@ pub fn compose(entries: &[CapabilityEntry], args: &ComposeArgs) -> ApiResult<Com
             return Err(ApiError::invalid(format!("{} does not belong to this command.", entry.name)));
         }
         let value = checked_number(entry, &selection.value)?;
+        let before = argv.len();
         push_option(&mut argv, entry, value.as_ref().unwrap_or(&selection.value))?;
+        open_ended |= match entry.value.as_ref().map(|spec| &spec.value_type) {
+            Some(ValueType::List { .. }) => argv.len() > before,
+            Some(ValueType::OptionalString | ValueType::Unknown) | None => argv.len() == before + 1,
+            Some(_) => false,
+        };
 
         if let Some(notice) = &entry.deprecated {
             warnings.push(ChangeWarning {
@@ -61,11 +70,17 @@ pub fn compose(entries: &[CapabilityEntry], args: &ComposeArgs) -> ApiResult<Com
         }
     }
 
+    if args.positionals.iter().any(|positional| positional.contains('\0')) {
+        return Err(ApiError::invalid("An argument contains an invalid character."));
+    }
+    // Repeating a flag does not end a list option (`--env`, `--add-dir`): it
+    // would take a name or a prompt that follows. Those go before the options.
+    let leading = if open_ended { args.positionals.iter().take_while(|positional| !positional.starts_with('-')).count() } else { 0 };
+    let (before, after) = args.positionals.split_at(leading);
+    argv.splice(options_start..options_start, before.iter().cloned());
+
     let mut flags_ended = false;
-    for positional in &args.positionals {
-        if positional.contains('\0') {
-            return Err(ApiError::invalid("An argument contains an invalid character."));
-        }
+    for positional in after {
         // Without this, `-y` in the command of an MCP server would be read as
         // an option of `claude`.
         if positional.starts_with('-') && !flags_ended {
@@ -346,6 +361,7 @@ mod tests {
             composed.argv,
             vec![
                 "claude",
+                "fix the build",
                 "--print",
                 "--model",
                 "opus",
@@ -355,11 +371,10 @@ mod tests {
                 "/tmp/my dir",
                 "--debug",
                 "--max-budget-usd",
-                "2.5",
-                "fix the build"
+                "2.5"
             ]
         );
-        assert_eq!(composed.command_line, "claude --print --model opus --add-dir ../lib --add-dir '/tmp/my dir' --debug --max-budget-usd 2.5 'fix the build'");
+        assert_eq!(composed.command_line, "claude 'fix the build' --print --model opus --add-dir ../lib --add-dir '/tmp/my dir' --debug --max-budget-usd 2.5");
         assert!(composed.warnings.is_empty());
     }
 
@@ -423,6 +438,18 @@ mod tests {
     fn a_value_that_looks_like_an_option_follows_two_dashes() {
         let composed = compose(&root_entries(), &args(Vec::new(), &["name", "npx", "-y", "--flag"], ShellKind::Posix)).expect("composes");
         assert_eq!(composed.argv, ["claude", "name", "npx", "--", "-y", "--flag"]);
+    }
+
+    #[test]
+    fn a_list_option_does_not_swallow_what_is_given_by_position() {
+        let compose_with =
+            |selections, positionals: &[&str]| compose(&root_entries(), &args(selections, positionals, ShellKind::Posix)).expect("composes").argv;
+        assert_eq!(
+            compose_with(vec![("--add-dir", json!(["../lib"]))], &["files", "npx", "-y", "pkg"]),
+            ["claude", "files", "npx", "--add-dir", "../lib", "--", "-y", "pkg"]
+        );
+        // With nothing open-ended, or an empty list, the order stays as typed.
+        assert_eq!(compose_with(vec![("--model", json!("opus")), ("--add-dir", json!([]))], &["prompt"]), ["claude", "--model", "opus", "prompt"]);
     }
 
     #[test]

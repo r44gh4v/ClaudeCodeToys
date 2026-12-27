@@ -9,7 +9,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use cct_contracts::dto::{CapabilityKind, EnvironmentId, EnvironmentInfo, KindCount, RegistryChangeNotice, RegistryQuery, RegistryView};
 use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
@@ -21,6 +21,7 @@ use cct_domain::scope::{ClaudePaths, ConfigScope};
 use cct_domain::settings::ScopeRules;
 use futures::stream::{self, StreamExt};
 use tokio::sync::{Mutex, RwLock};
+use tokio::time::Instant;
 
 use crate::environments::EnvironmentService;
 use crate::knowledge::{Knowledge, ReferenceData};
@@ -36,6 +37,7 @@ const MAX_COMMANDS: usize = 250;
 /// How long a list kept because discovery failed is served before the app
 /// tries again by itself.
 const RETRY_AFTER: Duration = Duration::from_secs(60);
+const SILENT_NOTE: &str = "Claude Code is installed but did not answer, so only documented options are listed. Use Rediscover to try again.";
 const KEPT_NOTE: &str = "Claude Code did not answer this time, so the list from the last successful look is shown. Use Rediscover to try again.";
 
 #[derive(Clone)]
@@ -144,7 +146,15 @@ impl RegistryService {
     }
 
     async fn snapshot(&self, environment: &EnvironmentId, force: bool) -> ApiResult<Arc<RegistrySnapshot>> {
-        let status = self.environments.status(environment, false).await?;
+        let mut status = self.environments.status(environment, false).await?;
+        // The environment's status is remembered too. Once a failed look has
+        // waited long enough, the installed program is asked again.
+        if status.active_version.is_none()
+            && !status.installations.is_empty()
+            && self.cache.read().await.get(environment).is_some_and(|hit| hit.retry_at.is_some_and(|at| Instant::now() >= at))
+        {
+            status = self.environments.status(environment, true).await?;
+        }
         let version = status.active_version.clone();
         let knowledge = self.knowledge.current();
         let stamp = knowledge.stamp.as_str();
@@ -180,7 +190,11 @@ impl RegistryService {
         let mut failed = silent;
         if !(silent && previous.is_some()) {
             let claude = status.installations.iter().find(|i| i.active).map(|i| i.path.clone());
-            let (snapshot, help_failed) = self.build(&knowledge, &status.environment, version.clone(), claude).await;
+            let (mut snapshot, help_failed) = self.build(&knowledge, &status.environment, version.clone(), claude, previous.as_deref()).await;
+            if silent && let Some(note) = snapshot.notes.iter_mut().find(|note| note.source == SourceKind::CliHelp) {
+                note.level = NoteLevel::Warning;
+                note.message = SILENT_NOTE.to_owned();
+            }
             failed |= help_failed;
             built = Some(snapshot);
         }
@@ -222,7 +236,14 @@ impl RegistryService {
     }
 
     /// The snapshot, and whether the installed program failed to answer.
-    async fn build(&self, knowledge: &ReferenceData, env: &EnvironmentInfo, version: Option<String>, claude: Option<String>) -> (RegistrySnapshot, bool) {
+    async fn build(
+        &self,
+        knowledge: &ReferenceData,
+        env: &EnvironmentInfo,
+        version: Option<String>,
+        claude: Option<String>,
+        previous: Option<&RegistrySnapshot>,
+    ) -> (RegistrySnapshot, bool) {
         let now = self.clock.now();
         let documented = &knowledge.documented;
         let mut failed = false;
@@ -240,7 +261,7 @@ impl RegistryService {
                     .map(|first| vec![first])
                     .collect();
                 let crawl = self.crawl_help(env, &program, seeds, &now).await;
-                failed = crawl.root_failed;
+                failed = crawl.root_failed || crawl.lost.iter().any(|path| previous.is_none_or(|previous| read_from_help(previous, path)));
                 notes.push(DiscoveryNote {
                     source: SourceKind::CliHelp,
                     level: NoteLevel::Info,
@@ -318,29 +339,37 @@ impl RegistryService {
 
         let env_vars = self.environments.claude_env(env).await;
         let env_vars = &env_vars;
+        // Commands a help page lists, and commands whose help did not come back.
+        let mut listed: HashSet<Vec<String>> = HashSet::new();
+        let mut silent: Vec<Vec<String>> = Vec::new();
         while !queue.is_empty() && crawl.commands < MAX_COMMANDS {
             let wave: Vec<Vec<String>> = queue.drain(..).collect();
-            let results: Vec<(Vec<String>, Option<String>)> = stream::iter(wave)
+            let results: Vec<(Vec<String>, Option<String>, bool)> = stream::iter(wave)
                 .map(|path| async move {
                     let mut args: Vec<&str> = path.iter().map(String::as_str).collect();
                     args.push("--help");
                     let mut spec = ProcessSpec::new(program, &args).timeout(HELP_TIMEOUT);
                     spec.env_vars.clone_from(env_vars);
-                    let text = match self.runner.run(env, spec).await {
+                    let result = self.runner.run(env, spec).await;
+                    let unfinished = result.is_err();
+                    let text = match result {
                         Ok(output) if !output.stdout.trim().is_empty() => Some(output.stdout),
                         // A few commands print their help on stderr.
                         Ok(output) if output.stderr.contains("Usage") || output.stderr.contains("USAGE") => Some(output.stderr),
                         _ => None,
                     };
-                    (path, text)
+                    (path, text, unfinished)
                 })
                 .buffer_unordered(HELP_CONCURRENCY)
                 .collect()
                 .await;
 
-            for (path, text) in results {
+            for (path, text, unfinished) in results {
                 let Some(text) = text else {
                     crawl.root_failed |= path.is_empty();
+                    if unfinished {
+                        silent.push(path);
+                    }
                     crawl.failed += 1;
                     continue;
                 };
@@ -357,6 +386,7 @@ impl RegistryService {
                     for name in subcommand_names(&doc) {
                         let mut child = path.clone();
                         child.push(name);
+                        listed.insert(child.clone());
                         if seen.insert(child.clone()) {
                             queue.push_back(child);
                         }
@@ -365,6 +395,8 @@ impl RegistryService {
                 crawl.entries.extend(entries_from_help(&path, &doc, now));
             }
         }
+        silent.retain(|path| listed.contains(path));
+        crawl.lost = silent;
         crawl
     }
 }
@@ -378,6 +410,15 @@ struct HelpCrawl {
     failed: usize,
     /// The help of `claude` itself did not come back.
     root_failed: bool,
+    /// Listed commands whose help timed out or could not be run.
+    lost: Vec<Vec<String>>,
+}
+
+/// Whether a list holds options that this command's own help gave.
+fn read_from_help(snapshot: &RegistrySnapshot, path: &[String]) -> bool {
+    snapshot.entries.iter().any(|entry| {
+        entry.kind == CapabilityKind::CliOption && entry.command_path == path && entry.sources.iter().any(|source| source.kind == SourceKind::CliHelp)
+    })
 }
 
 /// True when a help page's usage line is for the command asked about.

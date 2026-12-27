@@ -370,6 +370,11 @@ impl ScriptedRunner {
         self.failures.lock().expect("lock").insert((program.to_owned(), args.iter().map(|a| (*a).to_owned()).collect()), error);
     }
 
+    /// Undoes [`Self::fail`].
+    pub fn recover(&self, program: &str, args: &[&str]) {
+        self.failures.lock().expect("lock").remove(&(program.to_owned(), args.iter().map(|a| (*a).to_owned()).collect()));
+    }
+
     /// Answers `<program> <path...> --help` from saved help pages.
     pub fn serve_help_from(&self, dir: impl Into<std::path::PathBuf>) {
         *self.help_dir.lock().expect("lock") = Some(dir.into());

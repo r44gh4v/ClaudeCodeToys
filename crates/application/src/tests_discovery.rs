@@ -114,6 +114,32 @@ async fn help_that_does_not_answer_keeps_the_last_good_list() {
 }
 
 #[tokio::test]
+async fn one_listed_command_that_does_not_answer_keeps_the_last_good_list() {
+    let f = fixture();
+    let good = f.api.registry_get(query()).await.expect("first");
+    assert!(good.entries.iter().any(|entry| entry.command_path == ["mcp", "add"]), "the fixtures describe mcp add");
+    f.runner.fail(CLAUDE, &["mcp", "add", "--help"], PortError::Timeout);
+
+    let after = f.api.registry_refresh(host_args()).await.expect("refresh");
+    assert_eq!(options(&after), good.entries);
+    assert!(f.api.registry_changes(host_args()).await.expect("changes").is_empty(), "false removals were recorded");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_version_that_did_not_answer_is_asked_again_after_a_while() {
+    let f = fixture();
+    f.runner.fail(CLAUDE, &["--version"], PortError::Timeout);
+    let first = f.api.registry_get(query()).await.expect("first");
+    assert!(first.notes.iter().any(|note| note.message.contains("did not answer")), "{:?}", first.notes);
+    assert!(!first.notes.iter().any(|note| note.message.contains("not found")), "{:?}", first.notes);
+
+    f.runner.recover(CLAUDE, &["--version"]);
+    tokio::time::advance(std::time::Duration::from_secs(61)).await;
+    let after = f.api.registry_get(query()).await.expect("again");
+    assert_eq!(after.cli_version.as_deref(), Some("2.1.322"));
+}
+
+#[tokio::test]
 async fn a_stored_list_is_served_while_another_environment_is_being_read() {
     let env = linux_env();
     let mut other = linux_env();

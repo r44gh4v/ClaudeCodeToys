@@ -1,7 +1,7 @@
 <script lang="ts">
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import { Button, Chip, CopyButton, ErrorState, LoadingRows, Notice, Page, Row, Section } from "@/design-system";
-  import { BackendError, type EnvironmentInfo, type EnvironmentStatus, type InstallMethod, backend } from "@/lib/ipc";
+  import { BackendError, type EnvironmentInfo, type EnvironmentStatus, type InstallMethod, backend, toBackendError } from "@/lib/ipc";
   import { refresh } from "@/lib/query";
   import { useEnvironmentStatus, useEnvironments } from "@/stores/context.svelte";
   import { lookAgain } from "@/stores/look-again";
@@ -15,15 +15,21 @@
   let looking = $state(false);
   async function lookEverywhere() {
     looking = true;
+    let failed: BackendError | undefined;
     try {
       await lookAgain();
-      statuses = {};
-      failures = {};
-      for (const env of environments.data ?? []) {
-        if (env.available && (!env.wsl || env.wsl.state === "running")) void check(env, true);
-      }
+    } catch (error) {
+      // What the one in use showed is no longer known to be current: its row
+      // says why, with a way to try again.
+      failed = toBackendError(error);
     } finally {
       looking = false;
+    }
+    statuses = {};
+    failures = failed ? { [session.environment]: failed } : {};
+    for (const env of environments.data ?? []) {
+      if (failed && env.id === session.environment) continue;
+      if (env.available && (!env.wsl || env.wsl.state === "running")) void check(env, true);
     }
   }
 

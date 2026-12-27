@@ -13,10 +13,14 @@ export async function lookAgain(): Promise<void> {
   const environments = await backend.call("environments_list", { refresh: true });
   const current = environments.find((item) => item.id === session.environment);
   // Checking a stopped distribution would start it, so only a running one is checked.
-  if (current?.available && (!current.wsl || current.wsl.state === "running")) {
-    await backend.call("environment_status", { environment: current.id, refresh: true });
+  try {
+    if (current?.available && (!current.wsl || current.wsl.state === "running")) {
+      await backend.call("environment_status", { environment: current.id, refresh: true });
+    }
+  } finally {
+    // The list above may have changed even when the check did not answer.
+    await refresh("environments_list", "environment_status", "registry_get", "registry_changes", "diagnostics_run");
   }
-  await refresh("environments_list", "environment_status", "registry_get", "registry_changes", "diagnostics_run");
 }
 
 /** Looks again each time the window comes back to the front. Returns the way to stop. */

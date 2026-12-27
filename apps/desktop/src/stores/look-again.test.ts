@@ -36,6 +36,14 @@ describe("looking again", () => {
     expect(call.mock.calls.map((args) => args[0] as string)).toEqual(["environments_list"]);
   });
 
+  it("still renews what is shown when the check fails", async () => {
+    environments("running");
+    const listed = call.getMockImplementation() as (command: string) => Promise<unknown>;
+    call.mockImplementation((command: string) => (command === "environment_status" ? Promise.reject(new Error("no answer")) : listed(command)));
+    await expect(lookAgain()).rejects.toThrow("no answer");
+    expect(refresh).toHaveBeenCalled();
+  });
+
   it("looks when the window comes back, but not every time", async () => {
     environments("stopped");
     let time = 0;

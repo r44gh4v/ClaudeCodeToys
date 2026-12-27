@@ -16,12 +16,17 @@ struct Fixture {
     api: AppApi,
     fetcher: Arc<FakeFetcher>,
     files: Arc<MemoryAppFiles>,
+    prefs: Arc<MemoryPrefs>,
 }
 
 fn fixture_app() -> Fixture {
+    app_on(Arc::new(MemoryAppFiles::new()), Arc::new(MemoryPrefs::default()))
+}
+
+/// The app over files and preferences that may have been used before.
+fn app_on(files: Arc<MemoryAppFiles>, prefs: Arc<MemoryPrefs>) -> Fixture {
     let env = linux_env();
     let fetcher = Arc::new(FakeFetcher::sample(&format!("{}/../..", env!("CARGO_MANIFEST_DIR"))));
-    let files = Arc::new(MemoryAppFiles::new());
     let api = AppApi::new(
         AppInfo {
             name: "ClaudeCodeToys".into(),
@@ -44,13 +49,13 @@ fn fixture_app() -> Fixture {
             app_files: files.clone(),
             fetcher: fetcher.clone(),
             history: Arc::new(MemoryHistory::default()),
-            prefs: Arc::new(MemoryPrefs::default()),
+            prefs: prefs.clone(),
             projects: Arc::new(MemoryProjects::default()),
             registry: Arc::new(MemoryRegistry::default()),
             profiles: Arc::new(MemoryProfiles::default()),
         },
     );
-    Fixture { api, fetcher, files }
+    Fixture { api, fetcher, files, prefs }
 }
 
 async fn allow(api: &AppApi, on: bool) {
@@ -87,6 +92,21 @@ async fn a_download_is_used_kept_as_facts_and_dropped_when_turned_off() {
     let status = f.api.reference_status(()).await.expect("status");
     assert!(!status.downloaded && !status.allowed);
     assert!(!stored(&f.files).await);
+}
+
+#[tokio::test]
+async fn a_download_is_put_back_in_use_when_the_app_starts_again() {
+    let first = fixture_app();
+    first.api.reference.accept_short_pages();
+    allow(&first.api, true).await;
+    first.api.reference_update(()).await.expect("update");
+
+    let next = app_on(first.files.clone(), first.prefs.clone());
+    next.api.reference.accept_short_pages();
+    assert!(!next.api.reference_status(()).await.expect("status").downloaded, "not before it starts");
+    next.api.start_up().await;
+    assert!(next.api.reference_status(()).await.expect("status").downloaded);
+    assert!(next.fetcher.asked().is_empty());
 }
 
 #[tokio::test]
