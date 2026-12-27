@@ -9,21 +9,21 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cct_contracts::dto::{CapabilityKind, EnvironmentId, EnvironmentInfo, KindCount, RegistryChangeNotice, RegistryQuery, RegistryView};
 use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_domain::cli_help::parse_help;
 use cct_domain::jsondoc::parse_json;
 use cct_domain::registry::convert::{entries_from_help, entries_from_observed, entries_from_schema, subcommand_names};
-use cct_domain::registry::{CapabilityEntry, DiscoveryNote, DocumentedCapabilities, NoteLevel, RegistrySnapshot, SourceKind, diff_snapshots, merge_entries};
-use cct_domain::schema::{SchemaCatalog, parse_settings_schema};
+use cct_domain::registry::{CapabilityEntry, DiscoveryNote, NoteLevel, RegistrySnapshot, SourceKind, diff_snapshots, merge_entries};
 use cct_domain::scope::{ClaudePaths, ConfigScope};
 use cct_domain::settings::ScopeRules;
 use futures::stream::{self, StreamExt};
 use tokio::sync::{Mutex, RwLock};
 
 use crate::environments::EnvironmentService;
+use crate::knowledge::{Knowledge, ReferenceData};
 use crate::ports::{Clock, EnvFs, IdGen, ProcessRunner, ProcessSpec, RegistryRepo};
 
 const HELP_TIMEOUT: Duration = Duration::from_secs(30);
@@ -33,24 +33,19 @@ const HELP_CONCURRENCY: usize = 6;
 const MAX_COMMAND_DEPTH: usize = 4;
 const MAX_COMMANDS: usize = 250;
 
-/// Facts read from Anthropic's reference pages; none of their wording.
-/// Rebuilt with `cargo run -p cct-application --bin reference-data -- documented`.
-const BUNDLED_DOCUMENTED: &str = include_str!("../data/documented-capabilities.json");
-/// The settings schema from JSON Schema Store, Apache-2.0.
-const BUNDLED_SCHEMA: &str = include_str!("../data/claude-code-settings.schema.json");
+/// How long a list kept because discovery failed is served before the app
+/// tries again by itself.
+const RETRY_AFTER: Duration = Duration::from_secs(60);
+const KEPT_NOTE: &str = "Claude Code did not answer this time, so the list from the last successful look is shown. Use Rediscover to try again.";
 
-/// The reference data shipped with the application.
-pub struct BundledKnowledge {
-    pub documented: DocumentedCapabilities,
-    pub schema: SchemaCatalog,
-}
-
-impl BundledKnowledge {
-    pub fn load() -> Self {
-        let documented: DocumentedCapabilities = serde_json::from_str(BUNDLED_DOCUMENTED).unwrap_or_default();
-        let schema = serde_json::from_str::<serde_json::Value>(BUNDLED_SCHEMA).map(|json| parse_settings_schema(&json)).unwrap_or_default();
-        Self { documented, schema }
-    }
+#[derive(Clone)]
+struct Cached {
+    snapshot: Arc<RegistrySnapshot>,
+    /// The installed version and reference information it was served for.
+    version: Option<String>,
+    stamp: String,
+    /// Set when discovery failed: the entry is not saved and runs out.
+    retry_at: Option<Instant>,
 }
 
 pub struct RegistryService {
@@ -60,10 +55,11 @@ pub struct RegistryService {
     repo: Arc<dyn RegistryRepo>,
     clock: Arc<dyn Clock>,
     ids: Arc<dyn IdGen>,
-    knowledge: BundledKnowledge,
-    cache: RwLock<HashMap<EnvironmentId, Arc<RegistrySnapshot>>>,
-    /// Serialises discovery so two requests do not crawl the CLI twice.
-    building: Mutex<()>,
+    knowledge: Arc<Knowledge>,
+    cache: RwLock<HashMap<EnvironmentId, Cached>>,
+    /// One lock per environment, so two requests do not crawl the same CLI
+    /// twice and a slow one does not hold up the others.
+    building: Mutex<HashMap<EnvironmentId, Arc<Mutex<()>>>>,
 }
 
 impl RegistryService {
@@ -74,15 +70,15 @@ impl RegistryService {
         repo: Arc<dyn RegistryRepo>,
         clock: Arc<dyn Clock>,
         ids: Arc<dyn IdGen>,
-        knowledge: BundledKnowledge,
+        knowledge: Arc<Knowledge>,
     ) -> Self {
-        Self { environments, runner, fs, repo, clock, ids, knowledge, cache: RwLock::new(HashMap::new()), building: Mutex::new(()) }
+        Self { environments, runner, fs, repo, clock, ids, knowledge, cache: RwLock::new(HashMap::new()), building: Mutex::default() }
     }
 
     /// Scope restrictions for settings keys, from the documentation.
     pub fn scope_rules(&self) -> ScopeRules {
         let mut rules = ScopeRules::default();
-        for entry in self.knowledge.documented.of_kind(CapabilityKind::Setting) {
+        for entry in self.knowledge.current().documented.of_kind(CapabilityKind::Setting) {
             if entry.global_config {
                 rules.global_config_keys.insert(entry.name.clone());
             } else if !entry.scopes.is_empty() && entry.scopes.len() < ConfigScope::ALL.len() {
@@ -127,32 +123,85 @@ impl RegistryService {
         RegistryView {
             cli_version: snapshot.cli_version.clone(),
             created_at: snapshot.created_at.clone(),
-            docs_fetched_at: self.knowledge.documented.fetched_at.clone(),
+            docs_fetched_at: self.knowledge.current().documented.fetched_at.clone(),
             entries: snapshot.entries.iter().filter(|entry| kinds.is_empty() || kinds.contains(&entry.kind)).cloned().collect(),
             notes: snapshot.notes.clone(),
             totals,
         }
     }
 
+    async fn cached(&self, environment: &EnvironmentId, version: &Option<String>, stamp: &str) -> Option<Arc<RegistrySnapshot>> {
+        let cache = self.cache.read().await;
+        let hit = cache.get(environment)?;
+        let fresh = hit.version == *version && hit.stamp == stamp && hit.retry_at.is_none_or(|at| Instant::now() < at);
+        fresh.then(|| hit.snapshot.clone())
+    }
+
+    async fn remember(&self, environment: &EnvironmentId, snapshot: Arc<RegistrySnapshot>, version: Option<String>, stamp: &str, failed: bool) {
+        let retry_at = failed.then(|| Instant::now() + RETRY_AFTER);
+        let entry = Cached { snapshot, version, stamp: stamp.to_owned(), retry_at };
+        self.cache.write().await.insert(environment.clone(), entry);
+    }
+
     async fn snapshot(&self, environment: &EnvironmentId, force: bool) -> ApiResult<Arc<RegistrySnapshot>> {
         let status = self.environments.status(environment, false).await?;
         let version = status.active_version.clone();
+        let knowledge = self.knowledge.current();
+        let stamp = knowledge.stamp.as_str();
 
-        let _guard = self.building.lock().await;
-        let previous = match self.cache.read().await.get(environment).cloned() {
-            Some(cached) => Some(cached),
+        // A stored answer is given without waiting for anyone's discovery.
+        if !force && let Some(hit) = self.cached(environment, &version, stamp).await {
+            return Ok(hit);
+        }
+        let lock = self.building.lock().await.entry(environment.clone()).or_default().clone();
+        let _guard = lock.lock().await;
+        if !force && let Some(hit) = self.cached(environment, &version, stamp).await {
+            return Ok(hit);
+        }
+
+        let settled = self.cache.read().await.get(environment).filter(|hit| hit.retry_at.is_none()).map(|hit| hit.snapshot.clone());
+        let previous = match settled {
+            Some(snapshot) => Some(snapshot),
             None => self.repo.latest(environment).await?.map(Arc::new),
         };
         if !force
             && let Some(existing) = &previous
             && existing.cli_version == version
+            && existing.data_stamp == stamp
         {
-            self.cache.write().await.insert(environment.clone(), existing.clone());
+            self.remember(environment, existing.clone(), version, stamp, false).await;
             return Ok(existing.clone());
         }
 
-        let claude = status.installations.iter().find(|i| i.active).map(|i| i.path.clone());
-        let built = Arc::new(self.build(&status.environment, version, claude).await);
+        // Something is installed that would not say its version: what was
+        // learned before is better than what could be learned now.
+        let silent = version.is_none() && !status.installations.is_empty();
+        let mut built = None;
+        let mut failed = silent;
+        if !(silent && previous.is_some()) {
+            let claude = status.installations.iter().find(|i| i.active).map(|i| i.path.clone());
+            let (snapshot, help_failed) = self.build(&knowledge, &status.environment, version.clone(), claude).await;
+            failed |= help_failed;
+            built = Some(snapshot);
+        }
+        if failed {
+            let kept = match (&previous, built) {
+                (Some(previous), _) => {
+                    let mut kept = RegistrySnapshot::clone(previous);
+                    kept.notes.retain(|note| note.message != KEPT_NOTE);
+                    kept.notes.push(DiscoveryNote { source: SourceKind::CliHelp, level: NoteLevel::Warning, message: KEPT_NOTE.to_owned() });
+                    Arc::new(kept)
+                }
+                (None, Some(built)) => Arc::new(built),
+                (None, None) => return Err(ApiError::new(ErrorCode::Internal, "Nothing could be discovered.")),
+            };
+            self.remember(environment, kept.clone(), version, stamp, true).await;
+            return Ok(kept);
+        }
+        let Some(built) = built.map(Arc::new) else {
+            return Err(ApiError::new(ErrorCode::Internal, "Nothing could be discovered."));
+        };
+
         self.repo.save(environment, &built).await?;
         if let Some(previous) = previous {
             let diff = diff_snapshots(&previous, &built);
@@ -168,15 +217,17 @@ impl RegistryService {
                     .await?;
             }
         }
-        self.cache.write().await.insert(environment.clone(), built.clone());
+        self.remember(environment, built.clone(), version, stamp, false).await;
         Ok(built)
     }
 
-    async fn build(&self, env: &EnvironmentInfo, version: Option<String>, claude: Option<String>) -> RegistrySnapshot {
+    /// The snapshot, and whether the installed program failed to answer.
+    async fn build(&self, knowledge: &ReferenceData, env: &EnvironmentInfo, version: Option<String>, claude: Option<String>) -> (RegistrySnapshot, bool) {
         let now = self.clock.now();
-        let documented = &self.knowledge.documented;
+        let documented = &knowledge.documented;
+        let mut failed = false;
         let mut notes = Vec::new();
-        let mut groups: Vec<Vec<CapabilityEntry>> = vec![entries_from_schema(&self.knowledge.schema, &documented.fetched_at), documented.entries.clone()];
+        let mut groups: Vec<Vec<CapabilityEntry>> = vec![entries_from_schema(&knowledge.schema, &documented.fetched_at), documented.entries.clone()];
 
         match claude {
             Some(program) => {
@@ -185,6 +236,7 @@ impl RegistryService {
                 let seeds: Vec<Vec<String>> =
                     documented.of_kind(CapabilityKind::CliCommand).filter_map(|entry| entry.command_path.first().cloned()).map(|first| vec![first]).collect();
                 let crawl = self.crawl_help(env, &program, seeds, &now).await;
+                failed = crawl.root_failed;
                 notes.push(DiscoveryNote {
                     source: SourceKind::CliHelp,
                     level: NoteLevel::Info,
@@ -243,7 +295,8 @@ impl RegistryService {
             groups.push(entries_from_observed(&parsed.value, "your user settings", &now));
         }
 
-        RegistrySnapshot { cli_version: version, created_at: now, entries: merge_entries(groups), notes }
+        let snapshot = RegistrySnapshot { cli_version: version, data_stamp: knowledge.stamp.clone(), created_at: now, entries: merge_entries(groups), notes };
+        (snapshot, failed)
     }
 
     /// Runs `--help` for the root command and every subcommand it lists.
@@ -283,6 +336,7 @@ impl RegistryService {
 
             for (path, text) in results {
                 let Some(text) = text else {
+                    crawl.root_failed |= path.is_empty();
                     crawl.failed += 1;
                     continue;
                 };
@@ -318,6 +372,8 @@ struct HelpCrawl {
     options: usize,
     unparsed: usize,
     failed: usize,
+    /// The help of `claude` itself did not come back.
+    root_failed: bool,
 }
 
 /// True when a help page's usage line is for the command asked about.
@@ -361,7 +417,7 @@ mod tests {
 
     #[test]
     fn bundled_knowledge_loads() {
-        let knowledge = BundledKnowledge::load();
+        let knowledge = ReferenceData::bundled();
         let documented = &knowledge.documented;
         assert!(documented.count(CapabilityKind::Setting) >= 240, "bundled settings: {}", documented.count(CapabilityKind::Setting));
         assert!(documented.count(CapabilityKind::EnvVar) >= 400);

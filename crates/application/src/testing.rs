@@ -302,6 +302,8 @@ pub struct ScriptedRunner {
     timeouts: Mutex<HashMap<(String, Vec<String>), String>>,
     /// (program, args) -> what is printed by a run that then never ends.
     hanging: Mutex<HashMap<(String, Vec<String>), String>>,
+    /// Captured runs with these arguments never end, whatever the program.
+    stalled: Mutex<Vec<Vec<String>>>,
     /// (program, args) -> the error instead of a result.
     failures: Mutex<HashMap<(String, Vec<String>), PortError>>,
     /// How many runs that never end have been abandoned.
@@ -335,6 +337,11 @@ impl ScriptedRunner {
         self.hanging.lock().expect("lock").insert((program.to_owned(), args.iter().map(|a| (*a).to_owned()).collect()), stdout.to_owned());
     }
 
+    /// Makes every captured run with these arguments wait for ever.
+    pub fn hang_on(&self, args: &[&str]) {
+        self.stalled.lock().expect("lock").push(args.iter().map(|a| (*a).to_owned()).collect());
+    }
+
     /// Fails as the process adapter does: not started, or out of time.
     pub fn fail(&self, program: &str, args: &[&str], error: PortError) {
         self.failures.lock().expect("lock").insert((program.to_owned(), args.iter().map(|a| (*a).to_owned()).collect()), error);
@@ -366,6 +373,10 @@ impl ProcessRunner for ScriptedRunner {
         self.calls.lock().expect("lock").push((spec.program.clone(), spec.args.clone()));
         self.cwds.lock().expect("lock").push(spec.cwd.clone());
         self.envs.lock().expect("lock").push(spec.env_vars.clone());
+        let stalled = self.stalled.lock().expect("lock").contains(&spec.args);
+        if stalled {
+            std::future::pending::<()>().await;
+        }
         if let Some(error) = self.failures.lock().expect("lock").get(&(spec.program.clone(), spec.args.clone())) {
             return Err(error.clone());
         }

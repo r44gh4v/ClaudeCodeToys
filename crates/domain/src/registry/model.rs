@@ -297,6 +297,10 @@ pub struct RegistrySnapshot {
     /// CLI version the snapshot was built against, when a CLI was found.
     #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub cli_version: Option<String>,
+    /// Which app release and reference information built this. A stored list
+    /// with another stamp is built again.
+    #[serde(default)]
+    pub data_stamp: String,
     /// RFC 3339 timestamp.
     pub created_at: String,
     pub entries: Vec<CapabilityEntry>,

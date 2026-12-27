@@ -298,7 +298,7 @@ mod tests {
     }
 
     fn snapshot(version: &str, entries: Vec<CapabilityEntry>) -> RegistrySnapshot {
-        RegistrySnapshot { cli_version: Some(version.to_owned()), created_at: NOW.to_owned(), entries, notes: Vec::new() }
+        RegistrySnapshot { cli_version: Some(version.to_owned()), data_stamp: String::new(), created_at: NOW.to_owned(), entries, notes: Vec::new() }
     }
 
     #[test]

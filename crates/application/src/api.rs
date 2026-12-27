@@ -21,6 +21,7 @@ use crate::diagnostics::DiagnosticsService;
 use crate::documents::DocumentService;
 use crate::environments::EnvironmentService;
 use crate::history::HistoryService;
+use crate::knowledge::Knowledge;
 use crate::mcp::{CheckOutput, McpService, connection_outcome};
 use crate::plugins::PluginService;
 use crate::policy::check_access;
@@ -31,13 +32,12 @@ use crate::ports::{
 use crate::preferences;
 use crate::profiles::ProfileService;
 use crate::projects::{ProjectService, registered_root};
-use crate::registry::{BundledKnowledge, RegistryService};
+use crate::registry::RegistryService;
 use crate::runs::Runs;
 use crate::settings::SettingsService;
 use crate::templates::TemplateService;
 use crate::themes::ThemeService;
 use crate::usage::UsageService;
-use crate::values::SettingValues;
 
 /// Largest export the app will write. Exports are small text files.
 const MAX_EXPORT_BYTES: usize = 4 * 1024 * 1024;
@@ -94,8 +94,7 @@ pub struct AppApi {
 impl AppApi {
     pub fn new(info: AppInfo, ports: Ports) -> Self {
         let environments = Arc::new(EnvironmentService::new(ports.probe.clone(), ports.runner.clone(), ports.fs.clone(), ports.clock.clone()));
-        let knowledge = BundledKnowledge::load();
-        let values = Arc::new(SettingValues::from_knowledge(&knowledge));
+        let knowledge = Arc::new(Knowledge::bundled());
         let config = Arc::new(ConfigService::new(
             environments.clone(),
             ports.fs.clone(),
@@ -103,7 +102,7 @@ impl AppApi {
             ports.history.clone(),
             ports.clock.clone(),
             ports.ids.clone(),
-            values,
+            knowledge.clone(),
         ));
         let history = Arc::new(HistoryService::new(config.clone(), ports.history.clone(), ports.clock.clone()));
         let registry = Arc::new(RegistryService::new(
