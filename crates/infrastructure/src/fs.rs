@@ -2,23 +2,27 @@
 //!
 //! Host files use the standard library. WSL files are read through the
 //! `\\wsl.localhost\<distro>` share, which is fast and needs no process.
-//! WSL writes are done from inside the distribution instead, so ownership,
-//! permissions and atomic rename follow Linux rules.
+//! WSL writes and links are handled from inside the distribution instead (see
+//! the `wsl` module).
 
 use std::io::{ErrorKind, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
-use cct_application::ports::{DirEntry, EnvFs, FileStat, PortError, PortResult};
+use cct_application::ports::{DirEntry, EnvFs, FileStat, PortError, PortResult, ProcessOutput};
 use cct_contracts::dto::EnvironmentInfo;
 use cct_domain::pathutil::{PathStyle, normalize, parent, wsl_to_unc};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 use crate::process::{SystemRunner, helper};
+use crate::wsl::{self, Distro, LinkMemory};
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct SystemFs {
     runner: SystemRunner,
+    links: Arc<LinkMemory>,
 }
 
 impl SystemFs {
@@ -205,135 +209,79 @@ pub fn save_export(path: &Path, content: &[u8], private: bool) -> std::io::Resul
     write_atomic_host(&target, content, private.then_some(0o600), None)
 }
 
-/// What writing into a WSL distribution needs from it.
-#[async_trait]
-trait Distro: Sync {
-    /// Runs one program inside the distribution and returns what it printed.
-    async fn run(&self, env: &EnvironmentInfo, program: &str, args: &[&str], input: Option<&[u8]>) -> PortResult<String>;
-    async fn permissions(&self, env: &EnvironmentInfo, path: &str) -> PortResult<Option<u32>>;
-    async fn content(&self, env: &EnvironmentInfo, path: &str) -> PortResult<Option<Vec<u8>>>;
-}
-
 #[async_trait]
 impl Distro for SystemFs {
-    async fn run(&self, env: &EnvironmentInfo, program: &str, args: &[&str], input: Option<&[u8]>) -> PortResult<String> {
-        self.wsl(env, program, args, input).await
-    }
-
-    async fn permissions(&self, env: &EnvironmentInfo, path: &str) -> PortResult<Option<u32>> {
-        self.mode(env, path).await
-    }
-
-    async fn content(&self, env: &EnvironmentInfo, path: &str) -> PortResult<Option<Vec<u8>>> {
-        self.read(env, path).await
-    }
-}
-
-/// `chmod` inside the distribution, tolerated as on the host when a mounted
-/// drive refuses it.
-async fn chmod_in(distro: &dyn Distro, env: &EnvironmentInfo, path: &str, mode: u32) -> PortResult<()> {
-    let Err(error) = distro.run(env, "chmod", &[&format!("{mode:o}"), "--", path], None).await else { return Ok(()) };
-    if left_exposed(mode, distro.permissions(env, path).await.ok().flatten()) {
-        return Err(error);
-    }
-    tracing::warn!(path, %error, "permissions could not be set");
-    Ok(())
-}
-
-/// Writes a file inside a WSL distribution using Linux tools, without a
-/// shell: keep the old file's owner on a temporary file closed to others,
-/// fill and flush it, check that all of it arrived, give it the old
-/// permissions (or `mode`), then rename it over the target.
-async fn write_atomic_wsl(
-    distro: &dyn Distro,
-    env: &EnvironmentInfo,
-    path: &str,
-    content: &[u8],
-    mode: Option<u32>,
-    expected: Option<Option<&[u8]>>,
-) -> PortResult<()> {
-    let dir = parent(PathStyle::Posix, path).ok_or_else(|| PortError::Io(format!("{path} has no parent folder")))?;
-    let temp = format!("{path}.cct-{}.tmp", uuid::Uuid::new_v4().simple());
-    distro.run(env, "mkdir", &["-p", "--", &dir], None).await?;
-    let current = distro.permissions(env, path).await?;
-    let filled = async {
-        let usual = if let Some(current) = current {
-            distro.run(env, "cp", &["-p", "--", path, &temp], None).await?;
-            current
-        } else {
-            // What a new file gets here, by the distribution's own rules.
-            distro.run(env, "touch", &["--", &temp], None).await?;
-            distro.permissions(env, &temp).await?.unwrap_or(0o600)
-        };
-        if let Err(error) = distro.run(env, "chmod", &["600", "--", &temp], None).await {
-            tracing::warn!(path = %temp, %error, "the temporary file could not be closed to others");
-        }
-        distro.run(env, "dd", &[&format!("of={temp}"), "conv=fsync", "status=none"], Some(content)).await?;
-        let size = distro.run(env, "stat", &["-c", "%s", "--", &temp], None).await?;
-        if size.trim().parse::<usize>().ok() != Some(content.len()) {
-            return Err(PortError::Io(format!("Only part of {path} arrived, so it was left as it was.")));
-        }
-        chmod_in(distro, env, &temp, mode.unwrap_or(usual) & 0o777).await?;
-        if let Some(expected) = expected
-            && distro.content(env, path).await?.as_deref() != expected
-        {
-            return Err(PortError::Changed);
-        }
-        distro.run(env, "mv", &["-f", "--", &temp, path], None).await?;
-        Ok(())
-    }
-    .await;
-    match filled {
-        Ok(()) => {
-            // The rename is not on disk until its folder is.
-            let _ = distro.run(env, "sync", &["--", &dir], None).await;
-            Ok(())
-        }
-        Err(error) => {
-            let _ = distro.run(env, "rm", &["-f", "--", &temp], None).await;
-            Err(error)
-        }
+    async fn run(&self, env: &EnvironmentInfo, program: &str, args: &[&str], input: Option<&[u8]>) -> PortResult<ProcessOutput> {
+        // A long limit: ending a save half-way only means doing it again.
+        let limit = if input.is_some() { Duration::from_secs(60) } else { Duration::from_secs(20) };
+        self.runner.run_with_input(env, helper(program, args).timeout(limit), input).await
     }
 }
 
 impl SystemFs {
-    /// True when any component of the path is a link (as far as the host can
-    /// tell). Only then is the slower Linux-side resolution needed.
+    /// True when the path itself is a link, as far as the host can tell: a
+    /// Linux link in the share shows as a reparse point it cannot follow.
+    fn is_link(env: &EnvironmentInfo, path: &str) -> bool {
+        std::fs::symlink_metadata(host_path(env, path)).is_ok_and(|metadata| metadata.file_type().is_symlink() || is_reparse_point(&metadata))
+    }
+
+    /// True when any component of the path is a link. Only then is the slower
+    /// Linux-side resolution needed.
     fn has_link_component(env: &EnvironmentInfo, path: &str) -> bool {
-        let mut current = Some(normalize(PathStyle::Posix, path));
-        while let Some(candidate) = current {
-            if let Ok(metadata) = std::fs::symlink_metadata(host_path(env, &candidate))
-                && (metadata.file_type().is_symlink() || is_reparse_point(&metadata))
-            {
-                return true;
-            }
-            current = parent(PathStyle::Posix, &candidate);
+        wsl::first_link(&normalize(PathStyle::Posix, path), |part| Self::is_link(env, part)).is_some()
+    }
+
+    /// Where to read `path` from. In WSL, links are followed by the
+    /// distribution first, because Windows cannot follow them.
+    async fn reach(&self, env: &EnvironmentInfo, path: &str) -> PortResult<PathBuf> {
+        if env.id.wsl_distro().is_none() {
+            return Ok(host_path(env, path));
         }
-        false
+        let real = self.links.follow(self, env, path, |part| Self::is_link(env, part)).await?;
+        Ok(host_path(env, &real))
+    }
+
+    /// The path as seen inside, with the folders above it followed, when the
+    /// last part of it is a link.
+    async fn link_at(&self, env: &EnvironmentInfo, path: &str) -> PortResult<Option<String>> {
+        if env.id.wsl_distro().is_none() {
+            let is_link = tokio::fs::symlink_metadata(host_path(env, path)).await.is_ok_and(|metadata| metadata.file_type().is_symlink());
+            return Ok(is_link.then(|| path.to_owned()));
+        }
+        let normal = normalize(PathStyle::Posix, path);
+        // The folders above are followed, so that only the last part is looked at.
+        let (Some(folder), Some(name)) = (parent(PathStyle::Posix, &normal), normal.rsplit('/').next()) else { return Ok(None) };
+        let folder = self.links.follow(self, env, &folder, |part| Self::is_link(env, part)).await?;
+        let here = format!("{}/{name}", folder.trim_end_matches('/'));
+        Ok(Self::is_link(env, &here).then_some(here))
+    }
+
+    /// Where a link that leads nowhere points.
+    async fn dangling_target(&self, env: &EnvironmentInfo, link: &str) -> PortResult<Option<String>> {
+        if env.id.wsl_distro().is_none() {
+            return Ok(tokio::fs::read_link(host_path(env, link)).await.ok().map(|target| strip_verbatim(&target)));
+        }
+        Ok(Some(self.links.targets(self, env, &[link.to_owned()]).await?.remove(0)))
     }
 
     async fn write(&self, env: &EnvironmentInfo, path: &str, content: &[u8], mode: Option<u32>, expected: Option<Option<&[u8]>>) -> PortResult<()> {
-        if env.id.wsl_distro().is_some() {
-            return write_atomic_wsl(self, env, path, content, mode, expected).await;
-        }
-        let target = host_path(env, path);
         let bytes = content.to_vec();
         let expected = expected.map(|content| content.map(<[u8]>::to_vec));
+        if env.id.wsl_distro().is_some() {
+            let (this, inside, file) = (self.clone(), env.clone(), path.to_owned());
+            // A task of its own: a save that has started is finished or
+            // undone, also when nobody waits for it any more.
+            let outcome = tokio::spawn(async move { wsl::write_atomic(&this, &inside, &file, &bytes, mode, expected.as_ref().map(Option::as_deref)).await })
+                .await
+                .map_err(|e| PortError::Io(e.to_string()))?;
+            self.links.clear();
+            return outcome;
+        }
+        let target = host_path(env, path);
         let outcome = tokio::task::spawn_blocking(move || write_atomic_host(&target, &bytes, mode, expected.as_ref().map(Option::as_deref)))
             .await
             .map_err(|e| PortError::Io(e.to_string()))?;
         outcome.map_err(|error| write_error(env, path, &error))
-    }
-
-    async fn wsl(&self, env: &EnvironmentInfo, program: &str, args: &[&str], input: Option<&[u8]>) -> PortResult<String> {
-        let output = self.runner.run_with_input(env, helper(program, args), input).await?;
-        if output.success() {
-            Ok(output.stdout)
-        } else if output.stderr.contains("Permission denied") {
-            Err(PortError::PermissionDenied(output.stderr.trim().to_owned()))
-        } else {
-            Err(PortError::Io(format!("{program} failed: {}", output.stderr.trim())))
-        }
     }
 }
 
@@ -352,7 +300,7 @@ pub(crate) fn is_reparse_point(_metadata: &std::fs::Metadata) -> bool {
 #[async_trait]
 impl EnvFs for SystemFs {
     async fn read(&self, env: &EnvironmentInfo, path: &str) -> PortResult<Option<Vec<u8>>> {
-        let target = host_path(env, path);
+        let target = self.reach(env, path).await?;
         match tokio::fs::read(&target).await {
             Ok(bytes) => Ok(Some(bytes)),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
@@ -370,7 +318,7 @@ impl EnvFs for SystemFs {
 
     async fn read_ends(&self, env: &EnvironmentInfo, path: &str, head: usize, tail: usize) -> PortResult<(Vec<u8>, Vec<u8>)> {
         let failed = |error: std::io::Error| map_io(env, path, &error);
-        let mut file = tokio::fs::File::open(host_path(env, path)).await.map_err(failed)?;
+        let mut file = tokio::fs::File::open(self.reach(env, path).await?).await.map_err(failed)?;
         let length = file.metadata().await.map_err(failed)?.len();
         let mut start = Vec::new();
         (&mut file).take(head as u64).read_to_end(&mut start).await.map_err(failed)?;
@@ -393,7 +341,11 @@ impl EnvFs for SystemFs {
             if !self.stat(env, path).await?.exists {
                 return Ok(None);
             }
-            let text = self.wsl(env, "stat", &["-L", "-c", "%a", "--", path], None).await?;
+            let output = self.run(env, "stat", &["-L", "-c", "%a", "--", path], None).await?;
+            if !output.success() {
+                return Err(wsl::failure("stat", &output));
+            }
+            let text = output.stdout;
             return u32::from_str_radix(text.trim(), 8)
                 .map(|mode| Some(mode & 0o777))
                 .map_err(|_| PortError::Io(format!("The permissions of {path} could not be read.")));
@@ -432,23 +384,37 @@ impl EnvFs for SystemFs {
     }
 
     async fn list(&self, env: &EnvironmentInfo, dir: &str) -> PortResult<Vec<DirEntry>> {
-        let mut reader = match tokio::fs::read_dir(host_path(env, dir)).await {
+        let folder = self.reach(env, dir).await?;
+        let mut reader = match tokio::fs::read_dir(&folder).await {
             Ok(reader) => reader,
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(map_io(env, dir, &error)),
         };
         let mut entries = Vec::new();
+        // Links in a WSL folder, asked about together: (entry, path inside).
+        let mut links: Vec<(usize, String)> = Vec::new();
         while let Ok(Some(entry)) = reader.next_entry().await {
+            let name = entry.file_name().to_string_lossy().into_owned();
             // Follow links so a linked skill folder counts as a folder.
             let is_dir = tokio::fs::metadata(entry.path()).await.map(|m| m.is_dir()).unwrap_or(false);
-            entries.push(DirEntry { name: entry.file_name().to_string_lossy().into_owned(), is_dir });
+            if env.id.wsl_distro().is_some() && entry.file_type().await.is_ok_and(|kind| !kind.is_dir() && !kind.is_file()) {
+                links.push((entries.len(), format!("{}/{name}", normalize(PathStyle::Posix, dir).trim_end_matches('/'))));
+            }
+            entries.push(DirEntry { name, is_dir });
+        }
+        if !links.is_empty() {
+            let paths: Vec<String> = links.iter().map(|(_, path)| path.clone()).collect();
+            let targets = self.links.targets(self, env, &paths).await?;
+            for ((index, _), target) in links.iter().zip(targets) {
+                entries[*index].is_dir = tokio::fs::metadata(host_path(env, &target)).await.map(|m| m.is_dir()).unwrap_or(false);
+            }
         }
         entries.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(entries)
     }
 
     async fn stat(&self, env: &EnvironmentInfo, path: &str) -> PortResult<FileStat> {
-        match tokio::fs::metadata(host_path(env, path)).await {
+        match tokio::fs::metadata(self.reach(env, path).await?).await {
             // WSL files come through the same share, which reports the Linux modification time.
             Ok(metadata) => Ok(FileStat {
                 exists: true,
@@ -457,8 +423,13 @@ impl EnvFs for SystemFs {
                 size: metadata.len(),
                 read_only: metadata.is_file() && metadata.permissions().readonly(),
                 modified: metadata.modified().ok(),
+                is_link: self.link_at(env, path).await?.is_some(),
+                link_target: None,
             }),
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(FileStat::default()),
+            Err(error) if error.kind() == ErrorKind::NotFound => {
+                let Some(link) = self.link_at(env, path).await? else { return Ok(FileStat::default()) };
+                Ok(FileStat { is_link: true, link_target: self.dangling_target(env, &link).await?, ..FileStat::default() })
+            }
             Err(error) => Err(map_io(env, path, &error)),
         }
     }
@@ -478,8 +449,7 @@ impl EnvFs for SystemFs {
             return Ok(normal);
         }
         // The host cannot read Linux link targets, so ask the distribution.
-        let resolved = self.wsl(env, "realpath", &["-m", "--", &normal], None).await?;
-        Ok(normalize(PathStyle::Posix, resolved.trim()))
+        Ok(wsl::resolve(self, env, &[normal]).await?.remove(0))
     }
 }
 
@@ -522,6 +492,18 @@ mod tests {
         assert_eq!(fs.read_ends(&env, &path, 3, 4).await.expect("ends"), (b"012".to_vec(), b"6789".to_vec()));
         assert_eq!(fs.read_ends(&env, &path, 64, 64).await.expect("whole"), (b"0123456789".to_vec(), b"0123456789".to_vec()));
         assert!(fs.read_ends(&env, &path_in(&dir, &["none"]), 3, 4).await.is_err());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_link_that_leads_nowhere_is_told_apart_from_a_missing_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (fs, env) = (SystemFs::new(), env());
+        let link = path_in(&dir, &["CLAUDE.md"]);
+        std::os::unix::fs::symlink("gone.md", &link).expect("symlink");
+        let stat = fs.stat(&env, &link).await.expect("stat");
+        assert_eq!((stat.exists, stat.link_target.as_deref()), (false, Some("gone.md")));
+        assert_eq!(fs.stat(&env, &path_in(&dir, &["none.md"])).await.expect("stat").link_target, None);
     }
 
     #[tokio::test]
@@ -625,84 +607,6 @@ mod tests {
         assert!(left_exposed(0o600, None));
         assert!(!left_exposed(0o600, Some(0o700)));
         assert!(!left_exposed(0o644, Some(0o777)));
-    }
-
-    /// A distribution that only records what it is asked to run.
-    #[derive(Default)]
-    struct FakeDistro {
-        commands: std::sync::Mutex<Vec<String>>,
-        /// What `stat -c %s` answers.
-        size: usize,
-        refuses_chmod: bool,
-        old_mode: Option<u32>,
-    }
-
-    #[async_trait]
-    impl Distro for FakeDistro {
-        async fn run(&self, _env: &EnvironmentInfo, program: &str, args: &[&str], _input: Option<&[u8]>) -> PortResult<String> {
-            // The temporary file's name is random, so it is shortened.
-            let shown: Vec<String> = args.iter().map(|arg| arg.split_once(".cct-").map_or((*arg).to_owned(), |(start, _)| format!("{start}.tmp"))).collect();
-            self.commands.lock().expect("lock").push(format!("{program} {}", shown.join(" ")));
-            match program {
-                "stat" => Ok(format!("{}\n", self.size)),
-                "chmod" if self.refuses_chmod => Err(PortError::Io("Operation not permitted".into())),
-                _ => Ok(String::new()),
-            }
-        }
-
-        async fn permissions(&self, _env: &EnvironmentInfo, path: &str) -> PortResult<Option<u32>> {
-            Ok(if path.ends_with(".tmp") { Some(0o755) } else { self.old_mode })
-        }
-
-        async fn content(&self, _env: &EnvironmentInfo, _path: &str) -> PortResult<Option<Vec<u8>>> {
-            Ok(Some(b"old".to_vec()))
-        }
-    }
-
-    impl FakeDistro {
-        async fn write(&self, mode: Option<u32>) -> (PortResult<()>, Vec<String>) {
-            let outcome = write_atomic_wsl(self, &env(), "/home/me/s.json", b"new text", mode, Some(Some(b"old"))).await;
-            (outcome, self.commands.lock().expect("lock").clone())
-        }
-    }
-
-    #[tokio::test]
-    async fn a_wsl_write_is_flushed_checked_and_renamed_into_place() {
-        let distro = FakeDistro { size: 8, old_mode: Some(0o640), ..FakeDistro::default() };
-        let (outcome, commands) = distro.write(None).await;
-        outcome.expect("write");
-        assert_eq!(
-            commands,
-            [
-                "mkdir -p -- /home/me",
-                "cp -p -- /home/me/s.json /home/me/s.json.tmp",
-                "chmod 600 -- /home/me/s.json.tmp",
-                "dd of=/home/me/s.json.tmp conv=fsync status=none",
-                "stat -c %s -- /home/me/s.json.tmp",
-                "chmod 640 -- /home/me/s.json.tmp",
-                "mv -f -- /home/me/s.json.tmp /home/me/s.json",
-                "sync -- /home/me",
-            ]
-        );
-    }
-
-    #[tokio::test]
-    async fn a_wsl_write_that_arrives_short_leaves_the_target_alone() {
-        let distro = FakeDistro { size: 3, old_mode: Some(0o600), ..FakeDistro::default() };
-        let (outcome, commands) = distro.write(None).await;
-        assert!(outcome.is_err());
-        assert!(!commands.iter().any(|command| command.starts_with("mv ")), "{commands:?}");
-        assert_eq!(commands.last().map(String::as_str), Some("rm -f -- /home/me/s.json.tmp"));
-    }
-
-    #[tokio::test]
-    async fn a_refused_chmod_in_wsl_stops_only_a_private_write() {
-        let usual = FakeDistro { size: 8, refuses_chmod: true, old_mode: Some(0o644), ..FakeDistro::default() };
-        usual.write(None).await.0.expect("an ordinary file is still saved");
-        let private = FakeDistro { size: 8, refuses_chmod: true, ..FakeDistro::default() };
-        let (outcome, commands) = private.write(Some(0o600)).await;
-        assert!(outcome.is_err());
-        assert!(!commands.iter().any(|command| command.starts_with("mv ")), "{commands:?}");
     }
 
     #[test]

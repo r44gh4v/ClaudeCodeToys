@@ -12,7 +12,7 @@ use cct_contracts::dto::{
     RenameDocArgs, RenamedDoc, TextResult,
 };
 use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
-use cct_domain::documents::{approx_tokens, check_name, field_specs, find_imports, noun, template, validate, with_name};
+use cct_domain::documents::{DocProblem, ProblemLevel, approx_tokens, check_name, field_specs, find_imports, noun, template, validate, with_name};
 use cct_domain::frontmatter;
 use cct_domain::pathutil::{file_name, is_absolute, is_within, join, normalize, parent, same_path};
 use cct_domain::scope::{ClaudePaths, project_slug};
@@ -22,7 +22,7 @@ use serde_json::Value as Json;
 use crate::config::{ConfigService, MAX_FILE_BYTES};
 use crate::environments::EnvironmentService;
 use crate::plugins::PluginService;
-use crate::policy::check_access;
+use crate::policy::{check_access, check_file};
 use crate::ports::{EnvFs, ProjectRepo};
 use crate::projects::registered_root;
 
@@ -258,7 +258,7 @@ impl DocumentService {
         note: Option<&'static str>,
     ) -> Option<DocItem> {
         let stat = self.fs.stat(env, path).await.ok()?;
-        if !stat.exists || stat.is_dir {
+        if stat.is_dir || (!stat.exists && stat.link_target.is_none()) {
             return None;
         }
         let owner = Owner::at(scope, check_access(env, projects, path).is_ok_and(|access| access.writable()));
@@ -282,6 +282,17 @@ impl DocumentService {
             note: note.map(str::to_owned),
             imports: Vec::new(),
         };
+        if let Some(target) = stat.link_target {
+            item.problems.push(DocProblem { level: ProblemLevel::Warning, message: format!("This is a link to \"{target}\", which is not there.") });
+            item.note = Some("Broken link".to_owned());
+            return Some(item);
+        }
+        // A link can lead to a file that is never opened, such as a key.
+        if stat.is_link && check_file(self.fs.as_ref(), env, projects, path, &self.fs.resolve(env, path).await.ok()?).await.is_err() {
+            item.writable = false;
+            item.note = Some("A link to a file this app does not open".to_owned());
+            return Some(item);
+        }
         if stat.size > MAX_DOC_BYTES {
             item.note = Some("Too large to analyse here".to_owned());
             return Some(item);
@@ -436,6 +447,16 @@ impl DocumentService {
                 _ => join(env.path_style, &source.dir, &[&format!("{name}.md")]),
             }
         };
+        // A skill's folder can be such a link too.
+        let folder = if args.kind == DocKind::Skill { parent(env.path_style, &path) } else { None };
+        for candidate in folder.iter().chain([&path]) {
+            if let Some(target) = self.fs.stat(&env, candidate).await?.link_target {
+                return Err(ApiError::invalid(format!(
+                    "\"{}\" is a link to \"{target}\", which is not there. Nothing was created. Remove or repair the link first.",
+                    file_name(env.path_style, candidate)
+                )));
+            }
+        }
         if self.fs.stat(&env, &path).await?.exists {
             return Err(ApiError::invalid(format!("\"{}\" already exists. Open it from the list instead.", file_name(env.path_style, &path))));
         }
@@ -478,7 +499,8 @@ impl DocumentService {
 
     /// Refuses a name that is taken, before anything is written.
     async fn ensure_free(&self, env: &EnvironmentInfo, path: &str, name: &str) -> ApiResult<()> {
-        if self.fs.stat(env, path).await?.exists {
+        let stat = self.fs.stat(env, path).await?;
+        if stat.exists || stat.link_target.is_some() {
             return Err(ApiError::invalid(format!("\"{name}\" already exists there. Choose another name.")));
         }
         Ok(())
@@ -490,7 +512,7 @@ impl DocumentService {
     /// folder looks like when it had empty folders, which stay behind.
     async fn ensure_folder_free(&self, env: &EnvironmentInfo, folder: &str, name: &str) -> ApiResult<()> {
         let stat = self.fs.stat(env, folder).await?;
-        if stat.exists && (!stat.is_dir || self.holds_a_file(env, folder).await?) {
+        if stat.link_target.is_some() || (stat.exists && (!stat.is_dir || self.holds_a_file(env, folder).await?)) {
             return Err(ApiError::invalid(format!("\"{name}\" already exists there. Choose another name.")));
         }
         Ok(())
@@ -624,7 +646,7 @@ impl DocumentService {
         }
 
         let source = FileRef { environment: env.id.clone(), path: located.path.clone() };
-        let original = self.config.read(&source).await?;
+        let (original, mode) = self.config.read_with_mode(&source).await?;
         if !original.exists {
             return Err(ApiError::not_found("The original is no longer there. Refresh the list and try again."));
         }
@@ -652,7 +674,6 @@ impl DocumentService {
             feature: "documents".to_owned(),
             summary: Some(format!("Renamed the {what} \"{}\" to \"{name}\": {did}", located.name)),
         };
-        let mode = self.fs.mode(env, &source.path).await?;
         let created = self.config.commit_in(&step(&target, None, FileChange::ReplaceText { text }, "wrote the new file"), None, Some(&batch), mode).await?;
         let remove = step(&source, original.revision, FileChange::Delete, "removed the old file");
         let removed = self.config.commit_in(&remove, None, Some(&batch), None).await.map_err(|error| {
@@ -809,9 +830,8 @@ impl DocumentService {
             if total > MAX_TOTAL_BYTES {
                 return Err(limit(format!("holds more than {} MB of files", MAX_TOTAL_BYTES / (1024 * 1024))));
             }
-            match self.config.read(&source).await {
-                Ok(state) if state.exists => {
-                    let mode = self.fs.mode(env, &source.path).await?;
+            match self.config.read_with_mode(&source).await {
+                Ok((state, mode)) if state.exists => {
                     files.push(FolderFile { relative, source, text: state.text, revision: state.revision, writable: state.writable, mode });
                 }
                 Ok(_) => obstacles.push((relative, Obstacle::Unreadable)),
