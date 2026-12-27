@@ -239,12 +239,16 @@ impl HookService {
             collect(inline.get("hooks").unwrap_or(inline), &plugin_origin(name, &path, active), out);
         }
         let mut files = vec![vec!["hooks", "hooks.json"]];
-        files.extend(declared.map(manifest_paths).unwrap_or_default());
-        files.dedup();
+        // The manifest may name the default file again.
+        files.extend(declared.map(manifest_paths).unwrap_or_default().into_iter().filter(|parts| parts.as_slice() != ["hooks", "hooks.json"]));
         for parts in files {
             let Some((path, text)) = self.read_inside(env, root, &parts).await else { continue };
             match parse_json(&text) {
-                Ok(parsed) => collect(parsed.value.get("hooks").unwrap_or(&parsed.value), &plugin_origin(name, &path, active), out),
+                Ok(parsed) => {
+                    if let Some(hooks) = parsed.value.get("hooks") {
+                        collect(hooks, &plugin_origin(name, &path, active), out);
+                    }
+                }
                 Err(error) => out.problems.push(format!("{path} is not valid JSON, so its hooks do not run: {error}")),
             }
         }

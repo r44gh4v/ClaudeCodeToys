@@ -50,6 +50,10 @@ Show the hooks set up in a settings file, say plainly what each one runs and whe
     Every addition, duplicate or change made in the dialog opens the review before it is saved, whether or not the backend asks for confirmation, so the user always sees the exact change. Removing a hook is saved at once with Undo.
 
 11. Managed and In effect are read-only. A settings file that is not valid JSON is read-only here.
+12. In every view, hooks that come from plugins (`hooks/hooks.json`, what `plugin.json` names, and their skills), skills and agents are listed with their source, masked and read-only. Those of a plugin that is turned off say so. A file that a link leads out of the plugin is not read.
+13. Entries Claude Code cannot use (an event that is not a list, a group without hooks, a hook without a type, a broken plugin file) are reported.
+14. Ready-made hooks are offered when the level can be edited: a notification (macOS, Linux) or sound (Windows, WSL) when Claude Code waits, and formatting a changed file with the project's own Prettier. Each command is shown in full, and adding one opens the review.
+15. One level's hooks can be exported to a file, leaving out any hook that holds a credential. A hooks file, or a settings file, can be imported: its hooks are listed with their warnings and added after the review. `hooks_plan_add` adds after the hooks already there, never twice, and only to a settings file.
 
 ## Non-functional requirements
 
@@ -71,6 +75,9 @@ Show the hooks set up in a settings file, say plainly what each one runs and whe
 | `settings_overview` | `SettingsQuery` | `SettingsOverview` |
 | `registry_get` | `RegistryQuery` with kind `hook-event` | `RegistryView` |
 | `hooks_assess` | `AssessCommandsArgs` | `CommandAssessment[]` (`command`, `shown`, `warning`) |
+| `hooks_list` | `SettingsQuery` | `HooksOverview` (`hooks`, `problems`) |
+| `hooks_plan_add` | `HooksAddArgs` | `ChangeRequest` |
+| `hooks_export`, `hooks_import` | `HooksExportArgs`, `ImportTextArgs` | `ExportedFile`, `HooksImport` |
 | `config_preview`, `config_commit` | `ChangeRequest` with one `JsonEdit` | `ChangePreview`, `CommitResult` |
 
 ## Dependencies
@@ -99,6 +106,8 @@ The change flow's errors apply: conflict on disk, malformed file, read-only file
 
 ## Acceptance criteria
 
+Requirements 12 to 15 are criteria of their own, numbered as in the table below.
+
 1. The form reads a handler it understands and declines one it cannot represent.
 2. Writing the form back keeps unknown keys and drops what no longer applies.
 3. Add, duplicate, remove and the three change cases produce the lists in requirement 8, and never alter their input.
@@ -122,6 +131,9 @@ The change flow's errors apply: conflict on disk, malformed file, read-only file
 | 7 | Journey "manage hooks: change one, duplicate it, and never show a token typed into a command" |
 | 8 | Diagnostics reports the same condition (`feature_tests::diagnostics_find_real_problems_and_stay_quiet_otherwise`). The chip on this page has no test |
 | 9 | No test |
+| 12, 13 | `tests_mcp_hooks::hooks_are_listed_from_every_place_and_broken_entries_are_reported` |
+| 14 | `features/hooks/templates.test.ts`; journey "a ready-made hook is shown in full, reviewed and added". No ready-made hook has been fired by Claude Code itself |
+| 15 | `tests_mcp_hooks` (adding, export and import); journey "hooks go to a file and come back" |
 
 The Add and Change dialogs are in the dialog accessibility audit.
 
