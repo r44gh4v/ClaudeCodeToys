@@ -106,7 +106,7 @@
         </Notice>
       {:else if count !== null}
         <Notice tone="warning">
-          {count === 1 ? "1 recorded step" : `${count} recorded steps`} will be deleted, from all environments ({perEnvironment}). {count === 1 ? "It" : "They"} can no longer be undone.
+          {count === 1 ? "1 recorded step" : `${count} recorded steps`} will be deleted. This covers all environments ({perEnvironment}). {count === 1 ? "It" : "They"} can no longer be undone.
           A change of several files counts one step for each file.
           {#if which === "all" && !degraded}
             Copies the app made of its database before an upgrade, which hold history too, are removed as well. A database that was set aside is kept.
