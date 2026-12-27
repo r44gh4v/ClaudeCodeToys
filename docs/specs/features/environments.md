@@ -126,7 +126,7 @@ The page shows a failed check per environment with a retry.
 | 11 | No test. Writes into WSL are implemented and have not been tried for real |
 | 12 | No test |
 
-The Unix-only tests have not been run: the app has not been run on macOS or native Linux.
+The Unix-only tests run in CI. The app itself has not been opened on macOS or native Linux.
 
 ## Not built
 
