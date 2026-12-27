@@ -860,6 +860,21 @@ fn assistant(id: &str, session: &str, day: &str, input: u64) -> String {
 }
 
 #[tokio::test]
+async fn a_transcript_too_large_or_unreadable_is_left_out_and_said_so() {
+    let h = harness().await;
+    let dir = "/home/me/.claude/projects/-work-app";
+    for name in ["kept", "huge", "locked"] {
+        h.fs.put(&h.env, &format!("{dir}/{name}.jsonl"), &assistant(name, name, "2026-11-17", 10));
+    }
+    h.fs.report_size(&h.env, &format!("{dir}/huge.jsonl"), 257 * 1024 * 1024);
+    h.fs.fail_reads_of(&format!("{dir}/locked.jsonl"));
+
+    let summary = h.api.usage_summary(UsageQuery { environment: EnvironmentId::host(), days: 7 }).await.expect("usage");
+    assert_eq!((summary.messages, summary.files_read, summary.files_skipped), (1, 1, 2));
+    assert!(summary.notes.iter().any(|note| note.starts_with("2 transcript files")), "{:?}", summary.notes);
+}
+
+#[tokio::test]
 async fn usage_is_read_from_transcripts_and_cached() {
     use crate::ports::EnvFs as _;
     let h = harness().await;

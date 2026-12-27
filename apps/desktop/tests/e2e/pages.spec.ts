@@ -1,0 +1,199 @@
+/**
+ * What single pages promise beyond the main journeys: the controls on them
+ * that nothing else presses.
+ */
+import { type Page } from "@playwright/test";
+import { SAMPLE_SECRET, USER_SETTINGS, expect, failing, openPage, test, writeOutside } from "./fixtures";
+
+const main = (page: Page) => page.getByRole("main");
+
+/** Answers one command with the backend's own answer, changed, for states the sample cannot hold. */
+async function answering<T>(page: Page, command: string, change: (ok: T) => void) {
+  await page.route("**/__cct/call", async (route) => {
+    if ((route.request().postDataJSON() as { cmd: string }).cmd !== command) return route.fallback();
+    const response = await route.fetch();
+    const reply = (await response.json()) as { ok: T };
+    change(reply.ok);
+    return route.fulfill({ response, json: reply });
+  });
+  // Answers already fetched would be reused, so start afresh.
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
+}
+
+test("Usage shows the period chosen, as a chart or a table, and the chart follows the arrow keys", async ({ app }) => {
+  await openPage(app, "Usage");
+  const chart = app.getByRole("group", { name: /^Tokens per day/ });
+  await expect(chart.getByRole("button")).toHaveCount(30);
+  await app.getByRole("radio", { name: "7 days" }).click();
+  await expect(chart.getByRole("button")).toHaveCount(7);
+
+  await chart.getByRole("button").first().focus();
+  await app.keyboard.press("ArrowRight");
+  await expect(chart.getByRole("button").nth(1)).toBeFocused();
+  await expect(chart.getByRole("status")).toContainText("Responses");
+
+  await app.getByRole("button", { name: "Show as table" }).click();
+  await expect(main(app).getByRole("row")).toHaveCount(8);
+  await app.getByRole("button", { name: "Show as chart" }).click();
+  await expect(chart).toBeVisible();
+});
+
+test("Settings lists keys it does not know, and says so when the file changed under it", async ({ app, backend }) => {
+  await openPage(app, "Settings");
+  await expect(main(app)).toContainText("someFutureSetting");
+
+  const fastMode = app.getByRole("switch", { name: "Fast mode", exact: true });
+  await expect(fastMode).not.toBeChecked();
+  const before = await backend.file(USER_SETTINGS);
+  await writeOutside(backend, USER_SETTINGS, before.replace('"model": "opus"', '"model": "sonnet"'));
+  await fastMode.click();
+  await expect(app.getByText("The file changed on disk")).toBeVisible();
+  // Nothing of the outside change is lost, and the refused one is not written.
+  expect(await backend.file(USER_SETTINGS)).not.toContain("fastMode");
+  await expect(app.getByRole("textbox", { name: "Model", exact: true })).toHaveValue("sonnet");
+  await writeOutside(backend, USER_SETTINGS, before);
+});
+
+test("a link to a setting marks it, and \"Only what is set\" leaves the rest out", async ({ app }) => {
+  await openPage(app, "Settings");
+  const unset = app.getByRole("switch", { name: "Fast mode", exact: true });
+  await expect(unset).toBeVisible();
+  await app.getByRole("switch", { name: "Only what is set" }).click();
+  await expect(unset).toHaveCount(0);
+  await expect(app.getByRole("textbox", { name: "Model", exact: true })).toBeVisible();
+
+  await app.goto("/#/settings?key=model");
+  await expect(app.locator('[data-setting="model"]')).toBeInViewport();
+});
+
+test("a rule is removed on its own, and the combined view names where each comes from", async ({ app, backend }) => {
+  const before = await backend.file(USER_SETTINGS);
+  await openPage(app, "Permissions");
+  await app.getByRole("button", { name: "Remove the rule Bash(git status)" }).click();
+  await expect.poll(() => backend.file(USER_SETTINGS)).not.toContain('"Bash(git status)"');
+  const rules = (text: string) => (JSON.parse(text) as { permissions: unknown }).permissions;
+  const expected = JSON.parse(before) as { permissions: { allow: string[] } };
+  expected.permissions.allow = expected.permissions.allow.filter((rule) => rule !== "Bash(git status)");
+  expect(rules(await backend.file(USER_SETTINGS))).toEqual(expected.permissions);
+  await writeOutside(backend, USER_SETTINGS, before);
+
+  await app.getByRole("radio", { name: "In effect" }).click();
+  const rule = main(app).getByText("Bash(npm run *)", { exact: true });
+  await expect(rule).toHaveCount(1);
+  await expect(rule.locator("..")).toContainText("User");
+});
+
+test("the Run hooks switch turns every hook off and back on", async ({ app, backend }) => {
+  const before = await backend.file(USER_SETTINGS);
+  await openPage(app, "Hooks");
+  const run = app.getByRole("switch", { name: "Run hooks" });
+  await run.click();
+  await expect.poll(() => backend.file(USER_SETTINGS)).toContain('"disableAllHooks": true');
+  await expect(app.getByText("Hooks are turned off")).toBeVisible();
+  await run.click();
+  await expect.poll(() => backend.file(USER_SETTINGS)).not.toContain("disableAllHooks");
+  await writeOutside(backend, USER_SETTINGS, before);
+});
+
+test("a hook under a misspelled event is marked, and one the form cannot hold is not offered for editing", async ({ app }) => {
+  type Overview = { layers: { file: { path: string }; value: Record<string, unknown> }[] };
+  await answering<Overview>(app, "settings_overview", (overview) => {
+    const user = overview.layers.find((layer) => layer.file.path === USER_SETTINGS)!;
+    user.value.hooks = { PostToolUsed: [{ hooks: [{ type: "agent", prompt: "Check the work" }] }] };
+  });
+  await openPage(app, "Hooks");
+  await expect(main(app)).toContainText("Unknown event");
+  await expect(app.getByRole("button", { name: "Remove this PostToolUsed hook" })).toBeVisible();
+  await expect(app.getByRole("button", { name: "Change this PostToolUsed hook" })).toHaveCount(0);
+});
+
+test("a field changed in an agent's form changes that line of the file only", async ({ app, backend }) => {
+  const path = "/home/me/.claude/agents/test-writer.md";
+  const before = await backend.file(path);
+  await openPage(app, "Agents");
+  await app.getByRole("navigation", { name: "Agents" }).getByRole("button").filter({ hasText: "test-writer" }).click();
+  const description = app.getByRole("textbox", { name: /^Description/ });
+  await description.fill("Writes tests that fail first");
+  await description.blur();
+  await app.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.poll(() => backend.file(path)).toBe(before.replace("Writes focused unit tests for changed code", "Writes tests that fail first"));
+  await writeOutside(backend, path, before);
+});
+
+test("an instruction file is opened and saved from its page", async ({ app, backend }) => {
+  const path = "/home/me/.claude/CLAUDE.md";
+  const before = await backend.file(path);
+  await openPage(app, "Instructions");
+  await app.getByRole("navigation", { name: "Instructions" }).getByRole("button", { name: /CLAUDE\.md|Prefer small commits|My rules|User/ }).first().click();
+  const box = app.getByRole("textbox", { name: "Contents" });
+  await box.fill(`${before}- One more rule.\n`);
+  await app.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.poll(() => backend.file(path)).toBe(`${before}- One more rule.\n`);
+  await writeOutside(backend, path, before);
+});
+
+test("Copy report puts every finding on the clipboard, without credentials", async ({ app, backend, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await openPage(app, "Diagnostics");
+  await expect(app.getByRole("heading", { name: "What was checked" })).toBeVisible();
+  const report = await backend.call<{ findings: { title: string }[] }>("diagnostics_run", { environment: "host", projectRoot: null });
+  expect(report.findings.length).toBeGreaterThan(0);
+  await app.getByRole("button", { name: "Copy report" }).click();
+  const copied = () => app.evaluate(() => navigator.clipboard.readText());
+  for (const finding of report.findings) await expect.poll(copied).toContain(finding.title);
+  expect(await copied()).not.toContain(SAMPLE_SECRET);
+});
+
+test("a profile is made from the current settings, duplicated, renamed and deleted", async ({ app, backend }) => {
+  const saved = async () => (await backend.call<{ owner: string; name: string; id: string }[]>("profiles_list")).filter((profile) => profile.owner === "user");
+  const before = await saved();
+  await openPage(app, "Profiles");
+
+  await app.getByRole("button", { name: "From current settings" }).click();
+  await app.getByRole("textbox", { name: "Name" }).fill("My setup");
+  await expect(app.getByRole("textbox", { name: /Settings/ })).not.toHaveValue(new RegExp(SAMPLE_SECRET));
+  await app.getByRole("button", { name: "Save profile" }).click();
+
+  await app.getByRole("button", { name: "Duplicate" }).click();
+  await app.getByRole("textbox", { name: "Name" }).fill("My second setup");
+  await app.getByRole("button", { name: "Save profile" }).click();
+  await expect.poll(async () => (await saved()).map((profile) => profile.name).sort()).toEqual([...before.map((profile) => profile.name), "My second setup", "My setup"].sort());
+
+  await app.getByRole("button", { name: "Edit", exact: true }).click();
+  await app.getByRole("textbox", { name: "Name" }).fill("My other setup");
+  await app.getByRole("button", { name: "Save profile" }).click();
+  await expect.poll(async () => (await saved()).some((profile) => profile.name === "My other setup")).toBe(true);
+
+  for (const profile of await saved()) {
+    if (!before.some((old) => old.id === profile.id)) await backend.call("profiles_delete", { id: profile.id });
+  }
+});
+
+test("a project is added by its path, made a favourite, used and shown in the file manager", async ({ app, backend }) => {
+  const list = () => backend.call<{ id: string; path: string; favorite: boolean }[]>("projects_list", { environment: "host" });
+  await openPage(app, "Projects");
+  await app.getByRole("textbox", { name: "Project folder path" }).fill("/work/website");
+  await app.getByRole("button", { name: "Add", exact: true }).and(app.locator('[type="submit"]')).click();
+  await expect.poll(async () => (await list()).map((project) => project.path)).toContain("/work/website");
+
+  await app.getByRole("button", { name: "Add website to favourites" }).click();
+  await expect(app.getByRole("button", { name: "Remove website from favourites" })).toHaveAttribute("aria-pressed", "true");
+  await app.getByRole("button", { name: "Use", exact: true }).first().click();
+  await expect(app.getByRole("button", { name: /^Project:/ })).not.toContainText("No project");
+  await app.getByRole("button", { name: "Show website in the file manager" }).click();
+  await expect(app.getByText("The folder could not be opened.")).toHaveCount(0);
+
+  await backend.call("projects_remove", { id: (await list()).find((project) => project.path === "/work/website")!.id });
+});
+
+test("search says what it could not read, and reads it again when asked", async ({ app }) => {
+  await failing(app, "mcp_list");
+  await app.keyboard.press("Control+k");
+  const search = app.getByRole("dialog");
+  const retry = search.getByRole("option", { name: /MCP servers could not be read/ });
+  await expect(retry).toBeVisible();
+  await app.unroute("**/__cct/call");
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+});

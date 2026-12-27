@@ -8,10 +8,12 @@ vi.mock("@tauri-apps/api/event", () => ({
     return () => (asked = undefined);
   },
 }));
+const open = vi.fn(async (_options: unknown): Promise<string | string[] | null> => null);
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open }));
 const call = vi.fn(async (_command: string, _report: unknown) => {});
 vi.mock("@/lib/ipc", () => ({ backend: { call } }));
 
-const { guardWindowClose, reportUnsaved } = await import("./native");
+const { guardWindowClose, pickFolder, reportUnsaved } = await import("./native");
 
 const desktop = () => ((window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {});
 const sent = () => call.mock.calls.map(([, report]) => report);
@@ -53,4 +55,14 @@ it("confirms a request to close at once, and closes only when the user discards"
   expect(sent()).toContainEqual({ kind: "close" });
   stop();
   expect(asked).toBeUndefined();
+});
+
+it("asks the system for one folder, and gives nothing when the user backs out or in a browser", async () => {
+  expect(await pickFolder("Choose")).toBeNull();
+  expect(open).not.toHaveBeenCalled();
+  desktop();
+  open.mockResolvedValueOnce("C:\\work\\app");
+  expect(await pickFolder("Choose")).toBe("C:\\work\\app");
+  expect(open).toHaveBeenLastCalledWith({ directory: true, multiple: false, title: "Choose" });
+  expect(await pickFolder("Choose")).toBeNull();
 });

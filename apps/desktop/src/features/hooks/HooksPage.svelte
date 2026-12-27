@@ -64,6 +64,8 @@
   interface ShownHook {
     event: string;
     scope: ConfigScope;
+    /** The file it is in: a level can have several, as organisation settings do. */
+    path: string;
     groupIndex: number;
     handlerIndex: number;
     matcher: string;
@@ -85,7 +87,7 @@
           if (!isRecord(group) || !Array.isArray(group.hooks)) return;
           group.hooks.forEach((handler, handlerIndex) => {
             if (isRecord(handler)) {
-              result.push({ event, scope: item.scope, groupIndex, handlerIndex, matcher: typeof group.matcher === "string" ? group.matcher : "", handler });
+              result.push({ event, scope: item.scope, path: item.file.path, groupIndex, handlerIndex, matcher: typeof group.matcher === "string" ? group.matcher : "", handler });
             }
           });
         });
@@ -327,7 +329,7 @@
         {#snippet aside()}
           {#if !entry && !registry.error && !registry.isPending}<Chip tone="warning" title="Claude Code skips hooks for events it does not know. Check the spelling.">Unknown event</Chip>{/if}
         {/snippet}
-        {#each shown.filter((hook) => hook.event === event) as hook (`${hook.scope}-${hook.groupIndex}-${hook.handlerIndex}`)}
+        {#each shown.filter((hook) => hook.event === event) as hook (`${hook.path}-${hook.groupIndex}-${hook.handlerIndex}`)}
           {const warning = $derived(warningFor(hook.handler))}
           <div class="flex items-start gap-3 px-4 py-3">
             <div class="min-w-0 flex-1">

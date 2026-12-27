@@ -24,6 +24,7 @@ struct Harness {
     runner: Arc<ScriptedRunner>,
     store: Arc<FakeStore>,
     fetcher: Arc<FakeFetcher>,
+    probe: Arc<FixedProbe>,
 }
 
 async fn harness() -> Harness {
@@ -31,7 +32,10 @@ async fn harness() -> Harness {
 }
 
 async fn harness_with(search_path: Option<&str>) -> Harness {
-    let env = linux_env();
+    harness_on(linux_env(), search_path).await
+}
+
+async fn harness_on(env: EnvironmentInfo, search_path: Option<&str>) -> Harness {
     let fs = Arc::new(MemoryFs::new());
     let runner = Arc::new(ScriptedRunner::new());
     runner.respond(CLAUDE, &["--version"], "2.1.322 (Claude Code)\n");
@@ -40,7 +44,7 @@ async fn harness_with(search_path: Option<&str>) -> Harness {
     for program in ["/usr/bin/git", "/usr/bin/prettier", "/usr/bin/node"] {
         fs.put(&env, program, "");
     }
-    let probe = FixedProbe::new(vec![env.clone()], &[CLAUDE]);
+    let probe = Arc::new(FixedProbe::new(vec![env.clone()], &[CLAUDE]));
     *probe.search_path.lock().expect("lock") = search_path.map(Into::into);
     let store = Arc::new(FakeStore::default());
     let fetcher = Arc::new(FakeFetcher::sample(&format!("{}/../..", env!("CARGO_MANIFEST_DIR"))));
@@ -58,7 +62,7 @@ async fn harness_with(search_path: Option<&str>) -> Harness {
         Ports {
             fs: fs.clone(),
             runner: runner.clone(),
-            probe: Arc::new(probe),
+            probe: probe.clone(),
             clock: Arc::new(StepClock::default()),
             ids: Arc::new(SequentialIds::default()),
             opener: Arc::new(RecordingOpener::default()),
@@ -75,7 +79,7 @@ async fn harness_with(search_path: Option<&str>) -> Harness {
         },
     );
     api.projects_add(AddProjectArgs { environment: EnvironmentId::host(), path: ROOT.into(), name: None }).await.expect("project");
-    Harness { api, fs, env, runner, store, fetcher }
+    Harness { api, fs, env, runner, store, fetcher, probe }
 }
 
 fn query() -> SettingsQuery {
@@ -411,5 +415,86 @@ async fn a_server_file_that_tells_nothing_is_not_counted_as_checked() {
         let unreadable = report(&h).await;
         assert!(found(&unreadable, "diagnostics.check-failed").iter().any(|finding| finding.detail.contains(file)), "{file}");
         assert_eq!(passed(&unreadable), 0, "{file}");
+    }
+}
+
+#[tokio::test]
+async fn a_settings_file_with_comments_and_a_skipped_bypass_warning_are_reported() {
+    let h = harness().await;
+    h.fs.put(&h.env, USER, "{\n  \"model\": \"opus\"\n}\n");
+    let quiet = report(&h).await;
+    assert!(found(&quiet, "settings.not-strict-json").is_empty() && found(&quiet, "permissions.skip-bypass-prompt").is_empty());
+
+    h.fs.put(&h.env, USER, "{\n  // mine\n  \"skipDangerousModePermissionPrompt\": true\n}\n");
+    let loud = report(&h).await;
+    assert_eq!(found(&loud, "settings.not-strict-json").len(), 1);
+    assert_eq!(found(&loud, "permissions.skip-bypass-prompt").len(), 1);
+}
+
+#[tokio::test]
+async fn a_large_instruction_file_an_unreadable_server_file_and_lost_plugin_files_are_reported() {
+    let h = harness().await;
+    let quiet = report(&h).await;
+    assert!(
+        found(&quiet, "instructions.large").is_empty() && found(&quiet, "mcp.invalid-json").is_empty() && found(&quiet, "plugins.files-missing").is_empty()
+    );
+
+    h.fs.put(&h.env, "/home/me/.claude/CLAUDE.md", &"Keep every change small.\n".repeat(2_000));
+    h.fs.put(&h.env, "/work/app/.mcp.json", "{ not json");
+    h.fs.put(
+        &h.env,
+        "/home/me/.claude/plugins/installed_plugins.json",
+        r#"{"version":2,"plugins":{"gone@market":[{"scope":"user","installPath":"/home/me/.claude/plugins/cache/gone"}]}}"#,
+    );
+    let loud = report(&h).await;
+    assert_eq!(found(&loud, "instructions.large").len(), 1);
+    assert_eq!(found(&loud, "mcp.invalid-json").len(), 1);
+    assert_eq!(found(&loud, "plugins.files-missing").len(), 1);
+}
+
+#[tokio::test]
+async fn the_sandbox_is_questioned_only_on_windows() {
+    let h = harness().await;
+    h.fs.put(&h.env, USER, r#"{ "sandbox": { "enabled": true } }"#);
+    assert!(found(&report(&h).await, "sandbox.unsupported-on-windows").is_empty());
+}
+
+#[tokio::test]
+async fn a_setting_the_installed_version_no_longer_reads_is_reported() {
+    let h = harness().await;
+    assert!(found(&report(&h).await, "settings.removed").is_empty());
+    h.fs.put(&h.env, USER, r#"{ "teammateDefaultModel": "sonnet" }"#);
+    let titles = titles(&report(&h).await, "settings.removed");
+    assert_eq!(titles.len(), 1);
+    assert!(titles[0].contains("teammateDefaultModel") && titles[0].contains("2.1.234"), "{titles:?}");
+}
+
+/// The ids of the installation findings when these executables are found.
+async fn installation_findings(found_at: &[(&str, bool)]) -> Vec<String> {
+    let h = harness().await;
+    *h.probe.executables.lock().expect("lock") =
+        found_at.iter().map(|(path, on_path)| crate::ports::FoundExecutable { path: (*path).into(), resolved_path: None, on_path: *on_path }).collect();
+    h.runner.respond("/opt/other/claude", &["--version"], "2.0.0 (Claude Code)\n");
+    let report = report(&h).await;
+    report.findings.into_iter().map(|finding| finding.id).filter(|id| id.starts_with("install.")).collect()
+}
+
+#[tokio::test]
+async fn a_missing_broken_doubled_or_unlisted_installation_is_reported() {
+    assert!(installation_findings(&[(CLAUDE, true)]).await.is_empty());
+    assert_eq!(installation_findings(&[]).await, ["install.missing"]);
+    // Nothing is scripted for this one, so it does not say its version.
+    assert_eq!(installation_findings(&[(CLAUDE, true), ("/opt/broken/claude", true)]).await, ["install.unreadable"]);
+    assert_eq!(installation_findings(&[(CLAUDE, true), ("/opt/other/claude", true)]).await, ["install.multiple"]);
+    assert_eq!(installation_findings(&[(CLAUDE, false)]).await, ["install.not-on-path"]);
+}
+
+#[tokio::test]
+async fn a_wsl_1_distribution_is_reported_and_wsl_2_is_not() {
+    for (version, expected) in [(1, 1), (2, 0)] {
+        let distro = WslDistro { name: "Ubuntu".into(), version, is_default: true, state: WslState::Running };
+        let h = harness_on(EnvironmentInfo { wsl: Some(distro), ..linux_env() }, Some("/usr/bin")).await;
+        let report = report(&h).await;
+        assert_eq!(found(&report, "wsl.version-1").len(), expected, "WSL {version}");
     }
 }

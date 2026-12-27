@@ -11,7 +11,7 @@ What is tested at each layer, with what, and how to run it.
 | Infrastructure | Real adapters against temporary folders and a real SQLite file: atomic writes, processes, WSL command building, migrations | `cargo test`, `tempfile` | `crates/infrastructure/src/**` | `cargo test -p cct-infrastructure` |
 | Contract | The committed TypeScript matches what the Rust contract generates; every command round-trips | `cargo test` | `crates/contracts/src/**` | `cargo test -p cct-contracts` |
 | Frontend units | Value-editor mapping, formatting, the first-run decision, key combinations, the shortcut registry, saved orders and layouts, and the shortcut editor as a component (Testing Library) | Vitest | `apps/desktop/src/**/*.test.ts` | `pnpm test` |
-| Browser journeys | The main user journeys, through the real interface and the real backend code on sample data, checked against what the backend holds afterwards | Playwright | `apps/desktop/tests/e2e/` | `pnpm e2e` |
+| Browser journeys | The main user journeys, through the real interface and the real backend code on sample data, checked against what the backend holds afterwards. `windows.spec.ts` runs against a sample Windows computer (`cct-devbridge --fake --windows`); the rest against a Linux one | Playwright | `apps/desktop/tests/e2e/` | `pnpm e2e` |
 | Accessibility | WCAG A and AA rules on every page, and on the dialogs, menus and forms that open later, in every theme and mode | axe, run by Playwright | `apps/desktop/tests/e2e/accessibility.spec.ts`, `accessibility-dialogs.spec.ts`, `tests/a11y/audit-in-page.js` | `pnpm e2e` ([details](accessibility.md)) |
 | Architecture | Crate direction, no HTTP client in the shipped app, feature isolation, no colour literals outside the design system, theme token contract | A script | `scripts/check-layers.mjs` | `pnpm layers:check` |
 | Dependencies | Licenses within policy, no known vulnerabilities, sources | `cargo deny`, `pnpm audit` | `deny.toml` | `pnpm deps:check` |
@@ -25,7 +25,7 @@ What is tested at each layer, with what, and how to run it.
 
 They save, delete and restore, so they must never reach a real machine.
 
-- Playwright starts its own backend with `--fake` on port 1431 and its own dev server on port 1430, with its own handoff file. A developer's running session on the usual ports is neither used nor disturbed.
+- Playwright starts its own backend with `--fake` on port 1431 and its own dev server on port 1430, with its own handoff file, and a second pair on ports 1433 and 1432 for the Windows sample (`--fake --windows`). A developer's running session on the usual ports is neither used nor disturbed.
 - The fixture asks the backend for its version before every test and refuses to run unless it is the sample-data build.
 - The sample backend keeps everything in memory. One instance serves the whole run, so tests take turns (one worker) and each starts by resetting the session.
 - It is started with `--channel direct`, so it says it came from the downloadable installer and the About section shows what those users see. `cargo run -p cct-devbridge -- --fake --channel <name>` shows any other channel in a browser.
@@ -54,7 +54,7 @@ A debug build also opens a console window; a tool that picks a window by process
 | The desktop window itself | Exercised by hand on Windows through the web view's debugging port. Playwright can attach the same way (`connectOverCDP`); automating that is next for Windows. macOS and Linux have no such port in their web views and need the WebDriver route |
 | macOS and native Linux | CI runs the Rust tests there on every pull request, the Unix-only ones included. Nothing has been run by hand |
 | Writing into WSL | Tested against a scripted runner. A real write has not been done |
-| Frontend components in isolation | One so far: the shortcut editor (`features/preferences/ShortcutsSection.test.ts`). The rest are covered by the journeys. Add component tests where a journey cannot reach a state |
+| Frontend components in isolation | Where a journey cannot reach a state cheaply: for example the shortcut editor, the list and value editors, the database notice and the shared pieces for copying, errors, differences and ordering. The pages are covered by the journeys |
 | Expanded rows, tooltips and hover states under axe | Not automated; pages, dialogs, menus and late-opening forms are. Button hover contrast has its own browser test |
 | Installers | The Windows installer and the Microsoft Store test package are tried in Windows Sandbox by hand (`pnpm release:try`, `pnpm package:msix:try`). A trial of the release workflow built the macOS and Linux packages; they have not been installed |
 | Performance | Not measured |

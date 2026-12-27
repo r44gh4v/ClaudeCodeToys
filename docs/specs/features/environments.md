@@ -125,7 +125,7 @@ The page shows a failed check per environment with a retry.
 | 9 | `domain/src/scope.rs::windows_paths`, `wsl_paths_and_config_dir_override` |
 | 10 | Journey "work across environments", against sample data |
 | 11 | No test. Writes into WSL are implemented and have not been tried for real |
-| 12 | No test |
+| 12 | Journey "each WSL distribution has its own settings, and a stopped one is left alone until asked" (`windows.spec.ts`) |
 
 The Unix-only tests run in CI. The app itself has not been opened on macOS or native Linux.
 

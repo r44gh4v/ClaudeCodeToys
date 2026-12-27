@@ -10,6 +10,7 @@
   import { router } from "@/navigation/router.svelte";
   import { useEnvironments } from "@/stores/context.svelte";
   import { session } from "@/stores/session.svelte";
+  import { controlFor } from "./controls";
   import { type Typed, fill } from "./positionals";
   import SavedSetups from "./SavedSetups.svelte";
   import type { Setup } from "./setups";
@@ -68,18 +69,6 @@
     if (setup.command === commandKey) return fillFrom(setup);
     waiting = setup;
     router.navigate("launch", { command: setup.command || undefined });
-  }
-
-  type Kind = "flag" | "flag-value" | "list" | "choice" | "number" | "text";
-  function kindOf(entry: CapabilityEntry): Kind {
-    const type = entry.value?.valueType;
-    // A flag that may or may not take a value, or whose shape is not known.
-    if (!type || type.type === "unknown" || type.type === "optional-string") return "flag-value";
-    if (type.type === "boolean") return "flag";
-    if (type.type === "list") return "list";
-    if (type.type === "enum") return "choice";
-    if (type.type === "number" || type.type === "integer") return "number";
-    return "text";
   }
 
   function set(id: string, value: JsonValue | undefined) {
@@ -240,7 +229,7 @@
               />
             {/if}
             {#each visible as entry (entry.id)}
-              {const kind = $derived(kindOf(entry))}
+              {const kind = $derived(controlFor(entry.value))}
               {const chosen = $derived(entry.id in selections)}
               {const value = $derived(selections[entry.id])}
               {#snippet listEditor()}

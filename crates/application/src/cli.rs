@@ -389,6 +389,20 @@ mod tests {
     }
 
     #[test]
+    fn refuses_an_option_of_another_command_and_warns_about_a_deprecated_one() {
+        let mut entries = root_entries();
+        let print = entries.iter_mut().find(|entry| entry.name == "--print").expect("print option");
+        print.deprecated = Some("Use something else.".to_owned());
+
+        let warned = compose(&entries, &args(vec![("--print", json!(true))], &[], ShellKind::Posix)).expect("still composes");
+        assert!(warned.warnings.iter().any(|warning| warning.code == "cli.deprecated" && warning.message.contains("--print")));
+
+        let mut elsewhere = args(vec![("--print", json!(true))], &[], ShellKind::Posix);
+        elsewhere.command_path = vec!["mcp".to_owned()];
+        assert_eq!(compose(&entries, &elsewhere).map_err(|e| e.code), Err(ErrorCode::InvalidInput));
+    }
+
+    #[test]
     fn rejects_unknown_options_and_wrong_types() {
         let entries = root_entries();
         let unknown = compose(&entries, &args(vec![("--not-a-flag", json!(true))], &[], ShellKind::Posix));

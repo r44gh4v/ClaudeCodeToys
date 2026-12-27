@@ -16,7 +16,8 @@ Code: `apps/desktop/src/layouts/CommandPalette.svelte`, `layouts/palette.ts`.
 | Criterion | Test |
 |---|---|
 | Matching, order, group limit | `layouts/palette.test.ts` |
+| The search key closes search, and opens it again while it is still fading out | Journey "search opens again at once after it was closed" |
 | Opening an item, no values | Journey "search finds a skill and a server, and opens them" |
 | A launch option on the open page | Journey "picking a flag in search filters the Launch options page that is already open" |
 
-The loading and failure rows have no test.
+The failure row: journey "search says what it could not read, and reads it again when asked". The loading row: journey "search says what it is still reading, until it has read it" (`search-loading.spec.ts`).
