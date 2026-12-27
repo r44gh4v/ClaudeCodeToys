@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::dto::{EnvironmentId, McpEditArgs};
+use crate::dto::{EnvironmentId, McpCopyArgs, McpEditArgs};
 use crate::error::ApiError;
 
 /// A long-running operation the frontend can start and watch.
@@ -22,6 +22,8 @@ pub enum StreamRequest {
     /// credentials stay in the backend throughout. It cannot be cancelled:
     /// stopping between the two would lose the server.
     McpEdit(McpEditArgs),
+    /// Copies or moves a server into Claude Code's own records.
+    McpCopy(McpCopyArgs),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]

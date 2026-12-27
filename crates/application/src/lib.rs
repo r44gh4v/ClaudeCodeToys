@@ -10,6 +10,7 @@ pub mod diagnostics;
 pub mod documents;
 pub mod environments;
 pub mod history;
+pub mod hooks;
 pub mod knowledge;
 pub mod mcp;
 pub mod plugins;
@@ -39,6 +40,8 @@ mod pipeline_tests;
 mod tests_discovery;
 #[cfg(test)]
 mod tests_drafts;
+#[cfg(test)]
+mod tests_mcp_hooks;
 #[cfg(test)]
 mod tests_plugins;
 #[cfg(test)]
