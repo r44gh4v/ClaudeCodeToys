@@ -49,7 +49,7 @@ How long history is kept:
 - **Deleting.** The History page deletes recorded changes older than a number of days (1 to 3650), or all of them, after saying how many recorded steps will go and that they can no longer be undone. A change of several files goes only as a whole. The files themselves are not touched.
 - **Retention.** The user can choose to keep changes for 30 days, 90 days or a year (the app preference `history`). Older changes are deleted each time the app starts.
 - Deleting runs with SQLite's secure delete, which overwrites the freed space, and clears the write-ahead log afterwards.
-- **Not reached by deleting:** the copy of the database made before it is upgraded to a new version (`claudecodetoys.db.pre-migration`) and the copy kept when the file could not be opened (`claudecodetoys.db.unreadable`), both in the app data directory. Each holds whatever history the database held when it was made, until the user deletes it there.
+- **Copies of the database** kept beside it (made before an upgrade, or set aside when a fresh one was started) hold history too. Deleting all history removes them; deleting older changes does not.
 
 ## Network use
 
@@ -91,5 +91,5 @@ There is none: no analytics, crash reporting or usage reporting. If any is ever 
 
 1. Each requirement S1 to S11 has at least one automated test or a configuration file that enforces it, named in the table.
 2. `pnpm layers:check` lists the shipped crates and fails if a networking crate appears.
-3. A seeded credential placed in every kind of file the app reads never appears in any API response other than an explicit raw-file read of that file, nor in logs. Not met in full: the forms for changing a hook or the status line receive the stored command.
+3. A seeded credential placed in every kind of file the app reads never appears in any API response other than an explicit raw-file read of that file, nor in logs. Not met in full: the interface receives the stored command of a hook or the status line, and shows it in a form only when asked.
 4. `PRIVACY.md` contains no statement that is not backed by a row in this document.

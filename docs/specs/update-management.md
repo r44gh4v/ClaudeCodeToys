@@ -13,7 +13,7 @@ The app must never fight the thing that installed it. A copy installed by a pack
 | ClaudeCodeToys itself | The package manager, or the built-in updater for direct downloads | Described in this document |
 | Claude Code (the CLI) | Claude Code's own updater or the user's package manager | Shows the installed version per environment and what changed in its options. Does not run `claude update` |
 | Plugins and marketplaces | The `claude plugin` command | Runs it when the user asks, output shown |
-| App database | The app, at start | Automatic, after a copy of the database is taken (`claudecodetoys.db.pre-migration`). If the upgrade fails the app starts with an empty database in memory for that session and leaves the files in place; nothing is restored automatically |
+| App database | The app, at start | Automatic, after a copy of the database is taken (`claudecodetoys.db.pre-migration`; an earlier copy is never written over). If the upgrade fails, or the file was written by a newer version or is damaged, the app says so in a notice, holds its data in memory and changes no configuration file. A damaged or newer database can be set aside (kept as `claudecodetoys.db.set-aside`) and a fresh one started; nothing is restored automatically |
 | Claude Code configuration | Claude Code | The app never migrates a user's configuration files on its own. A change it proposes goes through review like any other |
 
 ## Install channel
