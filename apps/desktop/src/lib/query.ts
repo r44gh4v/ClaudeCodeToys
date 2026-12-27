@@ -26,7 +26,7 @@ focusManager.setEventListener((setFocused) => {
 });
 
 /** Results read from files that other programs write: read again on every return to the window. */
-const READ_FROM_FILES: readonly CommandName[] = ["config_read", "settings_overview", "docs_list", "docs_search", "docs_skill_files", "hooks_list", "mcp_list", "plugins_list", "history_list", "history_detail"];
+const READ_FROM_FILES: readonly CommandName[] = ["config_read", "settings_overview", "docs_list", "docs_search", "docs_skill_files", "hooks_list", "mcp_list", "plugins_list", "history_list", "history_detail", "profiles_compare", "conversations_list", "diagnostics_run"];
 
 export const queryClient = new QueryClient({
   defaultOptions: {

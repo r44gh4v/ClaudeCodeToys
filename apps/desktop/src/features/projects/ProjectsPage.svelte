@@ -39,7 +39,7 @@
   import { inDesktopApp, pickFolder } from "@/lib/native";
   import { moveId, sortBySaved } from "@/lib/ordering";
   import { refresh, useCommand } from "@/lib/query";
-  import { useEnvironments, useProjects } from "@/stores/context.svelte";
+  import { openProject, useEnvironments, useProjects } from "@/stores/context.svelte";
   import { preferences } from "@/stores/preferences.svelte";
   import { drafts } from "@/stores/drafts.svelte";
   import { session } from "@/stores/session.svelte";
@@ -92,7 +92,7 @@
     try {
       const project = await backend.call("projects_add", { environment: session.environment, path: folder, name: null });
       await refresh("projects_list", "projects_discover");
-      if (await drafts.confirmLeave()) session.setProject(project.id);
+      if (await drafts.confirmLeave()) openProject(project.id);
       path = "";
       toast.success(`Added ${project.name}`, { description: "It is now the active project." });
     } catch (error) {
@@ -140,9 +140,7 @@
   }
 
   async function select(project: Project) {
-    if (!(await drafts.confirmLeave())) return;
-    session.setProject(project.id);
-    void backend.call("projects_update", { id: project.id, name: null, favorite: null, touch: true }).then(() => refresh("projects_list"));
+    if (await drafts.confirmLeave()) openProject(project.id);
   }
 </script>
 
@@ -255,7 +253,15 @@
     {/if}
   </Section>
 
-  {#if candidates.length > 0}
+  {#if discovered.isPending}
+    <LoadingRows rows={1} label="Looking for folders Claude Code has been used in" />
+  {:else if discovered.error}
+    <ErrorState
+      message={`Claude Code's records could not be read, so folders are not suggested. ${discovered.error.message}`}
+      detail={discovered.error.detail}
+      onretry={() => discovered.refetch()}
+    />
+  {:else if candidates.length > 0}
     <Section title="Found in Claude Code's records" description="Folders Claude Code has been used in. Add the ones you want to manage here.">
       {#each candidates as candidate (candidate.path)}
         <Row title={candidate.path.split(/[\\/]/).filter(Boolean).pop() ?? candidate.path}>
