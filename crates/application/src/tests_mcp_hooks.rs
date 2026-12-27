@@ -151,7 +151,7 @@ async fn hooks_are_listed_from_every_place_and_broken_entries_are_reported() {
         (HookSource::Plugin, "from-manifest"),
         (HookSource::Skill, "from-plugin-skill"),
     ] {
-        assert!(shown.contains(&expected), "{expected:?} missing from {shown:?}");
+        assert_eq!(shown.iter().filter(|shown| **shown == expected).count(), 1, "{expected:?} once in {shown:?}");
     }
     assert!(!format!("{listed:?}").contains("9f8a7b6c5d"));
     assert!(listed.hooks.iter().any(|hook| hook.source == HookSource::Agent && hook.warning.is_some()));

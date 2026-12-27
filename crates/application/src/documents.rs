@@ -21,9 +21,12 @@ use serde_json::Value as Json;
 
 use crate::config::{ConfigService, MAX_FILE_BYTES};
 use crate::environments::EnvironmentService;
+use crate::plugins::PluginService;
 use crate::policy::check_access;
 use crate::ports::{EnvFs, ProjectRepo};
 use crate::projects::registered_root;
+
+pub(crate) mod sharing;
 
 /// Documents larger than this are listed but not parsed.
 const MAX_DOC_BYTES: u64 = 512 * 1024;
@@ -34,6 +37,8 @@ pub struct DocumentService {
     projects: Arc<dyn ProjectRepo>,
     /// Reads and writes go through the same pipeline as every other file.
     config: Arc<ConfigService>,
+    /// Says which plugins are installed, for the documents they bring.
+    plugins: Arc<PluginService>,
 }
 
 /// An existing document, placed among the folders its kind lives in.
@@ -133,8 +138,14 @@ fn subfolder(kind: DocKind) -> Option<(&'static str, usize)> {
 }
 
 impl DocumentService {
-    pub fn new(environments: Arc<EnvironmentService>, fs: Arc<dyn EnvFs>, projects: Arc<dyn ProjectRepo>, config: Arc<ConfigService>) -> Self {
-        Self { environments, fs, projects, config }
+    pub fn new(
+        environments: Arc<EnvironmentService>,
+        fs: Arc<dyn EnvFs>,
+        projects: Arc<dyn ProjectRepo>,
+        config: Arc<ConfigService>,
+        plugins: Arc<PluginService>,
+    ) -> Self {
+        Self { environments, fs, projects, config, plugins }
     }
 
     fn sources(env: &EnvironmentInfo, root: Option<&str>, kind: DocKind) -> Vec<Source> {
@@ -298,7 +309,7 @@ impl DocumentService {
                     join(env.path_style, &base, &[&import.raw])
                 };
                 let exists = self.fs.stat(env, &resolved).await.map(|s| s.exists).unwrap_or(false);
-                item.imports.push(DocImport { raw: import.raw, resolved, exists, line: import.line });
+                item.imports.push(DocImport { raw: import.raw, resolved, exists, openable: false, line: import.line });
             }
             return Some(item);
         }
@@ -333,6 +344,7 @@ impl DocumentService {
             items: Vec::new(),
             locations: Vec::new(),
             field_sets: kinds.iter().map(|kind| DocFieldSet { kind: *kind, fields: field_specs(*kind) }).collect(),
+            notes: Vec::new(),
         };
 
         for kind in kinds {
@@ -349,6 +361,9 @@ impl DocumentService {
                             overview.items.push(item);
                         }
                     }
+                }
+                if let Some(root) = &root {
+                    self.nested_memory(&env, root, &projects, &mut overview).await;
                 }
                 for scope in [ConfigScope::User, ConfigScope::Project, ConfigScope::Local] {
                     if let Ok(path) = Self::memory_path(&env, root.as_deref(), scope) {
@@ -380,7 +395,10 @@ impl DocumentService {
                     }
                 }
             }
+            self.plugin_documents(&env, root.as_deref(), &projects, kind, &mut overview).await;
         }
+        // Last, so that an imported file another kind lists (a rule) is not listed twice.
+        self.imported_memory(&env, root.as_deref(), &projects, &mut overview).await;
         Ok(overview)
     }
 

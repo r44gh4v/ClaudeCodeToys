@@ -115,7 +115,9 @@ fn is_secret_label(word: &str) -> bool {
 /// True when the word after this one is a credential.
 fn awaits_value(word: &str) -> bool {
     let word = word.trim_matches(|c| is_wrapping(c) || matches!(c, ',' | ';'));
-    matches!(word, "Bearer" | "Basic") || is_secret_flag(word) || is_secret_label(word)
+    // "`Bearer", "(Basic": Markdown in front of the word does not change it.
+    let scheme = word.trim_start_matches(['`', '*', '_', '(', '[', '{', '<']);
+    matches!(scheme, "Bearer" | "Basic") || is_secret_flag(word) || is_secret_label(word)
 }
 
 fn is_quote(c: char) -> bool {
@@ -446,6 +448,24 @@ pub fn redact_text(text: &str) -> String {
             pending = Pending::Nothing;
         }
     }
+    mask_shapes(&out)
+}
+
+/// Masks the known credential shapes wherever one stands as a word of its own,
+/// whatever surrounds it: backticks, brackets, `**bold**`, a full stop.
+fn mask_shapes(text: &str) -> String {
+    let in_credential = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.');
+    let mut out = String::with_capacity(text.len());
+    for piece in text.split_inclusive(|c| !in_credential(c)) {
+        let word = piece.trim_end_matches(|c| !in_credential(c));
+        // Emphasis marks and sentence punctuation are not part of it.
+        let core = word.trim_matches(['_', '-', '.']);
+        if looks_like_secret_value(core) {
+            out.push_str(&piece.replacen(core, MASK, 1));
+        } else {
+            out.push_str(piece);
+        }
+    }
     out
 }
 
@@ -475,7 +495,7 @@ fn redact_token(token: &str, pending: Pending, out: &mut String) -> Pending {
                 return Pending::Value;
             }
             let opening = |c| is_wrapping(c) || matches!(c, '(' | '[' | '{' | '<');
-            let closing = |c| is_wrapping(c) || matches!(c, ',' | ';' | ')' | ']' | '}' | '>');
+            let closing = |c| is_wrapping(c) || matches!(c, ',' | ';' | ')' | ']' | '}' | '>' | '`' | '*');
             let rest = token.trim_start_matches(opening);
             let lead = &token[..token.len() - rest.len()];
             let core = rest.trim_end_matches(closing);
@@ -697,6 +717,19 @@ mod tests {
         ] {
             assert_eq!(redact_text(text), shown.replace("••••", MASK), "{text}");
         }
+    }
+
+    #[test]
+    fn masks_a_credential_that_markdown_wraps() {
+        let token = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
+        for (before, after) in [("`", "`"), ("(", ")"), ("**", "**"), ("_", "_"), ("[", "]"), ("<", ">"), ("see:`", "`,")] {
+            assert_eq!(redact_text(&format!("Use {before}{token}{after} for it")), format!("Use {before}{MASK}{after} for it"));
+        }
+        for text in ["send `Bearer 9f8a7b6c5d` with it", "send (Bearer 9f8a7b6c5d) with it", "send **Bearer 9f8a7b6c5d** with it"] {
+            assert!(!redact_text(text).contains("9f8a7b6c5d"), "{}", redact_text(text));
+        }
+        let plain = "See `docs/setup.md`, **bold**, (v1.2.3) and `--verbose`.";
+        assert_eq!(redact_text(plain), plain);
     }
 
     #[test]

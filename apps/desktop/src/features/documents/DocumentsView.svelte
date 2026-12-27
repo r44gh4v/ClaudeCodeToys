@@ -21,6 +21,7 @@
   import CircleAlert from "@lucide/svelte/icons/circle-alert";
   import FilePlus from "@lucide/svelte/icons/file-plus";
   import Plus from "@lucide/svelte/icons/plus";
+  import Upload from "@lucide/svelte/icons/upload";
   import { toast } from "svelte-sonner";
   import {
     Button,
@@ -49,6 +50,7 @@
   import { useProjects } from "@/stores/context.svelte";
   import { session } from "@/stores/session.svelte";
   import DocumentEditor from "./DocumentEditor.svelte";
+  import { suggestName } from "./model";
   import SaveTemplateDialog from "./SaveTemplateDialog.svelte";
   import TemplatePicker, { STARTER_KEY, templateKey } from "./TemplatePicker.svelte";
 
@@ -70,6 +72,21 @@
   );
 
   const items = $derived(docs.data?.items ?? []);
+
+  // The list is narrowed by the backend, which also looks inside each file.
+  let search = $state("");
+  let wanted = $state("");
+  $effect(() => {
+    const next = search.trim();
+    const timer = setTimeout(() => (wanted = next), 250);
+    return () => clearTimeout(timer);
+  });
+  const found = useCommand(
+    "docs_search",
+    () => ({ query: { environment: session.environment, projectRoot: project?.path ?? null, kinds: [...kinds] }, text: wanted }),
+    { enabled: () => !projects.isPending && wanted !== "", keepPrevious: true },
+  );
+  const shown = $derived(wanted && found.data && !found.error ? items.filter((item) => found.data.includes(item.file.path)) : items);
   const selectedPath = $derived(router.location.query.file ?? null);
   const listed = $derived(items.find((item) => item.file.path === selectedPath) ?? null);
   // A document deleted on disk while it was being edited stays open, so the text is not lost.
@@ -129,7 +146,33 @@
   let templateChoice = $state(STARTER_KEY);
   let savingTemplate = $state<{ kind: DocKind; noun: string; text: string; name: string } | null>(null);
 
+  // A file brought from elsewhere, waiting for a name and a place.
+  let imported = $state<{ fileName: string; text: string } | null>(null);
+  let fileInput = $state<HTMLInputElement | null>(null);
+  let importKind: DocKind = "skill";
+
+  function chooseFile(kind: DocKind) {
+    importKind = kind;
+    fileInput?.click();
+  }
+
+  async function importFile(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    if (file.size > 512 * 1024) {
+      toast.error("That file is too large. The limit is 512 KB.");
+      return;
+    }
+    const text = await file.text();
+    openDialog(importKind);
+    imported = { fileName: file.name, text };
+    newName = suggestName(file.name, text);
+  }
+
   function openDialog(kind: DocKind) {
+    imported = null;
     chosenKind = kind;
     newName = "";
     templateChoice = STARTER_KEY;
@@ -140,14 +183,13 @@
     planning = true;
     try {
       const chosen = templatesFor.find((template) => templateKey(template) === templateChoice);
-      const planned = await backend.call("docs_new_from_template", {
-        environment: session.environment,
-        projectRoot: project?.path ?? null,
-        kind: newKind,
-        scope: newScope,
-        name: newName.trim(),
-        template: chosen ? { kind: chosen.kind, owner: chosen.owner, name: chosen.name } : { kind: newKind, owner: "builtIn", name: "starter" },
-      });
+      const target = { environment: session.environment, projectRoot: project?.path ?? null, kind: newKind, scope: newScope, name: newName.trim() };
+      const planned = imported
+        ? await backend.call("docs_import", { ...target, text: imported.text })
+        : await backend.call("docs_new_from_template", {
+            ...target,
+            template: chosen ? { kind: chosen.kind, owner: chosen.owner, name: chosen.name } : { kind: newKind, owner: "builtIn", name: "starter" },
+          });
       dialogOpen = false;
       if (!(await drafts.confirmLeave())) return;
       creating = { kind: newKind, file: planned.file, template: planned.template };
@@ -228,6 +270,8 @@
   }
 </script>
 
+<input bind:this={fileInput} type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" hidden aria-label="File to import" onchange={importFile} />
+
 <Page {title} {description} wide>
   {#snippet actions()}
     {#if kinds.length === 1}
@@ -242,17 +286,20 @@
   {:else}
     <div class="flex items-start gap-6">
       <nav aria-label={title} class="flex w-[19rem] shrink-0 flex-col gap-5">
+        <Input type="search" aria-label="Search this list" placeholder="Search names and text" bind:value={search} />
+        {#if wanted && found.error}<p class="text-fg-muted px-1 text-xs" role="status">The search did not work, so everything is shown. {found.error.message}</p>{/if}
         {#each kinds as kind (kind)}
           {const label = $derived(labels[kind])}
-          {const members = $derived(items.filter((item) => item.kind === kind))}
+          {const members = $derived(shown.filter((item) => item.kind === kind))}
           <div>
             <div class="flex items-center gap-2 px-1 pb-1.5">
               <h2 class="text-fg flex-1 text-base">{label?.plural}</h2>
               <span class="text-fg-subtle text-xs tabular-nums">{members.length}</span>
+              <Button variant="ghost" size="icon-xs" aria-label={`Import ${label?.noun} from a file`} title="Import from a file" onclick={() => chooseFile(kind)}><Upload /></Button>
               <Button variant="ghost" size="icon-xs" aria-label={`New ${label?.noun}`} onclick={() => openDialog(kind)}><Plus /></Button>
             </div>
             {#if members.length === 0}
-              <p class="text-fg-subtle px-1 text-xs">{label?.hint}</p>
+              <p class="text-fg-subtle px-1 text-xs">{wanted ? "Nothing matches." : label?.hint}</p>
             {:else}
               <ul class="bg-surface rounded-surface divide-line-subtle shadow-raised divide-y border-[length:var(--border-w)]">
                 {#each members as item (item.file.path)}
@@ -282,6 +329,7 @@
             {/if}
           </div>
         {/each}
+        {#each docs.data?.notes ?? [] as note (note)}<p class="text-fg-muted px-1 text-xs">{note}</p>{/each}
       </nav>
 
       <div class="min-w-0 flex-1">
@@ -294,6 +342,8 @@
               template={creating.template}
               fields={fieldsFor(creating.kind)}
               noun={labels[creating.kind]?.noun ?? "file"}
+              projectRoot={project?.path ?? null}
+              onopen={() => undefined}
               onsaved={() => {
                 const path = creating?.file.path;
                 creating = null;
@@ -311,10 +361,15 @@
               item={selected}
               fields={fieldsFor(selected.kind)}
               noun={labels[selected.kind]?.noun ?? "file"}
+              projectRoot={project?.path ?? null}
+              onopen={(path) => {
+                const target = items.find((item) => item.file.path === path);
+                if (target) void select(target);
+              }}
               onsaved={() => undefined}
               ondeleted={() => router.replaceQuery({ file: undefined })}
-              onduplicate={selected.kind === "memory" ? undefined : () => openAction("duplicate", selected)}
-              onrename={selected.kind === "memory" ? undefined : () => openAction("rename", selected)}
+              onduplicate={selected.kind === "memory" || selected.owner === "plugin" ? undefined : () => openAction("duplicate", selected)}
+              onrename={selected.kind === "memory" || selected.owner === "plugin" ? undefined : () => openAction("rename", selected)}
               onsaveastemplate={(text) =>
                 (savingTemplate = { kind: selected.kind, noun: labels[selected.kind]?.noun ?? "file", text, name: diskName(selected).toLowerCase().replace(/[^a-z0-9_-]+/g, "-") })}
             />
@@ -343,8 +398,14 @@
       }}
     >
       <DialogHeader>
-        <DialogTitle>New {labels[newKind]?.noun}</DialogTitle>
-        <DialogDescription>Nothing is written until you save it.</DialogDescription>
+        <DialogTitle>{imported ? "Import" : "New"} {labels[newKind]?.noun}</DialogTitle>
+        <DialogDescription>
+          {#if imported}
+            "{imported.fileName}" opens for you to read. Nothing is written until you save it. Only import files from someone you trust: they tell Claude what to do.
+          {:else}
+            Nothing is written until you save it.
+          {/if}
+        </DialogDescription>
       </DialogHeader>
       <div class="flex flex-col gap-1.5">
         <Label>Where</Label>
@@ -367,7 +428,9 @@
           <p class="text-fg-muted text-xs">Lowercase letters, digits, hyphens and underscores. This becomes the file name.</p>
         </div>
       {/if}
-      <TemplatePicker templates={templatesFor} noun={labels[newKind]?.noun ?? "file"} value={templateChoice} onchange={(next) => (templateChoice = next)} />
+      {#if !imported}
+        <TemplatePicker templates={templatesFor} noun={labels[newKind]?.noun ?? "file"} value={templateChoice} onchange={(next) => (templateChoice = next)} />
+      {/if}
       <DialogFooter>
         <Button type="button" variant="outline" onclick={() => (dialogOpen = false)}>Cancel</Button>
         <Button type="submit" disabled={planning || scopesFor.length === 0 || (needsName && !newName.trim())}>Continue</Button>

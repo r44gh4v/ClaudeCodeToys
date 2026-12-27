@@ -384,6 +384,15 @@ otherFiles: number, };
 export type DocFieldSet = { kind: DocKind, fields: Array<FieldSpec>, };
 
 /**
+ * Names one listed document.
+ */
+export type DocFileArgs = { environment: EnvironmentId, projectRoot?: string | null, kind: DocKind, 
+/**
+ * Path of the document, as listed.
+ */
+source: string, };
+
+/**
  * A file referenced with `@path` from an instruction file.
  */
 export type DocImport = { 
@@ -394,7 +403,11 @@ raw: string,
 /**
  * Where it points, resolved against the importing file.
  */
-resolved: string, exists: boolean, line: number, };
+resolved: string, exists: boolean, 
+/**
+ * The app may read it, and it is in the list to be opened.
+ */
+openable: boolean, line: number, };
 
 export type DocInspectArgs = { kind: DocKind, text: string, };
 
@@ -461,7 +474,12 @@ export type DocsOverview = { items: Array<DocItem>, locations: Array<DocLocation
 /**
  * Documented frontmatter fields for each requested kind.
  */
-fieldSets: Array<DocFieldSet>, };
+fieldSets: Array<DocFieldSet>, 
+/**
+ * What the reader should know about the list, such as a search that
+ * stopped early.
+ */
+notes: Array<string>, };
 
 export type DocsQuery = { environment: EnvironmentId, projectRoot?: string | null, kinds: Array<DocKind>, };
 
@@ -777,6 +795,12 @@ export type IgnoredValue = { scope: ConfigScope, source: string,
  * Plain-language reason Claude Code does not honour the value there.
  */
 reason: string, };
+
+export type ImportDocArgs = { environment: EnvironmentId, projectRoot?: string | null, kind: DocKind, scope: ConfigScope, name: string, 
+/**
+ * The content of the file the user chose.
+ */
+text: string, };
 
 export type ImportPrefsArgs = { 
 /**
@@ -1448,6 +1472,8 @@ export type SavedExport = {
  */
 path?: string | null, };
 
+export type SearchDocsArgs = { query: DocsQuery, text: string, };
+
 /**
  * One settings file and what it contains.
  */
@@ -1485,6 +1511,29 @@ projectRoot?: string | null, };
 export type Severity = "info" | "warning" | "danger";
 
 export type ShellKind = "posix" | "powershell" | "cmd";
+
+/**
+ * One file in a skill's folder.
+ */
+export type SkillFile = { 
+/**
+ * Path inside the skill's folder, with `/` between parts.
+ */
+path: string, sizeBytes: number, 
+/**
+ * A link to somewhere else. It is named and not followed.
+ */
+link: boolean, };
+
+export type SkillFiles = { 
+/**
+ * The skill's folder.
+ */
+folder: FileRef, files: Array<SkillFile>, 
+/**
+ * There are more than the list holds.
+ */
+truncated: boolean, };
 
 /**
  * Where a fact about a capability came from.
@@ -1828,6 +1877,14 @@ export interface Commands {
   /** Copies a skill with every file in its folder. All of them are written */
   /** at once through the change flow, as one change in History. */
   docs_copy_folder: { args: CopyDocArgs; result: CopiedDoc };
+  /** A document as a file to share, with anything like a credential masked. */
+  docs_export: { args: DocFileArgs; result: ExportedFile };
+  /** Where an imported file would go and what it would hold. Writes nothing. */
+  docs_import: { args: ImportDocArgs; result: NewDoc };
+  /** The documents whose name, description or text holds what was typed. */
+  docs_search: { args: SearchDocsArgs; result: Array<string> };
+  /** The files in a skill's folder besides its main file. */
+  docs_skill_files: { args: DocFileArgs; result: SkillFiles };
   /** The templates a new document of these kinds can start from: the one */
   /** that ships with the app and the user's own. */
   templates_list: { args: TemplatesQuery; result: Array<DocTemplate> };
@@ -1960,6 +2017,10 @@ export const COMMAND_NAMES = [
   "docs_inspect",
   "frontmatter_apply",
   "docs_copy_folder",
+  "docs_export",
+  "docs_import",
+  "docs_search",
+  "docs_skill_files",
   "templates_list",
   "templates_save",
   "templates_delete",
