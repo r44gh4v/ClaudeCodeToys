@@ -6,6 +6,7 @@
 
 pub mod appdata;
 pub mod cli_help;
+pub mod conversations;
 pub mod distribution;
 pub mod docs_catalog;
 pub mod documents;
