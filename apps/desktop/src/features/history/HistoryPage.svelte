@@ -3,7 +3,7 @@
   import History from "@lucide/svelte/icons/history";
   import Layers from "@lucide/svelte/icons/layers";
   import { toast } from "svelte-sonner";
-  import { Button, EmptyState, ErrorState, Label, LoadingRows, Page, Select, SelectContent, SelectItem, SelectTrigger } from "@/design-system";
+  import { Button, EmptyState, ErrorState, Input, Label, LoadingRows, Page, Select, SelectContent, SelectItem, SelectTrigger } from "@/design-system";
   import { cn } from "@/lib/cn";
   import { BackendError, backend } from "@/lib/ipc";
   import { dateTime, relativeTime } from "@/lib/format";
@@ -16,8 +16,24 @@
   import { kindMeta } from "./kinds";
   import { RETENTION_KEY, groupHistory, itemOf, keepDaysOf, retentionChoices, stepCount } from "./model";
 
-  const entries = useCommand("history_list", () => ({ environment: session.environment, path: null, limit: 300 }));
+  // The list grows a step at a time. Searching happens in the backend, so it
+  // reaches changes that are not listed yet.
+  const PAGE = 300;
+  let limit = $state(PAGE);
+  let typed = $state("");
+  let search = $state("");
+  $effect(() => {
+    const next = typed.trim();
+    const timer = setTimeout(() => {
+      if (next === search) return;
+      search = next;
+      limit = PAGE;
+    }, 250);
+    return () => clearTimeout(timer);
+  });
+  const entries = useCommand("history_list", () => ({ environment: session.environment, path: null, search: search || null, limit }), { keepPrevious: true });
   const items = $derived(groupHistory(entries.data ?? []));
+  const mayHaveOlder = $derived((entries.data?.length ?? 0) >= limit);
 
   // A change of several files is selected by its batch, a change of one file
   // by its entry. With neither in the address, the newest row is shown.
@@ -63,9 +79,11 @@
   wide
 >
   {#snippet actions()}
-    <Button variant="outline" disabled={items.length === 0} onclick={() => (deleting = true)}><Eraser /> Delete history…</Button>
+    <!-- Always offered: it covers every environment, not only the one listed here. -->
+    <Button variant="outline" onclick={() => (deleting = true)}><Eraser /> Delete history…</Button>
   {/snippet}
   {#snippet toolbar()}
+    <Input type="search" bind:value={typed} aria-label="Search history by file or description" placeholder="Search by file or description" class="w-64" />
     <Label for="history-keep" class="text-fg-muted">Keep changes</Label>
     <Select type="single" value={keepValue} onValueChange={setKeep}>
       <SelectTrigger id="history-keep" class="w-52">{choices.find((choice) => choice.value === keepValue)?.label}</SelectTrigger>
@@ -84,11 +102,14 @@
     <LoadingRows rows={5} label="Loading history" />
   {:else if entries.error}
     <ErrorState message={entries.error.message} detail={entries.error.detail} onretry={() => entries.refetch()} />
+  {:else if items.length === 0 && search}
+    <EmptyState icon={History} title="No change matches" description="Try part of a file name, or a word from the change. Only changes in this environment are searched." />
   {:else if items.length === 0}
     <EmptyState icon={History} title="No changes yet" description="Change a setting and it appears here, with the exact difference and a way to undo it." />
   {:else}
     <div class="flex min-h-0 items-start gap-6">
-      <ol aria-label="Changes, newest first" class="bg-surface rounded-surface divide-line-subtle shadow-raised w-[22rem] shrink-0 divide-y border-[length:var(--border-w)]">
+      <div class="flex w-[22rem] shrink-0 flex-col gap-2">
+      <ol aria-label="Changes, newest first" class="bg-surface rounded-surface divide-line-subtle shadow-raised divide-y border-[length:var(--border-w)]">
         {#each items as item (item.kind === "single" ? item.entry.id : `batch:${item.batch}`)}
           {#if item.kind === "single"}
             {const entry = $derived(item.entry)}
@@ -137,6 +158,11 @@
           {/if}
         {/each}
       </ol>
+      {#if mayHaveOlder}
+        <p class="text-fg-muted text-xs" role="status">The newest {entries.data?.length} steps are listed. Older ones are kept.</p>
+        <Button variant="outline" size="sm" disabled={entries.isFetching} onclick={() => (limit += PAGE)}>Show older changes</Button>
+      {/if}
+      </div>
 
       <div class="min-w-0 flex-1">
         {#if selectedBatch}

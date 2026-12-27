@@ -11,6 +11,7 @@
   import { cn } from "@/lib/cn";
   import { BackendError, type ConfigScope, type JsonValue, type Profile, backend } from "@/lib/ipc";
   import OwnerChip from "@/components/OwnerChip.svelte";
+  import CompareProfile from "./CompareProfile.svelte";
   import { saveTextFile } from "@/lib/native";
   import { refresh, useCommand } from "@/lib/query";
   import { router } from "@/navigation/router.svelte";
@@ -298,6 +299,10 @@
                 {scopeMeta[target].affects}. You see the exact change first, and it can be undone from History. List entries are added to what is already there.
               </p>
             </section>
+
+            {#key selected.id}
+              <CompareProfile profile={selected} profiles={profiles.data ?? []} scope={target} projectRoot={project?.path ?? null} />
+            {/key}
 
             <div>
               <div class="mb-1.5 flex items-center gap-2">
