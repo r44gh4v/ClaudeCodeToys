@@ -30,6 +30,11 @@
   const options = $derived(allOptions.filter((entry) => entry.commandPath.join(" ") === commandKey && entry.name !== "--help"));
 
   let search = $state(router.location.query.q ?? "");
+  // Search can ask for a flag while this page is already open.
+  $effect(() => {
+    const wanted = router.location.query.q;
+    if (wanted !== undefined) search = wanted;
+  });
   let commandSearch = $state("");
   let onlyChosen = $state(false);
   let typed = $state<Typed>({});
