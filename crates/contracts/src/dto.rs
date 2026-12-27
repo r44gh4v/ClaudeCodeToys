@@ -523,7 +523,8 @@ pub struct SettingsLayerInfo {
     pub writable: bool,
     #[ts(optional = nullable)]
     pub read_only_reason: Option<String>,
-    /// Dotted keys whose values are credentials and should be masked.
+    /// Dotted keys whose values hold a credential and should be hidden
+    /// until asked for. List members are written `key[0]`.
     pub secret_keys: Vec<String>,
 }
 
@@ -536,6 +537,8 @@ pub struct SettingsOverview {
     /// Lowest precedence first. Managed drop-in files follow the base file.
     pub layers: Vec<SettingsLayerInfo>,
     pub effective: EffectiveSettings,
+    /// The same as a layer's `secret_keys`, for the combined value.
+    pub effective_secret_keys: Vec<String>,
 }
 
 // ---------------------------------------------------------------------------

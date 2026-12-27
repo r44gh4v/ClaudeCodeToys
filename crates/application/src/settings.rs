@@ -95,6 +95,7 @@ impl SettingsService {
             });
         }
 
-        Ok(SettingsOverview { environment: env.id.clone(), project_root, effective: resolve_settings(&resolvable, &self.registry.scope_rules()), layers })
+        let effective = resolve_settings(&resolvable, &self.registry.scope_rules());
+        Ok(SettingsOverview { environment: env.id.clone(), project_root, effective_secret_keys: secret_paths(&effective.merged), effective, layers })
     }
 }

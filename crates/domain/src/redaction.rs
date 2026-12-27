@@ -233,7 +233,29 @@ pub fn secret_strings(value: &Json) -> Vec<String> {
     out
 }
 
-/// Dotted paths of the secret values inside `value`, for masking in forms.
+/// [`redact_json`], which judges a string by its key and overall shape, plus
+/// the text inside it: a command line can hold a credential too. A value
+/// holding one is masked whole.
+pub fn mask_credentials(value: &Json) -> Json {
+    fn walk(original: &Json, masked: &mut Json) {
+        match (original, masked) {
+            (Json::String(text), masked) if redact_text(text) != *text => *masked = Json::String(MASK.to_owned()),
+            (Json::Array(items), Json::Array(masked)) => items.iter().zip(masked).for_each(|(item, masked)| walk(item, masked)),
+            (Json::Object(map), Json::Object(masked)) => map.iter().for_each(|(key, child)| {
+                if let Some(masked) = masked.get_mut(key) {
+                    walk(child, masked);
+                }
+            }),
+            _ => {}
+        }
+    }
+    let mut masked = redact_json(value);
+    walk(value, &mut masked);
+    masked
+}
+
+/// Dotted paths of the values inside `value` that hold a credential, for
+/// hiding them in forms until asked for.
 pub fn secret_paths(value: &Json) -> Vec<String> {
     fn walk(original: &Json, redacted: &Json, prefix: &str, out: &mut Vec<String>) {
         match (original, redacted) {
@@ -255,7 +277,7 @@ pub fn secret_paths(value: &Json) -> Vec<String> {
         }
     }
     let mut out = Vec::new();
-    walk(value, &redact_json(value), "", &mut out);
+    walk(value, &mask_credentials(value), "", &mut out);
     out
 }
 
@@ -548,6 +570,16 @@ mod tests {
         assert_eq!(mask_secrets_in_line("    \"API_KEY\": \"sk-ant-secret-value-123\",", &secrets), format!("    \"API_KEY\": \"{MASK}\","));
         // A short secret is masked only as a whole quoted string.
         assert_eq!(mask_secrets_in_line("  \"X\": \"1\", \"port\": 8081", &secrets), format!("  \"X\": \"{MASK}\", \"port\": 8081"));
+    }
+
+    #[test]
+    fn finds_a_credential_typed_inside_any_value() {
+        let input = json!({
+            "statusLine": { "type": "command", "command": "GITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123456789 ./line.sh" },
+            "permissions": { "allow": ["Read", "Bash(deploy --password hunter2)"] },
+            "note": "nothing to hide"
+        });
+        assert_eq!(secret_paths(&input), vec!["statusLine.command".to_owned(), "permissions.allow[1]".to_owned()]);
     }
 
     #[test]

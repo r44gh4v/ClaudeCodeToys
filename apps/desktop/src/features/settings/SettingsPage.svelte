@@ -215,7 +215,7 @@
             <div id={categoryId(category)} class="scroll-mt-4">
               <Section title={category}>
                 {#each members as item (`${layer?.file.path ?? scope}:${item.key}`)}
-                  <SettingRow {item} {scope} file={layer?.file} {editable} secretKeys={layer?.secretKeys ?? []} highlighted={item.key === focusKey} onchange={change} />
+                  <SettingRow {item} {scope} file={layer?.file} {editable} highlighted={item.key === focusKey} onchange={change} />
                 {/each}
               </Section>
             </div>

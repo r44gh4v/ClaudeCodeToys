@@ -79,3 +79,56 @@ test("the forms for a hook and the status line ask before showing a credential",
   await expect(app.locator("body")).toContainText("x-api-key:");
   await expect(app.locator("body")).not.toContainText("9f8a7b6c5d");
 });
+
+test("the Settings and Permissions pages hide a credential typed inside a value", async ({ app, backend }) => {
+  const original = await backend.file(USER_SETTINGS);
+  const settings = JSON.parse(original) as Record<string, unknown>;
+  const command = "./line.sh --password 9f8a7b6c5d"; // gitleaks:allow (made up)
+  settings.statusLine = { type: "command", command };
+  settings.permissions = { allow: ["Bash(deploy --password 9f8a7b6c5d)"] }; // gitleaks:allow (made up)
+  await replace(backend, JSON.stringify(settings, null, 2));
+  // Changed behind the app's back, so start from a fresh read.
+  await app.reload();
+  const main = app.getByRole("main");
+  const row = main.locator('[data-setting="statusLine.command"]');
+  const nowhere = async () => {
+    await expect(main).not.toContainText("9f8a7b6c5d");
+    const held = await app.evaluate(() => [...document.querySelectorAll("input, textarea, [title], [aria-label]")].map((node) => `${(node as HTMLInputElement).value ?? ""} ${node.getAttribute("title")} ${node.getAttribute("aria-label")} ${node.getAttribute("placeholder")}`).join("\n"));
+    expect(held).not.toContain("9f8a7b6c5d");
+  };
+
+  await openPage(app, "Settings");
+  await main.getByRole("searchbox", { name: "Filter settings" }).fill("statusLine.command");
+  await expect(row).toContainText("••••••••");
+  await nowhere();
+
+  // The combined view hides it too, until asked.
+  await main.getByRole("radio", { name: "In effect" }).click();
+  await expect(row).toContainText("••••••••");
+  await nowhere();
+
+  // The JSON view asks before showing the file.
+  await main.getByRole("radio", { name: "User" }).click();
+  await main.getByRole("radio", { name: "JSON" }).click();
+  await expect(main).toContainText("statusLine.command");
+  await expect(main.getByRole("button", { name: "Show the file, including credentials" })).toBeVisible();
+  await nowhere();
+  await main.getByRole("radio", { name: "Form" }).click();
+  await main.getByRole("searchbox", { name: "Filter settings" }).fill("statusLine.command");
+
+  // Asked for, the stored text is there, and editing saves what was typed.
+  await row.getByRole("button", { name: /^Show / }).click();
+  const field = row.getByRole("textbox");
+  await expect(field).toHaveValue(command);
+  await field.fill(`${command} --wide`);
+  await field.press("Tab");
+  await expect.poll(async () => backend.file(USER_SETTINGS)).toContain(`${command} --wide`);
+
+  await openPage(app, "Permissions");
+  await expect(main).toContainText("••••••••");
+  await nowhere();
+  await main.getByRole("button", { name: "Show the rule, including the credential" }).click();
+  await expect(main).toContainText("Bash(deploy --password 9f8a7b6c5d)");
+
+  await replace(backend, original);
+});

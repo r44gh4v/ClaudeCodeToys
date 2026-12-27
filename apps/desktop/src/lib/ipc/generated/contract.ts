@@ -1310,7 +1310,8 @@ owner: Owner, file: FileRef, exists: boolean, revision?: string | null,
  */
 value: JsonValue, parseProblem?: ParseProblem | null, lenient: boolean, writable: boolean, readOnlyReason?: string | null, 
 /**
- * Dotted keys whose values are credentials and should be masked.
+ * Dotted keys whose values hold a credential and should be hidden
+ * until asked for. List members are written `key[0]`.
  */
 secretKeys: Array<string>, };
 
@@ -1318,7 +1319,11 @@ export type SettingsOverview = { environment: EnvironmentId, projectRoot?: strin
 /**
  * Lowest precedence first. Managed drop-in files follow the base file.
  */
-layers: Array<SettingsLayerInfo>, effective: EffectiveSettings, };
+layers: Array<SettingsLayerInfo>, effective: EffectiveSettings, 
+/**
+ * The same as a layer's `secret_keys`, for the combined value.
+ */
+effectiveSecretKeys: Array<string>, };
 
 export type SettingsQuery = { environment: EnvironmentId, 
 /**
