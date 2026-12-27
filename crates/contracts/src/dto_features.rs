@@ -443,6 +443,35 @@ pub struct PluginEnablement {
     pub enabled: bool,
 }
 
+/// One record of an installed plugin.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginInstall {
+    pub scope: ConfigScope,
+    /// The folder a project or local install belongs to.
+    #[ts(optional = nullable)]
+    pub project_path: Option<String>,
+    /// That folder as the app knows it, when it is one of your projects.
+    /// Changing the install needs this.
+    #[ts(optional = nullable)]
+    pub project_root: Option<String>,
+    /// It is in effect for the chosen project, or for every project.
+    pub applies: bool,
+    /// Installed only because another plugin needs it.
+    pub automatic: bool,
+    #[ts(optional = nullable)]
+    pub version: Option<String>,
+}
+
+/// A plugin that settings turn on and that is not installed here.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct MissingPlugin {
+    pub id: String,
+    /// The settings level that turns it on.
+    pub scope: ConfigScope,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginInfo {
@@ -454,8 +483,9 @@ pub struct PluginInfo {
     pub version: Option<String>,
     #[ts(optional = nullable)]
     pub description: Option<String>,
-    /// Install scope recorded by Claude Code.
-    pub install_scope: String,
+    /// One entry for each level and folder the plugin is installed for.
+    /// The other fields describe the copy that counts in the chosen view.
+    pub installs: Vec<PluginInstall>,
     pub install_path: String,
     #[ts(optional = nullable)]
     pub last_updated: Option<String>,
@@ -490,7 +520,41 @@ pub struct PluginsOverview {
     pub plugins: Vec<PluginInfo>,
     pub marketplaces: Vec<MarketplaceInfo>,
     /// Plugins named in settings that are not installed.
-    pub missing: Vec<String>,
+    pub missing: Vec<MissingPlugin>,
+    pub notes: Vec<String>,
+}
+
+/// A plugin that a downloaded marketplace lists.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogPlugin {
+    /// `name@marketplace`.
+    pub id: String,
+    pub name: String,
+    pub marketplace: String,
+    #[ts(optional = nullable)]
+    pub description: Option<String>,
+    #[ts(optional = nullable)]
+    pub version: Option<String>,
+    #[ts(optional = nullable)]
+    pub category: Option<String>,
+    #[ts(optional = nullable)]
+    pub author: Option<String>,
+    pub dependencies: Vec<String>,
+    /// Its files came with the marketplace, so the contents below are all
+    /// of them. Otherwise only what the entry itself lists is known.
+    pub downloaded: bool,
+    pub skills: Vec<String>,
+    pub agents: Vec<String>,
+    pub commands: Vec<String>,
+    pub has_hooks: bool,
+    pub has_mcp_servers: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginCatalog {
+    pub plugins: Vec<CatalogPlugin>,
     pub notes: Vec<String>,
 }
 

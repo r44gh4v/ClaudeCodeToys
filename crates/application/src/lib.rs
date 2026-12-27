@@ -40,6 +40,8 @@ mod tests_discovery;
 #[cfg(test)]
 mod tests_drafts;
 #[cfg(test)]
+mod tests_plugins;
+#[cfg(test)]
 mod tests_processes;
 #[cfg(test)]
 mod tests_reference;
