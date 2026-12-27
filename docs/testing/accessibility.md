@@ -14,7 +14,7 @@ It runs in the page because the app is a single page with its own router: one sc
 pnpm e2e
 ```
 
-runs it with the browser journeys: `apps/desktop/tests/e2e/accessibility.spec.ts` starts the sample backend and the dev server, selects the sample project, evaluates the audit script in the page, and fails on any violation. It takes a little over three minutes for all four themes in both modes.
+runs it with the browser journeys: `apps/desktop/tests/e2e/accessibility.spec.ts` starts the sample backend and the dev server, selects the sample project, evaluates the audit script in the page, and fails on any violation. There is one test for each theme and mode, together a little over three minutes; `pnpm e2e accessibility.spec -g "toybox, dark"` runs one of them.
 
 To run it by hand in any page of the app, for instance in the real desktop window through its debugging port: evaluate the contents of `audit-in-page.js`, wait until `window.__axeReport.done` is `true`, and read `window.__axeReport.report`. Set `window.__axeOptions = { themes: ["toybox"], modes: ["dark"] }` first to check a subset.
 
