@@ -5,6 +5,7 @@
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import Webhook from "@lucide/svelte/icons/webhook";
   import X from "@lucide/svelte/icons/x";
+  import HiddenCredential from "@/components/HiddenCredential.svelte";
   import ScopePicker, { scopeFromQuery } from "@/components/ScopePicker.svelte";
   import {
     Button,
@@ -165,6 +166,12 @@
   const textLabel = $derived(newType === "command" ? "Command to run" : newType === "prompt" ? "Prompt" : "Address to send to");
   const dialogTitle = $derived(editing ? "Change a hook" : copiedFrom ? "Duplicate a hook" : "Add a hook");
 
+  // A stored text that holds a credential is shown in the form only on request.
+  let revealed = $state(false);
+  const source = $derived(editing?.handler ?? copiedFrom);
+  const stored = $derived(source ? bodyOf(source) : null);
+  const hidden = $derived(!revealed && stored !== null && newText === stored && assessmentFor(stored)?.shown !== stored);
+
   function openAdd() {
     editing = null;
     copiedFrom = null;
@@ -184,6 +191,7 @@
     newType = draft.kind;
     newText = draft.text;
     newTimeout = draft.timeout === null ? "" : String(draft.timeout);
+    revealed = false;
     dialogOpen = true;
   }
 
@@ -353,7 +361,11 @@
 
       <div class="flex flex-col gap-1.5">
         <Label for="hook-text">{textLabel}</Label>
-        <Textarea id="hook-text" bind:value={newText} rows={3} spellcheck={false} class="font-mono text-xs" placeholder={newType === "command" ? "prettier --write ." : newType === "http" ? "https://example.com/hook" : ""} />
+        {#if hidden}
+          <HiddenCredential shown={assessmentFor(stored)?.shown ?? "…"} onreveal={() => (revealed = true)} />
+        {:else}
+          <Textarea id="hook-text" bind:value={newText} rows={3} spellcheck={false} class="font-mono text-xs" placeholder={newType === "command" ? "prettier --write ." : newType === "http" ? "https://example.com/hook" : ""} />
+        {/if}
         {#if newType === "command"}
           <p class="text-fg-muted text-xs">This runs with your permissions every time the event happens. Only add commands you trust.</p>
         {/if}
