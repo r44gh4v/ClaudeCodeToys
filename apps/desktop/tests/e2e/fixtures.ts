@@ -67,3 +67,31 @@ export async function openPage(page: Page, name: string): Promise<void> {
 export function reviewDialog(page: Page) {
   return page.getByRole("dialog");
 }
+
+/** Writes a file behind the interface's back, as an editor or Claude Code would. */
+export async function writeOutside(backend: Backend, path: string, text: string) {
+  const state = await backend.call<{ revision: string }>("config_read", { environment: "host", path });
+  await backend.call("config_commit", {
+    request: { file: { environment: "host", path }, baseRevision: state.revision, change: { kind: "replaceText", text } },
+    confirmed: true,
+    feature: "settings",
+    summary: null,
+  });
+}
+
+/** What happens to the page when the user switches to another program and back. */
+export async function comeBack(page: Page) {
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("blur"));
+    window.dispatchEvent(new Event("focus"));
+  });
+}
+
+/** Makes one backend command fail, as a broken connection or a refusal would. */
+export async function failing(page: Page, command: string) {
+  await page.route("**/__cct/call", (route) =>
+    (route.request().postDataJSON() as { cmd: string }).cmd === command
+      ? route.fulfill({ json: { error: { code: "INTERNAL", message: `No answer to ${command}.`, retryable: false } } })
+      : route.fallback(),
+  );
+}

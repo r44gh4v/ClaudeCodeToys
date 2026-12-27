@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "@/lib/ipc";
-import { type HookDraft, appendHook, draftOf, handlerFrom, isEditable, removeHook, replaceHook } from "./model";
+import { type HookDraft, appendHook, draftOf, handlerFrom, isEditable, removeHook, replaceHook, locateHook } from "./model";
 
 const format: JsonValue = { type: "command", command: "prettier --write .", timeout: 30, futureKey: { keep: true } };
 const lint: JsonValue = { type: "command", command: "eslint ." };
@@ -88,5 +88,19 @@ describe("changing the list for an event", () => {
 
   it("never changes what it was given", () => {
     expect(JSON.stringify(groups)).toBe(frozen);
+  });
+});
+
+describe("finding a hook again in a list another program changed", () => {
+  const handler = (command: string) => ({ type: "command", command });
+  const was = { groupIndex: 1, handlerIndex: 0, matcher: "Edit", handler: handler("b") };
+
+  it("follows it to its new place", () => {
+    expect(locateHook([{ matcher: "Edit", hooks: [handler("b")] }], was)).toEqual({ groupIndex: 0, handlerIndex: 0 });
+  });
+
+  it("does not take another hook that now sits in its place", () => {
+    expect(locateHook([{ hooks: [handler("a")] }, { matcher: "Edit", hooks: [handler("c")] }], was)).toBeNull();
+    expect(locateHook([{ hooks: [handler("b")] }], was)).toBeNull();
   });
 });

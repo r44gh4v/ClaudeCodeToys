@@ -143,10 +143,12 @@ impl HistoryService {
             }
             Err(error) => (cannot_restore(&record.entry.file, error), None),
         };
+        let changed_since = current_revision != record.after.as_deref().map(|text| revision_of(text.as_bytes()));
         Ok(HistoryDetail {
             diff: history_diff(&record.entry.file.path, record.before.as_deref(), record.after.as_deref()),
             restore_preview,
             current_revision,
+            changed_since,
             entry: record.entry,
         })
     }

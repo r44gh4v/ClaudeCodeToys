@@ -87,14 +87,16 @@ Environments (which machine), Projects (project and local files), the capability
 
 | Situation | Behaviour |
 |---|---|
-| File changed on disk since it was loaded | `CONFLICT`; the page reloads and asks the user to repeat the change |
+| File changed on disk since it was loaded | `CONFLICT`; the page reloads and asks the user to repeat the change. Typed text is kept |
+| Two quick changes to different keys of one file | Saved one after the other; no conflict |
+| Undo after the file changed again | The restore is shown first, saying later changes go too |
 | File is not valid JSON | Form edits fail with `MALFORMED_FILE`; the file is left untouched |
 | File has comments or trailing commas | The change is blocked; the message says to remove them in the JSON view |
 | Result would be invalid, or a value has the wrong shape for a known setting | Review dialog shows the problem and offers no save button; a commit is refused with `INVALID_INPUT` |
 | Managed or otherwise read-only file | `PERMISSION_DENIED` with the reason |
 | Project root not registered | `INVALID_INPUT` |
 
-A refused or cancelled change leaves the control showing the stored value.
+A refused or cancelled change leaves a simple control showing the stored value. A text, list or map box keeps what was typed (see the [documents specification](documents.md), requirement 15).
 
 ## Security implications
 
@@ -132,7 +134,7 @@ A refused or cancelled change leaves the control showing the stored value.
 | 5 | `pipeline_tests::malformed_file_is_never_overwritten_by_edits`. The read-only notice on the page has no test |
 | 6 | `pipeline_tests::a_file_with_comments_is_refused_and_the_message_says_whose_fault_it_is` |
 | 7 | `domain/src/security.rs` tests; `pipeline_tests::loosening_security_needs_confirmation`; journey "a change that weakens protection is shown first and can be refused" |
-| 8 | `pipeline_tests::concurrent_modification_is_detected`. The reload and toast have no test |
+| 8 | `pipeline_tests::concurrent_modification_is_detected`; `tests_drafts.rs`; `stores/changes.test.ts`; `tests/e2e/drafts.spec.ts`. The conflict toast has no test |
 | 9 | `pipeline_tests::file_policy_is_enforced`; `feature_tests::what_the_user_does_not_own_is_listed_with_its_owner_and_cannot_be_changed` |
 | 10 | `unknown_keys_flow_through`; the undo journey checks an unknown key survives. The "Unrecognised keys" group has no test |
 | 11 | `components/value/describe.test.ts` |

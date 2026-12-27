@@ -66,7 +66,12 @@ test("the forms for a hook and the status line ask before showing a credential",
   await expect(review.getByText("x-api-key:").first()).toBeVisible();
   await expect(review).not.toContainText("9f8a7b6c5d");
   await review.getByRole("button", { name: "Cancel" }).click();
+  // Leaving the changed form asks first, and says nothing of what was typed.
   await app.keyboard.press("Escape");
+  const question = app.getByRole("alertdialog");
+  await expect(question).not.toContainText("9f8a7b6c5d");
+  await question.getByRole("button", { name: /Discard/ }).click();
+  await expect(app.getByRole("dialog")).toHaveCount(0);
 
   await replace(backend, original);
   await openPage(app, "History");

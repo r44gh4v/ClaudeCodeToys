@@ -54,6 +54,7 @@ fn harness() -> Harness {
             ids: Arc::new(SequentialIds::default()),
             opener: Arc::new(RecordingOpener::default()),
             saver: Arc::new(RecordingSaver::default()),
+            window: Arc::new(crate::testing::RecordingWindow::default()),
             app_files: Arc::new(MemoryAppFiles::new()),
             store: Arc::new(FakeStore::default()),
             fetcher: Arc::new(FakeFetcher::default()),

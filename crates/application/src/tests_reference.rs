@@ -46,6 +46,7 @@ fn app_on(files: Arc<MemoryAppFiles>, prefs: Arc<MemoryPrefs>) -> Fixture {
             ids: Arc::new(SequentialIds::default()),
             opener: Arc::new(RecordingOpener::default()),
             saver: Arc::new(RecordingSaver::default()),
+            window: Arc::new(crate::testing::RecordingWindow::default()),
             app_files: files.clone(),
             fetcher: fetcher.clone(),
             store: Arc::new(FakeStore::default()),

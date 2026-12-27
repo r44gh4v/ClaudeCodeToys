@@ -11,7 +11,7 @@
   import FolderOpen from "@lucide/svelte/icons/folder-open";
   import Pencil from "@lucide/svelte/icons/pencil";
   import Trash2 from "@lucide/svelte/icons/trash-2";
-  import { untrack } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { toast } from "svelte-sonner";
   import {
     AlertDialog,
@@ -36,12 +36,14 @@
     Textarea,
     scopeMeta,
   } from "@/design-system";
+  import ChangedOnDisk from "@/components/ChangedOnDisk.svelte";
   import OwnerChip, { ownerMeta } from "@/components/OwnerChip.svelte";
   import { cn } from "@/lib/cn";
   import { BackendError, type DocItem, type DocKind, type FieldSpec, type FileRef, type JsonValue, backend } from "@/lib/ipc";
   import { count } from "@/lib/format";
   import { useCommand } from "@/lib/query";
   import { changes } from "@/stores/changes.svelte";
+  import { drafts, sameText } from "@/stores/drafts.svelte";
 
   interface Props {
     kind: DocKind;
@@ -70,15 +72,24 @@
   const writable = $derived(isNew || (loaded.data?.writable ?? false));
 
   const savedText = $derived(isNew ? "" : (loaded.data?.text ?? ""));
-  let draft = $state<string | null>(null);
+  const key = $derived(`${file.environment}:${file.path}`);
+  const draft = $derived(drafts.get(key));
+  const text = $derived(draft?.text ?? (isNew ? template : savedText));
+  const dirty = $derived(isNew ? text.trim() !== "" : draft !== undefined && !sameText(draft.text, savedText));
+  const changed = $derived(!isNew && loaded.data !== undefined && dirty && draft !== undefined && !sameText(draft.base, savedText));
+  const edit = (next: string) => drafts.set(key, next, savedText, `the ${noun} "${displayName}"`);
+  // Text that now matches the file, saved by another program perhaps, is not unsaved.
   $effect(() => {
-    // A different file, or the file changing on disk, resets the draft.
-    void file.path;
-    void loaded.data?.revision;
-    draft = null;
+    if (!isNew && loaded.data && draft && sameText(draft.text, savedText)) drafts.delete(key);
   });
-  const text = $derived(draft ?? (isNew ? template : savedText));
-  const dirty = $derived(isNew ? text.trim() !== "" : draft !== null && draft !== savedText);
+  // A document that is not on disk yet is unsaved even before anything is typed in it.
+  onMount(() =>
+    drafts.guard({
+      dirty: () => isNew && text.trim() !== "",
+      label: () => `the new ${noun}`,
+      discard: () => ondeleted(),
+    }),
+  );
 
   // The draft is checked by the backend: at once when the text first
   // arrives, then shortly after typing stops. Nothing is checked before the
@@ -113,7 +124,7 @@
   async function setField(field: FieldSpec, value: JsonValue | undefined) {
     try {
       const result = await backend.call("frontmatter_apply", { text, edits: [{ key: field.key, value: value ?? null }] });
-      draft = result.text;
+      edit(result.text);
       inspected = result.text;
     } catch (error) {
       toast.error(error instanceof BackendError ? error.message : "That field could not be changed.");
@@ -137,12 +148,15 @@
   }
 
   async function save() {
+    if (changed) return;
+    const target = key;
+    const sent = text;
     const saved = await changes.apply(
-      { file, baseRevision: isNew ? null : (loaded.data?.revision ?? null), change: { kind: "replaceText", text } },
+      { file, baseRevision: isNew ? null : (loaded.data?.revision ?? null), change: { kind: "replaceText", text: sent } },
       { feature: "documents", summary: isNew ? `Created the ${noun} "${displayName}"` : `Edited the ${noun} "${displayName}"` },
     );
     if (saved) {
-      draft = null;
+      drafts.saved(target, sent);
       onsaved();
     }
   }
@@ -154,7 +168,10 @@
       { file, baseRevision: loaded.data?.revision ?? null, change: { kind: "delete" } },
       { feature: "documents", summary: `Deleted the ${noun} "${displayName}"` },
     );
-    if (removed) ondeleted();
+    if (removed) {
+      drafts.delete(key);
+      ondeleted();
+    }
   }
 
   const displayName = $derived(item?.name ?? (typeof values.name === "string" && values.name ? values.name : (file.path.split(/[\\/]/).filter(Boolean).at(kind === "skill" ? -2 : -1) ?? "")));
@@ -216,6 +233,9 @@
         {#if onduplicate}Duplicate it to make a version of your own.{/if}
       </Notice>
     {/if}
+    {#if changed}
+      <ChangedOnDisk current={savedText} onkeep={() => drafts.rebase(key, savedText)} onreload={() => drafts.delete(key)} />
+    {/if}
     {#each problems as problem (problem.message)}
       <Notice tone={problem.level === "error" ? "danger" : problem.level === "warning" ? "warning" : "info"}>{problem.message}</Notice>
     {/each}
@@ -224,7 +244,7 @@
       <div>
         <h3 class="text-fg mb-1.5 text-base">Imported files</h3>
         <ul class="divide-line-subtle rounded-control divide-y border">
-          {#each item.imports as imported (imported.raw)}
+          {#each item.imports as imported, index (index)}
             <li class="flex items-center gap-3 px-3 py-2">
               <code class="text-fg min-w-0 flex-1 truncate text-xs" title={imported.resolved}>@{imported.raw}</code>
               <span class="text-fg-subtle text-xs">line {imported.line}</span>
@@ -323,7 +343,7 @@
         spellcheck={false}
         value={text}
         readonly={!writable}
-        oninput={(event) => (draft = (event.currentTarget as HTMLTextAreaElement).value)}
+        oninput={(event) => edit((event.currentTarget as HTMLTextAreaElement).value)}
       />
     </div>
 
@@ -337,8 +357,8 @@
       -->
       <div class="bg-app border-line-subtle sticky -bottom-6 z-10 -mx-2 -mb-6 flex items-center justify-end gap-2 border-t px-2 pt-3 pb-6" data-save-bar>
         {#if dirty}<span class="text-fg-muted mr-auto">Unsaved changes</span>{/if}
-        {#if !isNew}<Button variant="ghost" disabled={!dirty} onclick={() => (draft = null)}>Discard</Button>{/if}
-        <Button disabled={!dirty || changes.busy} onclick={save}>{isNew ? `Create ${noun}` : "Save"}</Button>
+        {#if !isNew}<Button variant="ghost" disabled={!dirty} onclick={() => drafts.delete(key)}>Discard</Button>{/if}
+        <Button disabled={!dirty || changed || changes.busy} onclick={save}>{isNew ? `Create ${noun}` : "Save"}</Button>
       </div>
     {/if}
   {/if}
