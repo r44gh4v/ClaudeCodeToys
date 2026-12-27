@@ -10,6 +10,7 @@ import Gauge from "@lucide/svelte/icons/gauge";
 import History from "@lucide/svelte/icons/history";
 import Layers from "@lucide/svelte/icons/layers";
 import LayoutDashboard from "@lucide/svelte/icons/layout-dashboard";
+import MessagesSquare from "@lucide/svelte/icons/messages-square";
 import MonitorCog from "@lucide/svelte/icons/monitor-cog";
 import NotebookText from "@lucide/svelte/icons/notebook-text";
 import Palette from "@lucide/svelte/icons/palette";
@@ -195,6 +196,15 @@ const declarations: readonly PageDeclaration[] = [
     icon: Gauge,
     keywords: "analytics tokens cost statistics",
     file: "usage/UsagePage.svelte",
+  },
+  {
+    path: "conversations",
+    title: "Conversations",
+    summary: "Recent conversations and the command that continues each",
+    group: "insight",
+    icon: MessagesSquare,
+    keywords: "resume session history recent chat",
+    file: "conversations/ConversationsPage.svelte",
   },
   {
     path: "diagnostics",
