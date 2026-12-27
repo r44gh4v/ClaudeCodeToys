@@ -12,6 +12,9 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - A registry of settings, command-line options, environment variables and hook events built from the installed CLI's help, reference data and the settings schema, with notices when a new CLI version changes them.
 - A notice about changes opens a list of what is new, changed and removed, with links to the setting or launch option.
 - A failed or slow look at Claude Code keeps the last good list of options instead of reporting everything removed, and the list is built again after the app is updated.
+- Diagnostics also checks every settings file's values, environment variables, required versions, programs named by hooks, the status line and MCP servers (looked up, never run), files a skill links to, hook entries, read-only files and the app's database, and says when a check could not run.
+- Settings shows what Claude Code keeps in its own file (read-only), lists every organisation settings file, finds environment variables by name or description, compares the files side by side, and resets a file or a group, or updates outdated settings, as one change you review first.
+- Environments can check whether you are signed in and update Claude Code, each only when you press its button.
 - Environments and the installation in use are looked at again when you return to the window, or with Look again. On Windows, a fresh installation is found without restarting the app.
 - Newer reference information about Claude Code can be downloaded from Preferences. This is off until you turn it on.
 - Launch options has an input for each value a command takes, such as the name and address of an MCP server, and you can save a command under a name and use it again.
