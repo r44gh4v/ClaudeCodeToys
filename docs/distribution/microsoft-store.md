@@ -75,7 +75,7 @@ In order. Each step is the maintainer's because it creates an account, accepts a
    - Restricted capability: the package declares `runFullTrust`, and Partner Center asks why. Suggested wording: "ClaudeCodeToys is a desktop tool that reads and edits the Claude Code configuration files in the user's profile and project folders, and runs the user's installed `claude` command-line program and `wsl.exe` to query versions and manage plugins. These need normal desktop file and process access."
    - Listing: description, at least one screenshot, category Developer tools. The independence statement from the README belongs in the description.
    - Privacy policy: a public link to `PRIVACY.md`.
-   - Notes for certification: "The app manages an existing installation of Claude Code (a separate product by Anthropic). Without Claude Code installed it starts, reports that none was found, and explains how to install it. It makes no network connections of its own and needs no account."
+   - Notes for certification: "The app manages an existing installation of Claude Code (a separate product by Anthropic). Without Claude Code installed it starts, reports that none was found, and explains how to install it. It makes no network connections of its own unless the user turns on downloading newer reference information and presses Update, and it needs no account."
    - Pricing: free. Age rating: complete the questionnaire.
 8. **Submit.** Certification usually takes a few days. Publishing is the maintainer's decision at each release.
 

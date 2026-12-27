@@ -10,6 +10,7 @@ pub mod diagnostics;
 pub mod documents;
 pub mod environments;
 pub mod history;
+pub mod knowledge;
 pub mod mcp;
 pub mod plugins;
 pub mod policy;
@@ -17,6 +18,7 @@ pub mod ports;
 pub mod preferences;
 pub mod profiles;
 pub mod projects;
+pub mod reference;
 pub mod registry;
 pub mod runs;
 pub mod settings;
@@ -34,9 +36,13 @@ mod feature_tests;
 #[cfg(test)]
 mod pipeline_tests;
 #[cfg(test)]
+mod tests_discovery;
+#[cfg(test)]
 mod tests_plugins;
 #[cfg(test)]
 mod tests_processes;
+#[cfg(test)]
+mod tests_reference;
 #[cfg(test)]
 mod tests_write_safety;
 

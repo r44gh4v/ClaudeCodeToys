@@ -71,6 +71,7 @@ async fn permissions_survive_copy_rename_and_undo_all() {
             registry: Arc::new(MemoryRegistry::default()),
             profiles: Arc::new(MemoryProfiles::default()),
             app_files: Arc::new(MemoryAppFiles::new()),
+            fetcher: Arc::new(FakeFetcher::default()),
         },
     );
     let source = old.join("SKILL.md").to_string_lossy().into_owned();

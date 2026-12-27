@@ -4,6 +4,7 @@
   import { Toaster, TooltipProvider } from "@/design-system";
   import AppShell from "@/layouts/AppShell.svelte";
   import { queryClient } from "@/lib/query";
+  import { lookAgainOnFocus } from "@/stores/look-again";
   import { session } from "@/stores/session.svelte";
   import { welcome } from "@/stores/welcome.svelte";
   import { appearance } from "@/themes/appearance.svelte";
@@ -13,6 +14,7 @@
     void appearance.restore();
     void session.restore();
     void welcome.restore();
+    return lookAgainOnFocus();
   });
 </script>
 

@@ -5,6 +5,7 @@
 //! and the development bridge.
 
 pub mod appfiles;
+pub mod fetch;
 pub mod fs;
 pub mod probe;
 pub mod process;
@@ -30,6 +31,7 @@ pub async fn build_ports(data_dir: &Path) -> PortResult<(Ports, OpenOutcome)> {
     let ports = Ports {
         fs: Arc::new(fs::SystemFs::new()),
         runner: Arc::new(process::SystemRunner),
+        fetcher: Arc::new(fetch::CurlFetcher::new(Arc::new(process::SystemRunner))),
         probe: Arc::new(probe::SystemProbe::new()),
         clock: Arc::new(system::SystemClock),
         ids: Arc::new(system::UuidGen),
