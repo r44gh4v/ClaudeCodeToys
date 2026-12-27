@@ -4,7 +4,7 @@ A desktop toolbox for Claude Code: see what is installed, change settings safely
 
 > **Independent project.** ClaudeCodeToys is not made, endorsed or supported by Anthropic. "Claude" and "Claude Code" are trademarks of Anthropic, PBC, used here only to say what this tool works with.
 
-> **Status: in development, not released.** Nothing can be downloaded yet. Every page has been exercised in a browser against sample data. In the desktop app on Windows the pages have loaded, except the two newest (Status line and Preferences), which have not been tried there; a save and an undo have been performed there against trial folders. A Windows installer can be built, and has been tried in Windows Sandbox; no other platform has been run. The CI and release workflows have never run. The table under Platforms says what has actually been run.
+> **Status: in development, not released.** Nothing can be downloaded yet. Every page has been exercised in a browser against sample data. In the desktop app on Windows the pages have loaded, except the two newest (Status line and Preferences), which have not been tried there; a save and an undo have been performed there against trial folders. A Windows installer can be built, and has been tried in Windows Sandbox; the app has not been opened on any other platform. The automated checks pass on Windows, macOS and Linux, and a trial of the release workflow built an installer for each; those installers have not been installed anywhere. The table under Platforms says what has actually been run.
 
 ## What it does
 
@@ -30,10 +30,10 @@ The app works entirely on your computer. It has no telemetry and makes no networ
 |---|---|
 | Windows 11 | Developed here. Backend and frontend tests pass. A development build of the desktop app has loaded its pages against trial folders, saved and undone a change, and exported and imported a profile. User themes, document templates, preferences, the status line page, the MCP connection check, renaming or duplicating a skill with other files, Undo all and deleting history have only been tried in a browser |
 | WSL2 | Discovery from Windows verified. Writing into a distribution is implemented, not yet tried for real |
-| macOS | Implemented, never run. Nothing has been tried on a real Mac |
-| Linux | Implemented, never run on a native Linux system |
+| macOS | Implemented. Builds and passes the automated tests on GitHub's machines; the app has never been opened on a Mac |
+| Linux | Implemented. Builds and passes the automated tests on GitHub's machines; the app has never been opened on a native Linux system |
 
-All four are meant to be supported equally. A platform will be called supported once the app has been installed and used on it. Tests that apply only to Unix systems, such as those for file permissions, have never run.
+All four are meant to be supported equally. A platform will be called supported once the app has been installed and used on it. Tests that apply only to Unix systems, such as those for file permissions, run on GitHub's macOS and Linux machines.
 
 ## Known issues
 
