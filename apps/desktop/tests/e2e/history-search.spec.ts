@@ -1,0 +1,104 @@
+/**
+ * Finding things again: older changes, search, the Overview, past
+ * conversations and comparing profiles.
+ */
+import { type Backend, SAMPLE_SECRET, USER_SETTINGS, expect, openPage, test, writeOutside } from "./fixtures";
+
+async function change(backend: Backend, key: string, value: unknown) {
+  const state = await backend.call<{ revision: string }>("config_read", { environment: "host", path: USER_SETTINGS });
+  await backend.call("config_commit", {
+    request: {
+      file: { environment: "host", path: USER_SETTINGS },
+      baseRevision: state.revision,
+      change: { kind: "jsonEdits", edits: [{ op: "set", path: [key], value }] },
+    },
+    confirmed: true,
+    feature: "settings",
+    summary: `Set ${key}`,
+  });
+}
+
+test("changes older than the first 300 can be reached and searched", async ({ app, backend }) => {
+  await change(backend, "language", "french");
+  for (let number = 0; number < 305; number += 1) await change(backend, "model", `model-${number}`);
+
+  await openPage(app, "History");
+  const rows = app.getByRole("list", { name: "Changes, newest first" }).getByRole("listitem");
+  await expect(rows).toHaveCount(300);
+  await app.getByRole("button", { name: "Show older changes" }).click();
+  await expect.poll(() => rows.count()).toBeGreaterThan(300);
+
+  await app.getByRole("searchbox", { name: "Search history by file or description" }).fill("language");
+  await expect(rows.first()).toContainText("Set language");
+  await expect(rows.filter({ hasText: "Set model" })).toHaveCount(0);
+
+  await app.getByRole("button", { name: "Delete history…" }).click();
+  await app.getByRole("radio", { name: "All of them" }).click();
+  await expect(app.getByRole("dialog")).toContainText(/from all environments \(.+: \d+/);
+});
+
+test("search finds a skill and a server, and opens them", async ({ app }) => {
+  await app.keyboard.press("Control+k");
+  const box = app.getByRole("dialog").getByRole("combobox");
+  await box.fill("review-pr");
+  await app.getByRole("option", { name: /review-pr/ }).first().click();
+  await expect(app.getByRole("heading", { level: 1, name: "Skills and commands" })).toBeVisible();
+  await expect(app).toHaveURL(/file=.*review-pr/);
+
+  await app.keyboard.press("Control+k");
+  await box.fill("notion");
+  await expect(app.getByRole("option", { name: /notion/ })).toBeVisible();
+  // Names only: no value of a setting or a server is offered.
+  await box.fill(SAMPLE_SECRET);
+  await expect(app.getByRole("option")).toHaveCount(0);
+});
+
+test("picking a flag in search filters the Launch options page that is already open", async ({ app }) => {
+  await openPage(app, "Launch options");
+  await app.keyboard.press("Control+k");
+  await app.getByRole("dialog").getByRole("combobox").fill("--model");
+  await app.getByRole("option", { name: /^--model/ }).first().click();
+  await expect(app.getByRole("searchbox", { name: /Search|Filter/ }).first()).toHaveValue("--model");
+});
+
+test("the Overview shows a broken server and the profile applied last", async ({ app, backend }) => {
+  const project = await backend.call<{ id: string }>("projects_add", { environment: "host", path: "/work/app", name: null });
+  const mcp = "/work/app/.mcp.json";
+  const servers = await backend.file(mcp);
+  await writeOutside(backend, mcp, '{ "mcpServers": { "half-made": { "type": "stdio" } } }\n');
+  try {
+    await backend.call("prefs_set", { key: "session", value: { environment: "host", projects: { host: project.id }, advanced: false } });
+    await app.reload();
+    await expect(app.getByText('The MCP server "half-made" has a problem')).toBeVisible();
+    await expect(app.getByText(/\d+ configured, 1 with a problem/)).toBeVisible();
+    await expect(app.getByText("Last profile applied")).toBeVisible();
+  } finally {
+    await writeOutside(backend, mcp, servers);
+  }
+});
+
+test("choosing a project in the top bar counts as opening it", async ({ app, backend }) => {
+  const project = await backend.call<{ id: string }>("projects_add", { environment: "host", path: "/work/website", name: null });
+  await app.reload();
+  await app.getByRole("button", { name: /Project:/ }).click();
+  await app.getByRole("menuitem", { name: /website/ }).click();
+  await expect
+    .poll(async () => (await backend.call<{ id: string; lastOpenedAt: string | null }[]>("projects_list", { environment: "host" })).find((item) => item.id === project.id)?.lastOpenedAt)
+    .toBeTruthy();
+});
+
+test("past conversations can be picked up again, without showing what was said", async ({ app }) => {
+  await openPage(app, "Conversations");
+  await expect(app.getByText("claude --resume sample-0", { exact: false })).toBeVisible();
+  await expect(app.getByRole("button", { name: "Copy command" }).first()).toBeVisible();
+  await expect(app.getByText("private", { exact: false })).toHaveCount(0);
+});
+
+test("a profile can be compared with the current settings", async ({ app }) => {
+  await openPage(app, "Profiles");
+  await app.getByRole("link", { name: /Plan first/ }).click();
+  await app.getByRole("button", { name: "Show comparison" }).click();
+  const compare = app.getByRole("region", { name: "Compare" });
+  await expect(compare.getByRole("rowheader", { name: "permissions.defaultMode" })).toBeVisible();
+  await expect(compare.getByRole("status")).toContainText("Applying this profile would change");
+});
