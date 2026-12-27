@@ -283,6 +283,11 @@ fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
         }
     } else {
         std::fs::copy(from, to)?;
+        // On the disk before the original goes. A read-only copy cannot be
+        // opened for this, and is written by the system in its own time.
+        if let Ok(copy) = std::fs::File::options().write(true).open(to) {
+            copy.sync_all()?;
+        }
     }
     Ok(())
 }
