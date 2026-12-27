@@ -181,3 +181,17 @@ async fn a_stored_list_is_served_while_another_environment_is_being_read() {
     crawl.abort();
     assert!(cached.is_ok(), "the stored list waited for the other environment");
 }
+
+#[tokio::test]
+async fn the_quick_list_starts_nothing_and_still_names_the_settings() {
+    let f = fixture();
+    let quick = RegistryQuery { environment: EnvironmentId::host(), kinds: vec![CapabilityKind::Setting, CapabilityKind::CliOption] };
+    let view = f.api.registry_bundled(quick.clone()).await.expect("bundled");
+    assert!(view.entries.iter().any(|entry| entry.kind == CapabilityKind::Setting));
+    assert_eq!(f.runner.call_count(), 0, "nothing is run");
+
+    // Once the installed version has been read, the quick list includes it.
+    f.api.registry_get(query()).await.expect("full");
+    let after = f.api.registry_bundled(quick).await.expect("bundled again");
+    assert!(!options(&after).is_empty());
+}

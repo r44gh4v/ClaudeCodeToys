@@ -35,7 +35,13 @@
     { enabled: () => !projects.isPending },
   );
   const registry = useCommand("registry_get", () => ({ environment: session.environment, kinds: ["setting", "env-var"] }), { staleTime: 5 * 60_000 });
-  const variables = $derived((registry.data?.entries ?? []).filter((entry) => entry.kind === "env-var").map((entry) => ({ name: entry.name, description: entry.description })));
+  // The first look at an installation can take most of a minute in WSL, and
+  // adds no setting, so the page does not wait for it.
+  const bundled = useCommand("registry_bundled", () => ({ environment: session.environment, kinds: ["setting", "env-var"] }), {
+    enabled: () => registry.data === undefined,
+  });
+  const known = $derived(registry.data ?? bundled.data);
+  const variables = $derived((known?.entries ?? []).filter((entry) => entry.kind === "env-var").map((entry) => ({ name: entry.name, description: entry.description })));
 
   // The view is kept in the address so links and the palette can target it.
   const query = $derived(router.location.query);
@@ -85,8 +91,8 @@
   });
 
   const items = $derived(
-    overview.data && registry.data
-      ? buildItems(registry.data.entries, overview.data, scope).map((item) =>
+    overview.data && known
+      ? buildItems(known.entries, overview.data, scope).map((item) =>
           item.key === "env" ? { ...item, alsoFoundBy: variables.flatMap((variable) => [variable.name, variable.description]) } : item,
         )
       : [],
@@ -118,7 +124,7 @@
 
   const globals = $derived(
     (scope === "user" || scope === "effective") && overview.data
-      ? globalRows(registry.data?.entries ?? [], overview.data.globalValues, { search, onlySet, focusKey })
+      ? globalRows(known?.entries ?? [], overview.data.globalValues, { search, onlySet, focusKey })
       : [],
   );
 
@@ -196,15 +202,15 @@
     {/if}
   {/snippet}
 
-  {#if overview.isPending || registry.isPending}
+  {#if overview.isPending || (!known && registry.isPending)}
     <LoadingRows rows={6} label="Loading settings" />
   {:else if overview.error}
     <ErrorState message={overview.error.message} detail={overview.error.detail} onretry={() => overview.refetch()} />
-  {:else if registry.error}
+  {:else if !known && registry.error}
     <ErrorState message={registry.error.message} detail={registry.error.detail} onretry={() => registry.refetch()} />
   {:else}
     {#if comparing && overview.data}
-      <CompareScopes overview={overview.data} entries={registry.data?.entries ?? []} />
+      <CompareScopes overview={overview.data} entries={known?.entries ?? []} />
     {:else}
     {#if scope === "effective"}
       <Notice tone="info" title="This is the combined result">
