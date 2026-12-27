@@ -47,15 +47,21 @@ All four are meant to be supported equally. A platform will be called supported 
 
 No release has been published, so there is nothing to download yet. When there is, it will be on the project's releases page, with a checksum for every file.
 
-What has been tried so far, on Windows 11:
+What will be there, for 64-bit x64 and ARM64 computers:
 
-- `pnpm build` makes a Windows installer, `ClaudeCodeToys_<version>_x64-setup.exe`. It installs for your user account only, into `%LOCALAPPDATA%\ClaudeCodeToys`, without asking for administrator rights, and adds the app to the Start menu and to Apps and Features.
-- In Windows Sandbox, that installer installed silently, the app started and showed its window, installing the same version again over it kept the app's data, and a silent uninstall removed the program and its shortcuts. Your settings and history stayed in `%APPDATA%\io.github.r44gh4v.claudecodetoys` after uninstalling.
-- The app does not update itself.
+| System | File | Remove it with |
+|---|---|---|
+| Windows 10 1809 or later | `ClaudeCodeToys_<version>_windows-setup.exe`, for your account only, no administrator rights | Settings, Apps |
+| macOS 13.3 or later | `ClaudeCodeToys_<version>_macos_universal.dmg` | Drag to the Bin |
+| Debian 12, Ubuntu 22.04 or later | `sudo apt install ./ClaudeCodeToys_<version>_linux_<amd64 or arm64>.deb` | `sudo apt remove claude-code-toys` |
+| Fedora and others with WebKitGTK 4.1 | `sudo dnf install ./ClaudeCodeToys_<version>_linux_<x86_64 or aarch64>.rpm` | `sudo dnf remove claude-code-toys` |
+| Arch Linux | the release's `PKGBUILD`: `makepkg -Csi` | `sudo pacman -Rns claudecodetoys-bin` |
 
-Not tried yet: installing a newer version over an older one (only one version exists), and the uninstaller's "Delete the application data" option.
+The builds are not signed, so Windows and macOS warn before the first start. Claude Code inside WSL is managed from the Windows app. The app does not update itself. To delete what it stored, use "Remove app data" under About (on the Appearance page) before uninstalling; Claude Code's own files are never touched.
 
-Installers for macOS (a disk image) and Linux (a `.deb` package) are built by the release workflow but have not been installed or tried. Packages for Homebrew and the AUR are prepared for after the first release. How a release is made: [docs/distribution/releasing.md](docs/distribution/releasing.md).
+What has been tried so far: on Windows 11, an x64 installer of an earlier design was installed, started, installed over and uninstalled in Windows Sandbox. The installers above are built and installed by automated jobs on GitHub; none has been used by a person on macOS, Linux or an ARM64 computer.
+
+Homebrew and winget are prepared for after the first release. How a release is made: [docs/distribution/releasing.md](docs/distribution/releasing.md).
 
 ## Building from source
 

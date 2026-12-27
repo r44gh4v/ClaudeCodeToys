@@ -27,6 +27,8 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - Anything you cannot change (built in, from a plugin, set by your organisation, kept by Claude Code) is marked as such and says why.
 - Projects can be renamed in the app; the folder is not touched.
 - All hooks can be switched off and on from the Hooks page.
+- About shows where your data is, opens that folder, and can remove all of the app's data (never Claude Code's files). It also shows the licences and links to the privacy page.
+- Installers for x64 and ARM64: one Windows installer for both, a universal macOS disk image (macOS 13.3 or later), `.deb` and `.rpm` packages and an Arch `PKGBUILD`. All of the app's own data is in one folder per system.
 - A welcome on first run that says what the app is, what it found on this computer and why it is safe to try.
 - Hooks that already exist and run commands able to destroy data are marked on the Hooks page and reported by Diagnostics.
 - The app records how it was installed and shows how updates reach that kind of installation. It will only ever update itself where it owns its own files.

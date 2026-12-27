@@ -19,5 +19,6 @@ One file per decision that would be expensive to reverse or that a newcomer woul
 | [0013](0013-microsoft-store-as-msix.md) | The Microsoft Store package is an MSIX built outside Tauri's bundler | Accepted |
 | [0014](0014-facts-not-wording.md) | The project ships facts about Claude Code, never Anthropic's wording | Accepted |
 | [0015](0015-reference-download-with-curl.md) | Reference information is downloaded with the system's `curl`, when the user asks | Accepted |
+| [0016](0016-one-file-per-platform.md) | One file per platform, 64-bit only, one removable data folder | Accepted |
 
 Smaller choices did not need a record of their own. The interface has a small hash router of its own instead of a routing library that had not reached 1.0. There is no price table: cost figures are the estimates Claude Code records, labelled as estimates. Profiles refuse anything that looks like a credential, because they are meant to be shared.

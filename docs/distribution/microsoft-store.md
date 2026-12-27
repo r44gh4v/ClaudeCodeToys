@@ -49,7 +49,9 @@ pnpm --filter @cct/desktop tauri build --no-bundle   # the release executable
 node scripts/package-msix.mjs                         # needs packaging/msix/identity.json
 ```
 
-The result is `target/msix/ClaudeCodeToys_<version>_x64.msix`, unsigned, as the Store expects. For an ARM64 package, build the executable for `aarch64-pc-windows-msvc` and pass `--arch arm64 --exe <path>`.
+The result is `target/msix/ClaudeCodeToys_<version>_x64.msix`, unsigned, as the Store expects. For an ARM64 package, build the executable for `aarch64-pc-windows-msvc` and pass `--arch arm64 --exe <path>`; the script refuses a program built for the other chip.
+
+What is uploaded is one bundle of both: build both programs, then `node scripts/package-msix.mjs --bundle`, which writes `ClaudeCodeToys_<version>_windows.msixbundle`. The release workflow does this and keeps it as the `store-bundle` artifact (with a made-up identity, named `TEST-IDENTITY`, until `identity.json` is committed). Upload it with publishing on hold, and publish it together with the GitHub release. A Store copy keeps its data in the package's `LocalState`, so uninstalling removes it; winget users install the same listing with `winget install <Store ID> --source msstore`. ARM64 is tried only on GitHub's machines.
 
 To try the package without Store identity values:
 
