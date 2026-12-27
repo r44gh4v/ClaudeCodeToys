@@ -6,7 +6,7 @@
 import { type Page } from "@playwright/test";
 import { type Backend, expect, openPage, test } from "./fixtures";
 
-const SETTINGS = "C:\\Users\\me\\.claude\\settings.json";
+const SETTINGS = "C:\\home\\me\\.claude\\settings.json";
 
 async function switchEnvironment(page: Page, name: RegExp) {
   await page.getByRole("button", { name: /^Environment:/ }).click();
@@ -28,7 +28,7 @@ test("a Windows file is changed, listed in History by name, and put back", async
   const changes = app.getByRole("list", { name: "Changes, newest first" });
   await expect(changes.getByRole("link").first()).toContainText("settings.json");
   // The list names the file, not the whole Windows path.
-  await expect(changes.getByRole("link").first()).not.toContainText("C:\\Users");
+  await expect(changes.getByRole("link").first()).not.toContainText("C:\\home");
   await app.getByRole("button", { name: "Restore the version before this" }).click();
   await expect.poll(() => backend.file(SETTINGS)).toBe(before);
 });
@@ -84,7 +84,7 @@ test("organisation settings list every file they come from, and offer no change"
 test("each WSL distribution has its own settings, and a stopped one is left alone until asked", async ({ app }) => {
   await openPage(app, "Environments");
   const main = app.getByRole("main");
-  await expect(main).toContainText("C:\\Users\\me\\.claude");
+  await expect(main).toContainText("C:\\home\\me\\.claude");
   await expect(main).toContainText("This distribution is stopped");
 
   await switchEnvironment(app, /Ubuntu/);

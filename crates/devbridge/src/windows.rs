@@ -14,7 +14,7 @@ use cct_domain::pathutil::PathStyle;
 
 use crate::fake::{app_files, assemble};
 
-const CLAUDE: &str = r"C:\Users\me\.local\bin\claude.exe";
+const CLAUDE: &str = r"C:\home\me\.local\bin\claude.exe";
 
 const USER_SETTINGS: &str = r#"{
   "model": "opus",
@@ -48,8 +48,8 @@ fn windows_env() -> EnvironmentInfo {
         label: "Windows".to_owned(),
         os: OsFamily::Windows,
         path_style: PathStyle::Windows,
-        home: r"C:\Users\me".to_owned(),
-        config_dir: r"C:\Users\me\.claude".to_owned(),
+        home: r"C:\home\me".to_owned(),
+        config_dir: r"C:\home\me\.claude".to_owned(),
         ..linux_env()
     }
 }
@@ -72,15 +72,15 @@ pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
     let debian = distro("Debian", false, WslState::Stopped);
     let fs = Arc::new(MemoryFs::new());
 
-    fs.put(&host, r"C:\Users\me\.claude\settings.json", USER_SETTINGS);
-    fs.put(&host, r"C:\Users\me\.claude\CLAUDE.md", "# My rules\r\n\r\n- Prefer small commits.\r\n");
+    fs.put(&host, r"C:\home\me\.claude\settings.json", USER_SETTINGS);
+    fs.put(&host, r"C:\home\me\.claude\CLAUDE.md", "# My rules\r\n\r\n- Prefer small commits.\r\n");
     fs.put(
         &host,
-        r"C:\Users\me\.claude\skills\review-pr\SKILL.md",
+        r"C:\home\me\.claude\skills\review-pr\SKILL.md",
         "---\r\nname: review-pr\r\ndescription: Review a pull request\r\n---\r\n\r\nRead the diff.\r\n",
     );
     // Claude Code writes its own record with forward slashes.
-    fs.put(&host, r"C:\Users\me\.claude.json", r#"{"installMethod":"native","projects":{"C:/work/app":{},"C:/work/website":{}}}"#);
+    fs.put(&host, r"C:\home\me\.claude.json", r#"{"installMethod":"native","projects":{"C:/work/app":{},"C:/work/website":{}}}"#);
     fs.put(&host, r"C:\work\app\.claude\settings.json", PROJECT_SETTINGS);
     fs.put(&host, r"C:\work\app\CLAUDE.md", "# App\r\n");
     fs.put(&host, r"C:\work\website\package.json", "{}");
@@ -88,7 +88,7 @@ pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
     fs.put(&host, r"C:\Program Files\ClaudeCode\managed-settings.d\10-team.json", MANAGED_TEAM);
     fs.put(
         &host,
-        r"C:\Users\me\.claude\projects\C--work-app\sample.jsonl",
+        r"C:\home\me\.claude\projects\C--work-app\sample.jsonl",
         r#"{"type":"assistant","sessionId":"sample","timestamp":"2026-11-10T10:00:00.000Z","cwd":"C:\\work\\app","message":{"id":"msg_1","model":"claude-sonnet-5-5","usage":{"input_tokens":100,"output_tokens":200}}}"#,
     );
 
