@@ -32,5 +32,7 @@ mod batch_tests;
 mod feature_tests;
 #[cfg(test)]
 mod pipeline_tests;
+#[cfg(test)]
+mod tests_write_safety;
 
 pub use api::{AppApi, Ports};
