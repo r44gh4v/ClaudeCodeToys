@@ -23,6 +23,8 @@ pub enum PortError {
     Timeout,
     #[error("the operation was cancelled")]
     Cancelled,
+    #[error("the file changed on disk")]
+    Changed,
     #[error("{0}")]
     NotFound(String),
     #[error("{0}")]
@@ -30,6 +32,10 @@ pub enum PortError {
     #[error("{0}")]
     Storage(String),
 }
+
+/// What the user is told when a file is not what the change was made for.
+pub(crate) const CHANGED_ON_DISK: &str =
+    "This file changed on disk since it was loaded, probably by Claude Code or another editor. Reload it and apply your change again.";
 
 impl From<PortError> for ApiError {
     fn from(error: PortError) -> Self {
@@ -40,6 +46,7 @@ impl From<PortError> for ApiError {
             PortError::EnvUnavailable(message) => ApiError::new(ErrorCode::EnvUnavailable, message),
             PortError::Timeout => ApiError::new(ErrorCode::Timeout, "The operation took too long and was stopped."),
             PortError::Cancelled => ApiError::new(ErrorCode::Cancelled, "The operation was cancelled."),
+            PortError::Changed => ApiError::new(ErrorCode::Conflict, CHANGED_ON_DISK),
             PortError::NotFound(message) => ApiError::new(ErrorCode::NotFound, message),
             PortError::Io(detail) => ApiError::new(ErrorCode::Internal, "A file operation failed.").with_detail(detail),
             PortError::Storage(detail) => ApiError::new(ErrorCode::Internal, "The application database reported an error.").with_detail(detail),
@@ -61,6 +68,8 @@ pub struct FileStat {
     /// those can wait forever.
     pub is_file: bool,
     pub size: u64,
+    /// A file set to read-only: nobody may write to it.
+    pub read_only: bool,
     /// When the content last changed, as the file system reports it. `None`
     /// when the file is missing or the file system keeps no such time.
     /// Callers that cache what they read compare it with `size`, since a
@@ -82,10 +91,15 @@ pub trait EnvFs: Send + Sync {
     /// Replaces the file atomically, creating parent directories. A crash
     /// mid-write must leave either the old or the new content, never a mix.
     async fn write_atomic(&self, env: &EnvironmentInfo, path: &str, content: &[u8]) -> PortResult<()>;
-    /// As [`write_atomic`](Self::write_atomic), for a file that is to have
-    /// these permission bits, such as a script that has to stay runnable.
-    /// They are ignored where the file system has none.
-    async fn write_atomic_with_mode(&self, env: &EnvironmentInfo, path: &str, content: &[u8], mode: u32) -> PortResult<()>;
+    /// As [`write_atomic`](Self::write_atomic), only while the file still
+    /// holds `expected` (`None`: still does not exist), compared just before
+    /// it is replaced; otherwise [`PortError::Changed`]. `mode` gives the
+    /// permission bits the file is to have, such as a script that has to stay
+    /// runnable; they are ignored where the file system has none.
+    async fn write_if_unchanged(&self, env: &EnvironmentInfo, path: &str, expected: Option<&[u8]>, content: &[u8], mode: Option<u32>) -> PortResult<()>;
+    /// Removes a file only while it still holds `expected`, otherwise
+    /// [`PortError::Changed`].
+    async fn remove_if_unchanged(&self, env: &EnvironmentInfo, path: &str, expected: &[u8]) -> PortResult<()>;
     /// The permission bits of a file (`0o755` and the like), or `None` when
     /// the file is missing or the system has none to carry, as on Windows.
     async fn mode(&self, env: &EnvironmentInfo, path: &str) -> PortResult<Option<u32>>;
@@ -233,8 +247,10 @@ pub trait SystemOpener: Send + Sync {
 #[async_trait]
 pub trait FileSaver: Send + Sync {
     /// Asks where to save, offering `suggested_name`, and writes `text`
-    /// there. `None` when the user closes the dialog without choosing.
-    async fn save_text(&self, suggested_name: &str, text: &str) -> PortResult<Option<String>>;
+    /// there. `None` when the user closes the dialog without choosing. A
+    /// `private` file is readable by its owner only, where the system has
+    /// such permissions.
+    async fn save_text(&self, suggested_name: &str, text: &str, private: bool) -> PortResult<Option<String>>;
 }
 
 // ---------------------------------------------------------------------------
@@ -280,6 +296,8 @@ pub struct HistoryRecord {
 #[async_trait]
 pub trait HistoryRepo: Send + Sync {
     async fn insert(&self, record: &HistoryRecord) -> PortResult<()>;
+    /// Takes back an entry whose change was then not made.
+    async fn remove(&self, id: &str) -> PortResult<()>;
     async fn list(&self, query: &HistoryQuery) -> PortResult<Vec<HistoryEntry>>;
     async fn get(&self, id: &str) -> PortResult<Option<HistoryRecord>>;
     /// Every step of a batch, in the order they were recorded.

@@ -37,5 +37,7 @@ mod pipeline_tests;
 mod tests_processes;
 #[cfg(test)]
 mod tests_secrets;
+#[cfg(test)]
+mod tests_write_safety;
 
 pub use api::{AppApi, Ports};

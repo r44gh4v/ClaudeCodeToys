@@ -394,6 +394,14 @@ pub struct HistoryDetail {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+pub struct HistoryExportArgs {
+    pub id: String,
+    /// The user was told the version holds what looks like a credential.
+    pub confirmed: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
 pub struct RestoreArgs {
     pub id: String,
     #[ts(optional = nullable)]

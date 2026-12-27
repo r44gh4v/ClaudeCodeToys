@@ -102,18 +102,20 @@ pub fn built_in_profiles() -> Vec<Profile> {
 }
 
 /// Turns a settings fragment into targeted edits: objects are walked, list
-/// entries are added one by one, everything else is set.
+/// entries are added one by one, everything else is set. An empty object or
+/// list names nothing, so it changes nothing: setting it would wipe what the
+/// file already has there.
 pub fn edits_for(fragment: &Json) -> Vec<JsonEdit> {
     fn walk(value: &Json, path: &mut JsonPath, edits: &mut Vec<JsonEdit>) {
         match value {
-            Json::Object(map) if !map.is_empty() => {
+            Json::Object(map) => {
                 for (key, child) in map {
                     path.push(PathSeg::Key(key.clone()));
                     walk(child, path, edits);
                     path.pop();
                 }
             }
-            Json::Array(items) if !items.is_empty() && !path.is_empty() => {
+            Json::Array(items) if !path.is_empty() => {
                 for item in items {
                     edits.push(JsonEdit::ArrayAdd { path: path.clone(), value: item.clone() });
                 }
@@ -127,21 +129,25 @@ pub fn edits_for(fragment: &Json) -> Vec<JsonEdit> {
     edits
 }
 
-/// Removes every credential from a settings value, dropping the keys.
+/// Removes every credential from a settings value, dropping the keys, and
+/// the objects and lists that held nothing else.
 fn without_secrets(value: &Json) -> Json {
     fn strip(original: &Json, masked: &Json) -> Option<Json> {
         match (original, masked) {
             (Json::String(_), Json::String(text)) if text == MASK => None,
             (Json::Object(map), Json::Object(masked_map)) => {
-                Some(Json::Object(map.iter().filter_map(|(key, child)| strip(child, masked_map.get(key)?).map(|kept| (key.clone(), kept))).collect()))
+                let kept: serde_json::Map<String, Json> =
+                    map.iter().filter_map(|(key, child)| strip(child, masked_map.get(key)?).map(|kept| (key.clone(), kept))).collect();
+                (map.is_empty() || !kept.is_empty()).then_some(Json::Object(kept))
             }
             (Json::Array(items), Json::Array(masked_items)) => {
-                Some(Json::Array(items.iter().zip(masked_items).filter_map(|(item, masked_item)| strip(item, masked_item)).collect()))
+                let kept: Vec<Json> = items.iter().zip(masked_items).filter_map(|(item, masked_item)| strip(item, masked_item)).collect();
+                (items.is_empty() || !kept.is_empty()).then_some(Json::Array(kept))
             }
             _ => Some(original.clone()),
         }
     }
-    strip(value, &redact_json(value)).unwrap_or(Json::Null)
+    strip(value, &redact_json(value)).unwrap_or_else(|| Json::Object(serde_json::Map::new()))
 }
 
 impl ProfileService {
@@ -368,8 +374,6 @@ mod tests {
                 JsonEdit::ArrayAdd { path: key_path(&["permissions", "allow"]), value: json!("Read") },
                 JsonEdit::ArrayAdd { path: key_path(&["permissions", "allow"]), value: json!("Edit") },
                 JsonEdit::Set { path: key_path(&["env", "A"]), value: json!("1") },
-                JsonEdit::Set { path: key_path(&["empty"]), value: json!({}) },
-                JsonEdit::Set { path: key_path(&["noList"]), value: json!([]) },
             ]
         );
     }
@@ -461,5 +465,9 @@ mod tests {
         });
         let cleaned = without_secrets(&value);
         assert_eq!(cleaned, json!({"model": "opus", "env": {"NODE_ENV": "dev"}, "apiKeyHelper": "/bin/key", "list": ["plain"]}));
+
+        // A container that held only credentials goes with them.
+        let only_secrets = json!({ "env": { "GITHUB_TOKEN": "ghp_abcdefghijklmnopqrstuvwxyz0123456789" }, "a": { "b": ["sk-ant-api03-abcdefghijklmnop"] } });
+        assert_eq!(without_secrets(&only_secrets), json!({}));
     }
 }

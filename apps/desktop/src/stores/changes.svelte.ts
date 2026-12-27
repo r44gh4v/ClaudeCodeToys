@@ -140,7 +140,7 @@ class ChangeFlow {
       }
       if (detail.requiresConfirmation) {
         // The review dialog shows one file, so each is restored on its own instead.
-        toast.error("Undoing this change would loosen protection.", {
+        toast.error("This change needs a closer look before it is undone.", {
           description: "Open its steps in History and restore them one at a time, so you can review each.",
         });
         return false;

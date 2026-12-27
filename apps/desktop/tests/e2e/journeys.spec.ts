@@ -287,7 +287,8 @@ test("duplicate a skill with the files in its folder: all are copied at once, an
   await app.getByRole("button", { name: "Undo all" }).click();
   await expect(app.getByText("Some of these files changed since you looked").first()).toBeVisible();
   expect(await skillFileExists(backend, "release-notes-copy", "SKILL.md")).toBe(true);
-  expect(await backend.file(copied)).toBe("Edited after it was shown.\n");
+  // The file had Windows line endings, and saving text keeps them.
+  expect(await backend.file(copied)).toBe("Edited after it was shown.\r\n");
 
   // Looked at again, the file is marked, and Undo all goes through.
   await expect(app.getByText("One file was changed after this")).toBeVisible();

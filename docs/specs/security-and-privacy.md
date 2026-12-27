@@ -15,7 +15,7 @@ The app edits files that can run code (hooks, MCP server commands, status lines)
 | S3 | Only allow-listed `claude` management commands run on the user's behalf | `check_manage_args` | Application tests |
 | S4 | Files outside Claude Code's configuration are out of reach | `policy::check_access` on the requested and the resolved path | Policy tests, including traversal and symlink cases |
 | S5 | Credential files are never read. `~/.claude.json` is blocked from the file API; three services parse it in the backend and pass on named keys only (install method, project paths, MCP servers with credentials masked) | Policy blocks them; the services keep nothing else | Policy tests |
-| S6 | Secrets do not appear in previews, history summaries, logs, diagnostics, exports or profiles | `redaction` at each boundary; profiles refuse secret-looking values. In logs, only values that look like credentials are masked in error messages | Tests seeded with fake tokens |
+| S6 | Secrets do not appear in previews, history summaries, logs, diagnostics, exports or profiles (except the copy of an earlier version the user asks to save and confirms) | `redaction` at each boundary; profiles refuse secret-looking values. In logs, only values that look like credentials are masked in error messages | Tests seeded with fake tokens |
 | S7 | A change that weakens protection needs explicit confirmation | `assess_settings_change`; commit fails with `ConfirmationRequired` unless confirmed. Moving a skill folder, and removing only what a multi-file change added, do not ask (see the extensibility spec, "Skill folders as built") | Application tests |
 | S8 | A file is never left half-written or silently overwritten | Atomic write, revision check, history first | Pipeline tests |
 | S9 | Remote content cannot run in the window | Content Security Policy allows only bundled resources and the IPC origin | `tauri.conf.json` |
@@ -41,7 +41,7 @@ What the app reads, and what it keeps.
 | Themes and document templates of the user's own | Made in the app, imported from a file, or copied into the data folder by hand | Files in the app data directory: `themes/<id>/theme.json` and `theme.css`, `templates/<kind>/<name>.md`. A template holds the text of the document it was saved from, so it holds whatever that text held | Only a theme the user exports, to a place they choose |
 | Logs | Produced by the app | Daily files in the app log directory: command names, error codes and messages (values that look like credentials masked), paths. A message can repeat a refused value. No file contents, no environment values | No |
 
-History holds full file content (and, for deleted or created files, their permission bits), so it can hold whatever secrets the files held. It stays in the app data directory, is never exported, and its summaries are redacted.
+History holds full file content (and, for deleted or created files, their permission bits), so it can hold whatever secrets the files held. It stays in the app data directory and its summaries are redacted. It is never exported as a whole; the user can save a copy of the version from before one change, exactly as it was, after a second confirmation when it holds what looks like a credential.
 
 How long history is kept:
 

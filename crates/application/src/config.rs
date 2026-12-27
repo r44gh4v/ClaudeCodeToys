@@ -17,7 +17,7 @@ use cct_contracts::dto::{
 use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_domain::documents::skill_folder;
 use cct_domain::jsondoc::{self, JsonDocError, JsonEdit, display_path};
-use cct_domain::pathutil::{file_name, normalize};
+use cct_domain::pathutil::{PathStyle, file_name, normalize};
 use cct_domain::redaction::{mask_secrets_in_line, redact_text, secret_strings};
 use cct_domain::security::{Level, assess_settings_change};
 use cct_domain::textdiff::{TextDiffResult, diff_text};
@@ -25,13 +25,14 @@ use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 
 use crate::environments::EnvironmentService;
-use crate::policy::{Access, check_access};
-use crate::ports::{Clock, EnvFs, HistoryRecord, HistoryRepo, IdGen, ProjectRepo, Store};
+use crate::policy::{Access, check_file};
+use crate::ports::{CHANGED_ON_DISK, Clock, EnvFs, HistoryRecord, HistoryRepo, IdGen, PortError, ProjectRepo, Store};
 use crate::values::SettingValues;
 
 /// Largest file the pipeline will load. Configuration files are small;
 /// anything bigger is not something this application should be editing.
 pub(crate) const MAX_FILE_BYTES: usize = 4 * 1024 * 1024;
+const TOO_LARGE: &str = "This file is too large to open here.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum FileKind {
@@ -62,6 +63,9 @@ struct Current {
     env: EnvironmentInfo,
     /// Path with symbolic links resolved.
     path: String,
+    /// The path reported back. The path as asked for when the file is a link
+    /// leading outside the allowed folders, so asking again works.
+    shown: String,
     access: Access,
     text: Option<String>,
     revision: Option<String>,
@@ -115,17 +119,33 @@ impl ConfigService {
         let normal = normalize(env.path_style, &file.path);
         let resolved = self.fs.resolve(&env, &normal).await?;
         let projects = self.projects.list(Some(&env.id)).await?;
-        // Both the path as given and where it really points must be allowed,
-        // so a link inside an allowed folder cannot lead somewhere else.
-        check_access(&env, &projects, &normal)?;
-        let access = check_access(&env, &projects, &resolved)?;
+        let (access, outside) = check_file(self.fs.as_ref(), &env, &projects, &normal, &resolved).await?;
+        let shown = if outside { normal } else { resolved.clone() };
+
+        // Asked first, so that a huge file or a pipe is never read.
+        let stat = self.fs.stat(&env, &resolved).await?;
+        if stat.exists && !stat.is_file {
+            return Err(ApiError::unsupported("This is not a plain file, so it is not opened here."));
+        }
+        if stat.size > MAX_FILE_BYTES as u64 {
+            return Err(ApiError::unsupported(TOO_LARGE));
+        }
+        // The share a WSL file is read through does not carry Linux
+        // permissions, so those are asked for as well.
+        let locked = access.writable() && stat.exists && (stat.read_only || self.fs.mode(&env, &resolved).await?.is_some_and(|mode| mode & 0o222 == 0));
+        let access = match access {
+            Access::ReadWrite if locked => Access::ReadOnly(
+                "This file is set to read-only on disk, so it is not changed here. Clear the read-only setting first if you want to edit it.".to_owned(),
+            ),
+            access => access,
+        };
 
         let bytes = self.fs.read(&env, &resolved).await?;
         let (text, revision) = match bytes {
             None => (None, None),
             Some(bytes) => {
                 if bytes.len() > MAX_FILE_BYTES {
-                    return Err(ApiError::unsupported("This file is too large to open here."));
+                    return Err(ApiError::unsupported(TOO_LARGE));
                 }
                 let revision = revision_of(&bytes);
                 let text = String::from_utf8(bytes).map_err(|_| {
@@ -134,7 +154,7 @@ impl ConfigService {
                 (Some(text), Some(revision))
             }
         };
-        Ok(Current { env, path: resolved, access, text, revision })
+        Ok(Current { env, path: resolved, shown, access, text, revision })
     }
 
     /// Reads a file for display or editing.
@@ -150,7 +170,7 @@ impl ConfigService {
             }
         };
         Ok(FileState {
-            file: FileRef { environment: file.environment.clone(), path: current.path },
+            file: FileRef { environment: file.environment.clone(), path: current.shown },
             exists: current.text.is_some(),
             text,
             revision: current.revision,
@@ -168,13 +188,14 @@ impl ConfigService {
             return Err(ApiError::new(ErrorCode::PermissionDenied, reason.clone()));
         }
         if request.base_revision != current.revision {
-            return Err(ApiError::new(
-                ErrorCode::Conflict,
-                "This file changed on disk since it was loaded, probably by Claude Code or another editor. Reload it and apply your change again.",
-            ));
+            return Err(ApiError::new(ErrorCode::Conflict, CHANGED_ON_DISK));
         }
 
-        let kind = kind_of(&current.env, &current.path);
+        // A settings file stays one when the link it is leads to another name.
+        let mut kind = kind_of(&current.env, &current.path);
+        if kind_of(&current.env, &request.file.path) == FileKind::Settings {
+            kind = FileKind::Settings;
+        }
         let before = current.text.clone();
         let mut problems: Vec<String> = Vec::new();
         let mut warnings: Vec<ChangeWarning> = Vec::new();
@@ -182,7 +203,9 @@ impl ConfigService {
 
         let after: Option<String> = match &request.change {
             FileChange::Delete => None,
-            FileChange::ReplaceText { text } => Some(text.clone()),
+            // A restore puts back exactly what was there.
+            FileChange::ReplaceText { text } if restoring => Some(text.clone()),
+            FileChange::ReplaceText { text } => Some(with_line_endings_of(before.as_deref(), text)),
             FileChange::JsonEdits { edits } => {
                 if kind == FileKind::Text {
                     return Err(ApiError::invalid("Structured edits only apply to JSON files."));
@@ -223,6 +246,20 @@ impl ConfigService {
                 }
             }
         }
+        if after.as_ref().is_some_and(|text| text.len() > MAX_FILE_BYTES) {
+            problems.push("The result would be larger than 4 MB, too large to open here again.".to_owned());
+        }
+        // Putting an earlier version back must stay possible, however that
+        // version was: what would refuse an edit only asks for a second look.
+        let mut unsound_restore = false;
+        if restoring && !problems.is_empty() {
+            unsound_restore = true;
+            warnings.extend(problems.drain(..).map(|problem| ChangeWarning {
+                severity: Severity::Warning,
+                code: "restore.invalid".to_owned(),
+                message: format!("The earlier version has a problem that it would bring back: {problem}"),
+            }));
+        }
         if reformatted {
             warnings.push(ChangeWarning {
                 severity: Severity::Info,
@@ -232,8 +269,9 @@ impl ConfigService {
         }
 
         // Security assessment of settings changes.
-        let mut requires_confirmation = false;
-        if kind == FileKind::Settings {
+        let mut requires_confirmation = unsound_restore;
+        // Text that does not parse has no settings to compare.
+        if kind == FileKind::Settings && (after.is_none() || after_value.is_some()) {
             let empty = serde_json::Value::Object(serde_json::Map::new());
             let (before_json, after_json) = (before_value.as_ref().unwrap_or(&empty), after_value.as_ref().unwrap_or(&empty));
             // Values of the wrong shape for a known setting refuse the save,
@@ -276,7 +314,7 @@ impl ConfigService {
         let unchanged = before == after;
         let diff = redacted_diff(kind, before.as_deref(), after.as_deref(), before_value.as_ref(), after_value.as_ref());
         let preview = ChangePreview {
-            file: FileRef { environment: request.file.environment.clone(), path: current.path.clone() },
+            file: FileRef { environment: request.file.environment.clone(), path: current.shown.clone() },
             diff,
             warnings,
             problems,
@@ -296,6 +334,20 @@ impl ConfigService {
     /// As [`preview`], for a change that restores earlier content.
     pub(crate) async fn preview_restore(&self, request: &ChangeRequest) -> ApiResult<ChangePreview> {
         Ok(self.plan(request, true).await?.preview)
+    }
+
+    /// The same file however its path is written: links followed, and on
+    /// Windows regardless of letter case.
+    async fn lock_key(&self, file: &FileRef) -> String {
+        let mut path = file.path.clone();
+        if let Ok(env) = self.environments.ready(&file.environment).await {
+            let normal = normalize(env.path_style, &path);
+            path = self.fs.resolve(&env, &normal).await.unwrap_or(normal);
+            if env.path_style == PathStyle::Windows {
+                path = path.to_lowercase();
+            }
+        }
+        format!("{}\u{1}{path}", file.environment)
     }
 
     /// Applies a change through the full pipeline.
@@ -332,7 +384,7 @@ impl ConfigService {
             ));
         }
         let lock = {
-            let key = format!("{}\u{1}{}", commit.request.file.environment, commit.request.file.path);
+            let key = self.lock_key(&commit.request.file).await;
             let mut locks = self.locks.lock().await;
             locks.entry(key).or_default().clone()
         };
@@ -346,18 +398,25 @@ impl ConfigService {
             return Ok(CommitResult { history_id: None, revision: plan.current.revision });
         }
         if plan.preview.requires_confirmation && !commit.confirmed {
-            return Err(ApiError::new(ErrorCode::ConfirmationRequired, "This change reduces protection and needs your confirmation before it is saved."));
+            let why = if plan.preview.warnings.iter().any(|warning| warning.code == "restore.invalid") {
+                "Restoring this version needs your confirmation, because it has a problem."
+            } else {
+                "This change reduces protection and needs your confirmation before it is saved."
+            };
+            return Err(ApiError::new(ErrorCode::ConfirmationRequired, why));
         }
 
         let before = plan.current.text.clone();
         let env = &plan.current.env;
         let path = &plan.current.path;
 
+        let file_kind = kind_of(env, path);
         // What brings the file back has to know its permissions: read them
         // while it is still there.
         let mode = match (&before, &plan.after) {
             (Some(_), None) => self.fs.mode(env, path).await?,
-            (None, Some(_)) => mode,
+            // A settings file can hold tokens, so a new one is private.
+            (None, Some(_)) => mode.or_else(|| (file_kind == FileKind::Settings).then_some(0o600)),
             _ => None,
         };
 
@@ -386,20 +445,31 @@ impl ConfigService {
         };
         self.history.insert(&record).await?;
 
-        match &plan.after {
-            Some(text) => match mode {
-                Some(mode) => self.fs.write_atomic_with_mode(env, path, text.as_bytes(), mode).await?,
-                None => self.fs.write_atomic(env, path, text.as_bytes()).await?,
+        let expected = before.as_deref().map(str::as_bytes);
+        let written = match &plan.after {
+            Some(text) => self.fs.write_if_unchanged(env, path, expected, text.as_bytes(), mode).await,
+            None => match expected {
+                Some(expected) => self.fs.remove_if_unchanged(env, path, expected).await,
+                None => Ok(()),
             },
-            None => {
-                self.fs.remove_file(env, path).await?;
-                // A skill is a folder. One that held nothing but its main file
-                // would stay behind as an empty shell; anything else in it is kept.
-                if let Some(folder) = skill_folder(env.path_style, path)
-                    && let Err(error) = self.fs.remove_dir_if_empty(env, &folder).await
-                {
-                    tracing::warn!(path = %folder, environment = %env.id, %error, "the emptied skill folder could not be removed");
-                }
+        };
+        if let Err(error) = written {
+            // History shows what happened on disk. The entry goes unless the
+            // change was made after all, or the file cannot be read to tell.
+            let made =
+                error != PortError::Changed && self.fs.read(env, path).await.map_or(true, |now| now.as_deref() == plan.after.as_deref().map(str::as_bytes));
+            if !made && let Err(left) = self.history.remove(&record.entry.id).await {
+                tracing::warn!(path = %path, environment = %env.id, error = %left, "the history entry of a change that failed could not be removed");
+            }
+            return Err(error.into());
+        }
+        if plan.after.is_none() {
+            // A skill is a folder. One that held nothing but its main file
+            // would stay behind as an empty shell; anything else in it is kept.
+            if let Some(folder) = skill_folder(env.path_style, path)
+                && let Err(error) = self.fs.remove_dir_if_empty(env, &folder).await
+            {
+                tracing::warn!(path = %folder, environment = %env.id, %error, "the emptied skill folder could not be removed");
             }
         }
         tracing::info!(feature = %record.entry.feature, path = %path, environment = %env.id, "configuration change saved");
@@ -439,10 +509,23 @@ impl ConfigService {
     }
 }
 
+/// New text for a file keeps the line endings the file has. A text box only
+/// gives back `\n`, which would otherwise rewrite every line of a Windows file.
+fn with_line_endings_of(before: Option<&str>, text: &str) -> String {
+    let Some(before) = before else { return text.to_owned() };
+    let lines = before.matches('\n').count();
+    if lines == 0 {
+        return text.to_owned();
+    }
+    let plain = text.replace("\r\n", "\n");
+    if before.matches("\r\n").count() * 2 > lines { plain.replace('\n', "\r\n") } else { plain }
+}
+
 fn parse_problem(error: &JsonDocError) -> ParseProblem {
     match error {
         JsonDocError::Malformed { line, column, message } => ParseProblem { line: *line as u32, column: *column as u32, message: message.clone() },
         JsonDocError::InvalidEdit { reason, .. } => ParseProblem { line: 0, column: 0, message: reason.clone() },
+        JsonDocError::DuplicateKey { line, .. } => ParseProblem { line: *line as u32, column: 0, message: error.to_string() },
     }
 }
 
@@ -454,6 +537,7 @@ fn json_error(error: JsonDocError) -> ApiError {
         )
         .with_detail(error.to_string()),
         JsonDocError::InvalidEdit { .. } => ApiError::invalid(error.to_string()),
+        JsonDocError::DuplicateKey { .. } => ApiError::new(ErrorCode::MalformedFile, format!("The file was left untouched: {error}.")),
     }
 }
 
