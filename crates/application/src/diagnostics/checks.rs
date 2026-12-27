@@ -1,12 +1,12 @@
 //! The checks that look beyond one service's own list of problems.
 
 use cct_contracts::dto::{CapabilityKind, ConfigScope, DocKind, DocsQuery, McpApproval, Owner, RegistryQuery, SettingsOverview, SettingsQuery, Severity};
-use cct_contracts::error::ApiResult;
+use cct_contracts::error::{ApiError, ApiResult};
 use cct_domain::pathutil::{join, parent};
 use cct_domain::redaction::secret_paths;
 use serde_json::{Value as Json, json};
 
-use super::programs::{exists, first_program, shell_brings};
+use super::programs::{Lookup, first_program, look_up, shell_brings};
 use super::{DiagnosticsService, Report, scope_name};
 
 pub(super) const PROGRAMS: &str = "Programs named by hooks, the status line and MCP servers can be found";
@@ -50,8 +50,10 @@ impl DiagnosticsService {
 
     /// Versions an organisation requires, against the one installed.
     pub(super) fn version_checks(&self, installed: &Option<String>, merged: &Json, report: &mut Report) {
-        report.check("The installed version is one your settings allow");
+        // Without a version nothing was compared. A missing or silent
+        // installation has a finding of its own.
         let Some(current) = installed.as_deref().and_then(version) else { return };
+        report.check("The installed version is one your settings allow");
         let limit = |key: &str| merged.get(key).and_then(Json::as_str).and_then(|text| version(text).map(|number| (text.to_owned(), number)));
         let outside = limit("requiredMinimumVersion")
             .filter(|(_, least)| current < *least)
@@ -168,8 +170,11 @@ impl DiagnosticsService {
                     wanted.push((format!("The MCP server \"{}\"", server.name), command.to_owned(), "mcp"));
                 }
             }
+            let mut unsure = false;
             for (what, program, page) in wanted {
-                if exists(&*self.fs, &env, path.as_deref(), &program).await == Some(false) {
+                let outcome = look_up(&*self.fs, &env, path.as_deref(), &program).await;
+                unsure |= outcome == Lookup::Unsure;
+                if outcome == Lookup::Missing {
                     report.add(
                         "programs.missing",
                         Severity::Warning,
@@ -181,8 +186,12 @@ impl DiagnosticsService {
                     );
                 }
             }
-            report.check("Git is installed");
-            if exists(&*self.fs, &env, path.as_deref(), "git").await == Some(false) {
+            let git = look_up(&*self.fs, &env, path.as_deref(), "git").await;
+            // Git is only a recommendation, so not knowing is no warning.
+            if git != Lookup::Unsure {
+                report.check("Git is installed");
+            }
+            if git == Lookup::Missing {
                 report.add(
                     "programs.git-missing",
                     Severity::Info,
@@ -192,6 +201,10 @@ impl DiagnosticsService {
                     None,
                     None,
                 );
+            }
+            if unsure {
+                let why = if path.is_none() { "The PATH could not be read." } else { "Some folders of your PATH could not be opened." };
+                report.could_not_run("Missing programs", &[PROGRAMS], &ApiError::unsupported(why));
             }
             ApiResult::Ok(())
         }

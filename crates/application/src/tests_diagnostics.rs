@@ -27,6 +27,10 @@ struct Harness {
 }
 
 async fn harness() -> Harness {
+    harness_with(Some("/usr/bin")).await
+}
+
+async fn harness_with(search_path: Option<&str>) -> Harness {
     let env = linux_env();
     let fs = Arc::new(MemoryFs::new());
     let runner = Arc::new(ScriptedRunner::new());
@@ -37,7 +41,7 @@ async fn harness() -> Harness {
         fs.put(&env, program, "");
     }
     let probe = FixedProbe::new(vec![env.clone()], &[CLAUDE]);
-    *probe.search_path.lock().expect("lock") = Some("/usr/bin".into());
+    *probe.search_path.lock().expect("lock") = search_path.map(Into::into);
     let store = Arc::new(FakeStore::default());
     let fetcher = Arc::new(FakeFetcher::sample(&format!("{}/../..", env!("CARGO_MANIFEST_DIR"))));
     let api = AppApi::new(
@@ -133,6 +137,38 @@ async fn a_check_that_cannot_run_is_not_counted_as_passed() {
     let broken = report(&h).await;
     assert!(!broken.checks.iter().any(|check| check == "Enabled plugins are installed"), "{:?}", broken.checks);
     assert!(titles(&broken, "diagnostics.check-failed").contains(&"Some checks of Plugins could not run".to_owned()));
+}
+
+#[tokio::test]
+async fn programs_that_could_not_be_looked_for_are_not_counted_as_found() {
+    let programs = "Programs named by hooks, the status line and MCP servers can be found";
+    let ran = |report: &DiagnosticsReport, name: &str| report.checks.iter().any(|check| check == name);
+
+    let h = harness_with(None).await;
+    let quiet = report(&h).await;
+    assert!(ran(&quiet, programs) && !ran(&quiet, "Git is installed"), "{:?}", quiet.checks);
+    assert!(found(&quiet, "diagnostics.check-failed").is_empty(), "nothing the user set up depends on it");
+
+    h.fs.put(&h.env, USER, r#"{"statusLine":{"type":"command","command":"ccline --short"}}"#);
+    let unsure = report(&h).await;
+    assert!(!ran(&unsure, programs) && !ran(&unsure, "Git is installed"), "{:?}", unsure.checks);
+    assert!(found(&unsure, "programs.missing").is_empty() && found(&unsure, "programs.git-missing").is_empty());
+    assert_eq!(titles(&unsure, "diagnostics.check-failed"), vec!["Some checks of Missing programs could not run"]);
+    assert_eq!(found(&unsure, "diagnostics.check-failed")[0].route.as_deref(), Some("environments"));
+}
+
+#[tokio::test]
+async fn versions_are_not_compared_when_the_installed_one_is_unknown() {
+    let name = "The installed version is one your settings allow";
+    let h = harness().await;
+    assert!(report(&h).await.checks.iter().any(|check| check == name));
+
+    let h = harness().await;
+    h.runner.respond(CLAUDE, &["--version"], "");
+    h.fs.put(&h.env, "/etc/claude-code/managed-settings.json", r#"{"requiredMinimumVersion":"2.1.0"}"#);
+    let unknown = report(&h).await;
+    assert!(!unknown.checks.iter().any(|check| check == name), "{:?}", unknown.checks);
+    assert_eq!(found(&unknown, "install.unreadable").len(), 1);
 }
 
 #[tokio::test]
@@ -338,7 +374,7 @@ async fn update_runs_only_when_asked_and_masks_what_it_prints() {
     };
     assert_eq!(ran(&h), 0);
 
-    h.runner.respond(CLAUDE, &["update"], "Updated for me@example.com\n");
+    h.runner.respond(CLAUDE, &["update"], "Updated for me@example.com\nInstalled claude-code@2.1.330\n");
     let events = std::sync::Mutex::new(Vec::new());
     let request = StreamRequest::ClaudeUpdate(ClaudeUpdateArgs { environment: EnvironmentId::host() });
     h.api.run_stream(request, &|event| events.lock().expect("lock").push(event)).await;
@@ -348,6 +384,7 @@ async fn update_runs_only_when_asked_and_masks_what_it_prints() {
         events.iter().any(|event| matches!(event, StreamEvent::Stdout { line } if line.starts_with("Updated for") && !line.contains("example.com"))),
         "{events:?}"
     );
+    assert!(events.iter().any(|event| matches!(event, StreamEvent::Stdout { line } if line == "Installed claude-code@2.1.330")), "{events:?}");
     assert!(matches!(events.last(), Some(StreamEvent::Exit { success: true, .. })));
 }
 

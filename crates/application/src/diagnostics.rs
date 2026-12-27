@@ -59,14 +59,22 @@ impl Report {
     /// not run has not passed.
     fn could_not_run(&mut self, area: &str, names: &[&str], error: &cct_contracts::error::ApiError) {
         self.checks.retain(|check| !names.contains(&check.as_str()));
+        let page = match area {
+            "Skills and agents" => Some("skills"),
+            "Hooks" => Some("hooks"),
+            "MCP servers" => Some("mcp"),
+            "Plugins" => Some("plugins"),
+            "Missing programs" => Some("environments"),
+            _ => None,
+        };
         self.add(
             "diagnostics.check-failed",
             Severity::Warning,
             area,
             format!("Some checks of {area} could not run"),
             format!("Not checked: {}. {}", names.join(", "), error.message),
-            None,
-            None,
+            page.map(str::to_owned),
+            page.map(|_| "Open"),
         );
     }
 

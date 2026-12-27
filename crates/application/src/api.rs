@@ -425,7 +425,9 @@ fn mask_account(line: &str) -> String {
     redact_text(line)
         .split(' ')
         .map(|word| {
-            let email = word.split_once('@').is_some_and(|(name, domain)| !name.is_empty() && domain.contains('.'));
+            // `package@2.1.3` is a version, not an address.
+            let version = |text: &str| text.split('.').take(2).all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()));
+            let email = word.split_once('@').is_some_and(|(name, rest)| !name.is_empty() && rest.contains('.') && !version(rest));
             if email { MASK } else { word }
         })
         .collect::<Vec<_>>()

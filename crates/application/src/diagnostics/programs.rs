@@ -168,8 +168,20 @@ pub fn shell_brings(env: &EnvironmentInfo, program: &str) -> bool {
     env.os == OsFamily::Windows && (cmdlet || GIT_BASH_TOOLS.contains(&program))
 }
 
-/// `Some(false)` only when the program is certainly not there.
-pub async fn exists(fs: &dyn EnvFs, env: &EnvironmentInfo, search_path: Option<&str>, program: &str) -> Option<bool> {
+/// What looking for a program came to.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Lookup {
+    Found,
+    /// Certainly not there.
+    Missing,
+    /// It could not be looked for, so nothing is known.
+    Unsure,
+    /// Not one this check looks for: where it is depends on the folder a
+    /// command runs in, or it is a Windows program named inside WSL.
+    Skipped,
+}
+
+pub async fn look_up(fs: &dyn EnvFs, env: &EnvironmentInfo, search_path: Option<&str>, program: &str) -> Lookup {
     let windows = env.os == OsFamily::Windows;
     let endings: &[&str] = if windows { &["", ".exe", ".cmd", ".bat", ".com"] } else { &[""] };
     let absolute = match env.path_style {
@@ -178,27 +190,28 @@ pub async fn exists(fs: &dyn EnvFs, env: &EnvironmentInfo, search_path: Option<&
     };
     // A distribution can run Windows programs, which its folders do not show.
     if env.wsl.is_some() && program.to_ascii_lowercase().ends_with(".exe") {
-        return None;
+        return Lookup::Skipped;
     }
     let candidates: Vec<String> = if absolute {
         vec![program.to_owned()]
     } else if program.contains(['/', '\\']) {
-        return None;
+        return Lookup::Skipped;
     } else {
+        let Some(search_path) = search_path else { return Lookup::Unsure };
         let separator = if windows { ';' } else { ':' };
-        search_path?.split(separator).map(str::trim).filter(|dir| !dir.is_empty()).map(|dir| join(env.path_style, dir, &[program])).collect()
+        search_path.split(separator).map(str::trim).filter(|dir| !dir.is_empty()).map(|dir| join(env.path_style, dir, &[program])).collect()
     };
     let mut unsure = false;
     for candidate in candidates {
         for ending in endings {
             match fs.stat(env, &format!("{candidate}{ending}")).await {
-                Ok(stat) if stat.is_file => return Some(true),
+                Ok(stat) if stat.is_file => return Lookup::Found,
                 Ok(_) => {}
                 Err(_) => unsure = true,
             }
         }
     }
-    (!unsure).then_some(false)
+    if unsure { Lookup::Unsure } else { Lookup::Missing }
 }
 
 #[cfg(test)]
