@@ -1,10 +1,10 @@
 //! No save, restore or profile apply loses or damages a file.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-use async_trait::async_trait;
 use cct_contracts::ApiHandler;
 use cct_contracts::dto::*;
+use cct_contracts::error::ErrorCode;
 use pretty_assertions::assert_eq;
 use serde_json::json;
 
@@ -75,4 +75,93 @@ async fn a_captured_profile_applied_to_a_full_file_keeps_what_it_does_not_name()
     h.api.config_commit(CommitRequest { request, confirmed: true, feature: "profiles".into(), summary: None }).await.expect("apply");
     let after: serde_json::Value = serde_json::from_str(&h.fs.text(&h.env, USER_SETTINGS).expect("file")).expect("json");
     assert_eq!(after, json!({ "model": "opus", "env": { "ANTHROPIC_API_KEY": "mine", "EDITOR": "vi" }, "permissions": { "deny": ["Read(./.env)"] } }));
+}
+
+fn project_env(h: &Harness, root: &str) -> AddProjectArgs {
+    AddProjectArgs { environment: h.env.id.clone(), path: root.to_owned(), name: None }
+}
+
+async fn read(h: &Harness, path: &str) -> Result<FileState, ErrorCode> {
+    h.api.config_read(file(path)).await.map_err(|error| error.code)
+}
+
+fn replace(state: &FileState, text: &str) -> CommitRequest {
+    CommitRequest {
+        request: ChangeRequest { file: state.file.clone(), base_revision: state.revision.clone(), change: FileChange::ReplaceText { text: text.to_owned() } },
+        confirmed: false,
+        feature: "test".into(),
+        summary: None,
+    }
+}
+
+/// A configuration folder or a project reached through a link, as with a
+/// dotfiles folder, macOS `/tmp` or a mapped drive.
+#[tokio::test]
+async fn a_linked_config_folder_and_a_linked_project_work() {
+    for (link, target, path) in [
+        ("/home/me/.claude", "/home/me/dotfiles/claude", "/home/me/.claude/settings.json"),
+        ("/tmp/app", "/private/tmp/app", "/tmp/app/.claude/settings.json"),
+    ] {
+        let h = harness();
+        let real = path.replacen(link, target, 1);
+        h.fs.put(&h.env, &real, "{\n  \"model\": \"opus\"\n}\n");
+        h.fs.link(link, target);
+        if link == "/tmp/app" {
+            h.api.projects_add(project_env(&h, link)).await.expect("add");
+        }
+        let state = read(&h, path).await.expect("read through the link");
+        assert!(state.writable, "{path}: {:?}", state.read_only_reason);
+        let saved = h.api.config_commit(replace(&state, "{}\n")).await.expect("save");
+        assert_eq!(h.fs.text(&h.env, &real).as_deref(), Some("{}\n"));
+        // History holds the real path, which is just as good to restore.
+        let id = saved.history_id.expect("recorded");
+        let detail = h.api.history_detail(IdArgs { id: id.clone() }).await.expect("detail");
+        h.api.history_restore(RestoreArgs { id, base_revision: detail.current_revision, confirmed: false }).await.expect("restore");
+        assert_eq!(h.fs.text(&h.env, &real).as_deref(), Some("{\n  \"model\": \"opus\"\n}\n"));
+    }
+}
+
+#[tokio::test]
+async fn a_single_link_leading_outside_is_shown_and_never_written() {
+    let h = harness();
+    h.fs.put(&h.env, "/home/me/dotfiles/settings.json", "{}");
+    h.fs.link(USER_SETTINGS, "/home/me/dotfiles/settings.json");
+    let state = read(&h, USER_SETTINGS).await.expect("readable");
+    assert_eq!((state.writable, state.text.as_str(), state.file.path.as_str()), (false, "{}", USER_SETTINGS));
+    assert!(state.read_only_reason.as_deref().is_some_and(|reason| reason.contains("/home/me/dotfiles/settings.json")));
+    let refused = h.api.config_commit(replace(&state, "{\"model\":\"x\"}")).await.expect_err("never written");
+    assert_eq!(refused.code, ErrorCode::PermissionDenied);
+    assert_eq!(h.fs.text(&h.env, "/home/me/dotfiles/settings.json").as_deref(), Some("{}"));
+}
+
+#[tokio::test]
+async fn no_link_makes_a_credential_readable() {
+    for (link, target) in [
+        (USER_SETTINGS, "/home/me/.claude/.credentials.json"),
+        (USER_SETTINGS, "/home/me/.claude.json"),
+        ("/home/me/.claude/CLAUDE.md", "/home/me/.ssh/notes.md"),
+        ("/home/me/.claude/CLAUDE.md", "/home/me/secrets.md"),
+        ("/home/me/.claude/CLAUDE.md", "/home/me/.netrc"),
+        ("/home/me/.claude/settings.json", "/etc/passwd"),
+    ] {
+        let h = harness();
+        h.fs.put(&h.env, target, "private");
+        h.fs.link(link, target);
+        assert_eq!(read(&h, link).await.map(|_| ()), Err(ErrorCode::SecurityBlocked), "{link} -> {target}");
+    }
+    // The global configuration file, linked into a dotfiles folder under another name.
+    let h = harness();
+    h.fs.put(&h.env, "/home/me/dotfiles/claude.json", "private");
+    h.fs.link("/home/me/.claude.json", "/home/me/dotfiles/claude.json");
+    h.fs.link(USER_SETTINGS, "/home/me/dotfiles/claude.json");
+    assert_eq!(read(&h, USER_SETTINGS).await.map(|_| ()), Err(ErrorCode::SecurityBlocked));
+}
+
+#[tokio::test]
+async fn a_project_that_is_a_link_to_the_home_folder_is_refused() {
+    let h = harness();
+    h.fs.put(&h.env, "/home/me/x", "");
+    h.fs.put(&h.env, "/work/home/x", "");
+    h.fs.link("/work/home", "/home/me");
+    assert_eq!(h.api.projects_add(project_env(&h, "/work/home")).await.map(|_| ()).map_err(|e| e.code), Err(ErrorCode::InvalidInput));
 }

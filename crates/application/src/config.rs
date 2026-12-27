@@ -25,7 +25,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 
 use crate::environments::EnvironmentService;
-use crate::policy::{Access, check_access};
+use crate::policy::{Access, check_file};
 use crate::ports::{Clock, EnvFs, HistoryRecord, HistoryRepo, IdGen, ProjectRepo};
 use crate::values::SettingValues;
 
@@ -62,6 +62,9 @@ struct Current {
     env: EnvironmentInfo,
     /// Path with symbolic links resolved.
     path: String,
+    /// The path reported back. The path as asked for when the file is a link
+    /// leading outside the allowed folders, so asking again works.
+    shown: String,
     access: Access,
     text: Option<String>,
     revision: Option<String>,
@@ -112,10 +115,8 @@ impl ConfigService {
         let normal = normalize(env.path_style, &file.path);
         let resolved = self.fs.resolve(&env, &normal).await?;
         let projects = self.projects.list(Some(&env.id)).await?;
-        // Both the path as given and where it really points must be allowed,
-        // so a link inside an allowed folder cannot lead somewhere else.
-        check_access(&env, &projects, &normal)?;
-        let access = check_access(&env, &projects, &resolved)?;
+        let (access, outside) = check_file(self.fs.as_ref(), &env, &projects, &normal, &resolved).await?;
+        let shown = if outside { normal } else { resolved.clone() };
 
         let bytes = self.fs.read(&env, &resolved).await?;
         let (text, revision) = match bytes {
@@ -131,7 +132,7 @@ impl ConfigService {
                 (Some(text), Some(revision))
             }
         };
-        Ok(Current { env, path: resolved, access, text, revision })
+        Ok(Current { env, path: resolved, shown, access, text, revision })
     }
 
     /// Reads a file for display or editing.
@@ -147,7 +148,7 @@ impl ConfigService {
             }
         };
         Ok(FileState {
-            file: FileRef { environment: file.environment.clone(), path: current.path },
+            file: FileRef { environment: file.environment.clone(), path: current.shown },
             exists: current.text.is_some(),
             text,
             revision: current.revision,
@@ -171,7 +172,11 @@ impl ConfigService {
             ));
         }
 
-        let kind = kind_of(&current.env, &current.path);
+        // A settings file stays one when the link it is leads to another name.
+        let mut kind = kind_of(&current.env, &current.path);
+        if kind_of(&current.env, &request.file.path) == FileKind::Settings {
+            kind = FileKind::Settings;
+        }
         let before = current.text.clone();
         let mut problems: Vec<String> = Vec::new();
         let mut warnings: Vec<ChangeWarning> = Vec::new();
@@ -273,7 +278,7 @@ impl ConfigService {
         let unchanged = before == after;
         let diff = redacted_diff(kind, before.as_deref(), after.as_deref(), before_value.as_ref(), after_value.as_ref());
         let preview = ChangePreview {
-            file: FileRef { environment: request.file.environment.clone(), path: current.path.clone() },
+            file: FileRef { environment: request.file.environment.clone(), path: current.shown.clone() },
             diff,
             warnings,
             problems,

@@ -1,0 +1,147 @@
+//! Saving on a real disk: linked folders, on every platform.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use cct_application::api::{AppApi, Ports};
+use cct_application::testing::*;
+use cct_contracts::ApiHandler;
+use cct_contracts::dto::*;
+use cct_contracts::error::ErrorCode;
+use cct_infrastructure::fs::SystemFs;
+use cct_infrastructure::sqlite::Database;
+
+struct Real {
+    api: AppApi,
+    _dir: tempfile::TempDir,
+    root: PathBuf,
+}
+
+/// The app over real files, with `home/.claude` as the configuration folder.
+async fn real() -> Real {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path().to_path_buf();
+    let mut env = linux_env();
+    if cfg!(windows) {
+        env.os = OsFamily::Windows;
+        env.path_style = PathStyle::Windows;
+    }
+    env.home = text(&root.join("home"));
+    env.config_dir = text(&root.join("home").join(".claude"));
+    std::fs::create_dir_all(root.join("home")).expect("home");
+    let database = Arc::new(Database::open(&root.join("data").join("app.db")).await.expect("database"));
+    let api = AppApi::new(
+        AppInfo {
+            name: "ClaudeCodeToys".into(),
+            version: "0.0.0-test".into(),
+            contract_version: cct_contracts::CONTRACT_VERSION.into(),
+            os: env.os,
+            data_dir: text(&root.join("data")),
+            log_dir: text(&root.join("logs")),
+            debug_build: true,
+            install: InstallInfo::from_channel(InstallChannel::Dev),
+        },
+        Ports {
+            fs: Arc::new(SystemFs::new()),
+            runner: Arc::new(ScriptedRunner::new()),
+            probe: Arc::new(FixedProbe::new(vec![env], &[])),
+            clock: Arc::new(StepClock::default()),
+            ids: Arc::new(SequentialIds::default()),
+            opener: Arc::new(RecordingOpener::default()),
+            saver: Arc::new(RecordingSaver::default()),
+            history: database,
+            prefs: Arc::new(MemoryPrefs::default()),
+            projects: Arc::new(MemoryProjects::default()),
+            registry: Arc::new(MemoryRegistry::default()),
+            profiles: Arc::new(MemoryProfiles::default()),
+            app_files: Arc::new(MemoryAppFiles::new()),
+        },
+    );
+    Real { api, _dir: dir, root }
+}
+
+fn text(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+
+fn put(path: &Path, content: &str) {
+    std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+    std::fs::write(path, content).expect("write");
+}
+
+/// A folder link: a symbolic link on Unix, and on Windows a junction, which
+/// needs no special right.
+fn link_folder(target: &Path, link: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).expect("symlink");
+    #[cfg(windows)]
+    {
+        let made = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(link).arg(target).output().expect("mklink");
+        assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+    }
+}
+
+fn file(path: &Path) -> FileRef {
+    FileRef { environment: EnvironmentId::host(), path: text(path) }
+}
+
+fn replace(state: &FileState, content: &str) -> CommitRequest {
+    CommitRequest {
+        request: ChangeRequest { file: state.file.clone(), base_revision: state.revision.clone(), change: FileChange::ReplaceText { text: content.into() } },
+        confirmed: false,
+        feature: "test".into(),
+        summary: None,
+    }
+}
+
+async fn saves_and_restores(real: &Real, path: &Path) {
+    let before = std::fs::read_to_string(path).expect("before");
+    let state = real.api.config_read(file(path)).await.expect("read through the link");
+    assert!(state.writable, "{:?}", state.read_only_reason);
+    let saved = real.api.config_commit(replace(&state, "changed\n")).await.expect("save");
+    assert_eq!(std::fs::read_to_string(path).expect("after"), "changed\n");
+    let id = saved.history_id.expect("recorded");
+    let detail = real.api.history_detail(IdArgs { id: id.clone() }).await.expect("detail");
+    real.api.history_restore(RestoreArgs { id, base_revision: detail.current_revision, confirmed: false }).await.expect("restore");
+    assert_eq!(std::fs::read_to_string(path).expect("restored"), before);
+}
+
+#[tokio::test]
+async fn a_linked_config_folder_works() {
+    let real = real().await;
+    let dotfiles = real.root.join("dotfiles");
+    put(&dotfiles.join("CLAUDE.md"), "rules\n");
+    let config = real.root.join("home").join(".claude");
+    link_folder(&dotfiles, &config);
+    saves_and_restores(&real, &config.join("CLAUDE.md")).await;
+    assert!(std::fs::symlink_metadata(&config).expect("link").file_type() != std::fs::metadata(&config).expect("folder").file_type(), "still a link");
+}
+
+#[tokio::test]
+async fn a_project_reached_through_a_link_works() {
+    let real = real().await;
+    let folder = real.root.join("elsewhere").join("app");
+    put(&folder.join("CLAUDE.md"), "rules\n");
+    let link = real.root.join("app");
+    link_folder(&folder, &link);
+    real.api.projects_add(AddProjectArgs { environment: EnvironmentId::host(), path: text(&link), name: None }).await.expect("add");
+    saves_and_restores(&real, &link.join("CLAUDE.md")).await;
+}
+
+#[tokio::test]
+async fn one_linked_skill_folder_is_shown_and_not_written_and_nothing_else_escapes() {
+    let real = real().await;
+    let skills = real.root.join("home").join(".claude").join("skills");
+    std::fs::create_dir_all(&skills).expect("skills");
+    put(&real.root.join("dotfiles").join("review").join("SKILL.md"), "skill\n");
+    put(&real.root.join("home").join(".ssh").join("id_rsa.md"), "key\n");
+    link_folder(&real.root.join("dotfiles").join("review"), &skills.join("review"));
+    link_folder(&real.root.join("home").join(".ssh"), &skills.join("evil"));
+
+    let state = real.api.config_read(file(&skills.join("review").join("SKILL.md"))).await.expect("readable");
+    assert_eq!((state.writable, state.text.as_str()), (false, "skill\n"));
+    assert_eq!(real.api.config_commit(replace(&state, "x")).await.map_err(|e| e.code).map(|_| ()), Err(ErrorCode::PermissionDenied));
+
+    let blocked = real.api.config_read(file(&skills.join("evil").join("id_rsa.md"))).await;
+    assert_eq!(blocked.map_err(|e| e.code).map(|_| ()), Err(ErrorCode::SecurityBlocked));
+}

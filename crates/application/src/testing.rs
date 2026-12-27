@@ -245,7 +245,8 @@ impl EnvFs for MemoryFs {
     }
 
     async fn stat(&self, env: &EnvironmentInfo, path: &str) -> PortResult<FileStat> {
-        let key = Self::key(env, path);
+        // Like the real file system, ask about what a link leads to.
+        let key = Self::key(env, &self.resolve(env, path).await?);
         let files = self.files.lock().expect("lock");
         if let Some(bytes) = files.get(&key) {
             let is_file = !self.specials.lock().expect("lock").contains(&key);

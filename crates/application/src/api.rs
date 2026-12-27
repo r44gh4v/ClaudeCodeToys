@@ -23,7 +23,7 @@ use crate::environments::EnvironmentService;
 use crate::history::HistoryService;
 use crate::mcp::{CheckOutput, McpService, connection_outcome};
 use crate::plugins::PluginService;
-use crate::policy::check_access;
+use crate::policy::check_file;
 use crate::ports::{
     AppFiles, Clock, EnvFs, EnvironmentProbe, FileSaver, HistoryRepo, IdGen, OutputChunk, OutputSink, PortError, PrefRepo, ProcessRunner, ProcessSpec,
     ProfileRepo, ProjectRepo, RegistryRepo, SystemOpener,
@@ -373,9 +373,12 @@ impl ApiHandler for AppApi {
         let projects = self.ports.projects.list(Some(&env.id)).await?;
         // Folders are revealed too; allow a project root or anything the
         // file policy allows.
-        let is_project_root = projects.iter().any(|p| p.path == resolved);
+        let mut is_project_root = false;
+        for project in &projects {
+            is_project_root = is_project_root || self.ports.fs.resolve(&env, &project.path).await? == resolved;
+        }
         if !is_project_root {
-            check_access(&env, &projects, &resolved)?;
+            check_file(self.ports.fs.as_ref(), &env, &projects, &args.path, &resolved).await?;
         }
         let host_path = match env.id.wsl_distro() {
             Some(distro) => wsl_to_unc(distro, &resolved),

@@ -1,15 +1,18 @@
 //! Which files the application may read and write.
 //!
-//! Every file operation requested over IPC is checked here after symbolic
-//! links are resolved. The rule is an allow-list: Claude Code's own
+//! Every file operation requested over IPC is checked here, on the path as
+//! given and on where it leads once links are resolved. The rule is an
+//! allow-list: Claude Code's own
 //! configuration directory, a fixed set of configuration files inside
 //! registered projects, and read-only access to organisation policy.
 //! Credential stores are refused outright.
 
 use cct_contracts::dto::{EnvironmentInfo, Project};
 use cct_contracts::error::{ApiError, ApiResult};
-use cct_domain::pathutil::{file_name, is_within, relative_to};
+use cct_domain::pathutil::{file_name, is_within, relative_to, same_path};
 use cct_domain::scope::ClaudePaths;
+
+use crate::ports::EnvFs;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Access {
@@ -110,6 +113,90 @@ pub fn check_access(env: &EnvironmentInfo, projects: &[Project], path: &str) -> 
     }
 
     Err(ApiError::blocked("This location is outside Claude Code's configuration and your registered projects, so ClaudeCodeToys will not touch it."))
+}
+
+/// The same places with links followed: the configuration folder, the home
+/// folder and the project roots, any of which can be a link, a junction or a
+/// mapped drive.
+async fn resolved_roots(fs: &dyn EnvFs, env: &EnvironmentInfo, projects: &[Project]) -> ApiResult<(EnvironmentInfo, Vec<Project>)> {
+    let mut real = env.clone();
+    for root in [&mut real.config_dir, &mut real.home] {
+        if !root.is_empty() {
+            *root = fs.resolve(env, root).await?;
+        }
+    }
+    let mut roots = Vec::new();
+    for project in projects.iter().filter(|p| p.environment == env.id) {
+        let mut project = project.clone();
+        project.path = fs.resolve(env, &project.path).await?;
+        roots.push(project);
+    }
+    Ok((real, roots))
+}
+
+/// As [`check_access`], also accepting a path under where an allowed folder
+/// really is.
+async fn check_under_roots(fs: &dyn EnvFs, env: &EnvironmentInfo, projects: &[Project], path: &str) -> ApiResult<Access> {
+    if let Ok(access) = check_access(env, projects, path) {
+        return Ok(access);
+    }
+    let (real, roots) = resolved_roots(fs, env, projects).await?;
+    check_access(&real, &roots, path)
+}
+
+/// A target that may hold a credential, which no link makes readable.
+fn may_hold_secrets(path: &str) -> bool {
+    const PRIVATE_FOLDERS: [&str; 8] = [".ssh", ".aws", ".gnupg", ".kube", ".docker", ".azure", "gcloud", ".password-store"];
+    let lower = path.replace('\\', "/").to_ascii_lowercase();
+    let name = lower.rsplit('/').next().unwrap_or(&lower);
+    lower.split('/').any(|part| PRIVATE_FOLDERS.contains(&part))
+        || name == ".claude.json"
+        || name.contains("cred")
+        || name.contains("secret")
+        || name.starts_with(".env")
+        || is_credential_file(name)
+}
+
+fn extension(path: &str) -> Option<String> {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    name.rsplit_once('.').filter(|(stem, _)| !stem.is_empty()).map(|(_, extension)| extension.to_ascii_lowercase())
+}
+
+/// Decides access to a file asked for as `requested` that really is at
+/// `resolved`. Both must be allowed, so a link inside an allowed folder
+/// cannot lead somewhere else, with one exception: a linked configuration
+/// file that lives elsewhere, such as in a folder of dotfiles, can be read
+/// and is never written. The second value says that this is such a file.
+pub async fn check_file(fs: &dyn EnvFs, env: &EnvironmentInfo, projects: &[Project], requested: &str, resolved: &str) -> ApiResult<(Access, bool)> {
+    let asked = check_under_roots(fs, env, projects, requested).await?;
+    let refused = match check_under_roots(fs, env, projects, resolved).await {
+        Ok(found) => return Ok((if asked.writable() { found } else { asked }, false)),
+        Err(refused) => refused,
+    };
+    let style = env.path_style;
+    // Only a link to a file of the same kind: a settings file may lead to
+    // another .json file, never to a key, a password list or the like.
+    let same_kind = extension(requested).is_some() && extension(requested) == extension(resolved);
+    if !same_kind || same_path(style, requested, resolved) || may_hold_secrets(resolved) {
+        return Err(refused);
+    }
+    // Claude Code's own credential files stay closed, even when they are links themselves.
+    let (real, _) = resolved_roots(fs, env, projects).await?;
+    let paths = ClaudePaths::new(env);
+    let mut private = vec![ClaudePaths::new(&real).global_config_file()];
+    if !env.config_dir.is_empty() {
+        private.push(fs.resolve(env, &paths.global_config_file()).await?);
+        private.push(fs.resolve(env, &paths.user_dir(".credentials.json")).await?);
+    }
+    if private.iter().any(|path| same_path(style, path, resolved)) {
+        return Err(refused);
+    }
+    Ok((
+        Access::ReadOnly(format!(
+            "This is a link to \"{resolved}\", outside Claude Code's configuration and your projects. It is shown here but never changed. Edit it where it really is, or replace the link with a normal file."
+        )),
+        true,
+    ))
 }
 
 #[cfg(test)]
