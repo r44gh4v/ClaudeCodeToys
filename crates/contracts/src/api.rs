@@ -126,6 +126,9 @@ define_api! {
     environments_list => EnvironmentsList(RefreshArgs) -> Vec<EnvironmentInfo>;
     /// Claude Code installations found in one environment.
     environment_status => EnvironmentStatus(EnvArgs) -> EnvironmentStatus;
+    /// Runs `claude auth status`, only when the user asks. It reads no
+    /// credential file and nothing of the answer is kept.
+    claude_auth_status => ClaudeAuthStatus(EnvArgs) -> AuthStatus;
 
     // ---- Files and safe writes --------------------------------------------
     /// Reads a configuration file.

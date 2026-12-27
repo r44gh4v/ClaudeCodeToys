@@ -269,6 +269,13 @@ fn refreshed_path() -> Option<String> {
     with_added_folders(&process, &stored_path(), |name| std::env::var(name).ok())
 }
 
+/// On Windows the app's own `PATH` is the terminal's, so programs can be
+/// looked up on it. Elsewhere a desktop app does not inherit the shell's, and
+/// guessing from its own would report programs as missing that are not.
+fn windows_path(windows: bool) -> Option<String> {
+    std::env::var("PATH").ok().filter(|_| windows)
+}
+
 /// Finds `claude` on the host: every hit on PATH in order, then well-known
 /// install locations that may not be on PATH.
 fn find_on_host(home: &str, search_path: Option<&str>) -> Vec<FoundExecutable> {
@@ -430,7 +437,7 @@ impl EnvironmentProbe for SystemProbe {
                 put_shell_answer_first(&mut executables, answer.claude.as_deref());
                 apply_config_dir(&mut environment, answer.config_dir.as_deref());
             }
-            return Ok(EnvironmentProbeResult { environment, executables, search_path: answer.and_then(|answer| answer.path).or(added) });
+            return Ok(EnvironmentProbeResult { environment, executables, search_path: answer.and_then(|answer| answer.path).or(added).or_else(|| windows_path(cfg!(windows))) });
         }
 
         // The script goes in on standard input, so no quoting passes through

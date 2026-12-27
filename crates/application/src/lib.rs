@@ -43,6 +43,8 @@ mod tests_distribution;
 #[cfg(test)]
 mod tests_documents;
 #[cfg(test)]
+mod tests_diagnostics;
+#[cfg(test)]
 mod tests_drafts;
 #[cfg(test)]
 mod tests_mcp_hooks;

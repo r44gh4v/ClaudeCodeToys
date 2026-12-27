@@ -3,12 +3,14 @@
 
 use std::sync::Arc;
 
-use cct_contracts::dto::{FileRef, Owner, SettingsLayerInfo, SettingsOverview, SettingsQuery};
+use cct_contracts::dto::{EnvironmentInfo, FileRef, Owner, SettingsLayerInfo, SettingsOverview, SettingsQuery};
 use cct_contracts::error::ApiResult;
 use cct_domain::jsondoc::parse_json;
 use cct_domain::pathutil::file_name;
-use cct_domain::redaction::secret_paths;
+use cct_domain::redaction::{MASK, redact_text, secret_paths};
 use cct_domain::scope::{ClaudePaths, ConfigScope};
+use cct_domain::settings::ScopeRules;
+use serde_json::Value as Json;
 use cct_domain::settings::{SettingsLayer, resolve_settings};
 
 use crate::config::ConfigService;
@@ -95,6 +97,33 @@ impl SettingsService {
             });
         }
 
-        Ok(SettingsOverview { environment: env.id.clone(), project_root, effective: resolve_settings(&resolvable, &self.registry.scope_rules()), layers })
+        let rules = self.registry.scope_rules();
+        let global_values = self.global_values(&env, &paths, &rules).await;
+        Ok(SettingsOverview { environment: env.id.clone(), project_root, effective: resolve_settings(&resolvable, &rules), layers, global_values })
+    }
+
+    /// The settings Claude Code keeps in `~/.claude.json`. Only the named keys
+    /// the references list are taken from it, masked like any other value.
+    async fn global_values(&self, env: &EnvironmentInfo, paths: &ClaudePaths<'_>, rules: &ScopeRules) -> Json {
+        let mut values = serde_json::Map::new();
+        let Ok(Some(bytes)) = self.fs.read(env, &paths.global_config_file()).await else {
+            return Json::Object(values);
+        };
+        let file: Json = serde_json::from_slice(&bytes).unwrap_or_default();
+        for key in &rules.global_config_keys {
+            if let Some(value) = key.split('.').try_fold(&file, |value, part| value.get(part)) {
+                // Judged under its own name, which is what tells a credential apart.
+                let mut wrapped = serde_json::Map::new();
+                wrapped.insert(key.clone(), value.clone());
+                let wrapped = Json::Object(wrapped);
+                let value = if secret_paths(&wrapped).is_empty() && redact_text(&value.to_string()) == value.to_string() {
+                    value.clone()
+                } else {
+                    Json::String(MASK.to_owned())
+                };
+                values.insert(key.clone(), value);
+            }
+        }
+        Json::Object(values)
     }
 }

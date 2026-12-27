@@ -16,6 +16,9 @@ use cct_domain::permissions::analyse_rule;
 use serde_json::Value as Json;
 
 use crate::documents::DocumentService;
+use crate::hooks::HookService;
+use crate::knowledge::Knowledge;
+use crate::ports::{EnvFs, Store};
 use crate::documents::sharing::IN_SUBFOLDER;
 use crate::environments::EnvironmentService;
 use crate::mcp::McpService;
@@ -35,6 +38,10 @@ pub struct DiagnosticsService {
     documents: Arc<DocumentService>,
     mcp: Arc<McpService>,
     plugins: Arc<PluginService>,
+    hooks: Arc<HookService>,
+    knowledge: Arc<Knowledge>,
+    fs: Arc<dyn EnvFs>,
+    store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
 }
 
@@ -46,6 +53,21 @@ struct Report {
 impl Report {
     fn check(&mut self, name: &str) {
         self.checks.push(name.to_owned());
+    }
+
+    /// Takes back checks that did not run, and says so: a check that could
+    /// not run has not passed.
+    fn could_not_run(&mut self, area: &str, names: &[&str], error: &cct_contracts::error::ApiError) {
+        self.checks.retain(|check| !names.contains(&check.as_str()));
+        self.add(
+            "diagnostics.check-failed",
+            Severity::Warning,
+            area,
+            format!("Some checks of {area} could not run"),
+            format!("Not checked: {}. {}", names.join(", "), error.message),
+            None,
+            None,
+        );
     }
 
     /// Every finding passes through here, so this is where secrets are
@@ -74,6 +96,10 @@ impl Report {
     }
 }
 
+async fn status_version(environments: &EnvironmentService, id: &cct_contracts::dto::EnvironmentId) -> Option<String> {
+    environments.status(id, false).await.ok().and_then(|status| status.active_version)
+}
+
 fn scope_name(scope: ConfigScope) -> &'static str {
     match scope {
         ConfigScope::User => "user",
@@ -95,9 +121,13 @@ impl DiagnosticsService {
         documents: Arc<DocumentService>,
         mcp: Arc<McpService>,
         plugins: Arc<PluginService>,
+        hooks: Arc<HookService>,
+        knowledge: Arc<Knowledge>,
+        fs: Arc<dyn EnvFs>,
+        store: Arc<dyn Store>,
         clock: Arc<dyn Clock>,
     ) -> Self {
-        Self { environments, settings, registry, documents, mcp, plugins, clock }
+        Self { environments, settings, registry, documents, mcp, plugins, hooks, knowledge, fs, store, clock }
     }
 
     pub async fn run(&self, query: &SettingsQuery) -> ApiResult<DiagnosticsReport> {
@@ -107,6 +137,10 @@ impl DiagnosticsService {
         self.document_checks(query, &mut report).await;
         self.mcp_checks(query, &mut report).await;
         self.plugin_checks(query, &mut report).await;
+        self.program_checks(query, &mut report).await;
+        self.skill_references(query, &mut report).await;
+        self.broken_hooks(query, &mut report).await;
+        self.database_check(&mut report);
 
         report.findings.sort_by(|a, b| b.severity.cmp(&a.severity).then_with(|| a.area.cmp(&b.area)));
         Ok(DiagnosticsReport { ran_at: self.clock.now(), findings: report.findings, checks: report.checks })
@@ -296,6 +330,12 @@ impl DiagnosticsService {
 
         let merged = &overview.effective.merged;
         report.check("Settings have values Claude Code accepts");
+        self.value_checks(&overview, report);
+        self.version_checks(&status_version(&self.environments, &query.environment).await, merged, report);
+        report.check("Environment variables in settings are still supported and safely kept");
+        self.variable_checks(query, &overview, report).await?;
+        report.check("Settings files can be changed");
+        self.read_only_files(&overview, report);
         if merged.get("cleanupPeriodDays").and_then(Json::as_u64) == Some(0) {
             report.add(
                 "settings.cleanup-zero",
@@ -433,9 +473,13 @@ impl DiagnosticsService {
         report.check("Files imported by CLAUDE.md exist");
         report.check("Instruction files are a reasonable size");
         let kinds = vec![DocKind::Skill, DocKind::Command, DocKind::Agent, DocKind::OutputStyle, DocKind::Rule, DocKind::Memory];
-        let Ok(docs) = self.documents.overview(&DocsQuery { environment: query.environment.clone(), project_root: query.project_root.clone(), kinds }).await
-        else {
-            return;
+        let docs = match self.documents.overview(&DocsQuery { environment: query.environment.clone(), project_root: query.project_root.clone(), kinds }).await {
+            Ok(docs) => docs,
+            Err(error) => {
+                let names = ["Skills, agents and commands load correctly", "Files imported by CLAUDE.md exist", "Instruction files are a reasonable size"];
+                report.could_not_run("Skills and agents", &names, &error);
+                return;
+            }
         };
         // A plugin's files are read-only, so nothing here could be done about them.
         for item in docs.items.iter().filter(|item| item.owner != Owner::Plugin) {
@@ -484,8 +528,12 @@ impl DiagnosticsService {
 
     async fn mcp_checks(&self, query: &SettingsQuery, report: &mut Report) {
         report.check("MCP servers are configured correctly");
-        let Ok(mcp) = self.mcp.overview(query).await else {
-            return;
+        let mcp = match self.mcp.overview(query).await {
+            Ok(mcp) => mcp,
+            Err(error) => {
+                report.could_not_run("MCP servers", &["MCP servers are configured correctly"], &error);
+                return;
+            }
         };
         let route = Some("mcp".to_owned());
         for note in mcp.notes.iter().filter(|note| note.contains("not valid JSON")) {
@@ -527,9 +575,19 @@ impl DiagnosticsService {
 
     async fn plugin_checks(&self, query: &SettingsQuery, report: &mut Report) {
         report.check("Enabled plugins are installed");
-        let Ok(plugins) = self.plugins.overview(query).await else {
-            return;
+        let plugins = match self.plugins.overview(query).await {
+            Ok(plugins) => plugins,
+            Err(error) => {
+                report.could_not_run("Plugins", &["Enabled plugins are installed"], &error);
+                return;
+            }
         };
+        // A list that could not be read says nothing about what is missing.
+        if let Some(note) = plugins.notes.iter().find(|note| note.contains("could not be read")) {
+            let problem = cct_contracts::error::ApiError::unsupported(note.clone());
+            report.could_not_run("Plugins", &["Enabled plugins are installed"], &problem);
+            return;
+        }
         let route = Some("plugins".to_owned());
         for id in plugins.missing.iter().map(|missing| &missing.id) {
             report.add(
@@ -555,6 +613,9 @@ impl DiagnosticsService {
         }
     }
 }
+
+mod checks;
+mod programs;
 
 #[cfg(test)]
 mod redaction_tests {

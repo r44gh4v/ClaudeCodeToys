@@ -565,6 +565,25 @@ pub struct SettingsOverview {
     /// Lowest precedence first. Managed drop-in files follow the base file.
     pub layers: Vec<SettingsLayerInfo>,
     pub effective: EffectiveSettings,
+    /// Values of the settings Claude Code keeps in `~/.claude.json`, by name.
+    /// Shown, never changed here; anything that looks like a credential is masked.
+    pub global_values: Json,
+}
+
+/// Whether Claude Code says it is signed in. Only asked when the user asks;
+/// nothing of it is stored.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthStatus {
+    /// Unknown when the answer could not be read.
+    #[ts(optional = nullable)]
+    pub signed_in: Option<bool>,
+    /// How it is signed in, in Claude Code's own short name.
+    #[ts(optional = nullable)]
+    pub method: Option<String>,
+    /// What the command printed, only when it could not be read, with
+    /// credentials and e-mail addresses masked.
+    pub output: Vec<String>,
 }
 
 // ---------------------------------------------------------------------------
