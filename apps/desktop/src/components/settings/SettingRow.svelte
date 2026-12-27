@@ -3,6 +3,7 @@
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import { toast } from "svelte-sonner";
+  import HiddenCredential from "@/components/HiddenCredential.svelte";
   import ComplexValue from "@/components/value/ComplexValue.svelte";
   import InlineValue from "@/components/value/InlineValue.svelte";
   import { editorKind, isInline, summarise } from "@/components/value/describe";
@@ -21,6 +22,7 @@
   } from "@/design-system";
   import { cn } from "@/lib/cn";
   import { type ConfigScope, type FileRef, type JsonValue, backend } from "@/lib/ipc";
+  import { session } from "@/stores/session.svelte";
   import type { ScopeView, SettingItem } from "./model";
 
   interface Props {
@@ -30,15 +32,13 @@
     file: FileRef | undefined;
     /** False when the scope cannot be edited (managed, effective, no file access). */
     editable: boolean;
-    /** Dotted keys in this scope whose values are credentials. */
-    secretKeys: readonly string[];
     /** Briefly highlight the row (arrived from search). */
     highlighted?: boolean;
     /** May return a promise that settles when the save attempt is over. */
     onchange: (item: SettingItem, value: JsonValue | undefined) => unknown;
   }
 
-  let { item, scope, file, editable, secretKeys, highlighted = false, onchange }: Props = $props();
+  let { item, scope, file, editable, highlighted = false, onchange }: Props = $props();
 
   const entry = $derived(item.entry);
   const kind = $derived(editorKind(entry?.value, entry?.understood ?? false));
@@ -62,11 +62,18 @@
   const contributors = $derived([...new Set((item.resolution?.contributions ?? []).map((contribution) => contribution.scope))]);
   const ignoredScopes = $derived((item.resolution?.ignored ?? []).map((ignored) => ignored.scope));
 
-  // Secrets below this key, relative to it, for masking in map editors.
-  const nestedSecrets = $derived(
-    secretKeys.filter((secret) => secret.startsWith(`${item.key}.`)).map((secret) => secret.slice(item.key.length + 1)),
-  );
-  const isSecret = $derived(secretKeys.includes(item.key));
+  // A value holding a credential stays hidden until asked for, one file (or
+  // one project's combined view) at a time.
+  const MASK = "••••••••";
+  const place = $derived(`${file ? `${file.environment}:${file.path}` : `${session.environment}:${session.projectId}:effective`}#${item.key}`);
+  let revealed = $state<string | null>(null);
+  const credentials = $derived(scope === "effective" ? item.credentials.effective : item.credentials.here);
+  const concealed = $derived(revealed !== place && shownValue !== undefined && credentials.length > 0);
+  // What applies from elsewhere is only ever a hint here, so it is never revealed in place.
+  const fallbackHidden = $derived(item.credentials.effective.length > 0);
+  const fallbackText = $derived(fallbackHidden && typeof fallback === "string" ? MASK : summarise(fallback));
+  // A map masks its own entries, each with a button to show it.
+  const concealEditor = $derived(concealed && (kind !== "string-map" || credentials.includes("")));
 
   // The longer explanation from the documentation, shown with the editor.
   const details = $derived.by(() => {
@@ -82,15 +89,19 @@
     {/if}
     {#if !inline && expanded}
       <div class="bg-sunken rounded-control mt-1 p-3">
-        <ComplexValue
-          {kind}
-          value={shownValue}
-          label={item.title}
-          draftKey={`${file?.environment}:${file?.path ?? scope}#${item.key}`}
-          disabled={!editable || !allowedHere || scope === "effective"}
-          secretKeys={nestedSecrets}
-          onchange={(value) => onchange(item, value)}
-        />
+        {#if concealEditor}
+          <HiddenCredential shown={MASK} onreveal={() => (revealed = place)} />
+        {:else}
+          <ComplexValue
+            {kind}
+            value={shownValue}
+            label={item.title}
+            draftKey={place}
+            disabled={!editable || !allowedHere || scope === "effective"}
+            secretKeys={revealed === place ? [] : credentials}
+            onchange={(value) => onchange(item, value)}
+          />
+        {/if}
         {#if details}<p class="text-fg-muted mt-2 max-w-[70ch] text-xs">{details}</p>{/if}
         {#if scope !== "effective" && item.state === "combined"}
           <p class="text-fg-muted mt-2 text-xs">Entries in other files apply as well. Switch to "In effect" to see the combined list.</p>
@@ -116,7 +127,7 @@
         <Chip>{defaultValue !== undefined ? `Default: ${summarise(defaultValue)}` : "Not set"}</Chip>
       {:else if item.state === "inherited" && item.resolution?.winner}
         <Chip title={`In effect from the ${scopeMeta[item.resolution.winner].label.toLowerCase()} settings`}>
-          From {scopeMeta[item.resolution.winner].label}{inline ? `: ${isSecret ? "••••" : summarise(item.effective)}` : ""}
+          From {scopeMeta[item.resolution.winner].label}{inline ? `: ${fallbackHidden ? "••••" : summarise(item.effective)}` : ""}
         </Chip>
       {:else if item.state === "inherited"}
         <Chip>Set in other files</Chip>
@@ -143,17 +154,19 @@
     {/snippet}
 
     {#snippet control()}
-      {#if inline}
+      {#if inline && concealed}
+        <span class="text-fg-muted">{MASK}</span>
+        <Button variant="outline" size="sm" aria-label={`Show ${item.title}, including the credential`} onclick={() => (revealed = place)}>Show</Button>
+      {:else if inline}
         {#if editable && allowedHere}
-          <InlineValue {kind} spec={entry?.value} value={item.here} {fallback} label={item.title} onchange={(value) => onchange(item, value)} />
+          <InlineValue {kind} spec={entry?.value} value={item.here} fallback={fallbackHidden && typeof fallback === "string" ? MASK : fallback} label={item.title} onchange={(value) => onchange(item, value)} />
         {:else}
-          <span class="text-fg-muted max-w-56 truncate tabular-nums" title={isSecret ? undefined : summarise(shownValue)}>
-            {shownValue === undefined ? summarise(fallback) : isSecret ? "••••••••" : summarise(shownValue)}
-          </span>
+          {const text = $derived(shownValue === undefined ? fallbackText : summarise(shownValue))}
+          <span class="text-fg-muted max-w-56 truncate tabular-nums" title={text}>{text}</span>
         {/if}
       {:else}
         <Button variant="outline" size="sm" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>
-          {shownValue === undefined ? (scope === "effective" || !editable ? "Not set" : "Add") : summarise(shownValue)}
+          {shownValue === undefined ? (scope === "effective" || !editable ? "Not set" : "Add") : concealed && typeof shownValue === "string" ? MASK : summarise(shownValue)}
           <ChevronDown class={cn("transition-transform", expanded && "rotate-180")} />
         </Button>
       {/if}

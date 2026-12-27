@@ -190,7 +190,7 @@
         {/snippet}
       </Notice>
     {:else if view === "raw" && layer}
-      <RawFileEditor file={layer.file} feature="settings" summary={`Edited ${scopeMeta[layer.scope].label.toLowerCase()} settings as JSON`} template={"{\n  \n}\n"} />
+      <RawFileEditor file={layer.file} revealed={layerKey !== null && revealed === layerKey} feature="settings" summary={`Edited ${scopeMeta[layer.scope].label.toLowerCase()} settings as JSON`} template={"{\n  \n}\n"} />
     {:else if groups.length === 0}
       <EmptyState
         title={search ? "No settings match" : "Nothing is set here"}
@@ -215,7 +215,7 @@
             <div id={categoryId(category)} class="scroll-mt-4">
               <Section title={category}>
                 {#each members as item (`${layer?.file.path ?? scope}:${item.key}`)}
-                  <SettingRow {item} {scope} file={layer?.file} {editable} secretKeys={layer?.secretKeys ?? []} highlighted={item.key === focusKey} onchange={change} />
+                  <SettingRow {item} {scope} file={layer?.file} {editable} highlighted={item.key === focusKey} onchange={change} />
                 {/each}
               </Section>
             </div>

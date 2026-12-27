@@ -338,7 +338,7 @@ fn build_state(app: &tauri::App) -> Result<AppState, Box<dyn std::error::Error>>
     };
     let log_dir = data_dir.join("logs");
     let _ = LOG_DIR.set(log_dir.clone());
-    std::fs::create_dir_all(&data_dir).map_err(|error| format!("The app's data folder {} could not be used: {error}", data_dir.display()))?;
+    cct_infrastructure::crash::create_data_folder(&data_dir)?;
     let log_guard = start_logging(&log_dir);
     // An earlier build kept the database elsewhere on Windows.
     let data_dir = match places.filter(|_| data_dir_override().is_none()) {
@@ -352,7 +352,8 @@ fn build_state(app: &tauri::App) -> Result<AppState, Box<dyn std::error::Error>>
         None => data_dir,
     };
 
-    let (mut ports, outcome) = tauri::async_runtime::block_on(cct_infrastructure::build_ports(&data_dir))?;
+    let (mut ports, outcome) = tauri::async_runtime::block_on(cct_infrastructure::build_ports(&data_dir))
+        .map_err(|error| cct_infrastructure::crash::data_folder_error(&data_dir, &error.to_string()))?;
     ports.saver = Arc::new(DialogSaver { app: app.handle().clone() });
     ports.window = Arc::new(MainWindow { app: app.handle().clone() });
     if let cct_infrastructure::OpenOutcome::Degraded { problem, reason } = &outcome {

@@ -278,6 +278,9 @@ pub struct FileState {
     pub parse_problem: Option<ParseProblem>,
     /// JSON that only parses with comments or trailing commas.
     pub lenient: bool,
+    /// The text as written holds what looks like a credential, so it is shown
+    /// on screen only when asked for.
+    pub holds_credentials: bool,
     pub writable: bool,
     /// Why the file cannot be edited here, when it cannot.
     #[ts(optional = nullable)]
@@ -552,7 +555,8 @@ pub struct SettingsLayerInfo {
     pub writable: bool,
     #[ts(optional = nullable)]
     pub read_only_reason: Option<String>,
-    /// Dotted keys whose values are credentials and should be masked.
+    /// Dotted keys whose values hold a credential and should be hidden
+    /// until asked for. List members are written `key[0]`.
     pub secret_keys: Vec<String>,
 }
 
@@ -565,6 +569,8 @@ pub struct SettingsOverview {
     /// Lowest precedence first. Managed drop-in files follow the base file.
     pub layers: Vec<SettingsLayerInfo>,
     pub effective: EffectiveSettings,
+    /// The same as a layer's `secret_keys`, for the combined value.
+    pub effective_secret_keys: Vec<String>,
 }
 
 // ---------------------------------------------------------------------------

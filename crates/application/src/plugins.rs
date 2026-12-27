@@ -415,9 +415,17 @@ impl PluginService {
                 let file = join(style, &location, &[".claude-plugin", "marketplace.json"]);
                 (location, file)
             };
+            // A marketplace on this computer has nothing to download again.
+            let local = matches!(entry.get("source").and_then(|source| source.get("source")).and_then(Json::as_str), Some("directory" | "file"));
             let manifest: Result<Manifest, String> = match self.manifest(&env, &root, &file).await {
-                Some(Ok(content)) => parse_marketplace(&content),
-                Some(Err(error)) => Err(error),
+                Some(Ok(content)) => parse_marketplace(&content).map_err(|error| format!("{error}. The file is {file}")),
+                Some(Err(error)) => Err(format!("{error}. The file is {file}")),
+                None if local => {
+                    let folder_is_there = self.exists(&env, &root).await;
+                    let (what, path) = if folder_is_there { ("list file", &file) } else { ("folder", &root) };
+                    catalog.notes.push(format!("The {what} of \"{name}\", {path}, is no longer there. Put it back, or remove the marketplace."));
+                    continue;
+                }
                 None => Err("it has not been downloaded. Refresh the marketplace".to_owned()),
             };
             match manifest {

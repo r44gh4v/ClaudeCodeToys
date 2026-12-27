@@ -18,7 +18,7 @@ use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_domain::documents::skill_folder;
 use cct_domain::jsondoc::{self, JsonDocError, JsonEdit, display_path};
 use cct_domain::pathutil::{PathStyle, file_name, normalize};
-use cct_domain::redaction::{mask_secrets_in_line, redact_text, secret_strings};
+use cct_domain::redaction::{mask_secrets_in_line, redact_text, secret_paths, secret_strings};
 use cct_domain::security::{Level, assess_settings_change};
 use cct_domain::textdiff::{TextDiffResult, diff_text};
 use sha2::{Digest, Sha256};
@@ -161,11 +161,16 @@ impl ConfigService {
     pub async fn read(&self, file: &FileRef) -> ApiResult<FileState> {
         let current = self.load(file).await?;
         let text = current.text.clone().unwrap_or_default();
+        // The text is checked too: a comment or a repeated key is in no parsed value.
+        let mut holds_credentials = redact_text(&text) != text;
         let (parse_problem, lenient) = if kind_of(&current.env, &current.path) == FileKind::Text {
             (None, false)
         } else {
             match jsondoc::parse_json(&text) {
-                Ok(parsed) => (None, parsed.lenient),
+                Ok(parsed) => {
+                    holds_credentials |= !secret_paths(&parsed.value).is_empty();
+                    (None, parsed.lenient)
+                }
                 Err(error) => (Some(parse_problem(&error)), false),
             }
         };
@@ -176,6 +181,7 @@ impl ConfigService {
             revision: current.revision,
             parse_problem,
             lenient,
+            holds_credentials,
             writable: current.access.writable(),
             read_only_reason: current.access.read_only_reason(),
         })
