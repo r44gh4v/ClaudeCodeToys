@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use cct_contracts::dto::{
     BatchRestoreResult, ChangePreview, ChangeRequest, CommitRequest, CommitResult, FileChange, FileRef, FileState, HistoryBatch, HistoryBatchStep,
-    HistoryDetail, HistoryEntry, HistoryKind, HistoryQuery, PurgeHistoryArgs, PurgeResult, RestoreArgs, RestoreBatchArgs,
+    HistoryDetail, HistoryEntry, HistoryKind, HistoryQuery, PurgeCount, PurgeHistoryArgs, PurgeResult, RestoreArgs, RestoreBatchArgs,
 };
 use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_domain::history::{RETENTION_PREF, check_days, days_before, retention_days};
@@ -13,6 +13,9 @@ use cct_domain::redaction::{redact_text, secret_strings};
 
 use crate::config::{ConfigService, history_diff, revision_of};
 use crate::ports::{Clock, HistoryRecord, HistoryRepo, PrefRepo};
+
+/// The most entries one request can list. The page asks for more a step at a time.
+const MAX_LISTED: u32 = 100_000;
 
 pub struct HistoryService {
     config: Arc<ConfigService>,
@@ -95,7 +98,8 @@ impl HistoryService {
 
     pub async fn list(&self, query: &HistoryQuery) -> ApiResult<Vec<HistoryEntry>> {
         let mut query = query.clone();
-        query.limit = query.limit.clamp(1, 500);
+        query.limit = query.limit.clamp(1, MAX_LISTED);
+        query.search = query.search.as_deref().map(str::trim).filter(|text| !text.is_empty()).map(|text| text.chars().take(200).collect());
         let mut entries = self.repo.list(&query).await?;
         // The limit counts entries, but one change can have hundreds of steps.
         // The oldest change in the list is completed, so the page never shows
@@ -343,11 +347,14 @@ impl HistoryService {
                 Some(days_before(&self.clock.now(), days).ok_or_else(|| ApiError::internal("The current time could not be read."))?)
             }
         };
+        // Counted before anything is deleted.
+        let environments = self.repo.purge_counts(before.as_deref()).await?;
+        let environments = environments.into_iter().map(|(environment, removed)| PurgeCount { environment, removed }).collect();
         let removed = self.repo.purge(before.as_deref(), args.dry_run).await?;
         if !args.dry_run {
             tracing::info!(removed, older_than_days = ?args.older_than_days, "history deleted");
         }
-        Ok(PurgeResult { removed })
+        Ok(PurgeResult { removed, environments })
     }
 
     /// Applies the retention the user chose, if any: changes older than it

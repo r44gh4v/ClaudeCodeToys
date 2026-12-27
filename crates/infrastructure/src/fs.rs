@@ -5,13 +5,14 @@
 //! WSL writes are done from inside the distribution instead, so ownership,
 //! permissions and atomic rename follow Linux rules.
 
-use std::io::ErrorKind;
+use std::io::{ErrorKind, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use cct_application::ports::{DirEntry, EnvFs, FileStat, PortError, PortResult};
 use cct_contracts::dto::EnvironmentInfo;
 use cct_domain::pathutil::{PathStyle, normalize, parent, wsl_to_unc};
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 use crate::process::{SystemRunner, helper};
 
@@ -367,6 +368,18 @@ impl EnvFs for SystemFs {
         self.write(env, path, content, mode, Some(expected)).await
     }
 
+    async fn read_ends(&self, env: &EnvironmentInfo, path: &str, head: usize, tail: usize) -> PortResult<(Vec<u8>, Vec<u8>)> {
+        let failed = |error: std::io::Error| map_io(env, path, &error);
+        let mut file = tokio::fs::File::open(host_path(env, path)).await.map_err(failed)?;
+        let length = file.metadata().await.map_err(failed)?.len();
+        let mut start = Vec::new();
+        (&mut file).take(head as u64).read_to_end(&mut start).await.map_err(failed)?;
+        file.seek(SeekFrom::Start(length.saturating_sub(tail as u64))).await.map_err(failed)?;
+        let mut end = Vec::new();
+        file.take(tail as u64).read_to_end(&mut end).await.map_err(failed)?;
+        Ok((start, end))
+    }
+
     async fn remove_if_unchanged(&self, env: &EnvironmentInfo, path: &str, expected: &[u8]) -> PortResult<()> {
         if self.read(env, path).await?.as_deref() != Some(expected) {
             return Err(PortError::Changed);
@@ -498,6 +511,17 @@ mod tests {
             path.push(part);
         }
         path.to_string_lossy().into_owned()
+    }
+
+    #[tokio::test]
+    async fn only_the_ends_of_a_file_are_read() {
+        let dir = tempfile::tempdir().expect("dir");
+        let (fs, env) = (SystemFs::new(), env());
+        let path = path_in(&dir, &["long.jsonl"]);
+        fs.write_atomic(&env, &path, b"0123456789").await.expect("write");
+        assert_eq!(fs.read_ends(&env, &path, 3, 4).await.expect("ends"), (b"012".to_vec(), b"6789".to_vec()));
+        assert_eq!(fs.read_ends(&env, &path, 64, 64).await.expect("whole"), (b"0123456789".to_vec(), b"0123456789".to_vec()));
+        assert!(fs.read_ends(&env, &path_in(&dir, &["none"]), 3, 4).await.is_err());
     }
 
     #[tokio::test]

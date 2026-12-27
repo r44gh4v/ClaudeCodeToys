@@ -20,6 +20,7 @@ use cct_domain::redaction::{mask_secrets_in_line, redact_text};
 
 use crate::cli;
 use crate::config::ConfigService;
+use crate::conversations::ConversationService;
 use crate::diagnostics::DiagnosticsService;
 use crate::documents::DocumentService;
 use crate::environments::EnvironmentService;
@@ -93,6 +94,7 @@ pub struct AppApi {
     pub plugins: Arc<PluginService>,
     pub hooks: Arc<HookService>,
     pub usage: Arc<UsageService>,
+    pub conversations: Arc<ConversationService>,
     pub profiles: Arc<ProfileService>,
     pub diagnostics: Arc<DiagnosticsService>,
     pub themes: Arc<ThemeService>,
@@ -153,6 +155,7 @@ impl AppApi {
         let mcp = Arc::new(McpService::new(environments.clone(), ports.fs.clone(), config.clone(), settings.clone(), ports.projects.clone()));
         let hooks = Arc::new(HookService::new(environments.clone(), ports.fs.clone(), config.clone(), settings.clone(), documents.clone(), plugins.clone()));
         let usage = Arc::new(UsageService::new(environments.clone(), ports.fs.clone(), ports.clock.clone()));
+        let conversations = Arc::new(ConversationService::new(environments.clone(), ports.fs.clone()));
         let profiles = Arc::new(ProfileService::new(
             environments.clone(),
             config.clone(),
@@ -188,6 +191,7 @@ impl AppApi {
             plugins,
             hooks,
             usage,
+            conversations,
             profiles,
             diagnostics,
             themes,
@@ -846,6 +850,14 @@ impl ApiHandler for AppApi {
 
     async fn usage_summary(&self, args: UsageQuery) -> ApiResult<UsageSummary> {
         self.usage.summary(&args).await
+    }
+
+    async fn conversations_list(&self, args: ConversationsQuery) -> ApiResult<ConversationList> {
+        self.conversations.list(&args).await
+    }
+
+    async fn profiles_compare(&self, args: ProfileCompareArgs) -> ApiResult<Vec<ProfileCompareRow>> {
+        self.profiles.compare(&args).await
     }
 
     async fn profiles_list(&self, _: ()) -> ApiResult<Vec<Profile>> {

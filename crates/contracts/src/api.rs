@@ -271,6 +271,11 @@ define_api! {
     /// Token usage from local session transcripts.
     usage_summary => UsageSummary(UsageQuery) -> UsageSummary;
 
+    // ---- Conversations --------------------------------------------------------
+    /// Recent conversations with the folder, model, size and the command that
+    /// continues each. No message text.
+    conversations_list => ConversationsList(ConversationsQuery) -> ConversationList;
+
     // ---- Profiles -----------------------------------------------------------
     /// Built-in and saved profiles.
     profiles_list => ProfilesList(()) -> Vec<Profile>;
@@ -288,6 +293,8 @@ define_api! {
     profiles_export => ProfilesExport(IdArgs) -> ExportedFile;
     /// Reads a profile file. Nothing is saved: the result is a draft to check.
     profiles_import => ProfilesImport(ImportProfileArgs) -> ImportedProfile;
+    /// A profile beside another one, or beside what a settings file has now.
+    profiles_compare => ProfilesCompare(ProfileCompareArgs) -> Vec<ProfileCompareRow>;
     /// Asks the user where to keep an exported file and writes it there.
     /// Only the desktop app can do this.
     export_save => ExportSave(SaveExportArgs) -> SavedExport;

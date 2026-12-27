@@ -126,7 +126,7 @@ fn copy_args(folder: &str, scope: ConfigScope, name: &str) -> CopyDocArgs {
 }
 
 async fn entries(h: &Harness) -> Vec<HistoryEntry> {
-    h.api.history_list(HistoryQuery { environment: None, path: None, limit: 500 }).await.expect("history")
+    h.api.history_list(HistoryQuery { environment: None, path: None, search: None, feature: None, limit: 500 }).await.expect("history")
 }
 
 async fn batch(h: &Harness, id: &str) -> HistoryBatch {
@@ -701,7 +701,7 @@ async fn the_list_never_cuts_a_change_in_the_middle() {
     ] {
         h.history.insert(&recorded(id, at, batch)).await.expect("insert");
     }
-    let list = |limit| h.api.history_list(HistoryQuery { environment: None, path: None, limit });
+    let list = |limit| h.api.history_list(HistoryQuery { environment: None, path: None, search: None, feature: None, limit });
     // A limit of two would end inside the change; the rest of it is added.
     assert_eq!(ids(&list(2).await.expect("list")), vec!["big-4", "big-3", "big-2", "big-1"]);
     // A limit that ends between changes is left as it is.

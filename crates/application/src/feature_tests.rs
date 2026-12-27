@@ -314,7 +314,7 @@ async fn copies_and_renames_that_must_not_happen_are_refused() {
     assert_eq!(rename(DocKind::Memory, "/home/me/.claude/CLAUDE.md", "notes").await, Err(ErrorCode::Unsupported));
 
     assert_eq!(h.fs.text(&h.env, review), before, "a refusal changes nothing");
-    assert!(h.api.history_list(HistoryQuery { environment: None, path: None, limit: 10 }).await.expect("history").is_empty());
+    assert!(h.api.history_list(HistoryQuery { environment: None, path: None, search: None, feature: None, limit: 10 }).await.expect("history").is_empty());
 }
 
 #[tokio::test]
@@ -331,7 +331,7 @@ async fn a_rename_moves_the_content_and_history_can_bring_the_old_file_back() {
 
     // Two entries, the new file first, both saying what happened.
     assert_eq!(renamed.history_ids.len(), 2);
-    let entries = h.api.history_list(HistoryQuery { environment: None, path: None, limit: 10 }).await.expect("history");
+    let entries = h.api.history_list(HistoryQuery { environment: None, path: None, search: None, feature: None, limit: 10 }).await.expect("history");
     let removal = entries.iter().find(|entry| entry.kind == HistoryKind::Deleted).expect("the removal is recorded");
     assert_eq!(removal.summary, "Renamed the agent \"tester\" to \"checker\": removed the old file");
     assert!(entries.iter().any(|entry| entry.kind == HistoryKind::Created && entry.file.path == renamed.file.path));
@@ -480,7 +480,7 @@ async fn what_the_user_does_not_own_is_listed_with_its_owner_and_cannot_be_chang
         h.api.profiles_save(SaveProfileArgs { id: Some(built_in.into()), name: "Mine now".into(), description: String::new(), settings: json!({}) }).await;
     assert_eq!(save.map(|_| ()).map_err(|error| error.code), Err(ErrorCode::PermissionDenied));
     assert_eq!(h.api.profiles_delete(IdArgs { id: built_in.into() }).await.map_err(|error| error.code), Err(ErrorCode::PermissionDenied));
-    assert!(h.api.history_list(HistoryQuery { environment: None, path: None, limit: 10 }).await.expect("history").is_empty());
+    assert!(h.api.history_list(HistoryQuery { environment: None, path: None, search: None, feature: None, limit: 10 }).await.expect("history").is_empty());
 }
 
 fn mcp_edit(name: &str, scope: McpScope, set: &[(&str, &str)]) -> McpEditArgs {

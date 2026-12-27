@@ -195,6 +195,11 @@ impl EnvFs for MemoryFs {
         Ok(self.bytes(env, path))
     }
 
+    async fn read_ends(&self, env: &EnvironmentInfo, path: &str, head: usize, tail: usize) -> PortResult<(Vec<u8>, Vec<u8>)> {
+        let bytes = self.bytes(env, path).ok_or_else(|| PortError::Io(format!("cannot read {path}")))?;
+        Ok((bytes[..bytes.len().min(head)].to_vec(), bytes[bytes.len().saturating_sub(tail)..].to_vec()))
+    }
+
     async fn write_atomic(&self, env: &EnvironmentInfo, path: &str, content: &[u8]) -> PortResult<()> {
         if self.failing_writes.lock().expect("lock").iter().any(|p| p == path) {
             return Err(PortError::PermissionDenied(format!("cannot write {path}")));
@@ -718,9 +723,17 @@ impl HistoryRepo for MemoryHistory {
 
     async fn list(&self, query: &HistoryQuery) -> PortResult<Vec<HistoryEntry>> {
         let records = self.records.lock().expect("lock");
+        let wanted = query.search.as_ref().map(|text| text.to_lowercase());
+        let holds = |r: &HistoryRecord| {
+            wanted.as_ref().is_none_or(|text| r.entry.file.path.to_lowercase().contains(text) || r.entry.summary.to_lowercase().contains(text))
+        };
         Ok(records
             .iter()
             .rev()
+            .filter(|r| {
+                holds(r) || r.entry.batch.as_ref().is_some_and(|batch| records.iter().any(|other| other.entry.batch.as_ref() == Some(batch) && holds(other)))
+            })
+            .filter(|r| query.feature.as_ref().is_none_or(|feature| r.entry.feature == *feature))
             .filter(|r| query.environment.as_ref().is_none_or(|env| r.entry.file.environment == *env))
             .filter(|r| query.path.as_ref().is_none_or(|path| r.entry.file.path == *path))
             .take(query.limit as usize)
@@ -734,6 +747,20 @@ impl HistoryRepo for MemoryHistory {
 
     async fn batch(&self, batch: &str) -> PortResult<Vec<HistoryRecord>> {
         Ok(self.records.lock().expect("lock").iter().filter(|r| r.entry.batch.as_deref() == Some(batch)).cloned().collect())
+    }
+
+    async fn purge_counts(&self, before: Option<&str>) -> PortResult<Vec<(EnvironmentId, u32)>> {
+        let records = self.records.lock().expect("lock");
+        let kept: Vec<&str> =
+            records.iter().filter(|r| before.is_some_and(|before| r.entry.at.as_str() >= before)).filter_map(|r| r.entry.batch.as_deref()).collect();
+        let mut counts = std::collections::BTreeMap::new();
+        for r in records.iter() {
+            let taken = before.is_none_or(|before| r.entry.at.as_str() < before && !r.entry.batch.as_deref().is_some_and(|batch| kept.contains(&batch)));
+            if taken {
+                *counts.entry(r.entry.file.environment.to_string()).or_insert(0u32) += 1;
+            }
+        }
+        Ok(counts.into_iter().filter_map(|(id, count)| Some((EnvironmentId::parse(&id).ok()?, count))).collect())
     }
 
     async fn purge(&self, before: Option<&str>, dry_run: bool) -> PortResult<u32> {

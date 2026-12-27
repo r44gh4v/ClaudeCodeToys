@@ -407,6 +407,13 @@ pub struct HistoryQuery {
     /// Only entries for this file path.
     #[ts(optional = nullable)]
     pub path: Option<String>,
+    /// Only changes whose file path or summary holds this, ignoring letter
+    /// case. A change of several files is listed whole when any step does.
+    #[ts(optional = nullable)]
+    pub search: Option<String>,
+    /// Only changes made by one part of the app, such as `profiles`.
+    #[ts(optional = nullable)]
+    pub feature: Option<String>,
     pub limit: u32,
 }
 
@@ -517,6 +524,15 @@ pub struct PurgeHistoryArgs {
 #[serde(rename_all = "camelCase")]
 pub struct PurgeResult {
     /// How many recorded changes were deleted, or would be on a dry run.
+    pub removed: u32,
+    /// The same number for each environment that has any.
+    pub environments: Vec<PurgeCount>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PurgeCount {
+    pub environment: EnvironmentId,
     pub removed: u32,
 }
 

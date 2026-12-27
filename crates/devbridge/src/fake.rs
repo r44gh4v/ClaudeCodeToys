@@ -211,7 +211,8 @@ pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
 
     let models = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
     for session in 0..6u64 {
-        let mut lines = Vec::new();
+        // Words that no list of conversations may show.
+        let mut lines = vec![r#"{"type":"user","message":{"role":"user","content":"Please keep these words private"}}"#.to_owned()];
         for turn in 0..40u64 {
             let day = 3 + (session * 2 + turn / 9) % 15;
             let model = models[((session + turn) % 3) as usize];

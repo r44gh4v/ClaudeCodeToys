@@ -7,7 +7,10 @@
 
 use std::sync::Arc;
 
-use cct_contracts::dto::{ChangeRequest, ConfigScope, ExportedFile, FileChange, FileRef, ImportedProfile, Owner, Profile, ProfileTarget, SaveProfileArgs};
+use cct_contracts::dto::{
+    ChangeRequest, ConfigScope, ExportedFile, FileChange, FileRef, ImportedProfile, Owner, Profile, ProfileCompareArgs, ProfileCompareRow, ProfileTarget,
+    SaveProfileArgs,
+};
 use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_domain::jsondoc::{JsonEdit, JsonPath, PathSeg, parse_json};
 use cct_domain::redaction::{MASK, redact_json, redact_text};
@@ -149,6 +152,62 @@ pub(crate) fn mask_credentials(value: &Json) -> Json {
     masked
 }
 
+/// Each setting a fragment names, as `edits_for` walks it: objects are
+/// entered, everything else is one setting.
+fn settings_of(value: &Json) -> Vec<(Vec<String>, &Json)> {
+    fn walk<'a>(value: &'a Json, path: &mut Vec<String>, out: &mut Vec<(Vec<String>, &'a Json)>) {
+        match value {
+            Json::Object(map) => map.iter().for_each(|(key, child)| {
+                path.push(key.clone());
+                walk(child, path, out);
+                path.pop();
+            }),
+            Json::Array(items) if items.is_empty() => {}
+            other if !path.is_empty() => out.push((path.clone(), other)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    walk(value, &mut Vec::new(), &mut out);
+    out
+}
+
+fn value_at<'a>(value: &'a Json, path: &[String]) -> Option<&'a Json> {
+    path.iter().try_fold(value, |value, key| value.get(key))
+}
+
+/// Two settings values side by side. What is shown is masked; whether they
+/// differ is judged from what is really there. With `applying`, the right side
+/// is a settings file: only the profile's settings are listed, and a list
+/// differs only when the file lacks one of the profile's entries.
+pub(crate) fn compare_settings(left: &Json, right: &Json, applying: bool) -> Vec<ProfileCompareRow> {
+    let (masked_left, masked_right) = (mask_credentials(left), mask_credentials(right));
+    let mut paths: Vec<Vec<String>> = settings_of(left).into_iter().map(|(path, _)| path).collect();
+    if !applying {
+        for (path, _) in settings_of(right) {
+            if !paths.contains(&path) {
+                paths.push(path);
+            }
+        }
+    }
+    paths
+        .into_iter()
+        .map(|path| {
+            let (ours, theirs) = (value_at(left, &path), value_at(right, &path));
+            let differs = match (ours, theirs) {
+                (Some(Json::Array(ours)), Some(Json::Array(theirs))) if applying => ours.iter().any(|item| !theirs.contains(item)),
+                _ => ours != theirs,
+            };
+            ProfileCompareRow {
+                setting: path.join("."),
+                left: value_at(&masked_left, &path).map(Json::to_string),
+                right: value_at(&masked_right, &path).map(Json::to_string),
+                differs,
+            }
+        })
+        .collect()
+}
+
 /// How many values of `value` hold a credential.
 pub(crate) fn credentials_in(value: &Json) -> usize {
     fn count(original: &Json, masked: &Json) -> usize {
@@ -273,6 +332,23 @@ impl ProfileService {
             .settings_file(target.scope, root.as_deref())
             .ok_or_else(|| ApiError::invalid("Choose a project to apply a profile to its settings."))?;
         Ok(FileRef { environment: env.id, path })
+    }
+
+    pub async fn compare(&self, args: &ProfileCompareArgs) -> ApiResult<Vec<ProfileCompareRow>> {
+        let profile = self.find(&args.id).await?;
+        if let Some(other) = &args.other_id {
+            return Ok(compare_settings(&profile.settings, &self.find(other).await?.settings, false));
+        }
+        let target = ProfileTarget { id: args.id.clone(), environment: args.environment.clone(), project_root: args.project_root.clone(), scope: args.scope };
+        let state = self.config.read(&self.target_file(&target).await?).await?;
+        let current = if state.exists {
+            parse_json(&state.text)
+                .map_err(|error| ApiError::invalid(format!("That settings file is not valid JSON, so it cannot be compared: {error}")))?
+                .value
+        } else {
+            json!({})
+        };
+        Ok(compare_settings(&profile.settings, &current, true))
     }
 
     /// The change that applies a profile. The caller previews and commits it.
