@@ -135,14 +135,14 @@ Environments, Settings, the capability registry, Documents, MCP servers, Plugins
 | Criterion | Covered by |
 |---|---|
 | 1, 2, 3 | `feature_tests::diagnostics_find_real_problems_and_stay_quiet_otherwise` |
-| 4 | No test of the condition. The test above asserts the finding is absent, in a Linux setup where the sandbox is off |
+| 4 | `tests_diagnostics::the_sandbox_is_questioned_only_on_windows`; journey "the sandbox is said not to work on Windows" (`windows.spec.ts`) |
 | Further checks | `tests_diagnostics.rs` (one raising and one quiet case each), `diagnostics/programs.rs` and `checks.rs` tests; journey in `settings-diagnostics.spec.ts` |
 | 5 | `feature_tests::destructive_hook_commands_are_flagged_wherever_they_already_exist` |
 | 6 | `application/src/diagnostics.rs::findings_never_carry_a_token` |
 | 7 | Journey "diagnose: findings are explained and lead to the page that fixes them" |
 | 8 | No test |
-| 9 | No test for `settings.not-strict-json`, `settings.removed`, `permissions.skip-bypass-prompt`, `instructions.large`, `mcp.invalid-json` or `plugins.files-missing` |
-| 10 | No test |
+| 9 | `tests_diagnostics.rs` (comments in a settings file, a removed setting, the skipped bypass warning, a large instruction file, an unreadable `.mcp.json`, lost plugin files) |
+| 10 | Journey "Copy report puts every finding on the clipboard, without credentials" |
 
 Nothing tests that a route opens the right setting or file, or the behaviour when a later group of checks fails.
 

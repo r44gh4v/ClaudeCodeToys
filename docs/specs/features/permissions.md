@@ -128,9 +128,9 @@ The change flow's errors apply: conflict on disk, malformed file, read-only file
 | 7 | Journey "a change that weakens protection is shown first and can be refused"; `security.rs::allow_rules_are_graded`; `pipeline_tests::loosening_security_needs_confirmation` |
 | 8 | Journey "lock down permissions: a blocking rule is added without ceremony" |
 | 9 | `security.rs::removing_protection_needs_confirmation` |
-| 10 | No test through the page. `jsondoc.rs::array_add_is_idempotent_and_remove_works` covers the edit |
-| 11 | No test |
-| 12 | No test |
+| 10 | Journey "a rule is removed on its own, and the combined view names where each comes from"; `jsondoc.rs::array_add_is_idempotent_and_remove_works` |
+| 11 | The same journey |
+| 12 | Journey "the sandbox is said not to work on Windows" (`windows.spec.ts`) |
 
 The add-rule review dialog is in the dialog accessibility audit (`accessibility-dialogs.spec.ts`).
 

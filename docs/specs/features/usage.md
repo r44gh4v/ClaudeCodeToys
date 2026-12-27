@@ -105,11 +105,11 @@ Environments (the configuration folder; a stopped WSL distribution is started if
 | 4 | `usage.rs::no_data_means_no_cost_claim` |
 | 5 | `usage.rs::date_arithmetic` |
 | 6, 7 | `feature_tests::usage_is_read_from_transcripts_and_cached` |
-| 8 | No journey. The page is in the page accessibility audit |
+| 8 | Journey "Usage shows the period chosen, as a chart or a table, and the chart follows the arrow keys" |
 | 9 | `lib/format.test.ts` ("count and compact") |
-| 10 | No test |
+| 10 | `feature_tests::a_transcript_too_large_or_unreadable_is_left_out_and_said_so` |
 
-The chart's keyboard movement, the table view and the period switch have no test. `feature_tests::usage_is_read_from_transcripts_and_cached` also rewrites a transcript at the same size and checks it is read again; `infrastructure/src/fs.rs` tests check that a real file reports its modification time.
+`feature_tests::usage_is_read_from_transcripts_and_cached` also rewrites a transcript at the same size and checks it is read again; `infrastructure/src/fs.rs` tests check that a real file reports its modification time.
 
 ## Not built
 

@@ -138,19 +138,19 @@ A refused or cancelled change leaves a simple control showing the stored value. 
 | 2 | `risky_default_modes_are_ignored_from_project_files`, `scope_restrictions_from_the_registry_apply`; `settings_overview_reports_provenance` |
 | 3 | `domain/src/jsondoc.rs` tests; `pipeline_tests::edit_preserves_unknown_keys_and_records_history`; journey "change a setting, then undo it from History" |
 | 4 | Same journey; `pipeline_tests::create_delete_and_restore_round_trip` |
-| 5 | `pipeline_tests::malformed_file_is_never_overwritten_by_edits`. The read-only notice on the page has no test |
+| 5 | `pipeline_tests::malformed_file_is_never_overwritten_by_edits`; the notice on the page in the journey "a settings file that does not parse still asks before the JSON view shows its credentials" |
 | 6 | `pipeline_tests::a_file_with_comments_is_refused_and_the_message_says_whose_fault_it_is` |
 | 7 | `domain/src/security.rs` tests; `pipeline_tests::loosening_security_needs_confirmation`; journey "a change that weakens protection is shown first and can be refused" |
-| 8 | `pipeline_tests::concurrent_modification_is_detected`; `tests_drafts.rs`; `stores/changes.test.ts`; `tests/e2e/drafts.spec.ts`. The conflict toast has no test |
+| 8 | `pipeline_tests::concurrent_modification_is_detected`; `tests_drafts.rs`; `stores/changes.test.ts`; `tests/e2e/drafts.spec.ts`; journey "Settings lists keys it does not know, and says so when the file changed under it" |
 | 9 | `pipeline_tests::file_policy_is_enforced`; `feature_tests::what_the_user_does_not_own_is_listed_with_its_owner_and_cannot_be_changed` |
-| 10 | `unknown_keys_flow_through`; the undo journey checks an unknown key survives. The "Unrecognised keys" group has no test |
+| 10 | `unknown_keys_flow_through`; the undo journey checks an unknown key survives; the journey in criterion 8 finds the key listed |
 | 11 | `components/value/describe.test.ts` |
 | 12 | `settings_overview_reports_provenance` |
 | 13 | `pipeline_tests::secrets_are_masked_in_previews_and_history`; journey "a credential in the settings never appears on screen", which reads the page's text and the value of every field and text box on each page once it has loaded, checks the JSON view asks first, and that the file shows only after the button; journey "a settings file that does not parse still asks before the JSON view shows its credentials"; `components/settings/model.test.ts` covers the notice's wording |
-| 14 | Journey "understand a setting" covers search. The rest has no test |
+| 14 | Journeys "understand a setting" (search) and "a link to a setting marks it, and \"Only what is set\" leaves the rest out". Hiding advanced settings has no test |
 | 15 | `pipeline_tests::a_value_of_the_wrong_shape_for_a_known_setting_is_refused`; `values.rs` tests (limits, every documented default passes, a typical file passes); `domain/src/registry/check.rs` tests |
 
-Requirements 13 to 18: `tests_diagnostics.rs` (global settings), `components/settings/outdated.test.ts` and `tests/e2e/settings-diagnostics.spec.ts`. Requirement 18 has no test.
+Requirements 13 to 18: `tests_diagnostics.rs` (global settings), `components/settings/outdated.test.ts` and `tests/e2e/settings-diagnostics.spec.ts`. Requirement 18: journey "organisation settings list every file they come from, and offer no change" (`windows.spec.ts`).
 
 ## Not built
 
