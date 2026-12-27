@@ -25,7 +25,9 @@
   const count = $derived(valid ? (counted.data?.removed ?? null) : null);
 
   async function remove() {
-    if (!valid || !count) return;
+    // Deleting all also removes the kept copies of the database, which can
+    // hold history when the history here is empty.
+    if (!valid || count === null || (count === 0 && which !== "all")) return;
     working = true;
     try {
       const result = await backend.call("history_purge", { olderThanDays, dryRun: false });
@@ -86,7 +88,7 @@
       {#if !valid}
         <Notice>Type a whole number of days, from 1 to {MAX_DAYS}.</Notice>
       {:else if count === 0}
-        <Notice>{which === "all" ? "There is no recorded change to delete." : "No recorded change is that old."}</Notice>
+        <Notice>{which === "all" ? "There is no recorded change to delete. Any copy of the database kept beside it is removed." : "No recorded change is that old."}</Notice>
       {:else if count !== null}
         <Notice tone="warning">
           {count === 1 ? "1 recorded step" : `${count} recorded steps`} will be deleted. {count === 1 ? "It" : "They"} can no longer be undone.
@@ -96,7 +98,7 @@
       {/if}
       <DialogFooter>
         <Button type="button" variant="outline" onclick={() => (open = false)}>Cancel</Button>
-        <Button type="submit" variant="destructive" disabled={working || !count}>
+        <Button type="submit" variant="destructive" disabled={working || count === null || (count === 0 && which !== "all")}>
           {count ? (count === 1 ? "Delete 1 step" : `Delete ${count} steps`) : "Delete"}
         </Button>
       </DialogFooter>
