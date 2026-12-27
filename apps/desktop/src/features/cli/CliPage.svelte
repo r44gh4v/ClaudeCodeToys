@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import Search from "@lucide/svelte/icons/search";
   import InlineValue from "@/components/value/InlineValue.svelte";
   import { Button, Chip, CopyButton, EmptyState, ErrorState, Input, LoadingRows, Notice, Page, Row, Section, Segmented, StringList, Switch } from "@/design-system";
@@ -9,6 +10,8 @@
   import { useEnvironments } from "@/stores/context.svelte";
   import { session } from "@/stores/session.svelte";
   import { type Typed, fill } from "./positionals";
+  import SavedSetups from "./SavedSetups.svelte";
+  import type { Setup } from "./setups";
 
   const registry = useCommand("registry_get", () => ({ environment: session.environment, kinds: ["cli-command", "cli-option", "cli-argument"] }), {
     staleTime: 5 * 60_000,
@@ -32,15 +35,31 @@
 
   // Chosen options for the current command: registry id -> value.
   let selections = $state<Record<string, JsonValue>>({});
-  $effect(() => {
-    void commandKey;
-    selections = {};
-    typed = {};
-  });
-
   // The shell the command will be pasted into decides the quoting.
   let shellChoice = $state<ShellKind | null>(null);
   const shell = $derived<ShellKind>(shellChoice ?? (env?.os === "windows" ? "powershell" : "posix"));
+
+  // A saved command for another command is filled in once that one is shown.
+  let waiting: Setup | null = null;
+  function fillFrom(setup: Setup) {
+    selections = { ...setup.options };
+    typed = { ...setup.arguments };
+    if (setup.shell) shellChoice = setup.shell;
+  }
+  $effect(() => {
+    const key = commandKey;
+    untrack(() => {
+      selections = {};
+      typed = {};
+      if (waiting?.command === key) fillFrom(waiting);
+      waiting = null;
+    });
+  });
+  function use(setup: Setup) {
+    if (setup.command === commandKey) return fillFrom(setup);
+    waiting = setup;
+    router.navigate("launch", { command: setup.command || undefined });
+  }
 
   type Kind = "flag" | "flag-value" | "list" | "choice" | "number" | "text";
   function kindOf(entry: CapabilityEntry): Kind {
@@ -172,6 +191,8 @@
         <Notice tone="warning">{composed.error.message}</Notice>
       {/if}
     </div>
+
+    <SavedSetups current={{ command: commandKey, options: selections, arguments: typed, shell }} onuse={use} />
 
     <div class="flex items-start gap-8">
       <nav aria-label="Commands" class="sticky top-36 hidden w-56 shrink-0 flex-col gap-2 lg:flex">
