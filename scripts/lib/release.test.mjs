@@ -21,8 +21,10 @@ import {
   integrityHash,
   licenseEntry,
   parseSha256sums,
+  peArchitecture,
   pnpmIntegrities,
   purl,
+  stampNsisBundleType,
   tomlString,
   uuidV5,
   versionProblems,
@@ -235,4 +237,26 @@ test("builds a bill of materials that names every component once, with its depen
       timestamp: "2026-12-01T00:00:00Z",
     };
   }
+});
+
+test("reads a program's architecture and marks its bundle type", () => {
+  const program = (machine) => {
+    const bytes = Buffer.alloc(0x100);
+    bytes.write("MZ");
+    bytes.writeUInt32LE(0x80, 0x3c);
+    bytes.write("PE\0\0", 0x80, "latin1");
+    bytes.writeUInt16LE(machine, 0x84);
+    return bytes;
+  };
+  assert.equal(peArchitecture(program(0x8664)), "x64");
+  assert.equal(peArchitecture(program(0xaa64)), "arm64");
+  assert.equal(peArchitecture(program(0x14c)), null);
+  assert.equal(peArchitecture(Buffer.from("not a program")), null);
+
+  const unmarked = Buffer.from("before__TAURI_BUNDLE_TYPE_VAR_UNKafter");
+  const marked = stampNsisBundleType(unmarked);
+  assert.equal(marked.toString(), "before__TAURI_BUNDLE_TYPE_VAR_NSSafter");
+  assert.equal(unmarked.toString(), "before__TAURI_BUNDLE_TYPE_VAR_UNKafter");
+  assert.equal(stampNsisBundleType(marked).toString(), marked.toString());
+  assert.throws(() => stampNsisBundleType(Buffer.from("nothing here")), /no bundle type/);
 });

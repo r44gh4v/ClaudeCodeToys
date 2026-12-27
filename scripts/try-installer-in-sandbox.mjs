@@ -57,7 +57,7 @@ function newest(folder, pattern) {
 }
 const installer = given
   ? resolve(given)
-  : (newest(join(root, "release", version), /_windows_x64-setup\.exe$/) ?? newest(join(targetDir, "release", "bundle", "nsis"), /_x64-setup\.exe$/));
+  : (newest(join(root, "release", version), /_windows-setup\.exe$/) ?? newest(join(targetDir, "release", "bundle", "nsis"), /_x64-setup\.exe$/));
 if (!installer || !existsSync(installer)) fail("no installer found. Build one first: pnpm build");
 
 const sandboxExe = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsSandbox.exe");
@@ -103,6 +103,7 @@ function Capture($path) {
     $graphics.Dispose(); $bitmap.Dispose()
   } catch { }
 }
+function Database() { @(Get-ChildItem $local -Filter 'claudecodetoys.db*' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) }
 function Snapshot() {
   [ordered]@{
     installFolder = if (Test-Path $script:installDir) { @(Get-ChildItem -Recurse -File -Force $script:installDir | ForEach-Object { $_.FullName.Substring($script:installDir.Length + 1) }) } else { $null }
@@ -207,7 +208,7 @@ try {
     if ($proc.WaitForExit(15000)) { 'the app exited' } else { Stop-Process -Id $proc.Id -Force; 'still running 15 seconds after its window was closed, so it was stopped' }
   }
   Start-Sleep -Seconds 2
-  $result.dataBeforeReinstall = Files $roaming
+  $result.dataBeforeReinstall = Database
 
   Step 'install again over it' {
     $p = Start-Process -FilePath $setup -ArgumentList $installerArgs -Wait -PassThru
@@ -215,7 +216,7 @@ try {
     if (-not (Test-Path $exe)) { throw 'the app is missing after the second install' }
     "exit code 0; marker now '$((Get-Content -Raw $marker).Trim())'"
   }
-  $result.dataAfterReinstall = Files $roaming
+  $result.dataAfterReinstall = Database
 
   Step 'uninstall silently' {
     $null = Start-Process -FilePath (Join-Path $script:installDir 'uninstall.exe') -ArgumentList '/S' -Wait -PassThru

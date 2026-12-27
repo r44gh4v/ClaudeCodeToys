@@ -327,3 +327,30 @@ export function cycloneDx({ app, components, direct, timestamp }) {
     dependencies,
   };
 }
+
+// --- Programs ----------------------------------------------------------------
+
+/** The architecture a Windows program was built for, from its header: `x64`, `arm64` or null. */
+export function peArchitecture(bytes) {
+  if (bytes.length < 0x40 || bytes.toString("latin1", 0, 2) !== "MZ") return null;
+  const at = bytes.readUInt32LE(0x3c);
+  if (at + 6 > bytes.length || bytes.toString("latin1", at, at + 4) !== "PE\0\0") return null;
+  return { 0x8664: "x64", 0xaa64: "arm64" }[bytes.readUInt16LE(at + 4)] ?? null;
+}
+
+const BUNDLE_TYPE = "__TAURI_BUNDLE_TYPE_VAR_";
+
+/**
+ * A copy of a program that says it was packed by the NSIS installer, as Tauri marks the one it
+ * packs itself. The ARM64 program is packed by the installer hooks, so it is marked here.
+ */
+export function stampNsisBundleType(bytes) {
+  const at = bytes.indexOf(`${BUNDLE_TYPE}UNK`, 0, "latin1");
+  if (at < 0) {
+    if (bytes.indexOf(`${BUNDLE_TYPE}NSS`, 0, "latin1") >= 0) return Buffer.from(bytes);
+    throw new Error("the program has no bundle type to mark; was it built by tauri build?");
+  }
+  const marked = Buffer.from(bytes);
+  marked.write("NSS", at + BUNDLE_TYPE.length, "latin1");
+  return marked;
+}
