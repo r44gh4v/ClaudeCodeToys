@@ -18,6 +18,10 @@ fn harness() -> (AppApi, Arc<ScriptedRunner>) {
 }
 
 fn harness_with(problem: Option<DatabaseProblem>) -> (AppApi, Arc<ScriptedRunner>) {
+    harness_over(Arc::new(MemoryFs::new()), problem)
+}
+
+fn harness_over(fs: Arc<MemoryFs>, problem: Option<DatabaseProblem>) -> (AppApi, Arc<ScriptedRunner>) {
     let runner = Arc::new(ScriptedRunner::new());
     runner.respond(CLAUDE, &["--version"], "2.1.322 (Claude Code)\n");
     let api = AppApi::new(
@@ -32,7 +36,7 @@ fn harness_with(problem: Option<DatabaseProblem>) -> (AppApi, Arc<ScriptedRunner
             install: InstallInfo::from_channel(InstallChannel::Dev),
         },
         Ports {
-            fs: Arc::new(MemoryFs::new()),
+            fs,
             runner: runner.clone(),
             probe: Arc::new(FixedProbe::new(vec![linux_env()], &[CLAUDE])),
             clock: Arc::new(StepClock::default()),
@@ -135,4 +139,46 @@ async fn claude_code_is_not_asked_to_change_anything_while_the_database_cannot_b
     let sent = Mutex::new(Vec::new());
     api.run_stream(manage(&["mcp", "list"]), &|event| sent.lock().expect("lock").push(event)).await;
     assert!(matches!(sent.into_inner().expect("lock").last(), Some(StreamEvent::Exit { success: true, .. })));
+}
+
+#[tokio::test]
+async fn a_credential_inside_a_command_never_reaches_a_profile() {
+    let fs = Arc::new(MemoryFs::new());
+    // None of these values has a shape that gives it away.
+    let settings = serde_json::json!({
+        "model": "opus",
+        "statusLine": { "type": "command", "command": "status --token status-value-1" },
+        "hooks": {
+            "Stop": [{ "hooks": [
+                { "type": "command", "command": "curl -H \"x-api-key: hook-value-2\" https://example.com" },
+                { "type": "command", "command": "say done" }
+            ] }],
+            "PreToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "command": "check --api-key \\\n hook-value-3" }] }]
+        }
+    });
+    fs.put(&linux_env(), "/home/me/.claude/settings.json", &settings.to_string());
+    let (api, _) = harness_over(fs, None);
+    let kept = serde_json::json!({
+        "model": "opus",
+        "hooks": { "Stop": [{ "hooks": [{ "type": "command", "command": "say done" }] }] }
+    });
+    let secrets = ["status-value-1", "hook-value-2", "hook-value-3"];
+
+    let target = ProfileTarget { id: String::new(), environment: EnvironmentId::host(), project_root: None, scope: ConfigScope::User };
+    let captured = api.profiles_capture(target).await.expect("capture");
+    assert_eq!(captured.settings, kept);
+    assert!(captured.description.contains("left out"), "{}", captured.description);
+
+    let save = |settings| SaveProfileArgs { id: None, name: "Team".into(), description: String::new(), settings };
+    api.profiles_save(save(settings.clone())).await.expect_err("a credential is refused");
+    let saved = api.profiles_save(save(captured.settings)).await.expect("save");
+
+    let exported = api.profiles_export(IdArgs { id: saved.id }).await.expect("export");
+    assert!(secrets.iter().all(|secret| !exported.text.contains(secret)), "{}", exported.text);
+
+    // A file written by hand, or by an earlier build, with the credentials still in it.
+    let file = serde_json::json!({ "kind": "claudecodetoys.profile", "formatVersion": 1, "name": "Team", "settings": settings });
+    let imported = api.profiles_import(ImportProfileArgs { text: file.to_string() }).await.expect("import");
+    assert_eq!(imported.profile.settings, kept);
+    assert_eq!(imported.notes, ["3 values that looked like credentials were left out."]);
 }

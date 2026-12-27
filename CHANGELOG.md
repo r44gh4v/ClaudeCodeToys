@@ -16,7 +16,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - A command palette.
 - Skills, commands, agents, output styles and rules can be duplicated, renamed and deleted. A copy opens for checking before anything is written; a rename and a delete are both kept in History. Deleting a skill removes its folder when nothing else is in it.
 - A hook can be changed and duplicated, not only added and removed. Changing one keeps everything about it that the form does not show.
-- A profile can be exported to a file and shared, and a profile file imported. An imported profile opens for checking first; credentials in it are left out, and nothing is applied until you choose to. To share your current settings, start a profile from them and export it.
+- A profile can be exported to a file and shared, and a profile file imported. An imported profile opens for checking first; credentials in it are left out (a hook or status line with one in its command is left out whole), and nothing is applied until you choose to. To share your current settings, start a profile from them and export it.
 - Deleting a profile can be undone from the message that confirms it.
 - An MCP server can be changed after it is added. Credentials it already has stay hidden and are kept; you name only what to add, replace or remove.
 - Anything you cannot change (built in, from a plugin, set by your organisation, kept by Claude Code) is marked as such and says why.

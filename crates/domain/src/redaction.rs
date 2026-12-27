@@ -415,6 +415,11 @@ fn redact_token(token: &str, pending: Pending, out: &mut String) -> Pending {
                 None => Pending::Quoted(quote),
             };
         }
+        // A shell's line continuation: the value is on the next line.
+        Pending::Value if matches!(token, "\\" | "`" | "^") => {
+            out.push_str(token);
+            return Pending::Value;
+        }
         // Another option means the one before it took no value.
         Pending::Value if !trimmed.starts_with('-') => {
             if is_scheme(trimmed) {
@@ -583,6 +588,9 @@ mod tests {
             ("curl -H 'Authorization: token 9f8a7b6c5d'", "curl -H 'Authorization: token ••••'"),                         // gitleaks:allow (made up)
             ("run\t--token\t9f8a7b6c5d", "run\t--token\t••••"),
             ("first\n--client-secret\n9f8a7b6c5d\nlast", "first\n--client-secret\n••••\nlast"),
+            ("tool --api-key \\\n  9f8a7b6c5d", "tool --api-key \\\n  ••••"),
+            ("tool --api-key `\r\n  9f8a7b6c5d", "tool --api-key `\r\n  ••••"),
+            ("tool --password ^\r\n9f8a7b6c5d", "tool --password ^\r\n••••"),
             ("add {\"env\":{\"GITHUB_TOKEN\":\"abc123\"}} -s user", "add {\"env\":{\"GITHUB_TOKEN\":\"••••\"}} -s user"),
         ] {
             assert_eq!(redact_text(text), shown.replace("••••", MASK), "{text}");
