@@ -92,3 +92,8 @@ test("each WSL distribution has its own settings, and a stopped one is left alon
   await app.getByRole("searchbox", { name: "Filter settings" }).fill("model");
   await expect(app.getByRole("textbox", { name: "Model", exact: true })).toHaveValue("haiku");
 });
+
+test("Usage counts what was recorded in a Windows folder", async ({ app }) => {
+  await openPage(app, "Usage");
+  await expect(app.getByRole("main").getByTitle("C:\\work\\app")).toBeVisible();
+});

@@ -140,7 +140,7 @@ Environments, Settings, the capability registry, Documents, MCP servers, Plugins
 | 5 | `feature_tests::destructive_hook_commands_are_flagged_wherever_they_already_exist` |
 | 6 | `application/src/diagnostics.rs::findings_never_carry_a_token` |
 | 7 | Journey "diagnose: findings are explained and lead to the page that fixes them" |
-| 8 | `tests_diagnostics::a_missing_broken_doubled_or_unlisted_installation_is_reported`; the WSL 1 finding has no test |
+| 8 | `tests_diagnostics::a_missing_broken_doubled_or_unlisted_installation_is_reported`, `a_wsl_1_distribution_is_reported_and_wsl_2_is_not` |
 | 9 | `tests_diagnostics.rs` (comments in a settings file, a removed setting, the skipped bypass warning, a large instruction file, an unreadable `.mcp.json`, lost plugin files) |
 | 10 | Journey "Copy report puts every finding on the clipboard, without credentials" |
 

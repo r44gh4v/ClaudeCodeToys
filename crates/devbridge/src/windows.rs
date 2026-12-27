@@ -7,10 +7,12 @@ use std::path::Path;
 use std::sync::Arc;
 
 use cct_application::AppApi;
+use cct_application::ports::Clock;
 use cct_application::testing::{FixedProbe, MemoryFs, ScriptedRunner, linux_env};
 use cct_contracts::ApiHandler;
 use cct_contracts::dto::{AddProjectArgs, AppInfo, EnvKind, EnvironmentId, EnvironmentInfo, OsFamily, WslDistro, WslState};
 use cct_domain::pathutil::PathStyle;
+use cct_domain::usage::days_before;
 
 use crate::fake::{app_files, assemble};
 
@@ -86,10 +88,15 @@ pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
     fs.put(&host, r"C:\work\website\package.json", "{}");
     fs.put(&host, r"C:\Program Files\ClaudeCode\managed-settings.json", MANAGED);
     fs.put(&host, r"C:\Program Files\ClaudeCode\managed-settings.d\10-team.json", MANAGED_TEAM);
+    // Dated back from today, so the Usage page's periods always have it.
+    let today: String = cct_infrastructure::system::SystemClock.now().chars().take(10).collect();
+    let date = days_before(&today, 2);
     fs.put(
         &host,
         r"C:\home\me\.claude\projects\C--work-app\sample.jsonl",
-        r#"{"type":"assistant","sessionId":"sample","timestamp":"2026-11-10T10:00:00.000Z","cwd":"C:\\work\\app","message":{"id":"msg_1","model":"claude-sonnet-5-5","usage":{"input_tokens":100,"output_tokens":200}}}"#,
+        &format!(
+            r#"{{"type":"assistant","sessionId":"sample","timestamp":"{date}T10:00:00.000Z","cwd":"C:\\work\\app","message":{{"id":"msg_1","model":"claude-sonnet-5-5","usage":{{"input_tokens":100,"output_tokens":200}}}}}}"#
+        ),
     );
 
     fs.put(&ubuntu, "/home/dev/.claude/settings.json", "{\n  \"model\": \"haiku\"\n}\n");

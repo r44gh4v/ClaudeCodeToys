@@ -156,3 +156,54 @@ impl ProjectService {
         Ok(found)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use cct_contracts::dto::{EnvKind, WslDistro, WslState};
+    use pretty_assertions::assert_eq;
+
+    use super::*;
+    use crate::testing::{FixedProbe, MemoryFs, MemoryProjects, ScriptedRunner, SequentialIds, StepClock, linux_env};
+
+    #[tokio::test]
+    async fn listing_looks_at_folders_it_can_reach_and_keeps_what_is_stored_for_the_others() {
+        let host = linux_env();
+        // A stopped distribution is listed without its home folder.
+        let stopped = EnvironmentInfo {
+            id: EnvironmentId::wsl("Debian"),
+            kind: EnvKind::Wsl,
+            home: String::new(),
+            wsl: Some(WslDistro { name: "Debian".into(), version: 2, is_default: false, state: WslState::Stopped }),
+            ..linux_env()
+        };
+        let fs = Arc::new(MemoryFs::new());
+        let repo = Arc::new(MemoryProjects::default());
+        for (id, environment) in [("here", host.id.clone()), ("there", stopped.id.clone())] {
+            let project = Project {
+                id: id.into(),
+                environment,
+                path: "/work/gone".into(),
+                name: id.into(),
+                favorite: false,
+                last_opened_at: None,
+                exists: true,
+                has_claude_dir: true,
+                has_claude_md: true,
+                has_mcp_json: true,
+            };
+            repo.upsert(&project).await.expect("stored");
+        }
+        let probe = Arc::new(FixedProbe::new(vec![host, stopped], &[]));
+        let clock = Arc::new(StepClock::default());
+        let environments = Arc::new(EnvironmentService::new(probe, Arc::new(ScriptedRunner::new()), fs.clone(), clock.clone()));
+        let service = ProjectService::new(environments, fs, repo, clock, Arc::new(SequentialIds::default()));
+
+        let listed = service.list(None).await.expect("listed");
+        let facts = |id: &str| {
+            let p = listed.iter().find(|p| p.id == id).expect("listed");
+            [p.exists, p.has_claude_dir, p.has_claude_md, p.has_mcp_json]
+        };
+        assert_eq!(facts("here"), [false; 4]);
+        assert_eq!(facts("there"), [true; 4]);
+    }
+}

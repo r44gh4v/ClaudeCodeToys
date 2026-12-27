@@ -1,0 +1,77 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import CopyButton from "./CopyButton.svelte";
+import DiffView from "./DiffView.svelte";
+import ErrorState from "./ErrorState.svelte";
+import Segmented from "./Segmented.svelte";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const clipboard = (writeText: () => Promise<void>) => vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+
+describe("CopyButton", () => {
+  it("copies the text and says so", async () => {
+    const writeText = vi.fn(async () => {});
+    clipboard(writeText);
+    render(CopyButton, { text: "claude --verbose", label: "Copy" });
+    await fireEvent.click(screen.getByRole("button"));
+    expect(writeText).toHaveBeenCalledWith("claude --verbose");
+    await vi.waitFor(() => expect(screen.getByRole("button").textContent).toContain("Copied to clipboard"));
+  });
+
+  it("does not claim to have copied when the clipboard refuses", async () => {
+    const writeText = vi.fn(async () => Promise.reject(new Error("refused")));
+    clipboard(writeText);
+    render(CopyButton, { text: "x", label: "Copy" });
+    await fireEvent.click(screen.getByRole("button"));
+    expect(screen.getByRole("button").textContent).not.toContain("Copied");
+  });
+});
+
+describe("ErrorState", () => {
+  it("shows the detail when asked, and tries again", async () => {
+    const onretry = vi.fn();
+    render(ErrorState, { message: "The file could not be read.", detail: "os error 5", onretry });
+    expect(screen.queryByText("os error 5")).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+    expect(screen.getByText("os error 5")).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onretry).toHaveBeenCalledOnce();
+  });
+});
+
+describe("Segmented", () => {
+  it("moves with the arrow keys, past a choice that is not offered, and round the ends", async () => {
+    const onchange = vi.fn();
+    const options = [
+      { value: "a", label: "A" },
+      { value: "b", label: "B", disabled: true },
+      { value: "c", label: "C" },
+    ];
+    render(Segmented, { value: "a", options, label: "Level", onchange });
+    const group = screen.getByRole("radiogroup", { name: "Level" });
+    await fireEvent.keyDown(group, { key: "ArrowRight" });
+    await fireEvent.keyDown(group, { key: "ArrowLeft" });
+    expect(onchange.mock.calls).toEqual([["c"], ["c"]]);
+  });
+});
+
+describe("DiffView", () => {
+  it("says in words which lines are added and removed", () => {
+    const lines = [
+      { kind: "removed", oldLine: 1, newLine: null, text: "old" },
+      { kind: "added", oldLine: null, newLine: 1, text: "new" },
+    ];
+    render(DiffView, { diff: { identical: false, added: 1, removed: 1, hunks: [{ lines }] } as never });
+    const rows = screen.getAllByRole("row").map((row) => row.textContent?.replace(/\s+/g, " ").trim());
+    expect(rows).toEqual([expect.stringContaining("removed old"), expect.stringContaining("added new")]);
+  });
+
+  it("says when nothing would change", () => {
+    render(DiffView, { diff: { identical: true, added: 0, removed: 0, hunks: [] } });
+    expect(screen.getByText("The file content does not change.")).toBeTruthy();
+  });
+});

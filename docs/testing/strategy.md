@@ -54,7 +54,7 @@ A debug build also opens a console window; a tool that picks a window by process
 | The desktop window itself | Exercised by hand on Windows through the web view's debugging port. Playwright can attach the same way (`connectOverCDP`); automating that is next for Windows. macOS and Linux have no such port in their web views and need the WebDriver route |
 | macOS and native Linux | CI runs the Rust tests there on every pull request, the Unix-only ones included. Nothing has been run by hand |
 | Writing into WSL | Tested against a scripted runner. A real write has not been done |
-| Frontend components in isolation | A few, where a journey cannot reach a state (the shortcut editor, the list editors, the database notice). The pages are covered by the journeys |
+| Frontend components in isolation | Where a journey cannot reach a state cheaply: for example the shortcut editor, the list and value editors, the database notice and the shared pieces for copying, errors, differences and ordering. The pages are covered by the journeys |
 | Expanded rows, tooltips and hover states under axe | Not automated; pages, dialogs, menus and late-opening forms are. Button hover contrast has its own browser test |
 | Installers | The Windows installer and the Microsoft Store test package are tried in Windows Sandbox by hand (`pnpm release:try`, `pnpm package:msix:try`). A trial of the release workflow built the macOS and Linux packages; they have not been installed |
 | Performance | Not measured |

@@ -3,6 +3,30 @@ import { router } from "./router.svelte";
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
 
+describe("router addresses", () => {
+  beforeEach(() => {
+    router.blocker = null;
+  });
+
+  it.each([
+    ["a Windows path", "C:\\work\\my app\\CLAUDE.md"],
+    ["characters an address gives a meaning to", "a&b=c#d?e%f+g"],
+    ["text that is not English", "réglages/設定"],
+  ])("carries %s through the address unchanged", async (_, value) => {
+    router.navigate("instructions", { file: value, scope: "user" });
+    await settled();
+    expect(router.location).toEqual({ path: "instructions", rest: [], query: { file: value, scope: "user" } });
+  });
+
+  it("reads further segments, and leaves out values that are missing or empty", async () => {
+    router.navigate("/skills/review%20pr", { scope: undefined, q: "" });
+    await settled();
+    expect(router.location).toEqual({ path: "skills", rest: ["review pr"], query: {} });
+    expect(router.href("settings", { key: "model", scope: undefined })).toBe("#/settings?key=model");
+    expect(router.href("")).toBe("#/");
+  });
+});
+
 describe("router guard", () => {
   let answer = false;
   const confirm = vi.fn(async () => answer);

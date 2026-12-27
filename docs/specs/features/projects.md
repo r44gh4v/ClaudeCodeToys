@@ -110,7 +110,7 @@ Environments (path style, home folder, reachability). Settings, Permissions, Hoo
 | 9 | Journeys "a project is added by its path, made a favourite, used and shown in the file manager" and "rename a project: only the name shown in the app changes". The remove and rename dialogs are opened in the dialog accessibility audit |
 | 10 | Journey "put the projects in an order of your own, and go back to the automatic one" (`preferences.spec.ts`); `lib/ordering.test.ts`; `stores/preferences.test.ts` |
 
-Windows paths that differ only in case or slashes count as one folder (`windows.spec.ts`); `lib/native.test.ts` covers the call to the folder picker, not the system's dialog. The refresh of facts for reachable environments only has no test.
+Windows paths that differ only in case or slashes count as one folder (`windows.spec.ts`); `lib/native.test.ts` covers the call to the folder picker, not the system's dialog. `projects.rs::listing_looks_at_folders_it_can_reach_and_keeps_what_is_stored_for_the_others` covers the refresh of facts.
 
 ## Not built
 

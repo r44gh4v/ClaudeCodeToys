@@ -147,7 +147,7 @@ A refused or cancelled change leaves a simple control showing the stored value. 
 | 11 | `components/value/describe.test.ts` |
 | 12 | `settings_overview_reports_provenance` |
 | 13 | `pipeline_tests::secrets_are_masked_in_previews_and_history`; journey "a credential in the settings never appears on screen", which reads the page's text and the value of every field and text box on each page once it has loaded, checks the JSON view asks first, and that the file shows only after the button; journey "a settings file that does not parse still asks before the JSON view shows its credentials"; `components/settings/model.test.ts` covers the notice's wording |
-| 14 | Journeys "understand a setting" (search) and "a link to a setting marks it, and \"Only what is set\" leaves the rest out". Hiding advanced settings has no test |
+| 14 | Journeys "understand a setting" (search) and "a link to a setting marks it, and \"Only what is set\" leaves the rest out". journey "advanced settings are hidden until asked for" (`settings-advanced.spec.ts`) |
 | 15 | `pipeline_tests::a_value_of_the_wrong_shape_for_a_known_setting_is_refused`; `values.rs` tests (limits, every documented default passes, a typical file passes); `domain/src/registry/check.rs` tests |
 
 Requirements 13 to 18: `tests_diagnostics.rs` (global settings), `components/settings/outdated.test.ts` and `tests/e2e/settings-diagnostics.spec.ts`. Requirement 18: journey "organisation settings list every file they come from, and offer no change" (`windows.spec.ts`).

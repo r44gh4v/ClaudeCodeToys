@@ -134,7 +134,7 @@ Environments (which installation's help is read) and the capability registry. Bu
 | 7 | Journey "build a launch command from the options the installed version offers" |
 | 8 | `pipeline_tests::missing_cli_still_yields_documented_capabilities` |
 | 9 | `cli.rs::refuses_an_option_of_another_command_and_warns_about_a_deprecated_one` |
-| 10 | Journey "a launch command is written for PowerShell unless another shell is chosen" (`windows.spec.ts`); the other journeys run against a Linux sample. The mapping from value type to control in the page has no test |
+| 10 | Journey "a launch command is written for PowerShell unless another shell is chosen" (`windows.spec.ts`); the other journeys run against a Linux sample. `features/cli/controls.test.ts` covers the mapping from value type to control |
 | 11 | `cli.rs::checks_a_number_against_the_registry_limits`; `domain/src/registry/check.rs::numbers_are_checked_for_type_wholeness_and_limits` |
 | 12 | `convert.rs::usage_lines_name_what_a_command_takes`, `cli.rs::a_value_that_looks_like_an_option_follows_two_dashes`, `positionals.test.ts`; journey "compose a command that takes values by position" |
 | 13 | `preferences.rs::saved_commands_need_a_name_and_keep_no_credentials`, `setups.test.ts`; journey "save a command, bring it back, and keep passwords out" |

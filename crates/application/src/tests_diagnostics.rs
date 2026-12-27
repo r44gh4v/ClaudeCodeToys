@@ -32,7 +32,10 @@ async fn harness() -> Harness {
 }
 
 async fn harness_with(search_path: Option<&str>) -> Harness {
-    let env = linux_env();
+    harness_on(linux_env(), search_path).await
+}
+
+async fn harness_on(env: EnvironmentInfo, search_path: Option<&str>) -> Harness {
     let fs = Arc::new(MemoryFs::new());
     let runner = Arc::new(ScriptedRunner::new());
     runner.respond(CLAUDE, &["--version"], "2.1.322 (Claude Code)\n");
@@ -484,4 +487,14 @@ async fn a_missing_broken_doubled_or_unlisted_installation_is_reported() {
     assert_eq!(installation_findings(&[(CLAUDE, true), ("/opt/broken/claude", true)]).await, ["install.unreadable"]);
     assert_eq!(installation_findings(&[(CLAUDE, true), ("/opt/other/claude", true)]).await, ["install.multiple"]);
     assert_eq!(installation_findings(&[(CLAUDE, false)]).await, ["install.not-on-path"]);
+}
+
+#[tokio::test]
+async fn a_wsl_1_distribution_is_reported_and_wsl_2_is_not() {
+    for (version, expected) in [(1, 1), (2, 0)] {
+        let distro = WslDistro { name: "Ubuntu".into(), version, is_default: true, state: WslState::Running };
+        let h = harness_on(EnvironmentInfo { wsl: Some(distro), ..linux_env() }, Some("/usr/bin")).await;
+        let report = report(&h).await;
+        assert_eq!(found(&report, "wsl.version-1").len(), expected, "WSL {version}");
+    }
 }
