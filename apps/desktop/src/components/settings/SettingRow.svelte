@@ -2,6 +2,7 @@
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
   import ExternalLink from "@lucide/svelte/icons/external-link";
+  import { toast } from "svelte-sonner";
   import ComplexValue from "@/components/value/ComplexValue.svelte";
   import InlineValue from "@/components/value/InlineValue.svelte";
   import { editorKind, isInline, summarise } from "@/components/value/describe";
@@ -19,12 +20,14 @@
     scopeMeta,
   } from "@/design-system";
   import { cn } from "@/lib/cn";
-  import { type ConfigScope, type JsonValue, backend } from "@/lib/ipc";
+  import { type ConfigScope, type FileRef, type JsonValue, backend } from "@/lib/ipc";
   import type { ScopeView, SettingItem } from "./model";
 
   interface Props {
     item: SettingItem;
     scope: ScopeView;
+    /** The file this level is stored in; absent for the combined view. */
+    file: FileRef | undefined;
     /** False when the scope cannot be edited (managed, effective, no file access). */
     editable: boolean;
     /** Dotted keys in this scope whose values are credentials. */
@@ -35,7 +38,7 @@
     onchange: (item: SettingItem, value: JsonValue | undefined) => unknown;
   }
 
-  let { item, scope, editable, secretKeys, highlighted = false, onchange }: Props = $props();
+  let { item, scope, file, editable, secretKeys, highlighted = false, onchange }: Props = $props();
 
   const entry = $derived(item.entry);
   const kind = $derived(editorKind(entry?.value, entry?.understood ?? false));
@@ -83,6 +86,7 @@
           {kind}
           value={shownValue}
           label={item.title}
+          draftKey={`${file?.environment}:${file?.path ?? scope}#${item.key}`}
           disabled={!editable || !allowedHere || scope === "effective"}
           secretKeys={nestedSecrets}
           onchange={(value) => onchange(item, value)}
@@ -160,10 +164,10 @@
           {/snippet}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" class="w-60">
-          <DropdownMenuItem onSelect={() => void navigator.clipboard.writeText(item.key)}>Copy the key</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void navigator.clipboard.writeText(item.key).catch(() => toast.error("The key could not be copied."))}>Copy the key</DropdownMenuItem>
           {#if entry?.docUrl}
             {const url = $derived(entry.docUrl)}
-            <DropdownMenuItem onSelect={() => void backend.call("open_external", { url })}>
+            <DropdownMenuItem onSelect={() => void backend.call("open_external", { url }).catch(() => toast.error("The browser could not be opened.", { description: url }))}>
               Open the documentation <ExternalLink class="ml-auto" />
             </DropdownMenuItem>
           {/if}

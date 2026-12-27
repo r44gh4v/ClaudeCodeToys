@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import Copy from "@lucide/svelte/icons/copy";
   import Pencil from "@lucide/svelte/icons/pencil";
   import Plus from "@lucide/svelte/icons/plus";
@@ -36,6 +37,7 @@
   import { useCommand } from "@/lib/query";
   import { router } from "@/navigation/router.svelte";
   import { changes } from "@/stores/changes.svelte";
+  import { drafts } from "@/stores/drafts.svelte";
   import { useProjects } from "@/stores/context.svelte";
   import { session } from "@/stores/session.svelte";
   import { layerFor } from "@/components/settings/model";
@@ -165,12 +167,18 @@
   const textLabel = $derived(newType === "command" ? "Command to run" : newType === "prompt" ? "Prompt" : "Address to send to");
   const dialogTitle = $derived(editing ? "Change a hook" : copiedFrom ? "Duplicate a hook" : "Add a hook");
 
+  /** The form as it was opened, to tell whether anything in it was changed. */
+  let opened = $state("");
+  const formNow = () => JSON.stringify([newEvent, newMatcher, newType, newText, String(newTimeout ?? "")]);
+  onMount(() => drafts.guard({ dirty: () => dialogOpen && formNow() !== opened, label: () => "the hook you were writing", discard: () => (dialogOpen = false) }));
+
   function openAdd() {
     editing = null;
     copiedFrom = null;
     newMatcher = "";
     newText = "";
     newTimeout = "";
+    opened = formNow();
     dialogOpen = true;
   }
 
@@ -184,6 +192,7 @@
     newType = draft.kind;
     newText = draft.text;
     newTimeout = draft.timeout === null ? "" : String(draft.timeout);
+    opened = formNow();
     dialogOpen = true;
   }
 
@@ -222,6 +231,12 @@
       <Notice tone="warning" title="The list of hook events could not be loaded">
         Hooks are still shown, but the app cannot tell which event names Claude Code knows, and a new hook cannot be given an event until this loads.
         <Button variant="outline" size="sm" class="ml-2" onclick={() => registry.refetch()}>Try again</Button>
+      </Notice>
+    {/if}
+    {#if assessed.error}
+      <Notice tone="warning" title="The hook commands could not be shown">
+        {assessed.error.message}
+        <Button variant="outline" size="sm" class="ml-2" onclick={() => assessed.refetch()}>Try again</Button>
       </Notice>
     {/if}
     {#if editable}

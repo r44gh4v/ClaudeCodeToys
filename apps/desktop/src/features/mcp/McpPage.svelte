@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import Activity from "@lucide/svelte/icons/activity";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import Pencil from "@lucide/svelte/icons/pencil";
@@ -31,6 +32,7 @@
   import { dateTime, relativeTime } from "@/lib/format";
   import { useCommand } from "@/lib/query";
   import { changes } from "@/stores/changes.svelte";
+  import { drafts } from "@/stores/drafts.svelte";
   import { useProjects } from "@/stores/context.svelte";
   import { runner } from "@/stores/runner.svelte";
   import { session } from "@/stores/session.svelte";
@@ -101,6 +103,15 @@
   let pairs = $state<Record<string, string>>({});
   let problems = $state<string[]>([]);
   let checking = $state(false);
+  let pairPending = $state(false);
+  /** A command that failed: its dialog comes back once the output is closed. */
+  let reopen = $state<(() => void) | null>(null);
+  $effect(() => {
+    if (runner.current !== null || !reopen) return;
+    reopen();
+    reopen = null;
+  });
+  const unfinishedPair = "Press Add to include the name and value you typed, or clear those boxes.";
 
   const targets = $derived(
     (["user", "project", "local"] as const).map((scope) => ({
@@ -128,11 +139,18 @@
   }
 
   async function add() {
+    if (pairPending) {
+      problems = [unfinishedPair];
+      return;
+    }
     const config = buildConfig();
     const serverName = name.trim();
     checking = true;
     try {
       problems = await backend.call("mcp_check", { name: serverName, scope: target, config });
+    } catch (error) {
+      problems = [error instanceof BackendError ? error.message : "The server could not be checked."];
+      return;
     } finally {
       checking = false;
     }
@@ -149,6 +167,7 @@
     } else {
       dialogOpen = false;
       added = await runner.run(`Adding ${serverName}`, ["mcp", "add-json", serverName, JSON.stringify(config), "-s", target], { cwd: project?.path });
+      if (!added) reopen = () => (dialogOpen = true);
     }
     if (added) {
       dialogOpen = false;
@@ -199,6 +218,10 @@
   async function saveEdit() {
     const server = editing;
     if (!server) return;
+    if (pairPending) {
+      editProblem = unfinishedPair;
+      return;
+    }
     const args = lines(editArgs);
     const request = {
       environment: session.environment,
@@ -221,7 +244,9 @@
         if (saved) editing = null;
       } else {
         editing = null;
-        await runner.start(`Changing ${server.name}`, `claude mcp remove ${server.name} -s ${server.scope}`, { cmd: "mcp_edit", args: request });
+        const changed = await runner.start(`Changing ${server.name}`, `claude mcp remove ${server.name} -s ${server.scope}`, { cmd: "mcp_edit", args: request });
+        // Opened again with what was typed, not from the stored server.
+        if (!changed) reopen = () => (editing = server);
       }
     } catch (error) {
       editProblem = error instanceof BackendError ? error.message : "The server could not be changed.";
@@ -229,6 +254,30 @@
       saving = false;
     }
   }
+
+  // An open form is unsaved input: leaving or closing the window asks first.
+  onMount(() => {
+    const stopAdd = drafts.guard({
+      dirty: () => dialogOpen && (pairPending || [name, command, argsText, url].some((text) => text.trim() !== "") || Object.keys(pairs).length > 0),
+      label: () => "the new MCP server",
+      discard: () => (dialogOpen = false),
+    });
+    const stopEdit = drafts.guard({
+      dirty: () =>
+        editing !== null &&
+        (pairPending ||
+          editCommand !== (editing.command ?? "") ||
+          editArgs !== editing.args.join("\n") ||
+          editUrl !== (editing.url ?? "") ||
+          Object.keys(editSet).length + editRemove.length > 0),
+      label: () => "the changes to an MCP server",
+      discard: () => (editing = null),
+    });
+    return () => {
+      stopAdd();
+      stopEdit();
+    };
+  });
 
   // Connection check. It starts local servers and contacts remote ones, so
   // the page says which before it runs, and runs only when asked.
@@ -447,7 +496,7 @@
           </div>
           <div class="flex flex-col gap-1.5">
             <Label>Environment variables</Label>
-            <KeyValueList entries={pairs} label="Environment variables" secretKeys={Object.keys(pairs)} empty="None." onchange={(next) => (pairs = next)} />
+            <KeyValueList entries={pairs} label="Environment variables" secretKeys={Object.keys(pairs)} empty="None." bind:pending={pairPending} onchange={(next) => (pairs = next)} />
           </div>
         {:else}
           <div class="flex flex-col gap-1.5">
@@ -456,7 +505,7 @@
           </div>
           <div class="flex flex-col gap-1.5">
             <Label>Headers</Label>
-            <KeyValueList entries={pairs} label="Headers" secretKeys={Object.keys(pairs)} keyPlaceholder="Authorization" valuePlaceholder={"Bearer ${TOKEN}"} empty="None." onchange={(next) => (pairs = next)} />
+            <KeyValueList entries={pairs} label="Headers" secretKeys={Object.keys(pairs)} keyPlaceholder="Authorization" valuePlaceholder={"Bearer ${TOKEN}"} empty="None." bind:pending={pairPending} onchange={(next) => (pairs = next)} />
           </div>
         {/if}
 
@@ -543,6 +592,7 @@
               secretKeys={Object.keys(editSet)}
               keyPlaceholder={editRemote ? "Authorization" : undefined}
               empty="None."
+              bind:pending={pairPending}
               onchange={(next) => (editSet = next)}
             />
           </div>

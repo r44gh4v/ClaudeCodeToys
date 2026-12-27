@@ -42,3 +42,30 @@ export async function saveTextFile(name: string, text: string): Promise<SaveOutc
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   return { kind: "downloaded" };
 }
+
+/**
+ * Asks before the window closes while something is unsaved. In the desktop
+ * app the question is the app's own; a plain browser can only show its own.
+ * Returns a function that stops asking.
+ */
+export function guardWindowClose(blocks: () => boolean, confirm: () => Promise<boolean>): () => void {
+  if (!inDesktopApp()) {
+    const ask = (event: BeforeUnloadEvent) => {
+      if (blocks()) event.preventDefault();
+    };
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }
+  let stopped = false;
+  let stop: (() => void) | undefined;
+  void import("@tauri-apps/api/window").then(async ({ getCurrentWindow }) => {
+    stop = await getCurrentWindow().onCloseRequested(async (event) => {
+      if (blocks() && !(await confirm())) event.preventDefault();
+    });
+    if (stopped) stop();
+  });
+  return () => {
+    stopped = true;
+    stop?.();
+  };
+}

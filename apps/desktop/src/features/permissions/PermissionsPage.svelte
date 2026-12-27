@@ -120,8 +120,8 @@
   const sandboxUnsupported = $derived(env?.os === "windows");
 
   async function change(item: SettingItem, value: JsonValue | undefined) {
-    if (!layer) return;
-    await changes.apply(
+    if (!layer) return false;
+    return changes.apply(
       {
         file: layer.file,
         baseRevision: layer.revision ?? null,
@@ -235,8 +235,8 @@
 
     {#if modeItems.length > 0}
       <Section title="How sessions start" description="The permission mode a new session begins in, and related switches.">
-        {#each modeItems as item (item.key)}
-          <SettingRow {item} {scope} {editable} secretKeys={layer?.secretKeys ?? []} onchange={change} />
+        {#each modeItems as item (`${layer?.file.path ?? scope}:${item.key}`)}
+          <SettingRow {item} {scope} file={layer?.file} {editable} secretKeys={layer?.secretKeys ?? []} onchange={change} />
         {/each}
       </Section>
     {/if}
@@ -253,8 +253,8 @@
       {#if sandboxItems.length === 0}
         <EmptyState title="No sandbox settings found" description="Your version of Claude Code does not report any." />
       {/if}
-      {#each sandboxItems as item (item.key)}
-        <SettingRow {item} {scope} {editable} secretKeys={layer?.secretKeys ?? []} onchange={change} />
+      {#each sandboxItems as item (`${layer?.file.path ?? scope}:${item.key}`)}
+        <SettingRow {item} {scope} file={layer?.file} {editable} secretKeys={layer?.secretKeys ?? []} onchange={change} />
       {/each}
     </Section>
   {/if}

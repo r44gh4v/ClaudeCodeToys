@@ -3,10 +3,12 @@
   review dialog, so the exact diff is seen before anything is written.
 -->
 <script lang="ts">
+  import ChangedOnDisk from "@/components/ChangedOnDisk.svelte";
   import { Button, ErrorState, Notice, Textarea } from "@/design-system";
   import type { FileRef } from "@/lib/ipc";
   import { useCommand } from "@/lib/query";
   import { changes } from "@/stores/changes.svelte";
+  import { drafts, sameText } from "@/stores/drafts.svelte";
 
   interface Props {
     file: FileRef;
@@ -23,25 +25,23 @@
 
   const loaded = useCommand("config_read", () => file);
 
-  let draft = $state<string | null>(null);
-  // A different file, or fresh content after saving, drops the draft.
-  $effect(() => {
-    void file.path;
-    void loaded.data?.revision;
-    draft = null;
-  });
-
+  const key = $derived(`${file.environment}:${file.path}`);
+  const saved = $derived(loaded.data?.exists ? loaded.data.text : "");
   const original = $derived(loaded.data?.exists ? loaded.data.text : template);
-  const text = $derived(draft ?? original);
-  const dirty = $derived(draft !== null && draft !== (loaded.data?.exists ? loaded.data.text : ""));
+  const draft = $derived(drafts.get(key));
+  const text = $derived(draft?.text ?? original);
+  const dirty = $derived(draft !== undefined && !sameText(draft.text, saved));
+  const changed = $derived(dirty && draft !== undefined && !sameText(draft.base, saved));
 
   async function save() {
-    if (!loaded.data || draft === null) return;
-    const saved = await changes.apply(
-      { file: loaded.data.file, baseRevision: loaded.data.revision ?? null, change: { kind: "replaceText", text: draft } },
+    if (!loaded.data || !draft || changed) return;
+    const target = key;
+    const sent = draft.text;
+    const written = await changes.apply(
+      { file: loaded.data.file, baseRevision: loaded.data.revision ?? null, change: { kind: "replaceText", text: sent } },
       { feature, summary, review: true },
     );
-    if (saved) draft = null;
+    if (written) drafts.saved(target, sent);
   }
 </script>
 
@@ -64,6 +64,9 @@
     {:else if !loaded.data.exists}
       <Notice tone="info">This file does not exist yet. It is created when you save.</Notice>
     {/if}
+    {#if changed}
+      <ChangedOnDisk current={saved} onkeep={() => drafts.rebase(key, saved)} onreload={() => drafts.delete(key)} />
+    {/if}
     <Textarea
       aria-label={`Contents of ${loaded.data.file.path}`}
       class="font-mono text-xs leading-5"
@@ -71,13 +74,13 @@
       spellcheck={false}
       value={text}
       readonly={!loaded.data.writable}
-      oninput={(event) => (draft = (event.currentTarget as HTMLTextAreaElement).value)}
+      oninput={(event) => drafts.set(key, (event.currentTarget as HTMLTextAreaElement).value, saved, `the text of ${file.path}`)}
     />
     <div class="flex items-center gap-2">
       <code class="text-fg-subtle min-w-0 flex-1 truncate text-xs" title={loaded.data.file.path}>{loaded.data.file.path}</code>
       {#if loaded.data.writable}
-        <Button variant="ghost" size="sm" disabled={!dirty} onclick={() => (draft = null)}>Discard changes</Button>
-        <Button size="sm" disabled={!dirty || changes.busy} onclick={save}>Review and save</Button>
+        <Button variant="ghost" size="sm" disabled={!dirty} onclick={() => drafts.delete(key)}>Discard changes</Button>
+        <Button size="sm" disabled={!dirty || changed || changes.busy} onclick={save}>Review and save</Button>
       {/if}
     </div>
   </div>

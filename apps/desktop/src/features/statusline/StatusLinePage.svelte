@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import PanelBottom from "@lucide/svelte/icons/panel-bottom";
   import Pencil from "@lucide/svelte/icons/pencil";
   import Plus from "@lucide/svelte/icons/plus";
@@ -30,6 +31,7 @@
   import { useCommand } from "@/lib/query";
   import { router } from "@/navigation/router.svelte";
   import { changes } from "@/stores/changes.svelte";
+  import { drafts } from "@/stores/drafts.svelte";
   import { useProjects } from "@/stores/context.svelte";
   import { session } from "@/stores/session.svelte";
   import { COMMAND, type Draft, SETTING, commandOf, draftFrom, editsFor, isRecord, problemWith, shapeFrom } from "./model";
@@ -105,8 +107,12 @@
   const draftAssessed = useCommand("hooks_assess", () => ({ commands: [settled] }), { enabled: () => dialogOpen && settled !== "", keepPrevious: true });
   const draftWarning = $derived(settled !== "" && draftCommand !== "" ? (draftAssessed.data?.find((item) => item.command === settled)?.warning ?? null) : null);
 
+  let opened = $state("");
+  onMount(() => drafts.guard({ dirty: () => dialogOpen && JSON.stringify(draft) !== opened, label: () => "the status line you were writing", discard: () => (dialogOpen = false) }));
+
   function openForm() {
     draft = draftFrom(value, shape);
+    opened = JSON.stringify(draft);
     settled = draftCommand;
     dialogOpen = true;
   }
@@ -172,6 +178,13 @@
       <Notice tone="danger" title="This settings file is not valid JSON">Fix it on the Settings page (JSON view) before changing the status line here.</Notice>
     {:else if scope !== "effective" && layer && !layer.writable}
       <Notice tone="info" title="Read-only">{layer.readOnlyReason ?? "This file cannot be changed here."}</Notice>
+    {/if}
+
+    {#if assessed.error}
+      <Notice tone="warning" title="The command could not be shown">
+        {assessed.error.message}
+        <Button variant="outline" size="sm" class="ml-2" onclick={() => assessed.refetch()}>Try again</Button>
+      </Notice>
     {/if}
 
     {#if command}

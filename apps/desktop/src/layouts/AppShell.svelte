@@ -11,7 +11,10 @@
   import { preferences } from "@/stores/preferences.svelte";
   import { session } from "@/stores/session.svelte";
   import { appearance } from "@/themes/appearance.svelte";
+  import { guardWindowClose } from "@/lib/native";
+  import { drafts } from "@/stores/drafts.svelte";
   import CommandPalette from "./CommandPalette.svelte";
+  import DraftDialog from "./DraftDialog.svelte";
   import ReviewDialog from "./ReviewDialog.svelte";
   import RunDialog from "./RunDialog.svelte";
   import Sidebar from "./Sidebar.svelte";
@@ -43,6 +46,16 @@
       cancelled = true;
     };
   });
+
+  router.blocker = { blocks: () => drafts.unsaved().length > 0, confirm: () => drafts.confirmLeave() };
+  onMount(() => guardWindowClose(() => drafts.unsaved().length > 0, () => drafts.confirmLeave()));
+
+  // The link stays a link for assistive technology, but must not change the
+  // address: the router reads the part after "#" as the page to show.
+  function skipToContent(event: MouseEvent) {
+    event.preventDefault();
+    document.getElementById("main")?.focus();
+  }
 
   onMount(() => {
     void platform.restore();
@@ -95,6 +108,7 @@
 
 <a
   href="#main"
+  onclick={skipToContent}
   class="bg-brand text-on-brand rounded-control sr-only z-50 px-3 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
 >
   Skip to content
@@ -128,4 +142,5 @@
 <CommandPalette bind:open={paletteOpen} />
 <ReviewDialog />
 <RunDialog />
+<DraftDialog />
 <Welcome />

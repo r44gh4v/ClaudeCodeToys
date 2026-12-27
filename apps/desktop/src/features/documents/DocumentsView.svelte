@@ -45,6 +45,7 @@
   import { refreshAll, useCommand } from "@/lib/query";
   import { router } from "@/navigation/router.svelte";
   import { changes } from "@/stores/changes.svelte";
+  import { drafts } from "@/stores/drafts.svelte";
   import { useProjects } from "@/stores/context.svelte";
   import { session } from "@/stores/session.svelte";
   import DocumentEditor from "./DocumentEditor.svelte";
@@ -70,7 +71,16 @@
 
   const items = $derived(docs.data?.items ?? []);
   const selectedPath = $derived(router.location.query.file ?? null);
-  const selected = $derived(items.find((item) => item.file.path === selectedPath) ?? null);
+  const listed = $derived(items.find((item) => item.file.path === selectedPath) ?? null);
+  // A document deleted on disk while it was being edited stays open, so the text is not lost.
+  let lastListed = $state.raw<DocItem | null>(null);
+  $effect(() => {
+    if (listed) lastListed = listed;
+  });
+  const selected = $derived(
+    listed ??
+      (lastListed && lastListed.file.path === selectedPath && drafts.get(`${lastListed.file.environment}:${lastListed.file.path}`) ? lastListed : null),
+  );
 
   // A document being created: planned by the backend, not yet on disk.
   let creating = $state<{ kind: DocKind; file: FileRef; template: string } | null>(null);
@@ -80,7 +90,16 @@
     return docs.data?.fieldSets.find((set) => set.kind === kind)?.fields ?? [];
   }
 
-  function select(item: DocItem) {
+  // A new document belongs to the project it was planned for.
+  const plannedFor = $derived(session.projectId);
+  $effect(() => {
+    void plannedFor;
+    creating = null;
+  });
+
+  async function select(item: DocItem) {
+    if (item.file.path === selectedPath && !creating) return;
+    if (!(await drafts.confirmLeave())) return;
     creating = null;
     router.replaceQuery({ file: item.file.path });
   }
@@ -129,9 +148,10 @@
         name: newName.trim(),
         template: chosen ? { kind: chosen.kind, owner: chosen.owner, name: chosen.name } : { kind: newKind, owner: "builtIn", name: "starter" },
       });
+      dialogOpen = false;
+      if (!(await drafts.confirmLeave())) return;
       creating = { kind: newKind, file: planned.file, template: planned.template };
       router.replaceQuery({ file: undefined });
-      dialogOpen = false;
     } catch (error) {
       toast.error(error instanceof BackendError ? error.message : "That could not be created.");
     } finally {
@@ -277,7 +297,8 @@
               onsaved={() => {
                 const path = creating?.file.path;
                 creating = null;
-                router.replaceQuery({ file: path });
+                // What was typed while saving stays with the file, so there is nothing to ask about.
+                router.replaceQuery({ file: path }, { keepDrafts: true });
               }}
               ondeleted={() => (creating = null)}
             />

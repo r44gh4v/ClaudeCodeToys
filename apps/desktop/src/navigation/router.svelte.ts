@@ -28,13 +28,43 @@ function format(path: string, query?: Record<string, string | undefined>): strin
   return `#/${clean}${search ? `?${search}` : ""}`;
 }
 
+/** Query parameters that choose what is open, as opposed to how it is shown. */
+const PLACE_KEYS = ["id", "file", "scope", "view"];
+
+/** Whether moving from one location to another closes what was open. */
+function leaves(from: Location, to: Location): boolean {
+  if (from.path !== to.path || from.rest.join("/") !== to.rest.join("/")) return true;
+  return PLACE_KEYS.some((key) => from.query[key] !== to.query[key]);
+}
+
+export interface Blocker {
+  /** Whether something on screen would be lost by leaving it. */
+  blocks(): boolean;
+  /** Asks the user; true means go. */
+  confirm(): Promise<boolean>;
+}
+
 class Router {
   location = $state<Location>(parse(typeof window === "undefined" ? "" : window.location.hash));
+  blocker: Blocker | null = null;
 
   constructor() {
     if (typeof window !== "undefined") {
+      // Links, the back button and `navigate` all arrive here.
       window.addEventListener("hashchange", () => {
-        this.location = parse(window.location.hash);
+        const next = parse(window.location.hash);
+        if (!this.blocker?.blocks() || !leaves(this.location, next)) {
+          this.location = next;
+          return;
+        }
+        const wanted = window.location.hash;
+        const here = format([this.location.path, ...this.location.rest].join("/"), this.location.query);
+        history.replaceState(null, "", here);
+        void this.blocker.confirm().then((go) => {
+          if (!go) return;
+          history.replaceState(null, "", wanted);
+          this.location = parse(wanted);
+        });
       });
     }
   }
@@ -43,11 +73,18 @@ class Router {
     window.location.hash = format(path, query);
   }
 
-  /** Changes the query without adding a history entry. */
-  replaceQuery(query: Record<string, string | undefined>): void {
+  /**
+   * Changes the query without adding a history entry. `keepDrafts` is for a
+   * change that keeps what was typed, such as following a file just created.
+   */
+  replaceQuery(query: Record<string, string | undefined>, options: { keepDrafts?: boolean } = {}): void {
     const target = format([this.location.path, ...this.location.rest].join("/"), { ...this.location.query, ...query });
-    history.replaceState(null, "", target);
-    this.location = parse(target);
+    const apply = () => {
+      history.replaceState(null, "", target);
+      this.location = parse(target);
+    };
+    if (options.keepDrafts || !this.blocker?.blocks() || !leaves(this.location, parse(target))) apply();
+    else void this.blocker.confirm().then((go) => go && apply());
   }
 
   href(path: string, query?: Record<string, string | undefined>): string {

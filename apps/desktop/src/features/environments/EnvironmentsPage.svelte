@@ -4,6 +4,7 @@
   import { BackendError, type EnvironmentInfo, type EnvironmentStatus, type InstallMethod, backend } from "@/lib/ipc";
   import { refresh } from "@/lib/query";
   import { useEnvironments } from "@/stores/context.svelte";
+  import { drafts } from "@/stores/drafts.svelte";
   import { session } from "@/stores/session.svelte";
 
   const environments = useEnvironments();
@@ -74,7 +75,7 @@
       <Section title={env.label} description={env.wsl ? `WSL ${env.wsl.version} distribution${env.wsl.isDefault ? ", default" : ""} · ${env.wsl.state}` : "This computer"}>
         {#snippet aside()}
           {#if active}<Chip tone="brand">In use</Chip>{:else}
-            <Button variant="outline" size="sm" disabled={!env.available} onclick={() => session.setEnvironment(env.id)}>Use this</Button>
+            <Button variant="outline" size="sm" disabled={!env.available} onclick={() => void drafts.confirmLeave().then((go) => go && session.setEnvironment(env.id))}>Use this</Button>
           {/if}
           <Button variant="ghost" size="sm" disabled={checking[env.id] || !env.available} onclick={() => check(env, true)}>
             <RefreshCw class={checking[env.id] ? "animate-spin" : ""} />

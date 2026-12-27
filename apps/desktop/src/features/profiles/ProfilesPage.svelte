@@ -5,6 +5,7 @@
   import Plus from "@lucide/svelte/icons/plus";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import Upload from "@lucide/svelte/icons/upload";
+  import { onMount } from "svelte";
   import { toast } from "svelte-sonner";
   import { Button, CopyButton, EmptyState, ErrorState, Input, Label, LoadingRows, Notice, Page, Segmented, Textarea, scopeMeta } from "@/design-system";
   import { cn } from "@/lib/cn";
@@ -14,6 +15,7 @@
   import { refresh, useCommand } from "@/lib/query";
   import { router } from "@/navigation/router.svelte";
   import { changes } from "@/stores/changes.svelte";
+  import { drafts } from "@/stores/drafts.svelte";
   import { useProjects } from "@/stores/context.svelte";
   import { session } from "@/stores/session.svelte";
 
@@ -34,10 +36,30 @@
     notes: string[];
   }
   let draft = $state<Draft | null>(null);
+  // Choosing another profile closes the editor. Only the address counts: the
+  // list being read again must not.
+  const askedId = $derived(router.location.query.id);
   $effect(() => {
-    void selectedId;
+    void askedId;
     draft = null;
   });
+  /** The draft as it was opened. Empty for one that is worth keeping even untouched. */
+  let opened = $state("");
+  const written = (value: Draft) => JSON.stringify([value.name, value.description, value.json]);
+  onMount(() =>
+    drafts.guard({
+      dirty: () => draft !== null && written(draft) !== opened,
+      label: () => "the profile you were writing",
+      discard: () => (draft = null),
+    }),
+  );
+
+  /** Opens a draft, asking first when it would replace unsaved work. */
+  async function open(next: Draft, unsaved = false) {
+    if (!(await drafts.confirmLeave())) return;
+    opened = unsaved ? "" : written(next);
+    draft = next;
+  }
 
   const pretty = (value: JsonValue) => JSON.stringify(value, null, 2);
   const draftError = $derived.by(() => {
@@ -55,7 +77,7 @@
   }
 
   function edit(profile: Profile, asCopy: boolean) {
-    draft = { id: asCopy ? null : profile.id, name: asCopy ? `${profile.name} (copy)` : profile.name, description: profile.description, json: pretty(profile.settings), notes: [] };
+    void open({ id: asCopy ? null : profile.id, name: asCopy ? `${profile.name} (copy)` : profile.name, description: profile.description, json: pretty(profile.settings), notes: [] });
   }
 
   let target = $state<ConfigScope>("user");
@@ -74,14 +96,17 @@
   async function capture() {
     try {
       const captured = await backend.call("profiles_capture", { id: "", environment: session.environment, projectRoot: project?.path ?? null, scope: target });
-      draft = { id: null, name: "", description: captured.description, json: pretty(captured.settings), notes: [] };
+      await open({ id: null, name: "", description: captured.description, json: pretty(captured.settings), notes: [] }, true);
     } catch (error) {
       report(error, "The settings could not be read.");
     }
   }
 
+  // Pressing Save twice must not make two profiles.
+  let saving = $state(false);
   async function save() {
-    if (!draft || draftError) return;
+    if (!draft || draftError || saving) return;
+    saving = true;
     try {
       const saved = await backend.call("profiles_save", {
         id: draft.id,
@@ -95,6 +120,8 @@
       toast.success(`Saved the profile "${saved.name}"`);
     } catch (error) {
       report(error, "The profile could not be saved.");
+    } finally {
+      saving = false;
     }
   }
 
@@ -148,7 +175,7 @@
     }
     try {
       const imported = await backend.call("profiles_import", { text: await file.text() });
-      draft = { id: null, name: imported.profile.name, description: imported.profile.description, json: pretty(imported.profile.settings), notes: imported.notes };
+      await open({ id: null, name: imported.profile.name, description: imported.profile.description, json: pretty(imported.profile.settings), notes: imported.notes }, true);
     } catch (error) {
       report(error, "That file could not be read as a profile.");
     }
@@ -180,7 +207,7 @@
     </Button>
     <Button variant="outline" onclick={() => fileInput?.click()} title="Open a profile file someone shared with you. It opens for checking; nothing is saved or applied yet"><Upload /> Import</Button>
     <input bind:this={fileInput} type="file" accept=".json,application/json" hidden aria-label="Profile file to import" onchange={importFile} />
-    <Button onclick={() => (draft = { id: null, name: "", description: "", json: "{\n  \n}", notes: [] })}><Plus /> New profile</Button>
+    <Button onclick={() => void open({ id: null, name: "", description: "", json: "{\n  \n}", notes: [] })}><Plus /> New profile</Button>
   {/snippet}
 
   {#if profiles.isPending}
@@ -240,7 +267,7 @@
             </div>
             <div class="flex justify-end gap-2">
               <Button type="button" variant="ghost" onclick={() => (draft = null)}>Cancel</Button>
-              <Button type="submit" disabled={!draft.name.trim() || draftError !== null}>Save profile</Button>
+              <Button type="submit" disabled={!draft.name.trim() || draftError !== null || saving}>Save profile</Button>
             </div>
           </form>
         {:else if selected}
