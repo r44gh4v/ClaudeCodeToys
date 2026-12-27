@@ -625,6 +625,12 @@ summary: string, linesAdded: number, linesRemoved: number,
  */
 batch?: string | null, };
 
+export type HistoryExportArgs = { id: string, 
+/**
+ * The user was told the version holds what looks like a credential.
+ */
+confirmed: boolean, };
+
 export type HistoryKind = "created" | "modified" | "deleted" | "restored";
 
 export type HistoryQuery = { environment?: EnvironmentId | null, 
@@ -1530,6 +1536,9 @@ export interface Commands {
   /** Deletes recorded changes older than a number of days, or all of them. */
   /** They can no longer be undone. The files themselves are not touched. */
   history_purge: { args: PurgeHistoryArgs; result: PurgeResult };
+  /** Saves the version from before a change, exactly as it was, where the */
+  /** user points in the system's save dialog. */
+  history_export: { args: HistoryExportArgs; result: SavedExport };
   /** Every settings layer and the effective values with their origin. */
   settings_overview: { args: SettingsQuery; result: SettingsOverview };
   /** The discovered options, settings and variables for an environment. */
@@ -1658,6 +1667,7 @@ export const COMMAND_NAMES = [
   "history_batch",
   "history_restore_batch",
   "history_purge",
+  "history_export",
   "settings_overview",
   "registry_get",
   "registry_refresh",

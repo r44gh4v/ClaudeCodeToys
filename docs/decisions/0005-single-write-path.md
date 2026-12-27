@@ -22,5 +22,5 @@ Many pages change configuration. If each wrote files its own way, backup, valida
 ## Consequences
 
 - A new feature gets backup, conflict detection, review and undo by using the path, and cannot skip them without adding a visibly different one.
-- History contains whatever the files contained, including credentials. It is kept local, never exported, and its summaries are redacted. It is kept until the user deletes it, by age or entirely, from the History page, or for a retention the user chooses (applied when the app starts).
+- History contains whatever the files contained, including credentials. It is kept local, never exported as a whole (a user can save one earlier version, confirmed first if it looks like it holds a credential), and its summaries are redacted. It is kept until the user deletes it, by age or entirely, from the History page, or for a retention the user chooses (applied when the app starts).
 - An operation that touches several files, such as renaming a skill with everything in its folder, records one entry per file through this same path, grouped as a batch. Undoing the batch restores each entry through the same path again, so nothing about a multi-file change skips the checks.

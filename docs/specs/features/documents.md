@@ -86,7 +86,7 @@ Environments, Projects (project-level folders need a registered project), the ch
 
 - A copy or rename is refused when the source is not inside a folder of its kind, so neither can be pointed at an arbitrary file.
 - Rename is refused when only capital letters differ and when the name is unchanged or taken. A skill folder holding a file that cannot go through the change flow (not text, over 4 MB, a link, a key file, JSON with comments), or beyond 200 files, 8 levels or 8 MB, is refused for rename and copy before anything is written, naming the files or the limit. Renaming a skill whose folder is itself a link is refused.
-- Files the operating system keeps in folders (`.DS_Store`, `Thumbs.db`, `desktop.ini`) are neither copied nor moved, and do not make a folder count as taken.
+- Files the operating system keeps in folders (`.DS_Store`, `Thumbs.db`, `desktop.ini`) are neither copied nor moved, and do not make a folder count as taken. The same goes for temporary files left by a save that was cut off (`.cct-<id>.tmp`).
 - Renaming an agent changes the file name and the `name` field; a document without a `name` field keeps its text.
 - If the old file cannot be removed after the new one was written, both exist and the error says so. For a skill: a failed write takes back what was written, so nothing changes; a failed removal leaves both folders and points to Undo all.
 - A document with error-level problems can still be saved.

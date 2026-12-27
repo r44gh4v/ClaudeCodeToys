@@ -4,7 +4,7 @@
 //! feature) that need a backend without touching the real machine.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -66,6 +66,8 @@ pub struct MemoryFs {
     /// the same instant still differ.
     written_at: Mutex<HashMap<(String, String), u64>>,
     writes: AtomicU64,
+    /// Makes `stat` call every file writable, as the WSL share does.
+    share_hides_permissions: AtomicBool,
 }
 
 impl MemoryFs {
@@ -129,6 +131,11 @@ impl MemoryFs {
         self.modes.lock().expect("lock").insert(Self::key(env, path), mode);
     }
 
+    /// From now on only `mode` tells the permissions, as for a WSL file.
+    pub fn hide_permissions_from_stat(&self) {
+        self.share_hides_permissions.store(true, Ordering::SeqCst);
+    }
+
     pub fn fail_writes_to(&self, path: &str) {
         self.failing_writes.lock().expect("lock").push(path.to_owned());
     }
@@ -172,10 +179,22 @@ impl EnvFs for MemoryFs {
         Ok(())
     }
 
-    async fn write_atomic_with_mode(&self, env: &EnvironmentInfo, path: &str, content: &[u8], mode: u32) -> PortResult<()> {
+    async fn write_if_unchanged(&self, env: &EnvironmentInfo, path: &str, expected: Option<&[u8]>, content: &[u8], mode: Option<u32>) -> PortResult<()> {
+        if self.bytes(env, path).as_deref() != expected {
+            return Err(PortError::Changed);
+        }
         self.write_atomic(env, path, content).await?;
-        self.set_mode(env, path, mode);
+        if let Some(mode) = mode {
+            self.set_mode(env, path, mode);
+        }
         Ok(())
+    }
+
+    async fn remove_if_unchanged(&self, env: &EnvironmentInfo, path: &str, expected: &[u8]) -> PortResult<()> {
+        if self.bytes(env, path).as_deref() != Some(expected) {
+            return Err(PortError::Changed);
+        }
+        self.remove_file(env, path).await
     }
 
     async fn mode(&self, env: &EnvironmentInfo, path: &str) -> PortResult<Option<u32>> {
@@ -246,17 +265,20 @@ impl EnvFs for MemoryFs {
     }
 
     async fn stat(&self, env: &EnvironmentInfo, path: &str) -> PortResult<FileStat> {
-        let key = Self::key(env, path);
+        // Like the real file system, ask about what a link leads to.
+        let key = Self::key(env, &self.resolve(env, path).await?);
         let files = self.files.lock().expect("lock");
         if let Some(bytes) = files.get(&key) {
             let is_file = !self.specials.lock().expect("lock").contains(&key);
             let stamp = self.written_at.lock().expect("lock").get(&key).copied().unwrap_or_default();
             let modified = Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(stamp));
-            return Ok(FileStat { exists: true, is_dir: false, is_file, size: bytes.len() as u64, modified });
+            let read_only =
+                !self.share_hides_permissions.load(Ordering::SeqCst) && self.modes.lock().expect("lock").get(&key).is_some_and(|mode| mode & 0o222 == 0);
+            return Ok(FileStat { exists: true, is_dir: false, is_file, size: bytes.len() as u64, read_only, modified });
         }
         let is_dir =
             self.dirs.lock().expect("lock").contains(&key) || files.keys().any(|(e, p)| *e == key.0 && *p != key.1 && is_within(env.path_style, p, &key.1));
-        Ok(FileStat { exists: is_dir, is_dir, is_file: false, size: 0, modified: None })
+        Ok(FileStat { exists: is_dir, is_dir, is_file: false, size: 0, read_only: false, modified: None })
     }
 
     async fn resolve(&self, env: &EnvironmentInfo, path: &str) -> PortResult<String> {
@@ -505,14 +527,19 @@ impl SystemOpener for RecordingOpener {
 #[derive(Default)]
 pub struct RecordingSaver {
     pub saved: Mutex<Vec<(String, String)>>,
+    /// The names of the saves that asked for an owner-only file.
+    pub private: Mutex<Vec<String>>,
     pub cancel: bool,
 }
 
 #[async_trait]
 impl FileSaver for RecordingSaver {
-    async fn save_text(&self, suggested_name: &str, text: &str) -> PortResult<Option<String>> {
+    async fn save_text(&self, suggested_name: &str, text: &str, private: bool) -> PortResult<Option<String>> {
         if self.cancel {
             return Ok(None);
+        }
+        if private {
+            self.private.lock().expect("lock").push(suggested_name.to_owned());
         }
         self.saved.lock().expect("lock").push((suggested_name.to_owned(), text.to_owned()));
         Ok(Some(format!("/exports/{suggested_name}")))
@@ -617,6 +644,11 @@ impl HistoryRepo for MemoryHistory {
             return Err(PortError::Storage("disk full".to_owned()));
         }
         self.records.lock().expect("lock").push(record.clone());
+        Ok(())
+    }
+
+    async fn remove(&self, id: &str) -> PortResult<()> {
+        self.records.lock().expect("lock").retain(|record| record.entry.id != id);
         Ok(())
     }
 

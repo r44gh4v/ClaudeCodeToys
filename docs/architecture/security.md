@@ -63,14 +63,22 @@ Per environment, `policy::check_access` answers read-write, read-only or blocked
 | The managed (organisation) settings directory | Read-only |
 | Anything else | Blocked with `SECURITY_BLOCKED` |
 
-The check runs on the path as given and again on the path after links are resolved.
+The check runs on the path as given and again on the path after links are resolved. The configuration folder and project folders are resolved the same way before they are compared, so a linked or junctioned folder works. A single linked configuration file that leads outside the allowed places is read-only, with the reason shown; credential files and places stay blocked however they are reached, and nothing the configuration folder refuses is opened through a link.
+
+## Saving a file
+
+- The size and kind of a file are checked before it is read. Anything that is not a plain file, or is over 4 MB, is not opened, and a result over 4 MB is not saved. A file set to read-only is reported as not writable.
+- Saves of one file take turns, by where the file really is. The history entry is recorded first; just before the file is replaced or removed it is compared with what the change was made for, and if the save fails or the file differs the entry is taken back.
+- The content goes to a temporary file readable only by its owner, which is flushed and renamed over the target; on macOS and Linux the folder is flushed too, and in WSL the written size is checked. New settings files, saved copies of earlier versions and the app's database are private to their owner. Where a mount refuses to change permissions the save still happens, unless content that must be private would be readable by others. A temporary file left by a crash is not copied or moved with a skill.
+- Editing text keeps the file's line endings. A file with a key written twice in one object is not rewritten.
+- A restore puts back exactly what was there. What would refuse an edit (invalid JSON, comments, a wrong value) only asks for confirmation.
 
 ## Secrets
 
 - A key or value is treated as secret when its key matches the secret-name patterns (`token`, `secret`, `password`, `api_key`, `authorization`, `credential`, …) or its value matches known token shapes.
 - The app does not read Claude Code's credential store. It does not show whether you are signed in.
 - The app keeps no secret of its own, so there is no credential-store adapter. If a feature ever needs one it uses the operating system's store behind a port, never a file.
-- History holds the before and after content of changed files and therefore may contain secrets. It stays in the app data directory and is never exported. It is kept until the user deletes it: the History page deletes changes older than a number of days, or all of them, and a retention the user chooses is applied when the app starts. Deletion runs with SQLite's secure delete, so the content is overwritten rather than left in free pages, and the write-ahead log is cleared afterwards. The copies of the database made before an upgrade or kept when it could not be opened are not reached by a deletion; the data inventory in [specs/security-and-privacy.md](../specs/security-and-privacy.md) says so.
+- History holds the before and after content of changed files and therefore may contain secrets. It stays in the app data directory and is never exported as a whole. The one exception is a copy the user asks for of the version from before a single change: it is written exactly as it was, unmasked, where the user points in the save dialog, and a version that holds what looks like a credential is only written after a second confirmation. It is kept until the user deletes it: the History page deletes changes older than a number of days, or all of them, and a retention the user chooses is applied when the app starts. Deletion runs with SQLite's secure delete, so the content is overwritten rather than left in free pages, and the write-ahead log is cleared afterwards. The copies of the database made before an upgrade or kept when it could not be opened are not reached by a deletion; the data inventory in [specs/security-and-privacy.md](../specs/security-and-privacy.md) says so.
 
 ## Logging
 

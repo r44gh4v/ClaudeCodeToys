@@ -103,6 +103,10 @@ impl JsonEdit {
 pub enum JsonDocError {
     #[error("the file is not valid JSON (line {line}, column {column}): {message}")]
     Malformed { line: usize, column: usize, message: String },
+    #[error(
+        "the key \"{key}\" appears twice in one object (line {line}), so saving a change could lose one of its values. Open the file as text, remove one of them and try again"
+    )]
+    DuplicateKey { key: String, line: usize },
     #[error("cannot edit `{path}`: {reason}")]
     InvalidEdit { path: String, reason: String },
 }
@@ -153,9 +157,32 @@ pub struct EditOutcome {
     pub reformatted: bool,
 }
 
+/// The first key written twice in one object, with the line of the second.
+/// Readers keep one of the two values, so a rewrite would drop the other.
+fn duplicate_key(text: &str) -> Option<(String, usize)> {
+    fn walk(value: &jsonc_parser::ast::Value<'_>) -> Option<(String, usize)> {
+        match value {
+            jsonc_parser::ast::Value::Object(object) => {
+                let mut seen = std::collections::HashSet::new();
+                object.properties.iter().find_map(|property| {
+                    if seen.insert(property.name.as_str()) { walk(&property.value) } else { Some((property.name.as_str().to_owned(), property.range.start)) }
+                })
+            }
+            jsonc_parser::ast::Value::Array(array) => array.elements.iter().find_map(walk),
+            _ => None,
+        }
+    }
+    let ast = jsonc_parser::parse_to_ast(text, &Default::default(), &ParseOptions::default()).ok()?;
+    let (key, at) = walk(ast.value.as_ref()?)?;
+    Some((key, text[..at].matches('\n').count() + 1))
+}
+
 /// Applies `edits` to `text`, preserving everything the edits do not touch.
 pub fn apply_edits(text: &str, edits: &[JsonEdit]) -> Result<EditOutcome, JsonDocError> {
     let parsed = parse_json(text)?;
+    if let Some((key, line)) = duplicate_key(text.trim_start_matches('\u{feff}')) {
+        return Err(JsonDocError::DuplicateKey { key, line });
+    }
     let mut expected = parsed.value.clone();
     for edit in edits {
         apply_to_value(&mut expected, edit)?;

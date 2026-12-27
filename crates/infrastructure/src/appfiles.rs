@@ -94,7 +94,7 @@ impl AppFiles for DataDirFiles {
         let (root, path, content) = (self.root.clone(), path.to_owned(), content.to_vec());
         blocking(move || {
             let full = locate(&root, &path)?;
-            write_atomic_host(&full, &content, None).map_err(|error| io_error(&path, &error))
+            write_atomic_host(&full, &content, None, None).map_err(|error| io_error(&path, &error))
         })
         .await
     }

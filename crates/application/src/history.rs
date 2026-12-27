@@ -4,11 +4,12 @@
 use std::sync::Arc;
 
 use cct_contracts::dto::{
-    BatchRestoreResult, ChangeRequest, CommitRequest, CommitResult, FileChange, FileRef, FileState, HistoryBatch, HistoryBatchStep, HistoryDetail,
-    HistoryEntry, HistoryKind, HistoryQuery, PurgeHistoryArgs, PurgeResult, RestoreArgs, RestoreBatchArgs,
+    BatchRestoreResult, ChangePreview, ChangeRequest, CommitRequest, CommitResult, FileChange, FileRef, FileState, HistoryBatch, HistoryBatchStep,
+    HistoryDetail, HistoryEntry, HistoryKind, HistoryQuery, PurgeHistoryArgs, PurgeResult, RestoreArgs, RestoreBatchArgs,
 };
 use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_domain::history::{RETENTION_PREF, check_days, days_before, retention_days};
+use cct_domain::redaction::{redact_text, secret_strings};
 
 use crate::config::{ConfigService, history_diff, revision_of};
 use crate::ports::{Clock, HistoryRecord, HistoryRepo, PrefRepo};
@@ -65,6 +66,24 @@ impl BatchPlan {
     }
 }
 
+fn holds_secrets(text: &str) -> bool {
+    redact_text(text) != text || cct_domain::jsondoc::parse_json(text).is_ok_and(|parsed| !secret_strings(&parsed.value).is_empty())
+}
+
+/// A restore preview that says why there can be none.
+fn cannot_restore(file: &FileRef, error: ApiError) -> ChangePreview {
+    ChangePreview {
+        file: file.clone(),
+        diff: history_diff(&file.path, None, None),
+        warnings: Vec::new(),
+        problems: vec![error.message],
+        requires_confirmation: false,
+        unchanged: false,
+        creates_file: false,
+        reformatted: false,
+    }
+}
+
 fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
@@ -114,17 +133,41 @@ impl HistoryService {
 
     pub async fn detail(&self, id: &str) -> ApiResult<HistoryDetail> {
         let record = self.record(id).await?;
-        let current = self.config.read(&record.entry.file).await?;
-        let restore_preview = self
-            .config
-            .preview_restore(&ChangeRequest { file: record.entry.file.clone(), base_revision: current.revision.clone(), change: Self::undo_change(&record) })
-            .await?;
+        // The entry is shown even when the file can no longer be read, so the
+        // stored version can still be saved somewhere else.
+        let (restore_preview, current_revision) = match self.config.read(&record.entry.file).await {
+            Ok(current) => {
+                let request = ChangeRequest { file: record.entry.file.clone(), base_revision: current.revision.clone(), change: Self::undo_change(&record) };
+                let preview = self.config.preview_restore(&request).await.unwrap_or_else(|error| cannot_restore(&record.entry.file, error));
+                (preview, current.revision)
+            }
+            Err(error) => (cannot_restore(&record.entry.file, error), None),
+        };
         Ok(HistoryDetail {
             diff: history_diff(&record.entry.file.path, record.before.as_deref(), record.after.as_deref()),
             restore_preview,
-            current_revision: current.revision,
+            current_revision,
             entry: record.entry,
         })
+    }
+
+    /// The version from before a recorded change, exactly as it was, for the
+    /// user to save somewhere of their choosing: a way back that does not
+    /// depend on the file it came from. One holding what looks like a
+    /// credential is only handed out once the user has confirmed that.
+    pub async fn earlier_version(&self, id: &str, confirmed: bool) -> ApiResult<(String, String)> {
+        let record = self.record(id).await?;
+        let Some(text) = record.before else {
+            return Err(ApiError::not_found("This change created the file, so there is no earlier version of it."));
+        };
+        if !confirmed && holds_secrets(&text) {
+            return Err(ApiError::new(
+                ErrorCode::ConfirmationRequired,
+                "This version holds what looks like a password or token. The saved copy will contain it as it is, so keep it somewhere private.",
+            ));
+        }
+        let name = file_name(&record.entry.file.path).trim_start_matches('.');
+        Ok((format!("earlier-{name}"), text))
     }
 
     /// The normal restore: the file goes back to how it was before the
@@ -194,7 +237,7 @@ impl HistoryService {
                 Some(text) => FileChange::ReplaceText { text: text.clone() },
                 None => FileChange::Delete,
             };
-            match self.config.preview(&ChangeRequest { file: file.file.clone(), base_revision: current.revision.clone(), change }).await {
+            match self.config.preview_restore(&ChangeRequest { file: file.file.clone(), base_revision: current.revision.clone(), change }).await {
                 Ok(preview) => {
                     requires_confirmation |= preview.requires_confirmation && !file.only_added();
                     problems.extend(preview.problems.into_iter().map(|problem| format!("\"{name}\": {problem}")));
@@ -240,7 +283,7 @@ impl HistoryService {
             return Err(ApiError::invalid("This change cannot be undone as a whole.").with_detail(problems.join("\n")));
         }
         if requires_confirmation && !args.confirmed {
-            return Err(ApiError::new(ErrorCode::ConfirmationRequired, "Undoing this change reduces protection and needs your confirmation."));
+            return Err(ApiError::new(ErrorCode::ConfirmationRequired, "Undoing this change needs your confirmation."));
         }
 
         let pending: Vec<&HistoryRecord> =

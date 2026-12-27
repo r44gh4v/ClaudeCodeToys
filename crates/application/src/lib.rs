@@ -41,5 +41,7 @@ mod tests_discovery;
 mod tests_processes;
 #[cfg(test)]
 mod tests_reference;
+#[cfg(test)]
+mod tests_write_safety;
 
 pub use api::{AppApi, Ports};
