@@ -1096,3 +1096,20 @@ async fn destructive_hook_commands_are_flagged_wherever_they_already_exist() {
     assert_eq!(assessed.shown, format!("https://example.com/hook?team=7&token={MASK}"));
     assert_eq!(assessed.warning, None);
 }
+
+#[tokio::test]
+async fn a_file_says_when_its_text_holds_a_credential() {
+    let h = harness().await;
+    let path = "/home/me/.claude/settings.json";
+    // gitleaks:allow (made up)
+    for (text, holds) in [
+        ("{\n  // password: 9f8a7b6c5d\n}\n", true),
+        (r#"{ "env": { "API_KEY": "9f8a7b6c5d" }, "env": {} }"#, true), // gitleaks:allow (made up)
+        (r#"{ "mcpServers": { "a": { "headers": { "X-Team": "9f8a7b6c5d" } } } }"#, true), // gitleaks:allow (made up)
+        (r#"{ "permissions": { "deny": ["Bash(npm token:*)"] } }"#, false),
+    ] {
+        h.fs.put(&h.env, path, text);
+        let state = h.api.config_read(FileRef { environment: EnvironmentId::host(), path: path.into() }).await.expect("read");
+        assert_eq!(state.holds_credentials, holds, "{text}");
+    }
+}

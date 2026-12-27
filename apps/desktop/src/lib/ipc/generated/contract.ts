@@ -563,7 +563,12 @@ parseProblem?: ParseProblem | null,
 /**
  * JSON that only parses with comments or trailing commas.
  */
-lenient: boolean, writable: boolean, 
+lenient: boolean, 
+/**
+ * The text as written holds what looks like a credential, so it is shown
+ * on screen only when asked for.
+ */
+holdsCredentials: boolean, writable: boolean, 
 /**
  * Why the file cannot be edited here, when it cannot.
  */

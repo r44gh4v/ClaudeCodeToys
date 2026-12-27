@@ -249,6 +249,9 @@ pub struct FileState {
     pub parse_problem: Option<ParseProblem>,
     /// JSON that only parses with comments or trailing commas.
     pub lenient: bool,
+    /// The text as written holds what looks like a credential, so it is shown
+    /// on screen only when asked for.
+    pub holds_credentials: bool,
     pub writable: bool,
     /// Why the file cannot be edited here, when it cannot.
     #[ts(optional = nullable)]

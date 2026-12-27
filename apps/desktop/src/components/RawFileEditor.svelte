@@ -19,9 +19,11 @@
     /** Text offered when the file does not exist yet. */
     template?: string;
     rows?: number;
+    /** The user has already agreed to see the credentials in this file. */
+    revealed?: boolean;
   }
 
-  let { file, feature, summary, template = "", rows = 22 }: Props = $props();
+  let { file, feature, summary, template = "", rows = 22, revealed = false }: Props = $props();
 
   const loaded = useCommand("config_read", () => file);
 
@@ -38,10 +40,16 @@
     if (loaded.data?.exists && draft && sameText(draft.text, saved)) drafts.delete(key);
   });
 
+  // A file holding credentials is put on screen only when asked for.
+  let asked = $state<string | null>(null);
+  const concealed = $derived(!revealed && asked !== key && loaded.data?.holdsCredentials === true);
+
   async function save() {
     if (!loaded.data || !draft || changed) return;
     const target = key;
     const sent = draft.text;
+    // What was just typed is on screen already, so saving does not hide it.
+    asked = target;
     const written = await changes.apply(
       { file: loaded.data.file, baseRevision: loaded.data.revision ?? null, change: { kind: "replaceText", text: sent } },
       { feature, summary, review: true },
@@ -54,6 +62,13 @@
   <p class="text-fg-muted">Reading the file…</p>
 {:else if loaded.error}
   <ErrorState message={loaded.error.message} detail={loaded.error.detail} onretry={() => loaded.refetch()} />
+{:else if concealed}
+  <Notice tone="warning" title="This file holds credentials">
+    It is shown exactly as it is written, so they would be on screen. Check that no one else can see your screen first.
+    {#snippet actions()}
+      <Button variant="outline" size="sm" onclick={() => (asked = key)}>Show the file, including credentials</Button>
+    {/snippet}
+  </Notice>
 {:else if loaded.data}
   <div class="flex flex-col gap-3">
     {#if loaded.data.parseProblem}
