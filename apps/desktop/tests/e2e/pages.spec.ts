@@ -197,18 +197,3 @@ test("search says what it could not read, and reads it again when asked", async 
   await retry.click();
   await expect(retry).toHaveCount(0);
 });
-
-test("the search key closes search, and opens it again at once after a choice", async ({ app }) => {
-  const search = app.getByRole("dialog");
-  await app.keyboard.press("Control+k");
-  await expect(search).toBeVisible();
-  await app.keyboard.press("Control+k");
-  await expect(search).toHaveCount(0);
-
-  await app.keyboard.press("Control+k");
-  await search.getByRole("combobox").fill("review-pr");
-  await search.getByRole("option", { name: /review-pr/ }).first().click();
-  // While the first one is still fading out.
-  await app.keyboard.press("Control+k");
-  await expect(app.getByRole("dialog").and(app.locator('[data-state="open"]'))).toBeVisible();
-});

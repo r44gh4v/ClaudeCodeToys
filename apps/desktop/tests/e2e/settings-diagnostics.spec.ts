@@ -21,8 +21,6 @@ test("Diagnostics checks again when it is opened, whatever the Overview found be
 test("fix a finding: it leads to the setting, and is gone afterwards", async ({ app, backend }) => {
   const original = await backend.file(USER_SETTINGS);
   await writeOutside(backend, USER_SETTINGS, JSON.stringify({ ...(JSON.parse(original) as object), skipDangerousModePermissionPrompt: true }, null, 2));
-  // Start afresh: checks already run for the first page would be shown again.
-  await app.reload();
 
   await openPage(app, "Diagnostics");
   const main = app.getByRole("main");
