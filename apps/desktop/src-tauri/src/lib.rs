@@ -7,9 +7,11 @@
 use std::sync::Arc;
 
 use cct_application::AppApi;
+use cct_application::ports::Clock;
 use cct_contracts::dto::{AppInfo, InstallInfo};
 use cct_contracts::stream::{StreamEvent, StreamRequest};
 use cct_contracts::{ApiError, CONTRACT_VERSION, Request, dispatch};
+use cct_infrastructure::system::SystemClock;
 use tauri::Manager;
 use tauri::ipc::Channel;
 
@@ -146,7 +148,8 @@ fn build_state(app: &tauri::App) -> Result<AppState, Box<dyn std::error::Error>>
         Some(dir) => (dir.clone(), dir.join("logs")),
         None => (app.path().app_data_dir()?, app.path().app_log_dir()?),
     };
-    std::fs::create_dir_all(&data_dir)?;
+    let _ = LOG_DIR.set(log_dir.clone());
+    std::fs::create_dir_all(&data_dir).map_err(|error| format!("The app's data folder {} could not be used: {error}", data_dir.display()))?;
     let log_guard = start_logging(&log_dir);
 
     let (mut ports, outcome) = tauri::async_runtime::block_on(cct_infrastructure::build_ports(&data_dir))?;
@@ -171,7 +174,22 @@ fn build_state(app: &tauri::App) -> Result<AppState, Box<dyn std::error::Error>>
     Ok(AppState { api: Arc::new(api), _log_guard: log_guard })
 }
 
-/// Says, in a dialog of the operating system's own, why the window could not open, then quits.
+/// Where a panic is written, once the folder is known.
+static LOG_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+fn record_panics() {
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        if let Some(log_dir) = LOG_DIR.get() {
+            let message = panic.payload().downcast_ref::<&str>().copied().or_else(|| panic.payload().downcast_ref::<String>().map(String::as_str));
+            let location = panic.location().map(ToString::to_string).unwrap_or_default();
+            cct_infrastructure::crash::record(log_dir, &SystemClock.now(), env!("CARGO_PKG_VERSION"), message.unwrap_or("no message"), &location);
+        }
+        report(panic);
+    }));
+}
+
+/// Says, in a dialog of the operating system's own, why the app could not start, then quits.
 fn explain_startup_failure(handle: &tauri::AppHandle, error: &str) {
     use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
     // On Windows a missing or damaged WebView2 runtime is the usual reason, and the web view
@@ -183,13 +201,14 @@ fn explain_startup_failure(handle: &tauri::AppHandle, error: &str) {
     let quit = handle.clone();
     handle
         .dialog()
-        .message(format!("ClaudeCodeToys could not open its window. Starting it again may help.\n\nWhat went wrong: {error}"))
+        .message(format!("ClaudeCodeToys could not start. Starting it again may help.\n\nWhat went wrong: {error}"))
         .title("ClaudeCodeToys could not start")
         .kind(MessageDialogKind::Error)
         .show(move |_| quit.exit(1));
 }
 
 pub fn run() {
+    record_panics();
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -200,11 +219,17 @@ pub fn run() {
             }
         }))
         .setup(|app| {
-            let state = build_state(app)?;
-            app.manage(state);
+            // An error returned from here makes Tauri end the process with a crash, so the
+            // user would never learn why. The system's own dialog needs no web view.
+            match build_state(app) {
+                Ok(state) => app.manage(state),
+                Err(error) => {
+                    tracing::error!(%error, "the app could not start");
+                    explain_startup_failure(app.handle(), &error.to_string());
+                    return Ok(());
+                }
+            };
             if let Err(error) = create_main_window(app) {
-                // An error returned from here makes Tauri end the process with a crash, so the
-                // user would never learn why. The system's own dialog needs no web view.
                 tracing::error!(%error, "the main window could not be created");
                 explain_startup_failure(app.handle(), &error.to_string());
             }

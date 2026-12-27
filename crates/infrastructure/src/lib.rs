@@ -5,6 +5,7 @@
 //! and the development bridge.
 
 pub mod appfiles;
+pub mod crash;
 pub mod fs;
 pub mod probe;
 pub mod process;
