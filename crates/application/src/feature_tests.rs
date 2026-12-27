@@ -17,14 +17,14 @@ use crate::testing::*;
 const CLAUDE: &str = "/home/me/.local/bin/claude";
 const ROOT: &str = "/work/app";
 
-struct Harness {
-    api: AppApi,
-    fs: Arc<MemoryFs>,
-    env: EnvironmentInfo,
-    runner: Arc<ScriptedRunner>,
+pub(crate) struct Harness {
+    pub(crate) api: AppApi,
+    pub(crate) fs: Arc<MemoryFs>,
+    pub(crate) env: EnvironmentInfo,
+    pub(crate) runner: Arc<ScriptedRunner>,
 }
 
-async fn harness() -> Harness {
+pub(crate) async fn harness() -> Harness {
     let env = linux_env();
     let fs = Arc::new(MemoryFs::new());
     let runner = Arc::new(ScriptedRunner::new());
@@ -818,7 +818,7 @@ async fn plugins_report_enablement_and_missing_files() {
     assert_eq!(formatter.enablement.len(), 2);
 
     assert!(!overview.plugins.iter().find(|p| p.id == "ghost@official").expect("ghost").present);
-    assert_eq!(overview.missing, vec!["not-installed@official"]);
+    assert_eq!(overview.missing.iter().map(|m| (m.id.as_str(), m.scope)).collect::<Vec<_>>(), vec![("not-installed@official", ConfigScope::User)]);
     assert_eq!(overview.marketplaces[0].source, "github: anthropics/claude-plugins-official");
     assert_eq!(overview.marketplaces[0].installed_plugins, 2);
 }
