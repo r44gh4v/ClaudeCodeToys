@@ -2,7 +2,7 @@
 
 The maintainer's checklist for a release: build, check, sign (later), draft, publish, and then the package managers. Everything up to the draft is automated and publishes nothing. Publishing the draft and every submission to a package manager are done by a maintainer, by hand. What is built and why is in [distribution-and-packaging.md](../specs/distribution-and-packaging.md); how the app learns how it was installed is in [update-management.md](../specs/update-management.md).
 
-Status, 2026-12-01: the steps up to "Gather the release" have been run on Windows 11, and the installer was tried in Windows Sandbox. The release workflow, signing and every package-manager step have never run.
+Status, 2026-12-27: the release workflow has run once as a trial. It built the Windows, macOS (Apple silicon and Intel) and Linux files, their checksums matched, and the draft was deleted. Only the Windows installer, built locally, has been installed (in Windows Sandbox). Signing and every package-manager step have never run.
 
 ## Once, before the first release
 

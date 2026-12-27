@@ -63,7 +63,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 ### Known limitations
 
 - The desktop app has run on Windows only: a development build has loaded its pages, except Status line and Preferences, and a save and an undo were performed there against trial folders. A Microsoft Store test package of the release build installs and starts in Windows Sandbox. No installer has been published.
-- Not yet run on macOS (no real Mac has been used) or native Linux. Writing into WSL is implemented but unverified.
+- The app has not been opened on macOS or native Linux yet. It builds and passes its automated tests there. Writing into WSL is implemented but unverified.
 - The MCP connection check has been tested only against made-up `claude mcp list` output.
 - The History page does not show a restore's value warnings unless the review opens for another reason.
 - There is no updater. The Windows installer has been tried only in Windows Sandbox, and no macOS or Linux installer has been built. The automated interface tests run in a browser against sample data, not yet against the desktop window.

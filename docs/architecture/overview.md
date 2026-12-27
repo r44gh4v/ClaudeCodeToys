@@ -164,7 +164,7 @@ What has been added across layers, and what is planned.
 | An action registry in the frontend, read by the command palette and the shortcut editor | frontend | Done: `navigation/shortcuts.ts`; the shell runs it, search and the Preferences page read it |
 | Preference keys for shortcuts, sidebar and dashboard | frontend, existing repository | Done, with `projects.order`; their shape is checked in the domain when stored ([preferences spec](../specs/features/preferences.md)) |
 | A network port, added only with the first feature that needs it, with its setting | application, infrastructure | [Decision 0012](../decisions/0012-local-first-no-telemetry.md) |
-| Layer check script and CI | tooling | Done: the script runs locally; the CI workflow is written and has not run |
+| Layer check script and CI | tooling | Done: the script runs locally and in CI, on every pull request |
 | Shipped reference data kept apart from test fixtures | application | Done: `crates/application/data/` holds the settings schema and the facts read from the reference pages |
 
 Not built yet: file watching with change events, and refresh of reference data at run time.
