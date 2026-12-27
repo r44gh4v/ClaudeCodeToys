@@ -42,6 +42,8 @@ test("apply a profile with empty entries: what it does not name stays", async ({
 });
 
 test("put back an earlier version that has a problem, and save a copy of it", async ({ app, backend }) => {
+  // The sample backend knows this folder; only a registered project may be read.
+  const website = await backend.call<{ id: string }>("projects_add", { environment: "host", path: "/work/website", name: "Website" });
   const earlier = await backend.file(WEBSITE_SETTINGS);
   await save(backend, WEBSITE_SETTINGS, '{\n  "cleanupPeriodDays": 60\n}\n');
 
@@ -53,6 +55,7 @@ test("put back an earlier version that has a problem, and save a copy of it", as
   await app.getByRole("button", { name: "Restore the version before this" }).click();
   await reviewDialog(app).getByRole("button", { name: "Restore" }).click();
   await expect.poll(() => backend.file(WEBSITE_SETTINGS)).toBe(earlier);
+  await backend.call("projects_remove", { id: website.id });
 });
 
 test("a copy of a version holding a token is saved only after a second yes", async ({ app, backend }) => {
