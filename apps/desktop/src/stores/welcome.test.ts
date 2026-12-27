@@ -12,10 +12,18 @@ describe("the first-run welcome", () => {
   });
 
   it("opens when the app has never recorded that it was seen", async () => {
-    call.mockResolvedValueOnce([{ key: "appearance", value: {} }]);
+    call.mockImplementation((cmd: string) =>
+      Promise.resolve(cmd === "database_status" ? { problem: null, path: "/d.db", detail: null } : [{ key: "appearance", value: {} }]),
+    );
     await welcome.restore();
     expect(call).toHaveBeenCalledWith("prefs_all");
     expect(welcome.open).toBe(true);
+  });
+
+  it("stays closed when the database could not be opened, since what it remembers is not there", async () => {
+    call.mockImplementation((cmd: string) => Promise.resolve(cmd === "database_status" ? { problem: "damaged", path: "/d.db", detail: null } : []));
+    await welcome.restore();
+    expect(welcome.open).toBe(false);
   });
 
   it("stays closed for a returning user", async () => {

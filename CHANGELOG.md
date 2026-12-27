@@ -57,6 +57,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - A running plugin or MCP command, and a running connection check, can be cancelled. Cancelling, running out of time and quitting the app also end the processes the command started, inside WSL too. A change to an existing MCP server is the exception: it is allowed to finish, and quitting waits for it.
 - The app runs the `claude` your terminal runs, with your shell's `PATH` and configuration folder, on Linux and WSL, including installations made with a Node version manager. macOS is handled the same way but has not been run.
 - When the app's database cannot be used (damaged, written by a newer version, or not writable), a notice says so, and until it is solved no configuration file is saved and no Claude Code command that changes something is run. A database that is damaged, newer or cannot be upgraded can be set aside, kept, and a fresh one started.
+- The welcome stays closed while the database cannot be used, so it does not cover the notice that explains why.
 - When the app cannot start, a message says why instead of the app just closing, and a crash is written to `crash.log` in the log folder.
 - When the start-up failure is about the app's data folder, the message names the folder, and when writing there is refused it says to check that.
 - The Settings JSON view asks before showing a file that holds credentials, or a file too broken to read so that credentials cannot be ruled out. The Form view keeps credentials hidden.
