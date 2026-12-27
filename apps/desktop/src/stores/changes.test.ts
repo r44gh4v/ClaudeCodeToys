@@ -87,7 +87,7 @@ describe("saving changes", () => {
     vi.mocked(refreshAll).mockClear();
     call.mockImplementation(async (cmd: string) => {
       if (cmd === "config_preview") return preview;
-      throw Object.assign(new (BackendError as new () => Error)(), { code: "CONFLICT" });
+      throw Object.assign(new (BackendError as unknown as new () => Error)(), { code: "CONFLICT" });
     });
     expect(await changes.apply(request("r1", set("a")), { feature: "t" })).toBe(false);
     expect(toast.warning).toHaveBeenCalledWith("The file changed on disk", expect.anything());
