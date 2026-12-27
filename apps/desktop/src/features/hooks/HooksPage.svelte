@@ -240,6 +240,8 @@
       <Notice tone="info" title="Managed hooks are read-only">{layer?.exists ? "These are set by your organisation." : "No managed settings are installed on this computer."}</Notice>
     {:else if scope !== "effective" && layer?.parseProblem}
       <Notice tone="danger" title="This settings file is not valid JSON">Fix it on the Settings page (JSON view) before changing hooks here.</Notice>
+    {:else if scope !== "effective" && layer && !layer.writable}
+      <Notice tone="info" title="Read-only">{layer.readOnlyReason ?? "This file cannot be changed here."}</Notice>
     {/if}
 
     {#if shown.length === 0}

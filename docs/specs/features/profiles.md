@@ -75,7 +75,7 @@ Settings files and the change flow (apply), Projects (project and local targets)
 
 ## Edge cases
 
-- A profile entry that is an empty object or empty list is written as that empty value.
+- A profile entry that is an empty object or empty list changes nothing: writing it would wipe what the file has there. An object or list left empty because its credentials were removed is left out of the profile.
 - A list entry already in the file is not added twice.
 - Capturing a settings file that does not exist gives an empty profile; one that is not valid JSON is refused.
 - Exporting a profile whose name has no letters or digits uses the file name `profile.profile.json`. The stem is cut to 40 characters.

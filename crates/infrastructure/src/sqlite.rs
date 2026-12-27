@@ -37,6 +37,30 @@ pub enum OpenOutcome {
     },
 }
 
+/// History holds file content, credentials included, so only its owner may
+/// read the database. SQLite gives new side files the same permissions; ones
+/// left by an unclean exit keep theirs, so they are tightened too. A mount
+/// that refuses `chmod` does not stop the database from opening.
+fn keep_private(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        std::fs::OpenOptions::new().append(true).create(true).mode(0o600).open(path)?;
+        for suffix in ["", "-wal", "-shm"] {
+            let mut file = path.as_os_str().to_owned();
+            file.push(suffix);
+            if let Err(error) = std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600))
+                && error.kind() != std::io::ErrorKind::NotFound
+            {
+                tracing::warn!(file = %file.display(), %error, "the database could not be closed to other users");
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
+}
+
 impl Database {
     /// Opens (creating if needed) the database file and applies migrations.
     /// The file is copied before any migration runs, so a failed migration
@@ -45,6 +69,7 @@ impl Database {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(storage)?;
         }
+        keep_private(path).map_err(storage)?;
         let options = SqliteConnectOptions::new()
             .filename(path)
             .create_if_missing(true)
@@ -178,6 +203,11 @@ impl HistoryRepo for Database {
         .execute(&self.pool)
         .await
         .map_err(storage)?;
+        Ok(())
+    }
+
+    async fn remove(&self, id: &str) -> PortResult<()> {
+        sqlx::query("DELETE FROM change_history WHERE id = ?").bind(id).execute(&self.pool).await.map_err(storage)?;
         Ok(())
     }
 

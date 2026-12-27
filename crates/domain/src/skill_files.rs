@@ -57,11 +57,19 @@ impl Obstacle {
     }
 }
 
-/// Files an operating system keeps in folders for its own use. They are
+/// Files an operating system keeps in folders for its own use, and the
+/// temporary files a save that was cut off leaves behind. They are
 /// not part of a skill: they are neither copied nor moved, and a folder
 /// that holds nothing else counts as empty when a new name is checked.
 pub fn is_system_file(name: &str) -> bool {
-    name == ".DS_Store" || name.eq_ignore_ascii_case("thumbs.db") || name.eq_ignore_ascii_case("desktop.ini")
+    name == ".DS_Store" || name.eq_ignore_ascii_case("thumbs.db") || name.eq_ignore_ascii_case("desktop.ini") || is_temporary_file(name)
+}
+
+/// The name a save writes to before renaming: `….cct-<32 hex digits>.tmp`.
+fn is_temporary_file(name: &str) -> bool {
+    name.strip_suffix(".tmp")
+        .and_then(|rest| rest.rsplit_once(".cct-"))
+        .is_some_and(|(_, id)| id.len() == 32 && id.bytes().all(|byte| byte.is_ascii_hexdigit()))
 }
 
 /// How deep a relative path lies: the number of folders between the skill

@@ -575,7 +575,11 @@ impl DocumentService {
         self.ensure_folder_free(env, &new_folder, name).await?;
 
         let old_folder = parent(env.path_style, &located.path).ok_or_else(|| ApiError::not_found("The original is no longer there."))?;
-        let files = self.checked_folder(env, &old_folder, &new_folder, name, COPY).await?;
+        let mut files = self.checked_folder(env, &old_folder, &new_folder, name, COPY).await?;
+        // A copy is the user's to edit, also when the original is read-only.
+        for file in &mut files {
+            file.mode = file.mode.map(|mode| mode | 0o200);
+        }
 
         let batch = self.config.new_batch();
         let title = format!("Copied the skill \"{}\" as \"{name}\"", located.name);
