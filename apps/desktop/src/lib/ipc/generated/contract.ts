@@ -111,6 +111,10 @@ securitySensitive: boolean, sources: Array<SourceRef>, confidence: Confidence,
  */
 understood: boolean, 
 /**
+ * Commands only: the values they take by position, in order.
+ */
+positionals?: Array<Positional>, 
+/**
  * Source material kept verbatim (help line, schema fragment).
  */
 raw?: JsonValue | null, };
@@ -978,6 +982,15 @@ export type PluginsOverview = { plugins: Array<PluginInfo>, marketplaces: Array<
  * Plugins named in settings that are not installed.
  */
 missing: Array<string>, notes: Array<string>, };
+
+/**
+ * A value a command takes by position, such as `<name>` in its usage line.
+ */
+export type Positional = { name: string, required: boolean, 
+/**
+ * Takes any number of values, written `name...`.
+ */
+repeatable: boolean, };
 
 export type PrefEntry = { key: string, value: JsonValue, };
 

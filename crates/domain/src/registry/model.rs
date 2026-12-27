@@ -131,6 +131,17 @@ impl ValueSpec {
     }
 }
 
+/// A value a command takes by position, such as `<name>` in its usage line.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct Positional {
+    pub name: String,
+    pub required: bool,
+    /// Takes any number of values, written `name...`.
+    pub repeatable: bool,
+}
+
 /// Where a fact about a capability came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -238,6 +249,9 @@ pub struct CapabilityEntry {
     /// False when the app could not determine the value shape and falls back
     /// to the generic editor.
     pub understood: bool,
+    /// Commands only: the values they take by position, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub positionals: Vec<Positional>,
     /// Source material kept verbatim (help line, schema fragment).
     #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub raw: Option<Json>,
@@ -270,6 +284,7 @@ impl CapabilityEntry {
             sources: Vec::new(),
             confidence: Confidence::Medium,
             understood: true,
+            positionals: Vec::new(),
             raw: None,
         }
     }

@@ -61,9 +61,16 @@ pub fn compose(entries: &[CapabilityEntry], args: &ComposeArgs) -> ApiResult<Com
         }
     }
 
+    let mut flags_ended = false;
     for positional in &args.positionals {
         if positional.contains('\0') {
             return Err(ApiError::invalid("An argument contains an invalid character."));
+        }
+        // Without this, `-y` in the command of an MCP server would be read as
+        // an option of `claude`.
+        if positional.starts_with('-') && !flags_ended {
+            argv.push("--".to_owned());
+            flags_ended = true;
         }
         argv.push(positional.clone());
     }
@@ -410,6 +417,12 @@ mod tests {
         assert_eq!(fine.argv, vec!["claude", "--max-budget-usd", "2.5", "--whole", "3"], "a whole number typed as text stays whole");
         let edge = compose(&entries, &args(vec![("--max-budget-usd", json!(100))], &[], ShellKind::Posix)).expect("the limit itself is allowed");
         assert_eq!(edge.argv, vec!["claude", "--max-budget-usd", "100"]);
+    }
+
+    #[test]
+    fn a_value_that_looks_like_an_option_follows_two_dashes() {
+        let composed = compose(&root_entries(), &args(Vec::new(), &["name", "npx", "-y", "--flag"], ShellKind::Posix)).expect("composes");
+        assert_eq!(composed.argv, ["claude", "name", "npx", "--", "-y", "--flag"]);
     }
 
     #[test]
