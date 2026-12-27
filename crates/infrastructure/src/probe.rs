@@ -496,11 +496,11 @@ mod tests {
 
     #[test]
     fn folders_added_to_windows_path_since_the_start_are_searched() {
-        let variable = |name: &str| (name == "USERPROFILE").then(|| r"C:\Users\me".to_owned());
+        let variable = |name: &str| (name == "USERPROFILE").then(|| r"C:\home\me".to_owned());
         let stored = [r"C:\Windows;C:\Tools\".to_owned(), r"%USERPROFILE%\.local\bin;c:\tools;%MISSING%\x".to_owned()];
         assert_eq!(
             with_added_folders(r"C:\windows\;C:\Git;", &stored, variable).as_deref(),
-            Some(r"C:\windows\;C:\Git;C:\Tools\;C:\Users\me\.local\bin;%MISSING%\x")
+            Some(r"C:\windows\;C:\Git;C:\Tools\;C:\home\me\.local\bin;%MISSING%\x")
         );
         assert_eq!(with_added_folders(r"C:\Windows", &[r"c:\windows\".to_owned()], variable), None);
     }
