@@ -18,6 +18,7 @@ pub mod ports;
 pub mod preferences;
 pub mod profiles;
 pub mod projects;
+pub mod reference;
 pub mod registry;
 pub mod runs;
 pub mod settings;
@@ -38,5 +39,7 @@ mod pipeline_tests;
 mod tests_discovery;
 #[cfg(test)]
 mod tests_processes;
+#[cfg(test)]
+mod tests_reference;
 
 pub use api::{AppApi, Ports};

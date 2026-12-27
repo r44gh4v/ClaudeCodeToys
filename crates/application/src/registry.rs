@@ -234,7 +234,11 @@ impl RegistryService {
                 // Commands the documentation names may be missing from the
                 // root help listing, so they seed the crawl too.
                 let seeds: Vec<Vec<String>> =
-                    documented.of_kind(CapabilityKind::CliCommand).filter_map(|entry| entry.command_path.first().cloned()).map(|first| vec![first]).collect();
+                    documented.of_kind(CapabilityKind::CliCommand).filter_map(|entry| entry.command_path.first().cloned())
+                    // The pages may have been downloaded: only a plain name is run.
+                    .filter(|name| !name.starts_with('-') && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+                    .map(|first| vec![first])
+                    .collect();
                 let crawl = self.crawl_help(env, &program, seeds, &now).await;
                 failed = crawl.root_failed;
                 notes.push(DiscoveryNote {

@@ -16,7 +16,8 @@ use cct_domain::registry::RegistrySnapshot;
 
 use crate::ports::{
     AppFiles, Clock, DirEntry, EnvFs, EnvironmentProbe, EnvironmentProbeResult, FileSaver, FileStat, FoundExecutable, HistoryRecord, HistoryRepo, IdGen,
-    OutputChunk, OutputSink, PortError, PortResult, PrefRepo, ProcessOutput, ProcessRunner, ProcessSpec, ProfileRepo, ProjectRepo, RegistryRepo, SystemOpener,
+    OutputChunk, OutputSink, PortError, PortResult, PrefRepo, ProcessOutput, ProcessRunner, ProcessSpec, ProfileRepo, ProjectRepo, ReferenceFetcher,
+    RegistryRepo, SystemOpener,
 };
 
 /// A Linux-like environment for tests.
@@ -760,5 +761,43 @@ impl RegistryRepo for MemoryRegistry {
             change.acknowledged = true;
         }
         Ok(())
+    }
+}
+
+/// Answers fetches from what a test put there; anything else fails.
+#[derive(Default)]
+pub struct FakeFetcher {
+    answers: Mutex<HashMap<String, PortResult<Vec<u8>>>>,
+    asked: Mutex<Vec<String>>,
+}
+
+impl FakeFetcher {
+    /// The project's own short pages and the bundled schema, at the
+    /// addresses the app asks for. `repo_root` is the repository.
+    pub fn sample(repo_root: &str) -> Self {
+        let fetcher = Self::default();
+        for page in ["settings-reference", "env-vars", "cli-reference", "hooks"] {
+            let text = std::fs::read(format!("{repo_root}/tests/fixtures/docs/{page}.md")).map_err(|e| PortError::Io(e.to_string()));
+            fetcher.answer(&format!("https://code.claude.com/docs/en/{page}.md"), text);
+        }
+        fetcher.answer("https://www.schemastore.org/claude-code-settings.json", Ok(crate::knowledge::BUNDLED_SCHEMA.as_bytes().to_vec()));
+        fetcher
+    }
+
+    pub fn answer(&self, url: &str, answer: PortResult<Vec<u8>>) {
+        self.answers.lock().expect("lock").insert(url.to_owned(), answer);
+    }
+
+    /// Every address asked for, in order.
+    pub fn asked(&self) -> Vec<String> {
+        self.asked.lock().expect("lock").clone()
+    }
+}
+
+#[async_trait]
+impl ReferenceFetcher for FakeFetcher {
+    async fn fetch(&self, url: &str, _max_bytes: usize) -> PortResult<Vec<u8>> {
+        self.asked.lock().expect("lock").push(url.to_owned());
+        self.answers.lock().expect("lock").get(url).cloned().unwrap_or_else(|| Err(PortError::Io("not reachable".to_owned())))
     }
 }

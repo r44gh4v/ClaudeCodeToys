@@ -53,12 +53,13 @@ How long history is kept:
 
 ## Network use
 
-The desktop app has no HTTP client and makes no network request. This is a property of the build: no networking crate is a dependency of the shipped crates, and the Content Security Policy forbids the window from connecting anywhere but the local IPC origin.
+The desktop app links no HTTP client: no networking crate is a dependency of the shipped crates, and the Content Security Policy forbids the window from connecting anywhere but the local IPC origin. It makes one kind of request itself, by running the system's `curl`, only after the user has turned it on and asked for it (the first row below).
 
 Network activity that can follow from using the app, all started by an explicit user action:
 
 | Action | What contacts the network | What is sent |
 |---|---|---|
+| **Update** under Reference information in Preferences, after turning downloading on (off by default) | `curl`, run by the app, for exactly: the settings reference, environment variables, command line and hooks pages under `https://code.claude.com/docs/en/`, and `https://www.schemastore.org/claude-code-settings.json`. https only, no redirects, 30 seconds and 2 MB per page | An ordinary page request. Nothing about the user or the setup |
 | Opening a documentation link, or the releases page from About | The user's browser | An ordinary page request |
 | Installing or updating a plugin, adding a marketplace, adding an MCP server | The `claude` command, run by the app with its output shown | Whatever Claude Code sends for that command |
 | Check connections on the MCP servers page, after confirmation | The `claude mcp list` command, which starts local servers and contacts remote ones | Whatever Claude Code and each server send |
@@ -67,7 +68,6 @@ Network activity that can follow from using the app, all started by an explicit 
 Planned features that would add network use, each requiring its own setting, off until chosen, and an entry in this table before it ships:
 
 - Update check ([update-management.md](update-management.md)).
-- Refreshing the settings schema and reference pages.
 
 ## Telemetry
 

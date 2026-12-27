@@ -22,7 +22,7 @@ Pages: Overview, Settings, Launch options, Permissions, Instructions, Status lin
 
 ## Privacy
 
-The app works entirely on your computer. It has no telemetry and makes no network requests of its own. Details in [PRIVACY.md](PRIVACY.md).
+The app works entirely on your computer. It has no telemetry, and it makes no network request of its own unless you turn on downloading newer reference information and press Update. Details in [PRIVACY.md](PRIVACY.md).
 
 ## Platforms
 

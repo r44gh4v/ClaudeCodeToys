@@ -505,6 +505,20 @@ pub struct SettingsOverview {
 // Capability registry
 // ---------------------------------------------------------------------------
 
+/// The reference information about Claude Code that is in use.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ReferenceStatus {
+    /// The user has turned downloading on.
+    pub allowed: bool,
+    /// A downloaded copy is in use instead of the one the app came with.
+    pub downloaded: bool,
+    /// When the pages in use were read, RFC 3339.
+    pub read_at: String,
+    /// Everything a download asks for.
+    pub addresses: Vec<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct RegistryQuery {

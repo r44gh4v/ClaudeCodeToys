@@ -4,7 +4,7 @@ This describes what ClaudeCodeToys does with your data as the software is writte
 
 ## Summary
 
-ClaudeCodeToys runs on your computer and keeps everything there. It has no accounts, no telemetry, no analytics and no crash reporting. The app itself makes no network requests. The people who make it receive nothing from your use of it.
+ClaudeCodeToys runs on your computer and keeps everything there. It has no accounts, no telemetry, no analytics and no crash reporting. The app makes no network request unless you turn on downloading reference information and ask it to (see below). The people who make it receive nothing from your use of it.
 
 ## What the app reads
 
@@ -23,14 +23,25 @@ In its own data folder on your computer:
 - Themes and document templates you made or added. A template holds the text of the document you saved it from.
 - A history of every change it made to a configuration file, with the file's content before and after, so that you can undo it. If a file contained a credential, that history contains it too. History is never exported or sent anywhere.
 - History is kept until you delete it. On the History page you can delete changes older than a number of days, or all of them, and you can choose to keep changes for 30 days, 90 days or a year instead, in which case older ones are deleted each time the app starts. Two copies of the app's database can still hold history you deleted: the copy the app makes before upgrading its database to a new version (`claudecodetoys.db.pre-migration`), and the copy it keeps if the database could not be opened (`claudecodetoys.db.unreadable`). Both are in the data folder; delete them there if you want no copy left.
-- What it discovered about your Claude Code version's settings and options.
+- What it discovered about your Claude Code version's settings and options, and, if you downloaded it, a newer copy of the reference information.
+- Launch commands you saved. One that holds something that looks like a password or key is refused.
 - Log files with the names of operations, error codes and messages, and file paths. Values in a message that look like credentials are masked; a message can still repeat another value you typed that was refused. No file contents and no environment variable values.
 
 The Appearance page shows where the data and log folders are.
 
 ## What leaves your computer
 
-Nothing is sent by the app.
+Nothing about you or your setup is sent by the app.
+
+**Downloading newer reference information** is off until you turn it on under Preferences, and even then happens only when you press Update. The app then asks these addresses for a public page each, using your computer's `curl`:
+
+- `https://code.claude.com/docs/en/settings-reference.md`
+- `https://code.claude.com/docs/en/env-vars.md`
+- `https://code.claude.com/docs/en/cli-reference.md`
+- `https://code.claude.com/docs/en/hooks.md`
+- `https://www.schemastore.org/claude-code-settings.json`
+
+Those sites receive an ordinary page request: your network address, the time, and `curl`'s name and version. A proxy set in your environment variables is used, as `curl` does. Only facts from the pages (names, types, values, links) and the settings schema are kept. Turning the setting off deletes the downloaded copy.
 
 Some things you ask for use the network through other programs:
 
@@ -41,10 +52,9 @@ Some things you ask for use the network through other programs:
 
 ## Planned features that would use the network
 
-None of these exists yet. Each will be off until you turn it on, and will be described here before it ships:
+This does not exist yet. It will be off until you turn it on, and will be described here before it ships:
 
 - Checking whether a new version of the app is available.
-- Refreshing the reference information about Claude Code's settings.
 
 ## Exports
 

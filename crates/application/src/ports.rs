@@ -235,6 +235,14 @@ pub trait FileSaver: Send + Sync {
     async fn save_text(&self, suggested_name: &str, text: &str) -> PortResult<Option<String>>;
 }
 
+/// Fetches one public page, for the reference information.
+#[async_trait]
+pub trait ReferenceFetcher: Send + Sync {
+    /// The body of an https address that answered 200. Redirects are not
+    /// followed, and a body over `max_bytes` is an error.
+    async fn fetch(&self, url: &str, max_bytes: usize) -> PortResult<Vec<u8>>;
+}
+
 // ---------------------------------------------------------------------------
 // Application-owned storage
 // ---------------------------------------------------------------------------

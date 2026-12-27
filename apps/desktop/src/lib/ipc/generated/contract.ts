@@ -1044,6 +1044,27 @@ export type PurgeResult = {
  */
 removed: number, };
 
+/**
+ * The reference information about Claude Code that is in use.
+ */
+export type ReferenceStatus = { 
+/**
+ * The user has turned downloading on.
+ */
+allowed: boolean, 
+/**
+ * A downloaded copy is in use instead of the one the app came with.
+ */
+downloaded: boolean, 
+/**
+ * When the pages in use were read, RFC 3339.
+ */
+readAt: string, 
+/**
+ * Everything a download asks for.
+ */
+addresses: Array<string>, };
+
 export type RefreshArgs = { 
 /**
  * Bypass caches and probe again.
@@ -1519,6 +1540,12 @@ export interface Commands {
   registry_changes: { args: EnvArgs; result: Array<RegistryChangeNotice> };
   /** Marks a change notice as read. */
   registry_acknowledge: { args: IdArgs; result: null };
+  /** Which reference information is in use, and whether a newer copy may be */
+  /** downloaded. */
+  reference_status: { args: null; result: ReferenceStatus };
+  /** Downloads newer reference information. The only command that uses the */
+  /** network itself; refused until the user has turned downloading on. */
+  reference_update: { args: null; result: ReferenceStatus };
   /** Registered projects. */
   projects_list: { args: ProjectsQuery; result: Array<Project> };
   /** Projects Claude Code has been used in, found in its own records. */
@@ -1636,6 +1663,8 @@ export const COMMAND_NAMES = [
   "registry_refresh",
   "registry_changes",
   "registry_acknowledge",
+  "reference_status",
+  "reference_update",
   "projects_list",
   "projects_discover",
   "projects_add",
