@@ -163,6 +163,7 @@ test("a key, a link and a notice that do not work say so", async ({ app }) => {
   await failing(app, "registry_acknowledge");
   await failing(app, "open_external");
   await app.reload();
+  await app.getByRole("button", { name: "See what changed" }).click();
   await app.getByRole("button", { name: "Mark as read" }).click();
   await expect(app.getByText("That could not be marked as read.")).toBeVisible();
 

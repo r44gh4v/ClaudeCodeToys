@@ -154,6 +154,12 @@ define_api! {
     registry_changes => RegistryChanges(EnvArgs) -> Vec<RegistryChangeNotice>;
     /// Marks a change notice as read.
     registry_acknowledge => RegistryAcknowledge(IdArgs) -> ();
+    /// Which reference information is in use, and whether a newer copy may be
+    /// downloaded.
+    reference_status => ReferenceStatus(()) -> ReferenceStatus;
+    /// Downloads newer reference information. The only command that uses the
+    /// network itself; refused until the user has turned downloading on.
+    reference_update => ReferenceUpdate(()) -> ReferenceStatus;
 
     // ---- Projects --------------------------------------------------------------
     /// Registered projects.

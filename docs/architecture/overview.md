@@ -167,7 +167,7 @@ What has been added across layers, and what is planned.
 | Layer check script and CI | tooling | Done: the script runs locally and in CI, on every pull request |
 | Shipped reference data kept apart from test fixtures | application | Done: `crates/application/data/` holds the settings schema and the facts read from the reference pages |
 
-Not built yet: file watching with change events, and refresh of reference data at run time.
+Not built: file watching with change events. Reference data can be downloaded again at run time, when the user turns that on ([decision 0015](../decisions/0015-reference-download-with-curl.md)).
 
 ## 7. Testing layers
 

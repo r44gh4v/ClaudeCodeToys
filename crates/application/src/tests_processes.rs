@@ -56,6 +56,7 @@ fn harness() -> Harness {
             saver: Arc::new(RecordingSaver::default()),
             window: Arc::new(crate::testing::RecordingWindow::default()),
             app_files: Arc::new(MemoryAppFiles::new()),
+            fetcher: Arc::new(FakeFetcher::default()),
             history: Arc::new(MemoryHistory::default()),
             prefs: Arc::new(MemoryPrefs::default()),
             projects: Arc::new(MemoryProjects::default()),

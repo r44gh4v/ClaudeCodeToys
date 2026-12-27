@@ -24,6 +24,9 @@ tokio = { version = "1.54.1", features = ["rt-multi-thread", "process", "io-util
 tracing = "0.1.44"
 uuid = { version = "1.29.3", features = ["v4"] }
 
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56.0"
+
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.32.0", default-features = false, features = ["signal"] }
 

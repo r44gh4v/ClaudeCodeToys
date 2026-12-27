@@ -56,6 +56,7 @@ async fn real() -> Real {
             registry: Arc::new(MemoryRegistry::default()),
             profiles: Arc::new(MemoryProfiles::default()),
             app_files: Arc::new(MemoryAppFiles::new()),
+            fetcher: Arc::new(FakeFetcher::default()),
         },
     );
     Real { api, _dir: dir, root }
