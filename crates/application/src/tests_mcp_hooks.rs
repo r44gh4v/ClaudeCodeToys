@@ -118,7 +118,8 @@ async fn hooks_are_listed_from_every_place_and_broken_entries_are_reported() {
     }});
     let plugin = "/home/me/.claude/plugins/cache/m/p/1";
     let installed = json!({ "version": 2, "plugins": { "p@m": [{ "scope": "user", "installPath": plugin }] } });
-    let frontmatter = |command: &str| format!("---\nname: x\nhooks:\n  Stop:\n    - hooks:\n        - type: command\n          command: {command}\n---\nBody\n");
+    let frontmatter =
+        |command: &str| format!("---\nname: x\nhooks:\n  Stop:\n    - hooks:\n        - type: command\n          command: {command}\n---\nBody\n");
     let (api, _, _) = harness(&[
         (SETTINGS, settings.to_string()),
         ("/home/me/.claude/plugins/installed_plugins.json", installed.to_string()),
