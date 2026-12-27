@@ -24,6 +24,7 @@ struct Harness {
     runner: Arc<ScriptedRunner>,
     store: Arc<FakeStore>,
     fetcher: Arc<FakeFetcher>,
+    probe: Arc<FixedProbe>,
 }
 
 async fn harness() -> Harness {
@@ -40,7 +41,7 @@ async fn harness_with(search_path: Option<&str>) -> Harness {
     for program in ["/usr/bin/git", "/usr/bin/prettier", "/usr/bin/node"] {
         fs.put(&env, program, "");
     }
-    let probe = FixedProbe::new(vec![env.clone()], &[CLAUDE]);
+    let probe = Arc::new(FixedProbe::new(vec![env.clone()], &[CLAUDE]));
     *probe.search_path.lock().expect("lock") = search_path.map(Into::into);
     let store = Arc::new(FakeStore::default());
     let fetcher = Arc::new(FakeFetcher::sample(&format!("{}/../..", env!("CARGO_MANIFEST_DIR"))));
@@ -58,7 +59,7 @@ async fn harness_with(search_path: Option<&str>) -> Harness {
         Ports {
             fs: fs.clone(),
             runner: runner.clone(),
-            probe: Arc::new(probe),
+            probe: probe.clone(),
             clock: Arc::new(StepClock::default()),
             ids: Arc::new(SequentialIds::default()),
             opener: Arc::new(RecordingOpener::default()),
@@ -75,7 +76,7 @@ async fn harness_with(search_path: Option<&str>) -> Harness {
         },
     );
     api.projects_add(AddProjectArgs { environment: EnvironmentId::host(), path: ROOT.into(), name: None }).await.expect("project");
-    Harness { api, fs, env, runner, store, fetcher }
+    Harness { api, fs, env, runner, store, fetcher, probe }
 }
 
 fn query() -> SettingsQuery {
@@ -463,4 +464,24 @@ async fn a_setting_the_installed_version_no_longer_reads_is_reported() {
     let titles = titles(&report(&h).await, "settings.removed");
     assert_eq!(titles.len(), 1);
     assert!(titles[0].contains("teammateDefaultModel") && titles[0].contains("2.1.234"), "{titles:?}");
+}
+
+/// The ids of the installation findings when these executables are found.
+async fn installation_findings(found_at: &[(&str, bool)]) -> Vec<String> {
+    let h = harness().await;
+    *h.probe.executables.lock().expect("lock") =
+        found_at.iter().map(|(path, on_path)| crate::ports::FoundExecutable { path: (*path).into(), resolved_path: None, on_path: *on_path }).collect();
+    h.runner.respond("/opt/other/claude", &["--version"], "2.0.0 (Claude Code)\n");
+    let report = report(&h).await;
+    report.findings.into_iter().map(|finding| finding.id).filter(|id| id.starts_with("install.")).collect()
+}
+
+#[tokio::test]
+async fn a_missing_broken_doubled_or_unlisted_installation_is_reported() {
+    assert!(installation_findings(&[(CLAUDE, true)]).await.is_empty());
+    assert_eq!(installation_findings(&[]).await, ["install.missing"]);
+    // Nothing is scripted for this one, so it does not say its version.
+    assert_eq!(installation_findings(&[(CLAUDE, true), ("/opt/broken/claude", true)]).await, ["install.unreadable"]);
+    assert_eq!(installation_findings(&[(CLAUDE, true), ("/opt/other/claude", true)]).await, ["install.multiple"]);
+    assert_eq!(installation_findings(&[(CLAUDE, false)]).await, ["install.not-on-path"]);
 }
