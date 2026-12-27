@@ -159,7 +159,7 @@ fn migration_problem(error: &MigrateError) -> DatabaseProblem {
 /// Opens (creating if needed) the database file and applies migrations.
 /// The file is copied before any migration runs, so a failed migration
 /// cannot lose data.
-async fn open_pool(path: &Path) -> Result<SqlitePool, (DatabaseProblem, String)> {
+async fn open_pool(path: &Path) -> Result<(SqlitePool, bool), (DatabaseProblem, String)> {
     let failed = |error: &dyn std::fmt::Display| {
         let text = error.to_string();
         (problem_of(&text), text)
@@ -176,8 +176,9 @@ async fn open_pool(path: &Path) -> Result<SqlitePool, (DatabaseProblem, String)>
         .busy_timeout(std::time::Duration::from_secs(5));
     let pool = SqlitePoolOptions::new().max_connections(4).connect_with(options).await.map_err(|error| failed(&error))?;
 
+    let upgrade = needs_upgrade(&pool).await;
     let outcome = async {
-        if needs_upgrade(&pool).await {
+        if upgrade {
             // Flush the write-ahead log so the copy is complete on its own.
             let _ = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)").execute(&pool).await;
             keep_copy(path).map_err(|error| failed(&error))?;
@@ -186,7 +187,7 @@ async fn open_pool(path: &Path) -> Result<SqlitePool, (DatabaseProblem, String)>
     }
     .await;
     match outcome {
-        Ok(()) => Ok(pool),
+        Ok(()) => Ok((pool, upgrade)),
         Err(error) => {
             pool.close().await;
             Err(error)
@@ -203,6 +204,16 @@ fn keep_copy(path: &Path) -> std::io::Result<()> {
         std::fs::copy(path, unused(path, ".pre-migration"))?;
     }
     Ok(())
+}
+
+/// The copy made before an upgrade is kept until the app has started once
+/// more without one: by then the upgrade is known to work.
+fn drop_upgrade_copies(path: &Path) {
+    for copy in copies(path, &[".pre-migration"]).unwrap_or_default() {
+        if let Err(error) = std::fs::remove_file(&copy) {
+            tracing::warn!(file = %copy.display(), %error, "the copy from before the upgrade could not be removed");
+        }
+    }
 }
 
 async fn memory_pool() -> PortResult<SqlitePool> {
@@ -234,7 +245,7 @@ impl Database {
     }
 
     pub async fn open(path: &Path) -> PortResult<Self> {
-        let pool = open_pool(path).await.map_err(|(_, reason)| PortError::Storage(reason))?;
+        let (pool, _) = open_pool(path).await.map_err(|(_, reason)| PortError::Storage(reason))?;
         Ok(Self::with(pool, Some(path.to_owned()), None))
     }
 
@@ -247,7 +258,12 @@ impl Database {
     /// starts, and can say what is wrong, when the database cannot be used.
     pub async fn open_or_degrade(path: &Path) -> PortResult<(Self, OpenOutcome)> {
         match open_pool(path).await {
-            Ok(pool) => Ok((Self::with(pool, Some(path.to_owned()), None), OpenOutcome::Ready)),
+            Ok((pool, upgraded)) => {
+                if !upgraded {
+                    drop_upgrade_copies(path);
+                }
+                Ok((Self::with(pool, Some(path.to_owned()), None), OpenOutcome::Ready))
+            }
             Err((problem, reason)) => {
                 tracing::error!(%reason, ?problem, "application database unavailable; continuing in memory");
                 let database = Self::with(memory_pool().await?, Some(path.to_owned()), Some((problem, reason.clone())));
@@ -283,7 +299,7 @@ impl Store for Database {
         // The log belongs with its database: neither is left without the other.
         let moved = move_together(&files).map_err(storage)?;
         match open_pool(&path).await {
-            Ok(pool) => {
+            Ok((pool, _)) => {
                 let mut state = self.state.write().unwrap_or_else(PoisonError::into_inner);
                 state.pool = pool;
                 state.problem = None;
@@ -298,6 +314,10 @@ impl Store for Database {
                 Err(PortError::Storage(reason))
             }
         }
+    }
+
+    async fn close(&self) {
+        Database::close(self).await;
     }
 }
 
@@ -1033,6 +1053,21 @@ mod tests {
         assert_eq!(degraded(outcome), DatabaseProblem::Unavailable);
         assert!(db.start_fresh().await.is_err(), "nothing is moved aside");
         assert!(path.is_dir());
+    }
+
+    #[tokio::test]
+    async fn the_copy_from_before_an_upgrade_goes_at_the_next_start() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("app.db");
+        let copy = dir.path().join("app.db.pre-migration");
+        let set_aside = dir.path().join("app.db.set-aside");
+        Database::open_or_degrade(&path).await.expect("first start").0.close().await;
+        std::fs::write(&copy, b"before").expect("write");
+        std::fs::write(&set_aside, b"kept").expect("write");
+        Database::open_or_degrade(&path).await.expect("next start").0.close().await;
+        assert!(!copy.exists());
+        assert!(set_aside.exists(), "a database set aside is the user's to remove");
+        assert!(!dir.path().join("app.db-wal").exists(), "a closed database is one file");
     }
 
     #[tokio::test]

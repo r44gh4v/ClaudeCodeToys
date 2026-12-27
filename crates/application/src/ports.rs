@@ -324,6 +324,8 @@ pub trait Store: Send + Sync {
     fn status(&self) -> DatabaseStatus;
     /// Keeps the unusable database under another name and opens an empty one.
     async fn start_fresh(&self) -> PortResult<()>;
+    /// Finishes writing and lets the file go, as the app quits.
+    async fn close(&self) {}
 }
 
 #[async_trait]
@@ -361,3 +363,32 @@ pub trait ProfileRepo: Send + Sync {
 
 /// Convenience for services that report discovered projects.
 pub type DiscoveredProjects = Vec<DiscoveredProject>;
+
+/// What only the installed desktop app can do about itself.
+#[async_trait]
+pub trait AppHost: Send + Sync {
+    /// The places "Remove app data" deletes, or why it cannot be done here.
+    fn removal_list(&self) -> Result<Vec<String>, String>;
+    /// Quits the app and removes those places once it has gone.
+    async fn remove_app_data(&self) -> PortResult<()>;
+    /// The licence texts of the third-party code in this build, when it
+    /// carries them.
+    fn third_party_notices(&self) -> Option<String>;
+}
+
+/// The host of anything that is not the installed app: the development
+/// bridge and the tests.
+pub struct NoHost;
+
+#[async_trait]
+impl AppHost for NoHost {
+    fn removal_list(&self) -> Result<Vec<String>, String> {
+        Err("Only the installed desktop app can remove its data.".into())
+    }
+    async fn remove_app_data(&self) -> PortResult<()> {
+        Ok(())
+    }
+    fn third_party_notices(&self) -> Option<String> {
+        None
+    }
+}
