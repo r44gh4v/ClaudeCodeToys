@@ -16,14 +16,14 @@ use cct_domain::permissions::analyse_rule;
 use serde_json::Value as Json;
 
 use crate::documents::DocumentService;
-use crate::hooks::HookService;
-use crate::knowledge::Knowledge;
-use crate::ports::{EnvFs, Store};
 use crate::documents::sharing::IN_SUBFOLDER;
 use crate::environments::EnvironmentService;
+use crate::hooks::HookService;
+use crate::knowledge::Knowledge;
 use crate::mcp::McpService;
 use crate::plugins::PluginService;
 use crate::ports::Clock;
+use crate::ports::{EnvFs, Store};
 use crate::registry::RegistryService;
 use crate::settings::SettingsService;
 
@@ -114,6 +114,7 @@ fn strings(value: Option<&Json>) -> Vec<&str> {
 }
 
 impl DiagnosticsService {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         environments: Arc<EnvironmentService>,
         settings: Arc<SettingsService>,

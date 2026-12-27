@@ -12,17 +12,59 @@ use crate::ports::EnvFs;
 
 /// Words a shell runs itself, which are no file to look for.
 const BUILTINS: &[&str] = &[
-    "alias", "break", "case", "cd", "command", "continue", "declare", "do", "done", "echo", "elif", "else", "esac", "eval", "exec", "exit", "export",
-    "false", "fi", "for", "function", "if", "kill", "let", "local", "printf", "pwd", "read", "return", "set", "shift", "source", "test", "then",
-    "time", "trap", "true", "type", "ulimit", "umask", "unset", "until", "wait", "while",
+    "alias", "break", "case", "cd", "command", "continue", "declare", "do", "done", "echo", "elif", "else", "esac", "eval", "exec", "exit", "export", "false",
+    "fi", "for", "function", "if", "kill", "let", "local", "printf", "pwd", "read", "return", "set", "shift", "source", "test", "then", "time", "trap", "true",
+    "type", "ulimit", "umask", "unset", "until", "wait", "while",
 ];
 
 /// Tools that come with Git Bash, which runs hooks on Windows, and are not on
 /// the Windows `PATH`.
 const GIT_BASH_TOOLS: &[&str] = &[
-    "awk", "basename", "bash", "cat", "chmod", "cmp", "cp", "curl", "cut", "date", "dirname", "du", "env", "expr", "find", "grep", "gzip", "head",
-    "less", "ln", "ls", "md5sum", "mkdir", "mktemp", "mv", "perl", "rm", "rmdir", "sed", "seq", "sh", "sha256sum", "sleep", "sort", "stat", "tail",
-    "tar", "tee", "touch", "tr", "uname", "uniq", "wc", "which", "xargs",
+    "awk",
+    "basename",
+    "bash",
+    "cat",
+    "chmod",
+    "cmp",
+    "cp",
+    "curl",
+    "cut",
+    "date",
+    "dirname",
+    "du",
+    "env",
+    "expr",
+    "find",
+    "grep",
+    "gzip",
+    "head",
+    "less",
+    "ln",
+    "ls",
+    "md5sum",
+    "mkdir",
+    "mktemp",
+    "mv",
+    "perl",
+    "rm",
+    "rmdir",
+    "sed",
+    "seq",
+    "sh",
+    "sha256sum",
+    "sleep",
+    "sort",
+    "stat",
+    "tail",
+    "tar",
+    "tee",
+    "touch",
+    "tr",
+    "uname",
+    "uniq",
+    "wc",
+    "which",
+    "xargs",
 ];
 
 /// The program a command line starts with, when it can be told for sure.
@@ -42,7 +84,8 @@ pub fn first_program(command: &str) -> Option<String> {
             rest = tail.trim_start();
             continue;
         }
-        let unclear = word.is_empty() || word.contains(['$', '%', '~', '(', ')', ';', '|', '&', '<', '>', '`', '{', '}', '[', ']', '*', '?', '!', '#', '=', '"', '\'']);
+        let unclear =
+            word.is_empty() || word.contains(['$', '%', '~', '(', ')', ';', '|', '&', '<', '>', '`', '{', '}', '[', ']', '*', '?', '!', '#', '=', '"', '\'']);
         return (!unclear && !BUILTINS.contains(&word) && word != "." && word != ":").then(|| word.to_owned());
     }
 }
@@ -50,9 +93,9 @@ pub fn first_program(command: &str) -> Option<String> {
 /// Whether a hook or status line program is one the shell brings along, so
 /// that its absence from the `PATH` says nothing.
 pub fn shell_brings(env: &EnvironmentInfo, program: &str) -> bool {
-    let cmdlet = program.split_once('-').is_some_and(|(verb, noun)| {
-        verb.starts_with(|c: char| c.is_ascii_uppercase()) && noun.starts_with(|c: char| c.is_ascii_uppercase())
-    });
+    let cmdlet = program
+        .split_once('-')
+        .is_some_and(|(verb, noun)| verb.starts_with(|c: char| c.is_ascii_uppercase()) && noun.starts_with(|c: char| c.is_ascii_uppercase()));
     env.os == OsFamily::Windows && (cmdlet || GIT_BASH_TOOLS.contains(&program))
 }
 
@@ -98,7 +141,17 @@ mod tests {
         assert_eq!(first_program("prettier --write .").as_deref(), Some("prettier"));
         assert_eq!(first_program("  MODE=1 node x.js").as_deref(), Some("node"));
         assert_eq!(first_program("\"C:/Program Files/x/y.exe\" -a").as_deref(), Some("C:/Program Files/x/y.exe"));
-        for unclear in ["", "cd /tmp && make", "$CLAUDE_PROJECT_DIR/x.sh", "\"$CLAUDE_PROJECT_DIR\"/x.sh", "~/x.sh", "if true; then x; fi", "(a; b)", "FOO=$(date) x", "echo hi"] {
+        for unclear in [
+            "",
+            "cd /tmp && make",
+            "$CLAUDE_PROJECT_DIR/x.sh",
+            "\"$CLAUDE_PROJECT_DIR\"/x.sh",
+            "~/x.sh",
+            "if true; then x; fi",
+            "(a; b)",
+            "FOO=$(date) x",
+            "echo hi",
+        ] {
             assert_eq!(first_program(unclear), None, "{unclear}");
         }
     }

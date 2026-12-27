@@ -437,7 +437,11 @@ impl EnvironmentProbe for SystemProbe {
                 put_shell_answer_first(&mut executables, answer.claude.as_deref());
                 apply_config_dir(&mut environment, answer.config_dir.as_deref());
             }
-            return Ok(EnvironmentProbeResult { environment, executables, search_path: answer.and_then(|answer| answer.path).or(added).or_else(|| windows_path(cfg!(windows))) });
+            return Ok(EnvironmentProbeResult {
+                environment,
+                executables,
+                search_path: answer.and_then(|answer| answer.path).or(added).or_else(|| windows_path(cfg!(windows))),
+            });
         }
 
         // The script goes in on standard input, so no quoting passes through
@@ -604,6 +608,12 @@ mod tests {
         println!("{:?}\n{:?}", result.executables, result.search_path);
         assert!(result.environment.home.starts_with('/'));
         assert!(result.search_path.is_some_and(|path| path.contains("/usr/bin")));
+    }
+
+    #[test]
+    fn only_on_windows_is_the_apps_own_path_the_terminals() {
+        assert_eq!(windows_path(false), None);
+        assert_eq!(windows_path(true), std::env::var("PATH").ok());
     }
 
     #[tokio::test]

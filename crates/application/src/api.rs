@@ -278,13 +278,7 @@ impl AppApi {
         let (env, installation) = self.environments.active_claude(&args.environment).await?;
         let env_vars = self.environments.claude_env(&env).await;
         let cwd = Some(env.home.clone()).filter(|home| !home.is_empty());
-        let spec = ProcessSpec {
-            program: installation.path,
-            args: vec!["auth".to_owned(), "status".to_owned()],
-            cwd,
-            env_vars,
-            timeout: AUTH_TIMEOUT,
-        };
+        let spec = ProcessSpec { program: installation.path, args: vec!["auth".to_owned(), "status".to_owned()], cwd, env_vars, timeout: AUTH_TIMEOUT };
         Ok(read_auth_status(&self.ports.runner.run(&env, spec).await?))
     }
 

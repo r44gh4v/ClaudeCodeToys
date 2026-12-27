@@ -10,8 +10,8 @@ use cct_domain::pathutil::file_name;
 use cct_domain::redaction::{MASK, redact_text, secret_paths};
 use cct_domain::scope::{ClaudePaths, ConfigScope};
 use cct_domain::settings::ScopeRules;
-use serde_json::Value as Json;
 use cct_domain::settings::{SettingsLayer, resolve_settings};
+use serde_json::Value as Json;
 
 use crate::config::ConfigService;
 use crate::environments::EnvironmentService;
@@ -116,7 +116,7 @@ impl SettingsService {
                 let mut wrapped = serde_json::Map::new();
                 wrapped.insert(key.clone(), value.clone());
                 let wrapped = Json::Object(wrapped);
-                let value = if secret_paths(&wrapped).is_empty() && redact_text(&value.to_string()) == value.to_string() {
+                let value = if secret_paths(&wrapped).is_empty() && redact_text(&value.to_string()) == *value.to_string() {
                     value.clone()
                 } else {
                     Json::String(MASK.to_owned())

@@ -1,8 +1,6 @@
 //! The checks that look beyond one service's own list of problems.
 
-use cct_contracts::dto::{
-    CapabilityKind, ConfigScope, DocKind, DocsQuery, McpApproval, Owner, RegistryQuery, SettingsOverview, SettingsQuery, Severity,
-};
+use cct_contracts::dto::{CapabilityKind, ConfigScope, DocKind, DocsQuery, McpApproval, Owner, RegistryQuery, SettingsOverview, SettingsQuery, Severity};
 use cct_contracts::error::ApiResult;
 use cct_domain::pathutil::{join, parent};
 use cct_domain::redaction::secret_paths;
@@ -34,7 +32,8 @@ impl DiagnosticsService {
                 if message.contains("cleanupPeriodDays") && layer.value.get("cleanupPeriodDays").and_then(Json::as_u64) == Some(0) {
                     continue;
                 }
-                let file = format!("In the {} settings file ({}). Claude Code may ignore the value or the whole file.", scope_name(layer.scope), layer.file.path);
+                let file =
+                    format!("In the {} settings file ({}). Claude Code may ignore the value or the whole file.", scope_name(layer.scope), layer.file.path);
                 report.add(id, severity, "Settings", message, file, Some(format!("settings?scope={}", scope_name(layer.scope))), Some("Open settings"));
             }
         }
@@ -49,7 +48,9 @@ impl DiagnosticsService {
             .filter(|(_, least)| current < *least)
             .map(|(text, _)| (format!("older than the {text} your settings require"), "requiredMinimumVersion"))
             .or_else(|| {
-                limit("requiredMaximumVersion").filter(|(_, most)| current > *most).map(|(text, _)| (format!("newer than the {text} your settings allow"), "requiredMaximumVersion"))
+                limit("requiredMaximumVersion")
+                    .filter(|(_, most)| current > *most)
+                    .map(|(text, _)| (format!("newer than the {text} your settings allow"), "requiredMaximumVersion"))
             });
         if let Some((why, key)) = outside {
             report.add(
@@ -136,7 +137,8 @@ impl DiagnosticsService {
                     wanted.push((format!("A {} hook", hook.event), program, "hooks"));
                 }
             }
-            if let Some(program) = overview.effective.merged.get("statusLine").and_then(|line| line.get("command")).and_then(Json::as_str).and_then(first_program)
+            if let Some(program) =
+                overview.effective.merged.get("statusLine").and_then(|line| line.get("command")).and_then(Json::as_str).and_then(first_program)
                 && !shell_brings(&env, &program)
             {
                 wanted.push(("The status line".to_owned(), program, "statusline"));
@@ -144,7 +146,9 @@ impl DiagnosticsService {
             for server in &servers {
                 let on = !matches!(server.approval, McpApproval::Rejected) && server.shadowed_by.is_none();
                 // A variable in the command, or a PATH of its own, changes where to look.
-                if on && server.transport == "stdio" && !server.env_keys.iter().any(|key| key.eq_ignore_ascii_case("path"))
+                if on
+                    && server.transport == "stdio"
+                    && !server.env_keys.iter().any(|key| key.eq_ignore_ascii_case("path"))
                     && let Some(command) = server.command.as_deref().filter(|command| !command.contains('$'))
                 {
                     wanted.push((format!("The MCP server \"{}\"", server.name), command.to_owned(), "mcp"));
@@ -245,7 +249,15 @@ impl DiagnosticsService {
             Ok(overview) => {
                 // A file that does not parse has a finding of its own.
                 for problem in overview.problems.iter().filter(|problem| !problem.contains("not valid JSON")) {
-                    report.add("hooks.malformed", Severity::Warning, "Hooks", "A hook entry cannot be used", problem.clone(), Some("hooks".to_owned()), Some("Open hooks"));
+                    report.add(
+                        "hooks.malformed",
+                        Severity::Warning,
+                        "Hooks",
+                        "A hook entry cannot be used",
+                        problem.clone(),
+                        Some("hooks".to_owned()),
+                        Some("Open hooks"),
+                    );
                 }
             }
             Err(error) => report.could_not_run("Hooks", &[NAME], &error),

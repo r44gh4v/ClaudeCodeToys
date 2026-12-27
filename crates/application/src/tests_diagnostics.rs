@@ -188,7 +188,10 @@ async fn missing_programs_are_found_without_running_anything() {
     );
     assert!(found(&report, "programs.git-missing").is_empty());
     let calls = h.runner.calls.lock().expect("lock");
-    assert!(calls.iter().all(|(program, args)| program == CLAUDE && (args.contains(&"--version".to_owned()) || args.contains(&"--help".to_owned()))), "{calls:?}");
+    assert!(
+        calls.iter().all(|(program, args)| program == CLAUDE && (args.contains(&"--version".to_owned()) || args.contains(&"--help".to_owned()))),
+        "{calls:?}"
+    );
 }
 
 #[tokio::test]
@@ -214,7 +217,11 @@ async fn a_database_that_cannot_be_used_is_reported() {
 #[tokio::test]
 async fn settings_kept_in_the_global_file_are_shown_masked_and_nothing_else_of_it() {
     let h = harness().await;
-    h.fs.put(&h.env, "/home/me/.claude.json", r#"{"autoConnectIde":true,"diffTool":"ghp_abcdefghijklmnopqrstuvwxyz0123456789","oauthAccount":{"emailAddress":"me@example.com"}}"#);
+    h.fs.put(
+        &h.env,
+        "/home/me/.claude.json",
+        r#"{"autoConnectIde":true,"diffTool":"ghp_abcdefghijklmnopqrstuvwxyz0123456789","oauthAccount":{"emailAddress":"me@example.com"}}"#,
+    );
     let overview = h.api.settings_overview(query()).await.expect("settings");
     let values = overview.global_values.as_object().expect("object");
     assert_eq!(values.get("autoConnectIde"), Some(&serde_json::json!(true)));
@@ -245,7 +252,15 @@ async fn update_runs_only_when_asked_and_masks_what_it_prints() {
     let h = harness().await;
     report(&h).await;
     h.api.settings_overview(query()).await.expect("settings");
-    let ran = |h: &Harness| h.runner.calls.lock().expect("lock").iter().filter(|(_, args)| !args.contains(&"--help".to_owned()) && args.first().is_some_and(|a| a == "update" || a == "auth")).count();
+    let ran = |h: &Harness| {
+        h.runner
+            .calls
+            .lock()
+            .expect("lock")
+            .iter()
+            .filter(|(_, args)| !args.contains(&"--help".to_owned()) && args.first().is_some_and(|a| a == "update" || a == "auth"))
+            .count()
+    };
     assert_eq!(ran(&h), 0);
 
     h.runner.respond(CLAUDE, &["update"], "Updated for me@example.com\n");
@@ -254,6 +269,9 @@ async fn update_runs_only_when_asked_and_masks_what_it_prints() {
     h.api.run_stream(request, &|event| events.lock().expect("lock").push(event)).await;
     let events = events.into_inner().expect("lock");
     assert_eq!(ran(&h), 1);
-    assert!(events.iter().any(|event| matches!(event, StreamEvent::Stdout { line } if line.starts_with("Updated for") && !line.contains("example.com"))), "{events:?}");
+    assert!(
+        events.iter().any(|event| matches!(event, StreamEvent::Stdout { line } if line.starts_with("Updated for") && !line.contains("example.com"))),
+        "{events:?}"
+    );
     assert!(matches!(events.last(), Some(StreamEvent::Exit { success: true, .. })));
 }
