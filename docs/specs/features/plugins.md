@@ -35,7 +35,7 @@ Show which Claude Code plugins and marketplaces are installed, whether each plug
    | Refresh marketplace | `plugin marketplace update <name>` |
    | Remove marketplace, after a confirmation dialog | `plugin marketplace remove <name>` |
 
-9. A run opens a dialog with the command line, output lines as they arrive (standard error marked), and the outcome. It cannot be closed while the command runs. One run at a time. Afterwards every query is refreshed.
+9. A run opens a dialog with the command line, output lines as they arrive (standard error marked), and the outcome. It cannot be closed while the command runs; **Cancel command** stops it and what it started, and the outcome says so. One run at a time. Afterwards every query is refreshed.
 10. The stream sends `started` (the command line), `stdout` and `stderr` lines, then exactly one of `exit` (code, success when zero) or `failed` (an `ApiError`). The command line and every output line are redacted before they leave the backend.
 
 ### The allow-list
@@ -53,7 +53,7 @@ Anything else is refused with `SECURITY_BLOCKED`. More than 64 arguments, an arg
 ## Non-functional requirements
 
 - The command is the active installation's executable with an argument vector. No shell string is built; in WSL it runs through `wsl.exe -d <distro> --exec`.
-- A run is stopped after 10 minutes.
+- A run is stopped after 10 minutes, or when cancelled or the app quits (`run_cancel` with the `runId` the run was started with). The MCP server edit is not cancellable and has 60 seconds per step.
 - Plugin state files are read-only under the file policy.
 
 ## Inputs and outputs
@@ -71,7 +71,7 @@ Anything else is refused with `SECURITY_BLOCKED`. More than 64 arguments, an arg
 | `plugins_list` | `SettingsQuery` | `PluginsOverview` (`PluginInfo`, `PluginEnablement`, `MarketplaceInfo`, `missing`, `notes`) |
 | `settings_overview` | `SettingsQuery` | The user layer for the switch |
 | `config_preview`, `config_commit` | `ChangeRequest` with a `set` edit | `ChangePreview`, `CommitResult` |
-| Stream `claude_manage` | `ClaudeManageArgs` (`environment`, `args`, `cwd`) | `StreamEvent` (`started`, `stdout`, `stderr`, `exit`, `failed`) |
+| Stream `claude_manage` | `ClaudeManageArgs` (`environment`, `args`, `cwd`, `runId`) | `StreamEvent` (`started`, `stdout`, `stderr`, `exit`, `failed`) |
 
 ## Dependencies
 
@@ -94,6 +94,7 @@ Environments (the active installation), Settings (enablement), the change flow. 
 | Command not on the allow-list | `failed` with `SECURITY_BLOCKED`, before anything runs |
 | Non-zero exit | `exit` with `success` false; the dialog points to the output |
 | Timeout | `failed` with `TIMEOUT` |
+| Cancelled | `failed` with `CANCELLED`; anything already changed stays changed |
 | `plugins_list` fails | Error state with retry |
 
 ## Security implications
@@ -130,12 +131,13 @@ Environments (the active installation), Settings (enablement), the change flow. 
 | 9 | No test through the page; the edit itself is covered by `jsondoc.rs` |
 | 10 | The uninstall dialog is opened in the dialog accessibility audit. Nothing checks that the command runs only after confirming |
 
-There is no journey for this page.
+Cancelling is covered by `application/src/tests_processes.rs`, `stores/runner.test.ts`, `infrastructure/tests/processes.rs` and the journey in `tests/e2e/processes.spec.ts`.
+
+There is no other journey for this page.
 
 ## Not built
 
 - Browsing a marketplace's catalogue: a plugin is installed by typing `name@marketplace`.
 - Choosing the install level: install always passes `-s user`.
 - Switching a plugin on or off in a project or local file from this page.
-- Cancelling a running command.
 - Listing what a plugin contains by name. Only counts are shown.

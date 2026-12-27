@@ -41,7 +41,7 @@ Show the commands and options the installed Claude Code accepts, let the user ch
    - an optional-value option adds the name, and the value when one is given;
    - any other option needs a non-empty value;
    - positionals follow the options.
-9. Quoting: an argument made only of letters, digits and `- _ . / : = @ + ,` is left bare. Otherwise POSIX and PowerShell use single quotes with their own escape for a single quote; Command Prompt uses double quotes, escapes quotes and their preceding backslashes, and doubles percent signs.
+9. Quoting: an argument made only of letters, digits and `- _ . / : = @ + ,` is left bare (PowerShell also quotes `@`, `,` and a `-name` holding `.` or `:`). Bash/zsh uses single quotes. PowerShell uses single quotes and, when an argument is empty or holds a double quote or a character a batch file reads, asks for the old argument passing for that line so that Windows PowerShell and PowerShell 7 agree. Command Prompt escapes every character it reads with `^`; an argument with a line break is refused for it. PowerShell still lets an npm `claude.cmd` expand `%NAME%` inside an argument.
 10. The result lists warnings, shown above the options:
 
     | Code | When | Severity |
