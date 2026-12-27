@@ -72,6 +72,15 @@ test("hooks from two organisation files are both shown", async ({ app }) => {
   await expect(app.getByRole("main")).toContainText("team-notes.cmd");
 });
 
+test("organisation settings list every file they come from, and offer no change", async ({ app }) => {
+  await openPage(app, "Settings");
+  await app.getByRole("radio", { name: "Managed" }).click();
+  const main = app.getByRole("main");
+  await expect(main).toContainText("C:\\Program Files\\ClaudeCode\\managed-settings.json");
+  await expect(main).toContainText("C:\\Program Files\\ClaudeCode\\managed-settings.d\\10-team.json");
+  await expect(app.getByRole("button", { name: /^Reset this file/ })).toHaveCount(0);
+});
+
 test("each WSL distribution has its own settings, and a stopped one is left alone until asked", async ({ app }) => {
   await openPage(app, "Environments");
   const main = app.getByRole("main");
