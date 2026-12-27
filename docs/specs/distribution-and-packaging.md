@@ -42,7 +42,7 @@ Formats come from the Tauri bundler unless noted. `bundle.targets` in `apps/desk
 
 | Step | Artifact or channel | State |
 |---|---|---|
-| 1 | `.app` in a DMG, Apple silicon and Intel as separate downloads | **Configured, never built.** The release workflow builds both on an Apple silicon runner. A disk image has no installer to write a marker, so the release job compiles in `CCT_BUILD_CHANNEL=direct`; a marker inside the app would outrank Homebrew's signal |
+| 1 | `.app` in a DMG, Apple silicon and Intel as separate downloads | **Built once in a trial, never installed.** The release workflow builds both on an Apple silicon runner. A disk image has no installer to write a marker, so the release job compiles in `CCT_BUILD_CHANNEL=direct`; a marker inside the app would outrank Homebrew's signal |
 | 1 | Signing and notarisation | Not set up. Hardened runtime when it is. The app needs no special entitlements for its own work; it starts `claude` as a child process and reads files in the user's home folder, which prompts for folder access where macOS requires it |
 | 2 | Homebrew Cask in the project's own tap | **Template** in `packaging/homebrew/claudecodetoys.rb`. The main cask repository has notability rules a new project does not meet. The cask sets `auto_updates false` and the app detects its Caskroom entry |
 | Later | Mac App Store | The sandbox forbids starting an arbitrary `claude` binary and reading `~/.claude` without user-granted access. Treat as unlikely |
@@ -51,7 +51,7 @@ Formats come from the Tauri bundler unless noted. `bundle.targets` in `apps/desk
 
 | Step | Artifact or channel | State |
 |---|---|---|
-| 1 | `.deb` | **Configured, never built.** The release workflow builds it on Ubuntu 22.04, so that it needs an older glibc and installs on more systems. No marker file is needed: the bundler writes the package type into the executable, which gives the `deb` channel. Depends on the distribution's WebKitGTK. `.rpm` is left out for now; listing `rpm` in `bundle.targets` adds it, and the app already reads its package type |
+| 1 | `.deb` | **Built once in a trial, never installed.** The release workflow builds it on Ubuntu 22.04, so that it needs an older glibc and installs on more systems. No marker file is needed: the bundler writes the package type into the executable, which gives the `deb` channel. Depends on the distribution's WebKitGTK. `.rpm` is left out for now; listing `rpm` in `bundle.targets` adds it, and the app already reads its package type |
 | 2 | AUR `-bin` package | **Template** in `packaging/aur/`: a `PKGBUILD` and `.SRCINFO` that repackage the `.deb` and write the marker `aur` into `/usr/lib/ClaudeCodeToys/`. Published by whoever maintains it |
 | None | AppImage | **Not made.** It is not among the bundle targets, the release workflow and `pnpm release:artifacts` leave it out, and the app does not read an AppImage package type from the bundler. The `APPIMAGE` variable is still recognised, so a copy someone else repackaged reports `app-image` and is not sent to the releases page |
 | Later | Flatpak on Flathub | The sandbox hides `~/.claude` and the host's `claude` binary. It needs home-folder access and `flatpak-spawn --host`, which Flathub reviewers question. Decide after the first three formats have users |

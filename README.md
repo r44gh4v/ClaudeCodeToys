@@ -56,7 +56,7 @@ What has been tried so far, on Windows 11:
 
 Not tried yet: installing a newer version over an older one (only one version exists), and the uninstaller's "Delete the application data" option.
 
-Installers for macOS (a disk image) and Linux (a `.deb` package) are set up but have not been built or tried. Packages for Homebrew and the AUR are prepared for after the first release. How a release is made: [docs/distribution/releasing.md](docs/distribution/releasing.md).
+Installers for macOS (a disk image) and Linux (a `.deb` package) are built by the release workflow but have not been installed or tried. Packages for Homebrew and the AUR are prepared for after the first release. How a release is made: [docs/distribution/releasing.md](docs/distribution/releasing.md).
 
 ## Building from source
 
