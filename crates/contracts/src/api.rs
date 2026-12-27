@@ -194,6 +194,14 @@ define_api! {
     /// Copies a skill with every file in its folder. All of them are written
     /// at once through the change flow, as one change in History.
     docs_copy_folder => DocsCopyFolder(CopyDocArgs) -> CopiedDoc;
+    /// A document as a file to share, with anything like a credential masked.
+    docs_export => DocsExport(DocFileArgs) -> ExportedFile;
+    /// Where an imported file would go and what it would hold. Writes nothing.
+    docs_import => DocsImport(ImportDocArgs) -> NewDoc;
+    /// The documents whose name, description or text holds what was typed.
+    docs_search => DocsSearch(SearchDocsArgs) -> Vec<String>;
+    /// The files in a skill's folder besides its main file.
+    docs_skill_files => DocsSkillFiles(DocFileArgs) -> SkillFiles;
     /// The templates a new document of these kinds can start from: the one
     /// that ships with the app and the user's own.
     templates_list => TemplatesList(TemplatesQuery) -> Vec<DocTemplate>;

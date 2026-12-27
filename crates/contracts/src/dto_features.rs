@@ -36,6 +36,8 @@ pub struct DocImport {
     /// Where it points, resolved against the importing file.
     pub resolved: String,
     pub exists: bool,
+    /// The app may read it, and it is in the list to be opened.
+    pub openable: bool,
     pub line: u32,
 }
 
@@ -86,6 +88,62 @@ pub struct DocsOverview {
     pub locations: Vec<DocLocation>,
     /// Documented frontmatter fields for each requested kind.
     pub field_sets: Vec<DocFieldSet>,
+    /// What the reader should know about the list, such as a search that
+    /// stopped early.
+    pub notes: Vec<String>,
+}
+
+/// Names one listed document.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DocFileArgs {
+    pub environment: EnvironmentId,
+    #[ts(optional = nullable)]
+    pub project_root: Option<String>,
+    pub kind: DocKind,
+    /// Path of the document, as listed.
+    pub source: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportDocArgs {
+    pub environment: EnvironmentId,
+    #[ts(optional = nullable)]
+    pub project_root: Option<String>,
+    pub kind: DocKind,
+    pub scope: ConfigScope,
+    pub name: String,
+    /// The content of the file the user chose.
+    pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchDocsArgs {
+    pub query: DocsQuery,
+    pub text: String,
+}
+
+/// One file in a skill's folder.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillFile {
+    /// Path inside the skill's folder, with `/` between parts.
+    pub path: String,
+    pub size_bytes: u32,
+    /// A link to somewhere else. It is named and not followed.
+    pub link: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillFiles {
+    /// The skill's folder.
+    pub folder: FileRef,
+    pub files: Vec<SkillFile>,
+    /// There are more than the list holds.
+    pub truncated: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]

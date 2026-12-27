@@ -124,9 +124,9 @@ impl AppApi {
         ));
         let settings = Arc::new(SettingsService::new(environments.clone(), config.clone(), registry.clone(), ports.projects.clone(), ports.fs.clone()));
         let projects = Arc::new(ProjectService::new(environments.clone(), ports.fs.clone(), ports.projects.clone(), ports.clock.clone(), ports.ids.clone()));
-        let documents = Arc::new(DocumentService::new(environments.clone(), ports.fs.clone(), ports.projects.clone(), config.clone()));
-        let mcp = Arc::new(McpService::new(environments.clone(), ports.fs.clone(), config.clone(), settings.clone(), ports.projects.clone()));
         let plugins = Arc::new(PluginService::new(environments.clone(), ports.fs.clone(), settings.clone(), ports.projects.clone()));
+        let documents = Arc::new(DocumentService::new(environments.clone(), ports.fs.clone(), ports.projects.clone(), config.clone(), plugins.clone()));
+        let mcp = Arc::new(McpService::new(environments.clone(), ports.fs.clone(), config.clone(), settings.clone(), ports.projects.clone()));
         let usage = Arc::new(UsageService::new(environments.clone(), ports.fs.clone(), ports.clock.clone()));
         let profiles = Arc::new(ProfileService::new(
             environments.clone(),
@@ -628,6 +628,22 @@ impl ApiHandler for AppApi {
 
     async fn docs_copy_folder(&self, args: CopyDocArgs) -> ApiResult<CopiedDoc> {
         self.documents.copy_folder(&args).await
+    }
+
+    async fn docs_export(&self, args: DocFileArgs) -> ApiResult<ExportedFile> {
+        self.documents.export(&args).await
+    }
+
+    async fn docs_import(&self, args: ImportDocArgs) -> ApiResult<NewDoc> {
+        self.documents.plan_import(&args).await
+    }
+
+    async fn docs_search(&self, args: SearchDocsArgs) -> ApiResult<Vec<String>> {
+        self.documents.search(&args).await
+    }
+
+    async fn docs_skill_files(&self, args: DocFileArgs) -> ApiResult<SkillFiles> {
+        self.documents.other_files(&args).await
     }
 
     async fn templates_list(&self, args: TemplatesQuery) -> ApiResult<Vec<DocTemplate>> {

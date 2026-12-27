@@ -1,0 +1,214 @@
+//! Finding, searching and sharing documents: subfolder instruction files,
+//! imported files, plugin documents, a skill's other files, export and import.
+
+use std::sync::Arc;
+
+use cct_contracts::ApiHandler;
+use cct_contracts::dto::*;
+use cct_contracts::error::ErrorCode;
+use pretty_assertions::assert_eq;
+
+use crate::api::{AppApi, Ports};
+use crate::testing::*;
+
+const CLAUDE: &str = "/home/me/.local/bin/claude";
+const ROOT: &str = "/work/app";
+const CONFIG: &str = "/home/me/.claude";
+
+async fn harness(files: &[(&str, &str)]) -> (AppApi, Arc<MemoryFs>) {
+    let fs = Arc::new(MemoryFs::new());
+    let env = linux_env();
+    fs.put(&env, "/work/app/README.md", "# App\n");
+    for (path, content) in files {
+        fs.put(&env, path, content);
+    }
+    let runner = Arc::new(ScriptedRunner::new());
+    runner.respond(CLAUDE, &["--version"], "2.1.322 (Claude Code)\n");
+    let api = AppApi::new(
+        AppInfo {
+            name: "ClaudeCodeToys".into(),
+            version: "0.0.0-test".into(),
+            contract_version: cct_contracts::CONTRACT_VERSION.into(),
+            os: OsFamily::Linux,
+            data_dir: "/data".into(),
+            log_dir: "/logs".into(),
+            debug_build: true,
+            install: InstallInfo::from_channel(InstallChannel::Dev),
+        },
+        Ports {
+            fs: fs.clone(),
+            runner,
+            probe: Arc::new(FixedProbe::new(vec![env.clone()], &[CLAUDE])),
+            clock: Arc::new(StepClock::default()),
+            ids: Arc::new(SequentialIds::default()),
+            opener: Arc::new(RecordingOpener::default()),
+            saver: Arc::new(RecordingSaver::default()),
+            window: Arc::new(RecordingWindow::default()),
+            store: Arc::new(FakeStore::default()),
+            history: Arc::new(MemoryHistory::default()),
+            prefs: Arc::new(MemoryPrefs::default()),
+            projects: Arc::new(MemoryProjects::default()),
+            registry: Arc::new(MemoryRegistry::default()),
+            profiles: Arc::new(MemoryProfiles::default()),
+            app_files: Arc::new(MemoryAppFiles::new()),
+            fetcher: Arc::new(FakeFetcher::default()),
+        },
+    );
+    api.projects_add(AddProjectArgs { environment: EnvironmentId::host(), path: ROOT.into(), name: None }).await.expect("project");
+    (api, fs)
+}
+
+fn query(kinds: &[DocKind]) -> DocsQuery {
+    DocsQuery { environment: EnvironmentId::host(), project_root: Some(ROOT.into()), kinds: kinds.to_vec() }
+}
+
+fn file_args(kind: DocKind, source: &str) -> DocFileArgs {
+    DocFileArgs { environment: EnvironmentId::host(), project_root: Some(ROOT.into()), kind, source: source.into() }
+}
+
+fn import_args(kind: DocKind, name: &str, text: &str) -> ImportDocArgs {
+    ImportDocArgs { environment: EnvironmentId::host(), project_root: Some(ROOT.into()), kind, scope: ConfigScope::User, name: name.into(), text: text.into() }
+}
+
+fn paths(overview: &DocsOverview) -> Vec<&str> {
+    overview.items.iter().map(|item| item.file.path.as_str()).collect()
+}
+
+#[tokio::test]
+async fn instruction_files_in_subfolders_are_found_and_heavy_folders_are_skipped() {
+    let (api, fs) = harness(&[
+        ("/work/app/packages/api/CLAUDE.md", "# API\n"),
+        ("/work/app/packages/web/.claude/CLAUDE.md", "# Web\n"),
+        ("/work/app/node_modules/dep/CLAUDE.md", "# No\n"),
+        ("/work/app/.git/CLAUDE.md", "# No\n"),
+        ("/work/app/target/CLAUDE.md", "# No\n"),
+        ("/work/app/a/b/c/d/e/f/g/CLAUDE.md", "# Too deep\n"),
+        ("/outside/CLAUDE.md", "# Outside\n"),
+    ])
+    .await;
+    // The fake lists a link only where something is stored at its path.
+    fs.put(&linux_env(), "/work/app/linked/CLAUDE.md", "# Listed\n");
+    fs.link("/work/app/linked", "/outside");
+
+    let overview = api.docs_list(query(&[DocKind::Memory])).await.expect("list");
+    assert_eq!(paths(&overview), ["/work/app/packages/api/CLAUDE.md", "/work/app/packages/web/.claude/CLAUDE.md"]);
+    assert_eq!(overview.items[0].name, "packages/api/CLAUDE.md");
+    assert!(overview.items[0].writable);
+    assert!(overview.notes.iter().any(|note| note.contains("6 folders deep")), "{:?}", overview.notes);
+}
+
+#[tokio::test]
+async fn the_subfolder_search_stops_at_its_limit_and_says_so() {
+    let files: Vec<String> = (0..110).map(|i| format!("/work/app/pkg{i:03}/CLAUDE.md")).collect();
+    let files: Vec<(&str, &str)> = files.iter().map(|path| (path.as_str(), "x\n")).collect();
+    let (api, _) = harness(&files).await;
+    let overview = api.docs_list(query(&[DocKind::Memory])).await.expect("list");
+    assert_eq!(overview.items.len(), 100);
+    assert!(overview.notes.iter().any(|note| note.contains("Not every")), "{:?}", overview.notes);
+}
+
+#[tokio::test]
+async fn imported_files_can_be_opened_only_where_the_app_may_read() {
+    let (api, _) = harness(&[
+        ("/home/me/.claude/CLAUDE.md", "@notes/style.md\n@~/.ssh/key.md\n@/work/app/.env\n"),
+        ("/home/me/.claude/notes/style.md", "# Style\n@more.md\n"),
+        ("/home/me/.claude/notes/more.md", "# More\n"),
+        ("/home/me/.ssh/key.md", "secret\n"),
+        ("/work/app/.env", "A=1\n"),
+    ])
+    .await;
+    let overview = api.docs_list(query(&[DocKind::Memory])).await.expect("list");
+    assert_eq!(paths(&overview), ["/home/me/.claude/CLAUDE.md", "/home/me/.claude/notes/style.md", "/home/me/.claude/notes/more.md"]);
+    let openable: Vec<bool> = overview.items[0].imports.iter().map(|import| import.openable).collect();
+    assert_eq!(openable, [true, false, false]);
+}
+
+#[tokio::test]
+async fn plugin_documents_are_listed_and_cannot_be_written() {
+    let dir = "/home/me/.claude/plugins/cache/m/tools/1";
+    let skill = format!("{dir}/skills/format/SKILL.md");
+    let agent = format!("{dir}/agents/checker.md");
+    let installed = format!(r#"{{"plugins":{{"tools@m":[{{"scope":"user","installPath":"{dir}"}}]}}}}"#);
+    let (api, _) = harness(&[
+        ("/home/me/.claude/plugins/installed_plugins.json", &installed),
+        (&skill, "---\ndescription: Format files\n---\nDo it.\n"),
+        (&agent, "---\nname: checker\ndescription: Checks\n---\nCheck.\n"),
+    ])
+    .await;
+    let overview = api.docs_list(query(&[DocKind::Skill, DocKind::Agent])).await.expect("list");
+    let names: Vec<_> = overview.items.iter().map(|item| (item.name.as_str(), item.owner, item.writable)).collect();
+    assert_eq!(names, [("tools:format", Owner::Plugin, false), ("tools:checker", Owner::Plugin, false)]);
+    let request = ChangeRequest {
+        file: overview.items[0].file.clone(),
+        base_revision: api.config_read(overview.items[0].file.clone()).await.expect("read").revision,
+        change: FileChange::ReplaceText { text: "mine\n".into() },
+    };
+    let refused = api.config_commit(CommitRequest { request, confirmed: true, feature: "documents".into(), summary: None }).await;
+    assert_eq!(refused.expect_err("read-only").code, ErrorCode::PermissionDenied);
+}
+
+#[tokio::test]
+async fn a_skills_other_files_are_listed_without_following_links() {
+    let skill = format!("{CONFIG}/skills/review");
+    let main = format!("{skill}/SKILL.md");
+    let (api, fs) = harness(&[
+        (&main, "---\ndescription: Reviews\n---\n"),
+        (&format!("{skill}/reference.md"), "abc"),
+        (&format!("{skill}/scripts/run.sh"), "#!/bin/sh\n"),
+        ("/outside/big.txt", "x"),
+    ])
+    .await;
+    fs.put(&linux_env(), &format!("{skill}/elsewhere"), "a link, as listed");
+    fs.link(&format!("{skill}/elsewhere"), "/outside");
+    let listed = api.docs_skill_files(file_args(DocKind::Skill, &main)).await.expect("files");
+    let found: Vec<_> = listed.files.iter().map(|file| (file.path.as_str(), file.link)).collect();
+    assert_eq!(found, [("elsewhere", true), ("reference.md", false), ("scripts/run.sh", false)]);
+    assert_eq!(listed.files[1].size_bytes, 3);
+    assert!(!listed.truncated);
+}
+
+#[tokio::test]
+async fn search_looks_in_names_descriptions_and_text() {
+    let (api, _) = harness(&[
+        ("/home/me/.claude/commands/ship.md", "---\ndescription: Release it\n---\nTag the BUILD.\n"),
+        ("/home/me/.claude/commands/tidy.md", "Format everything.\n"),
+    ])
+    .await;
+    let search = |text: &str| api.docs_search(SearchDocsArgs { query: query(&[DocKind::Command]), text: text.into() });
+    assert_eq!(search("build").await.expect("search"), ["/home/me/.claude/commands/ship.md"]);
+    assert_eq!(search("TIDY").await.expect("search"), ["/home/me/.claude/commands/tidy.md"]);
+    assert_eq!(search("release").await.expect("search"), ["/home/me/.claude/commands/ship.md"]);
+    assert_eq!(search("nothing like it").await.expect("search"), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn an_export_holds_the_file_with_credentials_masked() {
+    let text = "---\ndescription: Deploys\n---\n\nRun `deploy --api-key abcdef123456` now.\nKeep it tidy.\n";
+    let (api, _) = harness(&[("/home/me/.claude/commands/ops/deploy.md", text)]).await;
+    let file = api.docs_export(file_args(DocKind::Command, "/home/me/.claude/commands/ops/deploy.md")).await.expect("export");
+    assert_eq!(file.name, "deploy.md");
+    assert_eq!(file.left_out, 1);
+    assert!(!file.text.contains("abcdef123456"), "{}", file.text);
+    assert!(file.text.ends_with("Keep it tidy.\n"));
+    // Only a listed document can be exported.
+    let other = api.docs_export(file_args(DocKind::Command, "/work/app/README.md")).await;
+    assert_eq!(other.expect_err("unknown").code, ErrorCode::NotFound);
+}
+
+#[tokio::test]
+async fn an_import_is_only_planned_under_the_chosen_name() {
+    let (api, fs) = harness(&[("/home/me/.claude/agents/taken.md", "x")]).await;
+    let planned = api.docs_import(import_args(DocKind::Agent, "helper", "---\nname: other\ndescription: Helps\n---\nHi.\n")).await.expect("plan");
+    assert_eq!(planned.file.path, "/home/me/.claude/agents/helper.md");
+    assert_eq!(planned.template, "---\nname: helper\ndescription: Helps\n---\nHi.\n");
+    assert_eq!(fs.text(&linux_env(), &planned.file.path), None, "nothing is written");
+
+    for name in ["../escape", "a/b", "..", "C:\\x", "taken"] {
+        let refused = api.docs_import(import_args(DocKind::Agent, name, "x")).await;
+        assert_eq!(refused.expect_err(name).code, ErrorCode::InvalidInput, "{name}");
+    }
+    let huge = "x".repeat(512 * 1024 + 1);
+    assert_eq!(api.docs_import(import_args(DocKind::Agent, "big", &huge)).await.expect_err("size").code, ErrorCode::InvalidInput);
+    assert_eq!(api.docs_import(import_args(DocKind::Agent, "bin", "a\0b")).await.expect_err("binary").code, ErrorCode::InvalidInput);
+    assert_eq!(api.docs_import(import_args(DocKind::Agent, "empty", "  \n")).await.expect_err("empty").code, ErrorCode::InvalidInput);
+}

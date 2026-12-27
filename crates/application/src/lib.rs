@@ -38,6 +38,8 @@ mod pipeline_tests;
 #[cfg(test)]
 mod tests_discovery;
 #[cfg(test)]
+mod tests_documents;
+#[cfg(test)]
 mod tests_drafts;
 #[cfg(test)]
 mod tests_plugins;
