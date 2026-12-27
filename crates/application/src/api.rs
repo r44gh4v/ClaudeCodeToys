@@ -32,6 +32,7 @@ use crate::preferences;
 use crate::profiles::ProfileService;
 use crate::projects::{ProjectService, registered_root};
 use crate::registry::{BundledKnowledge, RegistryService};
+use crate::runs::Runs;
 use crate::settings::SettingsService;
 use crate::templates::TemplateService;
 use crate::themes::ThemeService;
@@ -44,6 +45,11 @@ const MAX_EXPORT_BYTES: usize = 4 * 1024 * 1024;
 /// How long a connection check may take. Claude Code tries the servers
 /// side by side, each with its own limit; this only stops one that hangs.
 const MCP_CHECK_TIMEOUT: Duration = Duration::from_secs(90);
+/// How long one command of a plugin or MCP change may take.
+const MANAGE_TIMEOUT: Duration = Duration::from_secs(600);
+/// The same for each step of an MCP server edit, which only rewrites Claude
+/// Code's own records and cannot be cancelled.
+const MCP_EDIT_TIMEOUT: Duration = Duration::from_secs(60);
 /// Lines of a connection check kept. A few per server is normal.
 const MCP_CHECK_MAX_LINES: usize = 2000;
 
@@ -82,6 +88,7 @@ pub struct AppApi {
     pub diagnostics: Arc<DiagnosticsService>,
     pub themes: Arc<ThemeService>,
     pub templates: Arc<TemplateService>,
+    pub runs: Runs,
 }
 
 impl AppApi {
@@ -150,6 +157,7 @@ impl AppApi {
             diagnostics,
             themes,
             templates,
+            runs: Runs::default(),
         }
     }
 
@@ -168,8 +176,11 @@ impl AppApi {
     /// event is always `Exit` or `Failed`.
     pub async fn run_stream(&self, request: StreamRequest, emit: &(dyn Fn(StreamEvent) + Send + Sync)) {
         let outcome = match request {
-            StreamRequest::ClaudeManage(args) => self.claude_manage(args, emit).await,
-            StreamRequest::McpEdit(args) => self.mcp_edit(args, emit).await,
+            StreamRequest::ClaudeManage(args) => {
+                let id = args.run_id.clone();
+                self.runs.cancellable(id.as_deref(), self.claude_manage(args, emit)).await
+            }
+            StreamRequest::McpEdit(args) => self.runs.uncancellable(self.mcp_edit(args, emit)).await,
         };
         match outcome {
             Ok(code) => emit(StreamEvent::Exit { code, success: code == Some(0) }),
@@ -187,7 +198,7 @@ impl AppApi {
             }
         }
         emit(StreamEvent::Started { command_line: redact_text(&format!("claude {}", args.args.join(" "))) });
-        self.run_claude(&env, installation.path, args.args, args.cwd, emit).await
+        self.run_claude(&env, installation.path, args.args, args.cwd, MANAGE_TIMEOUT, emit).await
     }
 
     /// Runs `claude` with an argument vector and forwards its output. What
@@ -199,9 +210,11 @@ impl AppApi {
         program: String,
         args: Vec<String>,
         cwd: Option<String>,
+        timeout: Duration,
         emit: &(dyn Fn(StreamEvent) + Send + Sync),
     ) -> ApiResult<Option<i32>> {
-        let spec = ProcessSpec { program, args, cwd, env_vars: Vec::new(), timeout: Duration::from_secs(600) };
+        let env_vars = self.environments.claude_env(env).await;
+        let spec = ProcessSpec { program, args, cwd, env_vars, timeout };
         struct Forward<'a>(&'a (dyn Fn(StreamEvent) + Send + Sync));
         impl OutputSink for Forward<'_> {
             fn send(&self, chunk: OutputChunk) {
@@ -230,26 +243,55 @@ impl AppApi {
         let cwd = if args.scope == McpScope::Local { planned.root.clone() } else { None };
         let name = args.name.clone();
         let add = |entry: &serde_json::Value| vec!["mcp".to_owned(), "add-json".to_owned(), name.clone(), entry.to_string(), "-s".to_owned(), scope.to_owned()];
+        let remove = vec!["mcp".to_owned(), "remove".to_owned(), name.clone(), "-s".to_owned(), scope.to_owned()];
         let say = |line: &str| emit(StreamEvent::Stderr { line: line.to_owned() });
+        let run = |command: Vec<String>| self.run_claude(&env, installation.path.clone(), command, cwd.clone(), MCP_EDIT_TIMEOUT, emit);
+        // The line that is shown carries the masked entry; the real one goes only to Claude Code.
+        let show_add = |entry: &serde_json::Value| {
+            emit(StreamEvent::Started { command_line: format!("claude mcp add-json {name} {} -s {scope}", McpService::masked(entry)) });
+        };
 
         emit(StreamEvent::Started { command_line: format!("claude mcp remove {name} -s {scope}") });
-        let removed = self
-            .run_claude(&env, installation.path.clone(), vec!["mcp".into(), "remove".into(), name.clone(), "-s".into(), scope.into()], cwd.clone(), emit)
-            .await?;
-        if removed != Some(0) {
-            say("The server was left as it was.");
-            return Ok(removed);
+        match run(remove.clone()).await {
+            Ok(Some(0)) => {}
+            Ok(code) => {
+                say("The server was left as it was.");
+                return Ok(code);
+            }
+            // No answer: it may have been removed all the same.
+            Err(error) => {
+                say("Claude Code did not finish removing the server, so it is being added again in case it is gone.");
+                show_add(&planned.original);
+                if run(add(&planned.original)).await.is_ok_and(|code| code == Some(0)) {
+                    say("It is back as it was. Nothing changed.");
+                } else {
+                    say(&format!(
+                        "Check that \"{name}\" is still listed. If it is not, add it again with \"Add server\". It was: {}",
+                        McpService::masked(&planned.original)
+                    ));
+                }
+                return Err(error);
+            }
         }
-        // The line that is shown carries the masked entry; the real one goes only to Claude Code.
-        emit(StreamEvent::Started { command_line: format!("claude mcp add-json {name} {} -s {scope}", McpService::masked(&planned.next)) });
-        let added = self.run_claude(&env, installation.path.clone(), add(&planned.next), cwd.clone(), emit).await?;
-        if added == Some(0) {
-            return Ok(added);
+
+        show_add(&planned.next);
+        let added = run(add(&planned.next)).await;
+        if matches!(added, Ok(Some(0))) {
+            return added;
         }
         say("The changed server could not be added, so it is being put back as it was.");
-        let restored = self.run_claude(&env, installation.path, add(&planned.original), cwd, emit).await?;
-        say(if restored == Some(0) { "It is back as it was. Nothing changed." } else { "It could not be put back either. Add it again with \"Add server\"." });
-        Ok(added)
+        if added.is_err() {
+            // The changed one may have been written before the answer was
+            // lost, and would stand in the way.
+            let _ = self.run_claude(&env, installation.path.clone(), remove, cwd.clone(), MCP_EDIT_TIMEOUT, &|_| {}).await;
+        }
+        show_add(&planned.original);
+        if run(add(&planned.original)).await.is_ok_and(|code| code == Some(0)) {
+            say("It is back as it was. Nothing changed.");
+        } else {
+            say(&format!("It could not be put back either. Add it again with \"Add server\". It was: {}", McpService::masked(&planned.original)));
+        }
+        added
     }
 }
 
@@ -259,7 +301,7 @@ impl AppApi {
     /// for the user, in the chosen project's folder so that project servers
     /// are included. What has been printed when the time limit is reached
     /// is still read.
-    async fn check_connections(&self, query: &SettingsQuery) -> ApiResult<McpConnectionReport> {
+    async fn check_connections(&self, query: &McpConnectionArgs) -> ApiResult<McpConnectionReport> {
         let args = vec!["mcp".to_owned(), "list".to_owned()];
         check_manage_args(&args)?;
         let (env, installation) = self.environments.active_claude(&query.environment).await?;
@@ -271,7 +313,8 @@ impl AppApi {
         // Without a project it runs in the home folder, so that whatever
         // folder the app was started from cannot add servers of its own.
         let cwd = root.clone().or_else(|| Some(env.home.clone()).filter(|home| !home.is_empty()));
-        let spec = ProcessSpec { program: installation.path, args, cwd, env_vars: Vec::new(), timeout: MCP_CHECK_TIMEOUT };
+        let env_vars = self.environments.claude_env(&env).await;
+        let spec = ProcessSpec { program: installation.path, args, cwd, env_vars, timeout: MCP_CHECK_TIMEOUT };
 
         struct Collect(std::sync::Mutex<CheckOutput>);
         impl OutputSink for Collect {
@@ -356,6 +399,11 @@ impl ApiHandler for AppApi {
 
     async fn prefs_import(&self, args: ImportPrefsArgs) -> ApiResult<ImportedPrefs> {
         preferences::import(&args.text)
+    }
+
+    async fn run_cancel(&self, args: IdArgs) -> ApiResult<()> {
+        self.runs.cancel(&args.id);
+        Ok(())
     }
 
     async fn open_external(&self, args: UrlArgs) -> ApiResult<()> {
@@ -560,8 +608,8 @@ impl ApiHandler for AppApi {
         Ok(McpService::check(&args))
     }
 
-    async fn mcp_check_connections(&self, args: SettingsQuery) -> ApiResult<McpConnectionReport> {
-        self.check_connections(&args).await
+    async fn mcp_check_connections(&self, args: McpConnectionArgs) -> ApiResult<McpConnectionReport> {
+        self.runs.cancellable(args.run_id.as_deref(), self.check_connections(&args)).await
     }
 
     async fn plugins_list(&self, args: SettingsQuery) -> ApiResult<PluginsOverview> {

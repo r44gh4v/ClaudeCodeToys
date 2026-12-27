@@ -103,6 +103,9 @@ define_api! {
     /// Reads a preferences file. Nothing is stored: the result is shown to
     /// the user, who then applies it with `prefs_set`.
     prefs_import => PrefsImport(ImportPrefsArgs) -> ImportedPrefs;
+    /// Stops a running command or connection check, with everything it
+    /// started. The id is the `run_id` it was started with.
+    run_cancel => RunCancel(IdArgs) -> ();
 
     // ---- Environments ----------------------------------------------------
     /// The host and every usable WSL distribution.
@@ -207,7 +210,7 @@ define_api! {
     /// Asks Claude Code to connect to every server and reads its answer
     /// into a status per server. This starts local servers and contacts
     /// remote ones, so it runs only when the user asks.
-    mcp_check_connections => McpCheckConnections(SettingsQuery) -> McpConnectionReport;
+    mcp_check_connections => McpCheckConnections(McpConnectionArgs) -> McpConnectionReport;
 
     // ---- Plugins ------------------------------------------------------------
     /// Installed plugins, their enablement and the known marketplaces.

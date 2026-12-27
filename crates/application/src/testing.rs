@@ -4,8 +4,8 @@
 //! feature) that need a backend without touching the real machine.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use cct_contracts::dto::{
@@ -276,6 +276,14 @@ impl EnvFs for MemoryFs {
 
 // ---------------------------------------------------------------------------
 
+struct Abandoned(Arc<AtomicUsize>);
+
+impl Drop for Abandoned {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
 /// A process runner that answers from a script instead of running anything.
 #[derive(Default)]
 pub struct ScriptedRunner {
@@ -285,11 +293,19 @@ pub struct ScriptedRunner {
     pub calls: Mutex<Vec<(String, Vec<String>)>>,
     /// The working folder of each invocation, in the same order.
     pub cwds: Mutex<Vec<Option<String>>>,
+    /// The environment variables of each invocation, in the same order.
+    pub envs: Mutex<Vec<Vec<(String, String)>>>,
     /// Directory of saved help pages (`root.txt`, `mcp-add.txt`, ...) used
     /// to answer `--help` invocations that have no scripted response.
     help_dir: Mutex<Option<std::path::PathBuf>>,
     /// (program, args) -> what is printed before the time limit is reached.
     timeouts: Mutex<HashMap<(String, Vec<String>), String>>,
+    /// (program, args) -> what is printed by a run that then never ends.
+    hanging: Mutex<HashMap<(String, Vec<String>), String>>,
+    /// (program, args) -> the error instead of a result.
+    failures: Mutex<HashMap<(String, Vec<String>), PortError>>,
+    /// How many runs that never end have been abandoned.
+    pub abandoned: Arc<AtomicUsize>,
 }
 
 impl ScriptedRunner {
@@ -312,6 +328,16 @@ impl ScriptedRunner {
     /// Prints `stdout`, then never finishes: the run ends with a timeout.
     pub fn time_out_after(&self, program: &str, args: &[&str], stdout: &str) {
         self.timeouts.lock().expect("lock").insert((program.to_owned(), args.iter().map(|a| (*a).to_owned()).collect()), stdout.to_owned());
+    }
+
+    /// Prints `stdout`, then runs until whoever waits for it gives up.
+    pub fn hang_after(&self, program: &str, args: &[&str], stdout: &str) {
+        self.hanging.lock().expect("lock").insert((program.to_owned(), args.iter().map(|a| (*a).to_owned()).collect()), stdout.to_owned());
+    }
+
+    /// Fails as the process adapter does: not started, or out of time.
+    pub fn fail(&self, program: &str, args: &[&str], error: PortError) {
+        self.failures.lock().expect("lock").insert((program.to_owned(), args.iter().map(|a| (*a).to_owned()).collect()), error);
     }
 
     /// Answers `<program> <path...> --help` from saved help pages.
@@ -339,6 +365,10 @@ impl ProcessRunner for ScriptedRunner {
     async fn run(&self, _env: &EnvironmentInfo, spec: ProcessSpec) -> PortResult<ProcessOutput> {
         self.calls.lock().expect("lock").push((spec.program.clone(), spec.args.clone()));
         self.cwds.lock().expect("lock").push(spec.cwd.clone());
+        self.envs.lock().expect("lock").push(spec.env_vars.clone());
+        if let Some(error) = self.failures.lock().expect("lock").get(&(spec.program.clone(), spec.args.clone())) {
+            return Err(error.clone());
+        }
         let scripted = self.responses.lock().expect("lock").get(&(spec.program.clone(), spec.args.clone())).cloned();
         if let Some(output) = scripted {
             return Ok(output);
@@ -354,10 +384,22 @@ impl ProcessRunner for ScriptedRunner {
         if let Some(printed) = stalled {
             self.calls.lock().expect("lock").push((spec.program.clone(), spec.args.clone()));
             self.cwds.lock().expect("lock").push(spec.cwd.clone());
+            self.envs.lock().expect("lock").push(spec.env_vars.clone());
             for line in printed.lines() {
                 sink.send(OutputChunk::Stdout(line.to_owned()));
             }
             return Err(PortError::Timeout);
+        }
+        let hanging = self.hanging.lock().expect("lock").get(&(spec.program.clone(), spec.args.clone())).cloned();
+        if let Some(printed) = hanging {
+            self.calls.lock().expect("lock").push((spec.program.clone(), spec.args.clone()));
+            self.cwds.lock().expect("lock").push(spec.cwd.clone());
+            self.envs.lock().expect("lock").push(spec.env_vars.clone());
+            for line in printed.lines() {
+                sink.send(OutputChunk::Stdout(line.to_owned()));
+            }
+            let _abandoned = Abandoned(self.abandoned.clone());
+            std::future::pending::<()>().await;
         }
         let output = self.run(env, spec).await?;
         for line in output.stdout.lines() {
