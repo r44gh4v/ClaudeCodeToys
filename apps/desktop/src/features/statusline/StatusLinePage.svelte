@@ -3,6 +3,7 @@
   import Pencil from "@lucide/svelte/icons/pencil";
   import Plus from "@lucide/svelte/icons/plus";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
+  import HiddenCredential from "@/components/HiddenCredential.svelte";
   import ScopePicker, { scopeFromQuery } from "@/components/ScopePicker.svelte";
   import { layerFor } from "@/components/settings/model";
   import {
@@ -105,7 +106,12 @@
   const draftAssessed = useCommand("hooks_assess", () => ({ commands: [settled] }), { enabled: () => dialogOpen && settled !== "", keepPrevious: true });
   const draftWarning = $derived(settled !== "" && draftCommand !== "" ? (draftAssessed.data?.find((item) => item.command === settled)?.warning ?? null) : null);
 
+  // A stored command that holds a credential is shown in the form only on request.
+  let revealed = $state(false);
+  const hidden = $derived(!revealed && command !== null && draft[COMMAND] === command && assessment?.shown !== command);
+
   function openForm() {
+    revealed = false;
     draft = draftFrom(value, shape);
     settled = draftCommand;
     dialogOpen = true;
@@ -280,14 +286,18 @@
           {:else if field.key === COMMAND}
             <div class="flex flex-col gap-1.5">
               <Label for={id}>{field.label}</Label>
-              <Textarea
-                {id}
-                bind:value={() => String(draft[field.key] ?? ""), (text) => (draft[field.key] = text)}
-                rows={3}
-                spellcheck={false}
-                class="font-mono text-xs"
-                placeholder="~/.claude/statusline.sh"
-              />
+              {#if hidden}
+                <HiddenCredential shown={assessment?.shown ?? "…"} onreveal={() => (revealed = true)} />
+              {:else}
+                <Textarea
+                  {id}
+                  bind:value={() => String(draft[field.key] ?? ""), (text) => (draft[field.key] = text)}
+                  rows={3}
+                  spellcheck={false}
+                  class="font-mono text-xs"
+                  placeholder="~/.claude/statusline.sh"
+                />
+              {/if}
               <p class="text-fg-muted text-xs">A command or the path of a script. It runs with your permissions, again and again while a session is open. Only use one you trust.</p>
               {#if draftWarning}
                 <p class="text-danger-fg flex items-start gap-1.5 text-xs" role="alert">

@@ -232,13 +232,17 @@ fn text_holds_secret(text: &str) -> bool {
     if words.windows(2).any(|pair| names_a_secret(pair[0]) && is_typed(pair[1]) && looks_like_a_token(pair[1], 6)) {
         return true;
     }
-    // "Bearer" and "Basic" are ordinary words too: they are set aside unless a
-    // token follows, so that the masking below does not take the next word.
+    // "Bearer", "Basic", `--token` and `password:` also appear in prose. They
+    // are set aside when an ordinary word follows, so that the masking below
+    // does not take that word for a credential.
     let mut parts: Vec<&str> = text.split(' ').collect();
     for index in 0..parts.len() {
-        if matches!(parts[index], "Bearer" | "Basic")
-            && !parts[index + 1..].iter().find(|part| !part.is_empty()).is_some_and(|next| looks_like_a_token(next, 8))
-        {
+        let next = parts[index + 1..].iter().find(|part| !part.is_empty());
+        let prose = match parts[index] {
+            "Bearer" | "Basic" => !next.is_some_and(|next| looks_like_a_token(next, 8)),
+            word => names_a_secret(word) && next.is_some_and(|next| is_ordinary_word(next)),
+        };
+        if prose {
             parts[index] = "-";
         }
     }
@@ -257,6 +261,12 @@ fn names_a_secret(word: &str) -> bool {
 fn is_typed(value: &str) -> bool {
     let value = value.trim();
     !value.is_empty() && !value.starts_with(['$', '-'])
+}
+
+/// Letters only, with the punctuation a sentence may put after them.
+fn is_ordinary_word(word: &str) -> bool {
+    let word = word.trim_end_matches([',', '.', ';', ':', '?', '!', ')']);
+    !word.is_empty() && word.chars().all(char::is_alphabetic)
 }
 
 /// At least `length` characters with a digit or a symbol, unlike a word.
@@ -459,6 +469,9 @@ mod tests {
             json!({ "options": { "opt:claude:--settings": "{\"env\":{\"API_KEY\":\"abc123def\"}}" } }),
             json!({ "options": { "opt:claude:--mcp-config": "{\"mcpServers\":{\"a\":{\"headers\":{\"X-Trace\":\"abc123def\"}}}}" } }),
             json!({ "arguments": { "prompt": "send Bearer abc123def456" } }),
+            json!({ "arguments": { "args": "login --password \"correct horse\"" } }),
+            json!({ "arguments": { "args": "login --password a-b" } }),
+            json!({ "arguments": { "prompt": "log in with password: 1234" } }),
         ] {
             let mut setup = json!({ "name": "leak", "command": "mcp add" });
             setup.as_object_mut().expect("object").extend(leak.as_object().expect("object").clone());

@@ -106,6 +106,11 @@ define_api! {
     /// Stops a running command or connection check, with everything it
     /// started. The id is the `run_id` it was started with.
     run_cancel => RunCancel(IdArgs) -> ();
+    /// Whether the app's own database can be used.
+    database_status => DatabaseStatus(()) -> DatabaseStatus;
+    /// Sets a damaged or newer database aside, keeping it, and starts an
+    /// empty one.
+    database_start_fresh => DatabaseStartFresh(()) -> DatabaseStatus;
 
     // ---- Environments ----------------------------------------------------
     /// The host and every usable WSL distribution.

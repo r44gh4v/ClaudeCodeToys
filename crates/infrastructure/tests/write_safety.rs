@@ -49,6 +49,7 @@ async fn real() -> Real {
             ids: Arc::new(SequentialIds::default()),
             opener: Arc::new(RecordingOpener::default()),
             saver: Arc::new(RecordingSaver::default()),
+            store: database.clone(),
             history: database,
             prefs: Arc::new(MemoryPrefs::default()),
             projects: Arc::new(MemoryProjects::default()),

@@ -89,6 +89,72 @@ pub fn looks_like_secret_value(value: &str) -> bool {
         && segments.iter().all(|s| s.len() >= 8 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
 }
 
+/// The words that introduce a credential in a header: the next word is it.
+fn is_scheme(word: &str) -> bool {
+    ["bearer", "basic", "token", "apikey"].iter().any(|scheme| word.eq_ignore_ascii_case(scheme))
+}
+
+/// `--api-key`, `--password` and the like, given without `=value`.
+fn is_secret_flag(word: &str) -> bool {
+    let Some(name) = word.strip_prefix('-').map(|rest| rest.trim_start_matches('-')) else {
+        return false;
+    };
+    // A file, folder or name that belongs to a credential is not one.
+    let compact = normalise(name);
+    !name.contains(['=', ':']) && is_secret_key(name) && !["file", "path", "dir", "name", "helper"].iter().any(|end| compact.ends_with(end))
+}
+
+/// `x-api-key:` with the value in the next word. The very short names are
+/// left out: in a sentence, `key:` rarely introduces a credential.
+fn is_secret_label(word: &str) -> bool {
+    word.strip_suffix(':')
+        .map(|name| name.trim_matches(is_wrapping))
+        .is_some_and(|name| !name.contains(['/', '\\']) && is_secret_key(name) && !["key", "pat", "auth"].contains(&normalise(name).as_str()))
+}
+
+/// True when the word after this one is a credential.
+fn awaits_value(word: &str) -> bool {
+    let word = word.trim_matches(|c| is_wrapping(c) || matches!(c, ',' | ';'));
+    matches!(word, "Bearer" | "Basic") || is_secret_flag(word) || is_secret_label(word)
+}
+
+fn is_quote(c: char) -> bool {
+    matches!(c, '"' | '\'')
+}
+
+/// A quote, or the backslash that escapes one in JSON and shell text, as in
+/// the raw line `"command": "curl -H \"x-api-key: …\""`.
+fn is_wrapping(c: char) -> bool {
+    is_quote(c) || c == '\\'
+}
+
+/// A shell or configuration reference: it names a credential without holding it.
+fn is_reference(word: &str) -> bool {
+    word.strip_prefix('$').is_some_and(|rest| rest.starts_with(|c: char| c == '{' || c == '(' || c == '_' || c.is_ascii_uppercase()))
+}
+
+/// The arguments of a program with its credentials masked. Unlike free
+/// text, each argument is one value, however many words it holds, and the
+/// one after `--api-key` is masked whole.
+pub fn redact_args<S: AsRef<str>>(args: &[S]) -> Vec<String> {
+    let mut pending = false;
+    args.iter()
+        .map(|arg| {
+            let arg = arg.as_ref();
+            if pending && !arg.starts_with('-') && !arg.is_empty() {
+                if is_scheme(arg) {
+                    return arg.to_owned();
+                }
+                pending = false;
+                return if is_reference(arg) { arg.to_owned() } else { MASK.to_owned() };
+            }
+            pending = awaits_value(arg);
+            let secret = looks_like_secret_value(arg) || arg.split_once('=').is_some_and(|(name, _)| is_secret_key(name.trim_start_matches('-')));
+            if secret { MASK.to_owned() } else { redact_text(arg) }
+        })
+        .collect()
+}
+
 /// Containers whose every string value is treated as secret. HTTP headers
 /// routinely carry credentials under arbitrary names. Environment maps are
 /// not included: their values are masked by key name and value shape, so
@@ -110,7 +176,20 @@ fn redact_inner(value: &Json, key_is_secret: bool, in_secret_container: bool) ->
             let secret = key_is_secret || looks_like_secret_value(text) || (in_secret_container && !text.is_empty());
             if secret && !reference_only && !text.is_empty() { Json::String(MASK.to_owned()) } else { value.clone() }
         }
-        Json::Array(items) => Json::Array(items.iter().map(|item| redact_inner(item, key_is_secret, in_secret_container)).collect()),
+        Json::Array(items) => {
+            // An argument list: what follows `--api-key` is the key.
+            let mut follows_flag = false;
+            Json::Array(
+                items
+                    .iter()
+                    .map(|item| {
+                        let value_of_flag = follows_flag && item.as_str().is_some_and(|text| !text.starts_with('-') && !is_scheme(text));
+                        follows_flag = item.as_str().is_some_and(|text| awaits_value(text) || (follows_flag && is_scheme(text)));
+                        redact_inner(item, key_is_secret || value_of_flag, in_secret_container)
+                    })
+                    .collect(),
+            )
+        }
         Json::Object(map) => Json::Object(
             map.iter()
                 .map(|(key, child)| {
@@ -253,52 +332,157 @@ fn redact_url(text: &str) -> Option<String> {
     Some(out)
 }
 
-/// Masks secrets in free text such as command lines and log messages:
-/// `KEY=value` pairs with secret-looking keys, bearer tokens, known
-/// credential shapes, and credentials inside addresses.
-pub fn redact_text(text: &str) -> String {
-    let mut out: Vec<String> = Vec::new();
-    let mut mask_next = false;
-    for token in text.split(' ') {
-        if mask_next && !token.is_empty() {
-            out.push(MASK.to_owned());
-            mask_next = false;
-            continue;
+/// Masks the value of every `"name": "value"` pair with a secret name, so
+/// that compact JSON, which has no spaces to split at, is covered too.
+fn redact_json_pairs(text: &str) -> String {
+    /// The contents of the string that opens at `from`, and where it closes.
+    fn string_at(text: &str, from: usize) -> Option<(std::ops::Range<usize>, usize)> {
+        let rest = text.get(from..)?.strip_prefix('"')?;
+        let mut escaped = false;
+        for (index, c) in rest.char_indices() {
+            match c {
+                '"' if !escaped => return Some((from + 1..from + 1 + index, from + 2 + index)),
+                '\n' => return None,
+                _ => escaped = c == '\\' && !escaped,
+            }
         }
-        if matches!(token, "Bearer" | "Basic") {
-            out.push(token.to_owned());
-            mask_next = true;
-            continue;
-        }
-        let trimmed = token.trim_matches(|c| matches!(c, '"' | '\'' | ',' | ';'));
-        // An address is taken apart first: split at its first `=` it would
-        // look like one long key, and a second query value would be missed.
-        if let Some(redacted) = redact_url(trimmed).filter(|redacted| redacted != trimmed) {
-            out.push(token.replace(trimmed, &redacted));
-            continue;
-        }
-        if let Some((key, value)) = trimmed.split_once('=')
-            && !value.is_empty()
-            && (is_secret_key(key.trim_start_matches('-')) || looks_like_secret_value(value))
-        {
-            out.push(token.replace(value, MASK));
-            continue;
-        }
-        if let Some((key, value)) = trimmed.split_once(':')
-            && !value.is_empty()
-            && !value.starts_with("//")
-            && is_secret_key(key)
-        {
-            out.push(token.replace(value, MASK));
-            continue;
-        }
-        if looks_like_secret_value(trimmed) {
-            out.push(token.replace(trimmed, MASK));
-            continue;
-        }
-        out.push(token.to_owned());
+        None
     }
-    out.join(" ")
+    let mut out = String::with_capacity(text.len());
+    let mut copied = 0;
+    for (start, _) in text.match_indices('"') {
+        if start < copied {
+            continue;
+        }
+        let Some((key, after_key)) = string_at(text, start) else { continue };
+        let Some(rest) = text[after_key..].trim_start().strip_prefix(':') else { continue };
+        let value_at = text.len() - rest.trim_start().len();
+        let Some((value, after_value)) = string_at(text, value_at) else { continue };
+        let held = &text[value.clone()];
+        if is_secret_key(&text[key]) && !held.is_empty() && !is_variable_reference(held) {
+            out.push_str(&text[copied..value.start]);
+            out.push_str(MASK);
+            out.push('"');
+            copied = after_value;
+        }
+    }
+    out.push_str(&text[copied..]);
+    out
+}
+
+/// What the words still to come are part of.
+enum Pending {
+    Nothing,
+    /// The next word is a credential.
+    Value,
+    /// A quoted credential that has not closed yet.
+    Quoted(char),
+}
+
+/// Masks secrets in free text such as command lines and log messages:
+/// `KEY=value` pairs with secret-looking keys, the word after `--api-key`
+/// or `x-api-key:`, bearer tokens, known credential shapes, and
+/// credentials inside addresses and JSON.
+pub fn redact_text(text: &str) -> String {
+    let text = redact_json_pairs(text);
+    let mut out = String::with_capacity(text.len());
+    let mut pending = Pending::Nothing;
+    for piece in text.split_inclusive(char::is_whitespace) {
+        let token = piece.trim_end_matches(char::is_whitespace);
+        if !token.is_empty() {
+            pending = redact_token(token, pending, &mut out);
+        }
+        out.push_str(&piece[token.len()..]);
+        // A quote left open does not reach past its line.
+        if piece.ends_with('\n') && matches!(pending, Pending::Quoted(_)) {
+            pending = Pending::Nothing;
+        }
+    }
+    out
+}
+
+fn redact_token(token: &str, pending: Pending, out: &mut String) -> Pending {
+    let trimmed = token.trim_matches(|c| is_wrapping(c) || matches!(c, ',' | ';'));
+    match pending {
+        Pending::Quoted(quote) => {
+            out.push_str(MASK);
+            return match token.find(quote) {
+                Some(end) => {
+                    // With the backslashes that escape the quote, so JSON stays JSON.
+                    out.push_str(&token[token[..end].trim_end_matches('\\').len()..]);
+                    Pending::Nothing
+                }
+                None => Pending::Quoted(quote),
+            };
+        }
+        // A shell's line continuation: the value is on the next line.
+        Pending::Value if matches!(token, "\\" | "`" | "^") => {
+            out.push_str(token);
+            return Pending::Value;
+        }
+        // Another option means the one before it took no value.
+        Pending::Value if !trimmed.starts_with('-') => {
+            if is_scheme(trimmed) {
+                out.push_str(token);
+                return Pending::Value;
+            }
+            let opening = |c| is_wrapping(c) || matches!(c, '(' | '[' | '{' | '<');
+            let closing = |c| is_wrapping(c) || matches!(c, ',' | ';' | ')' | ']' | '}' | '>');
+            let rest = token.trim_start_matches(opening);
+            let lead = &token[..token.len() - rest.len()];
+            let core = rest.trim_end_matches(closing);
+            if core.is_empty() || is_reference(core) {
+                out.push_str(token);
+                return Pending::Nothing;
+            }
+            let tail = &rest[core.len()..];
+            out.push_str(lead);
+            out.push_str(MASK);
+            out.push_str(tail);
+            return match lead.chars().find(|c| is_quote(*c)) {
+                Some(quote) if !tail.contains(quote) => Pending::Quoted(quote),
+                _ => Pending::Nothing,
+            };
+        }
+        _ => {}
+    }
+    if awaits_value(trimmed) {
+        out.push_str(token);
+        return Pending::Value;
+    }
+    // An address is taken apart first: split at its first `=` it would
+    // look like one long key, and a second query value would be missed.
+    if let Some(redacted) = redact_url(trimmed).filter(|redacted| redacted != trimmed) {
+        out.push_str(&token.replace(trimmed, &redacted));
+        return Pending::Nothing;
+    }
+    if let Some((key, value)) = trimmed.split_once('=')
+        && !value.is_empty()
+        && (is_secret_key(key.trim_start_matches('-')) || looks_like_secret_value(value))
+    {
+        let unwrapped = value.trim_start_matches(is_wrapping);
+        let quote = value[..value.len() - unwrapped.len()].chars().find(|c| is_quote(*c));
+        let hidden = if quote.is_some() { unwrapped } else { value };
+        out.push_str(&token.replacen(hidden, MASK, 1));
+        return match quote {
+            Some(quote) if token.matches(quote).count() < 2 => Pending::Quoted(quote),
+            _ => Pending::Nothing,
+        };
+    }
+    if let Some((key, value)) = trimmed.split_once(':')
+        && !value.is_empty()
+        && !value.starts_with("//")
+        && is_secret_key(key)
+    {
+        out.push_str(&token.replace(value, MASK));
+        return Pending::Nothing;
+    }
+    if looks_like_secret_value(trimmed) {
+        out.push_str(&token.replace(trimmed, MASK));
+    } else {
+        out.push_str(token);
+    }
+    Pending::Nothing
 }
 
 #[cfg(test)]
@@ -390,5 +574,60 @@ mod tests {
         for plain in ["https://example.com/done", "https://example.com/search?q=hooks&page=2", "ssh://git@github.com/me/repo", "http://localhost:3000/mcp"] {
             assert_eq!(redact_text(plain), plain);
         }
+    }
+
+    #[test]
+    fn masks_a_secret_that_follows_its_name_after_a_space() {
+        // None of these values has a shape that gives it away.
+        for (text, shown) in [
+            ("server --api-key 9f8a7b6c5d --port 80", "server --api-key •••• --port 80"),
+            ("login --password hunter2", "login --password ••••"),
+            ("login --password \"correct horse\" now", "login --password \"•••• ••••\" now"),
+            ("login --password=\"correct horse\" now", "login --password=\"•••• ••••\" now"),
+            ("curl -H \"x-api-key: 9f8a7b6c5d\" https://example.com", "curl -H \"x-api-key: ••••\" https://example.com"), // gitleaks:allow (made up)
+            ("curl -H 'Authorization: token 9f8a7b6c5d'", "curl -H 'Authorization: token ••••'"),                         // gitleaks:allow (made up)
+            ("run\t--token\t9f8a7b6c5d", "run\t--token\t••••"),
+            ("first\n--client-secret\n9f8a7b6c5d\nlast", "first\n--client-secret\n••••\nlast"),
+            ("tool --api-key \\\n  9f8a7b6c5d", "tool --api-key \\\n  ••••"),
+            ("tool --api-key `\r\n  9f8a7b6c5d", "tool --api-key `\r\n  ••••"),
+            ("tool --password ^\r\n9f8a7b6c5d", "tool --password ^\r\n••••"),
+            ("add {\"env\":{\"GITHUB_TOKEN\":\"abc123\"}} -s user", "add {\"env\":{\"GITHUB_TOKEN\":\"••••\"}} -s user"),
+        ] {
+            assert_eq!(redact_text(text), shown.replace("••••", MASK), "{text}");
+        }
+        for plain in [
+            "tool --token-file /run/t --verbose",
+            "tool --password --verbose",
+            "tool --api-key ${API_KEY}",
+            "curl -H \"x-api-key: $API_KEY\"",
+            "key: value",
+            "--max-tokens 400",
+        ] {
+            assert_eq!(redact_text(plain), plain);
+        }
+    }
+
+    #[test]
+    fn masks_a_secret_inside_quotes_that_are_escaped() {
+        // A command as it stands in the raw line of a JSON file.
+        for (text, shown) in [
+            (r#""command": "curl -H \"x-api-key: 9f8a7b6c5d\" https://example.com""#, r#""command": "curl -H \"x-api-key: ••••\" https://example.com""#),
+            (r#""command": "curl -H \"Authorization: 9f8a7b6c5d\"""#, r#""command": "curl -H \"Authorization: ••••\"""#),
+            (r#""command": "login --password \"correct horse\" now""#, r#""command": "login --password \"•••• ••••\" now""#),
+            (r#""command": "login --password=\"correct horse\" now""#, r#""command": "login --password=\"•••• ••••\" now""#),
+            (r#""command": "run \"--token\" 9f8a7b6c5d""#, r#""command": "run \"--token\" ••••""#),
+        ] {
+            assert_eq!(redact_text(text), shown.replace("••••", MASK), "{text}");
+        }
+    }
+
+    #[test]
+    fn masks_arguments_that_follow_a_secret_flag() {
+        assert_eq!(
+            redact_args(&["server", "--api-key", "two words", "--header", "x-api-key:", "9f8a", "--token", "--verbose", "plain"]),
+            ["server", "--api-key", MASK, "--header", "x-api-key:", MASK, "--token", "--verbose", "plain"]
+        );
+        let input = json!({"args": ["--api-key", "9f8a7b6c5d", "plain"]});
+        assert_eq!(redact_json(&input)["args"], json!(["--api-key", MASK, "plain"]));
     }
 }

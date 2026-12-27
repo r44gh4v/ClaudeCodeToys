@@ -289,6 +289,25 @@ source: string,
  */
 scope: ConfigScope, name: string, };
 
+/**
+ * Why the app's own database cannot be used.
+ */
+export type DatabaseProblem = "damaged" | "newer" | "upgrade" | "unavailable";
+
+/**
+ * The state of the app's own database. While there is a problem, history
+ * and preferences are held in memory and configuration files are not changed.
+ */
+export type DatabaseStatus = { problem: DatabaseProblem | null, 
+/**
+ * The database file.
+ */
+path: string, 
+/**
+ * What the database reported, for a bug report.
+ */
+detail: string | null, };
+
 export type DiagnosticsReport = { ranAt: string, findings: Array<Finding>, 
 /**
  * Names of the checks that ran, including the ones that found nothing.
@@ -1559,6 +1578,11 @@ export interface Commands {
   /** Stops a running command or connection check, with everything it */
   /** started. The id is the `run_id` it was started with. */
   run_cancel: { args: IdArgs; result: null };
+  /** Whether the app's own database can be used. */
+  database_status: { args: null; result: DatabaseStatus };
+  /** Sets a damaged or newer database aside, keeping it, and starts an */
+  /** empty one. */
+  database_start_fresh: { args: null; result: DatabaseStatus };
   /** The host and every usable WSL distribution. */
   environments_list: { args: RefreshArgs; result: Array<EnvironmentInfo> };
   /** Claude Code installations found in one environment. */
@@ -1706,6 +1730,8 @@ export const COMMAND_NAMES = [
   "prefs_export",
   "prefs_import",
   "run_cancel",
+  "database_status",
+  "database_start_fresh",
   "environments_list",
   "environment_status",
   "config_read",

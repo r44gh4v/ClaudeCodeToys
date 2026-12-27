@@ -10,7 +10,7 @@ use std::sync::Arc;
 use cct_contracts::dto::{ChangeRequest, ConfigScope, ExportedFile, FileChange, FileRef, ImportedProfile, Owner, Profile, ProfileTarget, SaveProfileArgs};
 use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_domain::jsondoc::{JsonEdit, JsonPath, PathSeg, parse_json};
-use cct_domain::redaction::{MASK, redact_json, secret_strings};
+use cct_domain::redaction::{MASK, redact_json, redact_text};
 use cct_domain::scope::ClaudePaths;
 use serde_json::{Value as Json, json};
 
@@ -129,8 +129,42 @@ pub fn edits_for(fragment: &Json) -> Vec<JsonEdit> {
     edits
 }
 
+/// [`redact_json`], which judges a string by its key and overall shape, plus
+/// the text inside it: a command line can hold a credential too.
+fn mask_credentials(value: &Json) -> Json {
+    fn walk(original: &Json, masked: &mut Json) {
+        match (original, masked) {
+            (Json::String(text), masked) if redact_text(text) != *text => *masked = Json::String(MASK.to_owned()),
+            (Json::Array(items), Json::Array(masked)) => items.iter().zip(masked).for_each(|(item, masked)| walk(item, masked)),
+            (Json::Object(map), Json::Object(masked)) => map.iter().for_each(|(key, child)| {
+                if let Some(masked) = masked.get_mut(key) {
+                    walk(child, masked);
+                }
+            }),
+            _ => {}
+        }
+    }
+    let mut masked = redact_json(value);
+    walk(value, &mut masked);
+    masked
+}
+
+/// How many values of `value` hold a credential.
+fn credentials_in(value: &Json) -> usize {
+    fn count(original: &Json, masked: &Json) -> usize {
+        match (original, masked) {
+            (Json::String(text), Json::String(masked)) => usize::from(masked == MASK && text != MASK),
+            (Json::Array(items), Json::Array(masked)) => items.iter().zip(masked).map(|(item, masked)| count(item, masked)).sum(),
+            (Json::Object(map), Json::Object(masked)) => map.iter().filter_map(|(key, child)| Some(count(child, masked.get(key)?))).sum(),
+            _ => 0,
+        }
+    }
+    count(value, &mask_credentials(value))
+}
+
 /// Removes every credential from a settings value, dropping the keys, and
-/// the objects and lists that held nothing else.
+/// the objects and lists that held nothing else. A hook or status line that
+/// would lose part of what it runs goes as a whole.
 fn without_secrets(value: &Json) -> Json {
     fn strip(original: &Json, masked: &Json) -> Option<Json> {
         match (original, masked) {
@@ -138,7 +172,11 @@ fn without_secrets(value: &Json) -> Json {
             (Json::Object(map), Json::Object(masked_map)) => {
                 let kept: serde_json::Map<String, Json> =
                     map.iter().filter_map(|(key, child)| strip(child, masked_map.get(key)?).map(|kept| (key.clone(), kept))).collect();
-                (map.is_empty() || !kept.is_empty()).then_some(Json::Object(kept))
+                let lost = |key: &str| map.contains_key(key) && map.get(key) != kept.get(key);
+                let handler = map.get("type").is_some_and(Json::is_string) && ["command", "args", "prompt", "url"].into_iter().any(lost);
+                // A hook matcher whose hooks are all gone.
+                let empty_group = map.get("hooks").is_some_and(Json::is_array) && !kept.contains_key("hooks");
+                (!handler && !empty_group && (map.is_empty() || !kept.is_empty())).then_some(Json::Object(kept))
             }
             (Json::Array(items), Json::Array(masked_items)) => {
                 let kept: Vec<Json> = items.iter().zip(masked_items).filter_map(|(item, masked_item)| strip(item, masked_item)).collect();
@@ -147,7 +185,7 @@ fn without_secrets(value: &Json) -> Json {
             _ => Some(original.clone()),
         }
     }
-    strip(value, &redact_json(value)).unwrap_or_else(|| Json::Object(serde_json::Map::new()))
+    strip(value, &mask_credentials(value)).unwrap_or_else(|| Json::Object(serde_json::Map::new()))
 }
 
 impl ProfileService {
@@ -188,7 +226,7 @@ impl ProfileService {
         if args.settings.to_string().len() > MAX_PROFILE_BYTES {
             return Err(ApiError::invalid("That profile is too large."));
         }
-        if !secret_strings(&args.settings).is_empty() {
+        if credentials_in(&args.settings) > 0 {
             return Err(ApiError::blocked(
                 "This profile contains what looks like a credential. Profiles are meant to be shared, so remove it and keep credentials in your own settings.",
             ));
@@ -249,7 +287,7 @@ impl ProfileService {
     /// saved in a profile, and are left out here again in case one is.
     pub async fn export(&self, id: &str) -> ApiResult<ExportedFile> {
         let profile = self.find(id).await?;
-        let left_out = secret_strings(&profile.settings).len();
+        let left_out = credentials_in(&profile.settings);
         let document = json!({
             "kind": EXPORT_KIND,
             "formatVersion": EXPORT_FORMAT,
@@ -306,7 +344,7 @@ impl ProfileService {
             }
         };
 
-        let dropped = secret_strings(&settings).len();
+        let dropped = credentials_in(&settings);
         let mut settings = without_secrets(&settings);
         if let Some(map) = settings.as_object_mut() {
             map.shift_remove("$schema");
@@ -330,6 +368,7 @@ impl ProfileService {
         } else {
             json!({})
         };
+        let left_out = if credentials_in(&value) > 0 { " What looked like a credential was left out." } else { "" };
         let mut settings = without_secrets(&value);
         if let Some(map) = settings.as_object_mut() {
             map.shift_remove("$schema");
@@ -343,7 +382,7 @@ impl ProfileService {
         Ok(Profile {
             id: String::new(),
             name: String::new(),
-            description: format!("Captured from {label} settings."),
+            description: format!("Captured from {label} settings.{left_out}"),
             settings,
             owner: Owner::User,
             updated_at: None,
@@ -397,7 +436,7 @@ mod tests {
         assert_eq!(ids.len(), profiles.len());
         for profile in &profiles {
             assert!(profile.settings.is_object(), "{}", profile.id);
-            assert!(secret_strings(&profile.settings).is_empty(), "{}", profile.id);
+            assert_eq!(credentials_in(&profile.settings), 0, "{}", profile.id);
             let outcome = apply_edits("{}", &edits_for(&profile.settings)).expect("applies to an empty file");
             let findings = assess_settings_change(&json!({}), &outcome.value);
             assert!(findings.iter().all(|f| f.level != cct_domain::security::Level::Danger), "{} raises a danger warning: {findings:?}", profile.id);
