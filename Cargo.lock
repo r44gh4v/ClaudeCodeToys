@@ -565,6 +565,7 @@ dependencies = [
  "cct-contracts",
  "cct-domain",
  "dirs",
+ "nix",
  "pretty_assertions",
  "process-wrap",
  "serde_json",

@@ -54,6 +54,7 @@ fn harness(channel: InstallChannel) -> (AppApi, Arc<RecordingOpener>) {
             ids: Arc::new(SequentialIds::default()),
             opener: opener.clone(),
             saver: Arc::new(RecordingSaver::default()),
+            window: Arc::new(RecordingWindow::default()),
             app_files: Arc::new(MemoryAppFiles::new()),
             store: Arc::new(FakeStore(Mutex::new(None))),
             fetcher: Arc::new(FakeFetcher::default()),

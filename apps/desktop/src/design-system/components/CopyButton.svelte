@@ -12,9 +12,10 @@
     ariaLabel?: string;
     variant?: ButtonVariant;
     size?: ButtonSize;
+    disabled?: boolean;
   }
 
-  let { text, label, ariaLabel = "Copy", variant = "ghost", size }: Props = $props();
+  let { text, label, ariaLabel = "Copy", variant = "ghost", size, disabled = false }: Props = $props();
   let copied = $state(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -30,7 +31,7 @@
   }
 </script>
 
-<Button {variant} size={size ?? (label ? "sm" : "icon-sm")} aria-label={label ? undefined : ariaLabel} onclick={copy}>
+<Button {variant} size={size ?? (label ? "sm" : "icon-sm")} aria-label={label ? undefined : ariaLabel} {disabled} onclick={copy}>
   {#if copied}<Check class="text-success" />{:else}<Copy />{/if}
   {#if label}{copied ? "Copied" : label}{/if}
   <span class="sr-only" aria-live="polite">{copied ? "Copied to clipboard" : ""}</span>

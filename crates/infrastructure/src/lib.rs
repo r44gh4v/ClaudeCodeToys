@@ -39,6 +39,7 @@ pub async fn build_ports(data_dir: &Path) -> PortResult<(Ports, OpenOutcome)> {
         ids: Arc::new(system::UuidGen),
         opener: Arc::new(system::DesktopOpener),
         saver: Arc::new(system::NoSaver),
+        window: Arc::new(system::NoWindow),
         app_files: Arc::new(appfiles::DataDirFiles::new(data_dir)),
         store: database.clone(),
         history: database.clone(),

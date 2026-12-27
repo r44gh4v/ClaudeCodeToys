@@ -7,17 +7,9 @@
 <script lang="ts">
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
-  import { untrack } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { toast } from "svelte-sonner";
   import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
     Button,
     Collapsible,
     CollapsibleContent,
@@ -33,6 +25,7 @@
   import { cn } from "@/lib/cn";
   import { parseColour, pickerValue, withAlphaOf } from "@/lib/colour";
   import { BackendError, type ThemeMode, type ThemeToken, type UserTheme, backend } from "@/lib/ipc";
+  import { drafts } from "@/stores/drafts.svelte";
   import { appearance } from "@/themes/appearance.svelte";
   import { MINIMUM_CONTRAST, contrastWarnings } from "@/themes/contrast";
   import { USER_PREFIX } from "@/themes/user.svelte";
@@ -60,7 +53,6 @@
   const colourGroups = $derived(groups.filter((group) => group.colours));
   const otherGroups = $derived(groups.filter((group) => !group.colours));
   let saving = $state(false);
-  let leaving = $state(false);
   let moreOpen = $state(false);
 
   function set(name: string, value: string) {
@@ -80,10 +72,17 @@
     }
   }
 
-  function close() {
-    if (dirty) leaving = true;
-    else onclose();
-  }
+  // Leaving by any way asks first, through the router and the window.
+  onMount(() =>
+    drafts.guard({
+      dirty: () => dirty,
+      label: () => `the theme "${theme.name}"`,
+      discard: () => {
+        draft = draftOf(theme.tokens);
+        description = theme.description;
+      },
+    }),
+  );
 
   const modeOptions = $derived(theme.modes.map((each) => ({ value: each, label: each === "light" ? "Light" : "Dark" })));
 </script>
@@ -132,7 +131,7 @@
 
 <Page title={theme.name} description="One of your themes. Changes show in the preview straight away; save them to see them across the app." wide>
   {#snippet actions()}
-    <Button variant="ghost" onclick={close}><ArrowLeft /> Back to Appearance</Button>
+    <Button variant="ghost" onclick={onclose}><ArrowLeft /> Back to Appearance</Button>
     {#if !inUse}
       <Button variant="outline" onclick={() => appearance.update({ theme: themeId })}>Use this theme</Button>
     {/if}
@@ -197,16 +196,3 @@
     </aside>
   </div>
 </Page>
-
-<AlertDialog open={leaving} onOpenChange={(open) => (leaving = open)}>
-  <AlertDialogContent>
-    <AlertDialogHeader>
-      <AlertDialogTitle>Leave without saving?</AlertDialogTitle>
-      <AlertDialogDescription>The changes you made to "{theme.name}" have not been saved and will be lost.</AlertDialogDescription>
-    </AlertDialogHeader>
-    <AlertDialogFooter>
-      <AlertDialogCancel>Keep editing</AlertDialogCancel>
-      <AlertDialogAction onclick={onclose}>Leave</AlertDialogAction>
-    </AlertDialogFooter>
-  </AlertDialogContent>
-</AlertDialog>

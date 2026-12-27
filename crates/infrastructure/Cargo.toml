@@ -27,6 +27,9 @@ uuid = { version = "1.29.3", features = ["v4"] }
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56.0"
 
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.32.0", default-features = false, features = ["signal"] }
+
 [dev-dependencies]
 cct-application = { version = "1.0.0", path = "../application", features = ["testing"] }
 pretty_assertions = "1.4.1"

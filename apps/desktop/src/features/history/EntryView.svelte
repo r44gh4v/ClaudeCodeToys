@@ -91,7 +91,7 @@
         <code class="text-fg-muted mt-1.5 block text-xs break-all">{entry.file.path}</code>
       </div>
       <div class="flex flex-col items-end gap-2">
-        <Button disabled={restore.unchanged || restore.problems.length > 0 || changes.busy} onclick={() => changes.undo(entry.id)}>
+        <Button disabled={restore.unchanged || restore.problems.length > 0 || changes.busy} onclick={() => changes.undo(entry.id, detail.data?.currentRevision ?? null)}>
           <Undo2 />
           {batch ? "Restore this file only" : "Restore the version before this"}
         </Button>

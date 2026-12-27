@@ -61,7 +61,11 @@
   });
 
   let reading = $state<string | null>(null);
-  const read = (id: string) => void backend.call("registry_acknowledge", { id }).then(() => refreshAll());
+  const read = (id: string) =>
+    void backend
+      .call("registry_acknowledge", { id })
+      .then(() => refreshAll())
+      .catch(() => toast.error("That could not be marked as read."));
 
   // Things worth the user's attention, most serious first.
   const attention = $derived.by(() => {

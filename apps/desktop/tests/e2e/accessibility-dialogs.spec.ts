@@ -166,6 +166,8 @@ test("dialogs, menus and forms that open later pass the accessibility rules in e
   await check("review of a risky change", "dialog");
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toHaveCount(0);
+  // The rule is still in its box, and leaving with it would ask first.
+  await app.getByRole("textbox", { name: "Rule" }).fill("");
 
   // Skills: new, duplicate, rename, delete, and the form of a skill not saved yet.
   await openPage(app, "Skills and commands");
@@ -206,8 +208,12 @@ test("dialogs, menus and forms that open later pass the accessibility rules in e
   await expect(app.getByRole("main").getByRole("heading", { level: 2, name: "New skill" })).toBeVisible();
   await check("unsaved skill", "main");
 
-  // Hooks: add and change.
-  await openPage(app, "Hooks");
+  // The question asked before leaving unsaved text, then hooks: add and change.
+  await app.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Hooks", exact: true }).click();
+  await expect(app.getByRole("alertdialog")).toBeVisible();
+  await check("discard unsaved changes", "alertdialog");
+  await app.getByRole("alertdialog").getByRole("button", { name: "Discard changes" }).click();
+  await expect(app.getByRole("heading", { level: 1, name: "Hooks" })).toBeVisible();
   await app.getByRole("button", { name: "Add hook" }).first().click();
   await expect(dialog).toBeVisible();
   await check("add a hook", "dialog");
@@ -241,7 +247,10 @@ test("dialogs, menus and forms that open later pass the accessibility rules in e
   await dialog.getByRole("textbox", { name: "Command" }).fill("rm -rf ./cache; echo done");
   await expect(dialog.getByRole("alert")).toBeVisible();
   await check("status line form", "dialog");
-  await escape();
+  // The form is filled in, so closing it asks first.
+  await app.keyboard.press("Escape");
+  await app.getByRole("alertdialog").getByRole("button", { name: "Discard changes" }).click();
+  await expect(dialog).toHaveCount(0);
 
   // Plugins and projects: the questions asked before removing something.
   await openPage(app, "Plugins");

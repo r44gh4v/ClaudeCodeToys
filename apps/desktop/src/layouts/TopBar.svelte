@@ -20,6 +20,7 @@
   import { sortBySaved } from "@/lib/ordering";
   import { router } from "@/navigation/router.svelte";
   import { useEnvironmentStatus, useEnvironments, useProjects } from "@/stores/context.svelte";
+  import { drafts } from "@/stores/drafts.svelte";
   import { preferences } from "@/stores/preferences.svelte";
   import { session } from "@/stores/session.svelte";
 
@@ -42,6 +43,11 @@
       session.setEnvironment(list[0]!.id);
     }
   });
+
+  /** Switching re-targets every page, so unsaved text is asked about first. */
+  async function switchTo(current: string | null, next: string | null, change: () => void) {
+    if (current !== next && (await drafts.confirmLeave())) change();
+  }
 
   function describe(env: EnvironmentInfo): string {
     if (!env.available) return env.unavailableReason ?? "Not available";
@@ -73,7 +79,7 @@
       <DropdownMenuGroup>
         <DropdownMenuLabel>Environment</DropdownMenuLabel>
         {#each environments.data ?? [] as env (env.id)}
-          <DropdownMenuItem disabled={!env.available} onSelect={() => session.setEnvironment(env.id)}>
+          <DropdownMenuItem disabled={!env.available} onSelect={() => void switchTo(session.environment, env.id, () => session.setEnvironment(env.id))}>
             {#if env.wsl}<Terminal />{:else}<Monitor />{/if}
             <div class="min-w-0 flex-1">
               <div class="truncate">{env.label}</div>
@@ -104,7 +110,7 @@
     <DropdownMenuContent align="start" class="w-80">
       <DropdownMenuGroup>
         <DropdownMenuLabel>Project</DropdownMenuLabel>
-        <DropdownMenuItem onSelect={() => session.setProject(null)}>
+        <DropdownMenuItem onSelect={() => void switchTo(session.projectId, null, () => session.setProject(null))}>
           <div class="min-w-0 flex-1">
             <div>No project</div>
             <div class="text-fg-subtle text-xs">Only your user-level configuration</div>
@@ -112,7 +118,7 @@
           {#if !project}<Check class="text-brand-fg" />{/if}
         </DropdownMenuItem>
         {#each orderedProjects as item (item.id)}
-          <DropdownMenuItem onSelect={() => session.setProject(item.id)}>
+          <DropdownMenuItem onSelect={() => void switchTo(session.projectId, item.id, () => session.setProject(item.id))}>
             <Folder />
             <div class="min-w-0 flex-1">
               <div class="truncate">{item.name}</div>
