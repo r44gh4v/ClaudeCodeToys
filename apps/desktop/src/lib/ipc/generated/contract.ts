@@ -603,7 +603,12 @@ restorePreview: ChangePreview,
 /**
  * Revision the restore preview was computed against.
  */
-currentRevision?: string | null, };
+currentRevision?: string | null, 
+/**
+ * The file is no longer as this change left it, so undoing the change
+ * would take later edits with it.
+ */
+changedSince: boolean, };
 
 export type HistoryEntry = { id: string, 
 /**

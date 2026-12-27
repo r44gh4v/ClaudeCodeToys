@@ -34,6 +34,8 @@ mod feature_tests;
 #[cfg(test)]
 mod pipeline_tests;
 #[cfg(test)]
+mod tests_drafts;
+#[cfg(test)]
 mod tests_processes;
 #[cfg(test)]
 mod tests_write_safety;

@@ -8,7 +8,7 @@
  * same rules, so this flow is about clarity, not about safety.
  */
 import { toast } from "svelte-sonner";
-import { BackendError, type ChangePreview, type ChangeRequest, backend } from "@/lib/ipc";
+import { BackendError, type ChangePreview, type ChangeRequest, type JsonEdit, backend } from "@/lib/ipc";
 import { refreshAll } from "@/lib/query";
 
 export interface ApplyOptions {
@@ -22,6 +22,21 @@ export interface ApplyOptions {
   confirmLabel?: string;
 }
 
+interface Written {
+  from: string | null;
+  to: string | null;
+  edits: readonly JsonEdit[];
+}
+
+/** Whether two edits touch the same place, so one computed without the other could undo it. */
+function clash(a: JsonEdit, b: JsonEdit): boolean {
+  const list = (edit: JsonEdit) => edit.op === "arrayAdd" || edit.op === "arrayRemove";
+  // Adding and removing list entries name what they change, so they can follow one another.
+  if (list(a) && list(b)) return false;
+  const length = Math.min(a.path.length, b.path.length);
+  return a.path.slice(0, length).every((part, index) => part === b.path[index]);
+}
+
 interface PendingReview {
   preview: ChangePreview;
   title: string;
@@ -32,10 +47,19 @@ interface PendingReview {
 class ChangeFlow {
   /** The review waiting for the user, rendered by ReviewDialog. */
   pending = $state<PendingReview | null>(null);
+  private running = $state(0);
+  /** Saves of one file run one after another: the last one queued, per file. */
+  private queues = new Map<string, Promise<unknown>>();
+  /** Saves this app made while others waited for the same file. */
+  private written = new Map<string, Written[]>();
+
   /** True while a change is being previewed or written. */
-  busy = $state(false);
+  get busy(): boolean {
+    return this.running > 0;
+  }
 
   private review(preview: ChangePreview, title: string, confirmLabel: string): Promise<boolean> {
+    this.pending?.resolve(false);
     return new Promise((resolve) => {
       this.pending = { preview, title, confirmLabel, resolve };
     });
@@ -49,10 +73,45 @@ class ChangeFlow {
 
   /** Previews, reviews when needed, and saves. Resolves true when saved. */
   async apply(request: ChangeRequest, options: ApplyOptions): Promise<boolean> {
-    this.busy = true;
+    const file = `${request.file.environment}:${request.file.path}`;
+    this.running += 1;
+    const before = this.queues.get(file) ?? Promise.resolve();
+    const turn = before.then(() => this.write(file, request, options));
+    this.queues.set(file, turn);
     try {
+      return await turn;
+    } finally {
+      this.running -= 1;
+      if (this.queues.get(file) === turn) {
+        this.queues.delete(file);
+        this.written.delete(file);
+      }
+    }
+  }
+
+  /**
+   * A change made while an earlier one to the same file was being saved still
+   * names the content from before it. When the two touch different places,
+   * it moves on to the new content instead of reporting an outside edit.
+   */
+  private moveOn(file: string, request: ChangeRequest): ChangeRequest {
+    if (request.change.kind !== "jsonEdits") return request;
+    let base = request.baseRevision ?? null;
+    for (const earlier of this.written.get(file) ?? []) {
+      if (earlier.from !== base || request.change.edits.some((edit) => earlier.edits.some((other) => clash(edit, other)))) continue;
+      base = earlier.to;
+    }
+    return base === (request.baseRevision ?? null) ? request : { ...request, baseRevision: base };
+  }
+
+  private async write(file: string, asked: ChangeRequest, options: ApplyOptions): Promise<boolean> {
+    try {
+      const request = this.moveOn(file, asked);
       const preview = await backend.call("config_preview", request);
-      if (preview.unchanged) return true;
+      if (preview.unchanged) {
+        if (options.review) toast.info("Already set, nothing to change");
+        return true;
+      }
 
       const blocked = preview.problems.length > 0;
       const needsReview = options.review === true || preview.requiresConfirmation || blocked || preview.reformatted;
@@ -67,6 +126,10 @@ class ChangeFlow {
         feature: options.feature,
         summary: options.summary ?? null,
       });
+      if (request.change.kind === "jsonEdits") {
+        const earlier = this.written.get(file) ?? [];
+        this.written.set(file, [...earlier, { from: request.baseRevision ?? null, to: result.revision ?? null, edits: request.change.edits }]);
+      }
       await refreshAll();
       const historyId = result.historyId;
       toast.success(options.summary ?? "Saved", {
@@ -77,14 +140,17 @@ class ChangeFlow {
     } catch (error) {
       this.report(error);
       return false;
-    } finally {
-      this.busy = false;
     }
   }
 
-  /** Restores the file to how it was before a recorded change. */
-  async undo(historyId: string): Promise<boolean> {
-    this.busy = true;
+  /**
+   * Restores the file to how it was before a recorded change. That also
+   * takes back whatever happened to the file afterwards, so it is shown first
+   * when there was anything. `seen` is the revision of the file in the view
+   * the user is looking at; without it, the change itself is what they saw.
+   */
+  async undo(historyId: string, seen?: string | null): Promise<boolean> {
+    this.running += 1;
     try {
       const detail = await backend.call("history_detail", { id: historyId });
       const preview = detail.restorePreview;
@@ -92,9 +158,11 @@ class ChangeFlow {
         toast.info("Nothing to undo: the file already matches that version.");
         return true;
       }
+      const moved = seen === undefined ? detail.changedSince : (detail.currentRevision ?? null) !== seen;
       // Undoing a safety improvement loosens things again, so it is reviewed.
-      if (preview.requiresConfirmation || preview.problems.length > 0) {
-        const confirmed = await this.review(preview, "Restore the earlier version", "Restore");
+      if (moved || preview.requiresConfirmation || preview.problems.length > 0) {
+        const title = moved ? "This file changed afterwards. Restoring takes those changes back too" : "Restore the earlier version";
+        const confirmed = await this.review(preview, title, "Restore");
         if (!confirmed || preview.problems.length > 0) return false;
       }
       await backend.call("history_restore", { id: historyId, baseRevision: detail.currentRevision ?? null, confirmed: true });
@@ -105,7 +173,7 @@ class ChangeFlow {
       this.report(error);
       return false;
     } finally {
-      this.busy = false;
+      this.running -= 1;
     }
   }
 
@@ -120,7 +188,7 @@ class ChangeFlow {
    * right after a rename has no view to compare with and leaves it out.
    */
   async undoBatch(batch: string, shownState?: string): Promise<boolean> {
-    this.busy = true;
+    this.running += 1;
     try {
       const detail = await backend.call("history_batch", { batch });
       if (shownState !== undefined && shownState !== detail.state) {
@@ -162,7 +230,7 @@ class ChangeFlow {
       }
       return false;
     } finally {
-      this.busy = false;
+      this.running -= 1;
     }
   }
 
@@ -171,7 +239,7 @@ class ChangeFlow {
     if (failure?.code === "CONFLICT") {
       void refreshAll();
       toast.warning("The file changed on disk", {
-        description: "It was reloaded. Check the current values and make your change again.",
+        description: "It was reloaded. Check the current values and make your change again. Text you typed in an editor is kept.",
       });
       return;
     }
