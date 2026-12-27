@@ -44,6 +44,7 @@ Folders are searched in the user configuration folder, in `<project>/.claude` wh
 12. Names: lowercase letters, digits, hyphens and underscores, at most 64 characters, not starting with a hyphen.
 13. "Show in the file manager" reveals the file. Duplicate and Rename are disabled while the draft has unsaved changes.
 14. Save as template (any open document, read-only ones included): keeps the text as it is in the editor in the app's data folder, `templates/<kind>/<name>.md`, under a name that follows rule 12. A name already used for that kind is replaced only after the dialog says so. A user template can be deleted from the New dialog after confirmation; a built-in one cannot, whatever the interface sends. Templates are text and nothing in one runs.
+15. Unsaved text is never dropped without asking. If the file changes on disk under an edited draft, the editor says so and offers to compare, keep the draft or use the new content, and cannot save until one is chosen. Choosing another document, page, project or environment, or closing the window, asks first. These rules hold for every text editor in the app, the settings JSON view and value boxes, the profile editor and the open hook, status line and MCP server forms. Nothing watches files: they are read again when the window regains focus, and every save names the content it was made from.
 
 ## Non-functional requirements
 
