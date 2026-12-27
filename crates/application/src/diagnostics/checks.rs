@@ -19,6 +19,13 @@ fn version(text: &str) -> Option<[u64; 3]> {
     Some([parts.next()?.parse().ok()?, parts.next()?.parse().ok()?, parts.next()?.parse().ok()?])
 }
 
+/// The version that dropped something, when the installed one is at least
+/// that. An installed version that is not known proves nothing.
+pub(super) fn gone_by<'a>(removed_in: Option<&'a str>, installed: &Option<String>) -> Option<&'a str> {
+    let current = installed.as_deref().and_then(version)?;
+    removed_in.filter(|at| version(at).is_some_and(|at| current >= at))
+}
+
 impl DiagnosticsService {
     /// Every value of every settings file, by the same rules a save is held to.
     pub(super) fn value_checks(&self, overview: &SettingsOverview, report: &mut Report) {
@@ -66,13 +73,19 @@ impl DiagnosticsService {
     }
 
     /// Variables set in the `env` setting of a file.
-    pub(super) async fn variable_checks(&self, query: &SettingsQuery, overview: &SettingsOverview, report: &mut Report) -> ApiResult<()> {
+    pub(super) async fn variable_checks(
+        &self,
+        query: &SettingsQuery,
+        overview: &SettingsOverview,
+        installed: &Option<String>,
+        report: &mut Report,
+    ) -> ApiResult<()> {
         let registry = self.registry.get(&RegistryQuery { environment: query.environment.clone(), kinds: vec![CapabilityKind::EnvVar] }).await?;
         for layer in &overview.layers {
             let Some(variables) = layer.value.get("env").and_then(Json::as_object) else { continue };
             for name in variables.keys() {
                 let Some(entry) = registry.entries.iter().find(|entry| entry.name == *name) else { continue };
-                let gone = entry.removed_in.as_ref().map(|at| format!("It was removed in Claude Code {at}."));
+                let gone = gone_by(entry.removed_in.as_deref(), installed).map(|at| format!("It was removed in Claude Code {at}."));
                 if let Some(why) = gone.or_else(|| entry.deprecated.clone()) {
                     report.add(
                         "env.outdated",
@@ -245,15 +258,19 @@ impl DiagnosticsService {
     pub(super) async fn broken_hooks(&self, query: &SettingsQuery, report: &mut Report) {
         const NAME: &str = "Hook entries are complete";
         report.check(NAME);
-        match self.hooks.list(query).await {
-            Ok(overview) => {
-                // A file that does not parse has a finding of its own.
-                for problem in overview.problems.iter().filter(|problem| !problem.contains("not valid JSON")) {
+        let listed = async { ApiResult::Ok((self.hooks.list(query).await?, self.settings.overview(query).await?)) };
+        match listed.await {
+            Ok((overview, settings)) => {
+                // A settings file that does not parse has a finding of its own.
+                // A plugin's file has none, so it stays.
+                let unparsed: Vec<&str> = settings.layers.iter().filter(|layer| layer.parse_problem.is_some()).map(|layer| layer.file.path.as_str()).collect();
+                let told = |problem: &str| unparsed.iter().any(|path| problem.starts_with(&format!("{path} is not valid JSON")));
+                for problem in overview.problems.iter().filter(|problem| !told(problem)) {
                     report.add(
                         "hooks.malformed",
                         Severity::Warning,
                         "Hooks",
-                        "A hook entry cannot be used",
+                        "Some hooks cannot be used",
                         problem.clone(),
                         Some("hooks".to_owned()),
                         Some("Open hooks"),

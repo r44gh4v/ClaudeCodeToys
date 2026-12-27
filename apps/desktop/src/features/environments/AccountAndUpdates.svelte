@@ -73,7 +73,7 @@
       <AlertDialogTitle>Update Claude Code in {environment.label}?</AlertDialogTitle>
       <AlertDialogDescription>
         This runs claude update. It connects to the network and may install a newer version. If Claude Code was installed with a package manager, it is updated
-        through that.
+        through that. It cannot be stopped once started, so that the installation is not left half-updated.
       </AlertDialogDescription>
     </AlertDialogHeader>
     <AlertDialogFooter>

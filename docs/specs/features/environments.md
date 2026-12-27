@@ -92,7 +92,7 @@ The page shows a failed check per environment with a retry.
 - The WSL script is a constant and distribution names are restricted, so nothing a user or a file supplies becomes shell text.
 - The only key read from the global config file here is `installMethod`.
 - The app does not install Claude Code. It shows the install command for the user to run.
-- **Check sign-in** runs `claude auth status` and **Update Claude Code** runs `claude update` (after a confirmation, cancellable), each only when pressed. Nothing about the account is stored or logged; only whether and how it is signed in is shown. Covered by `tests_diagnostics.rs` and `settings-diagnostics.spec.ts`, against a scripted `claude`; neither command has been run for real by the app.
+- **Check sign-in** runs `claude auth status` and **Update Claude Code** runs `claude update` (after a confirmation; it cannot be stopped once started, so a package manager is not interrupted part-way), each only when pressed. Nothing about the account is stored or logged; only whether and how it is signed in is shown. Covered by `tests_diagnostics.rs` and `settings-diagnostics.spec.ts`, against a scripted `claude`; neither command has been run for real by the app.
 - Reading through the WSL share and writing from inside the distribution keeps Linux ownership and modes.
 
 ## Acceptance criteria

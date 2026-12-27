@@ -7,7 +7,7 @@
   import { useCommand } from "@/lib/query";
   import { router } from "@/navigation/router.svelte";
   import { changes } from "@/stores/changes.svelte";
-  import { useProjects } from "@/stores/context.svelte";
+  import { useEnvironmentStatus, useProjects } from "@/stores/context.svelte";
   import { session } from "@/stores/session.svelte";
   import SettingRow from "@/components/settings/SettingRow.svelte";
   import {
@@ -16,9 +16,9 @@
     buildItems,
     compareCategories,
     credentialSummary,
+    globalRows,
     layerFor,
     matchesSearch,
-    outdatedEdits,
     outdatedSettings,
     resetEdits,
   } from "@/components/settings/model";
@@ -26,6 +26,7 @@
   import GlobalSettings from "./GlobalSettings.svelte";
 
   const projects = useProjects();
+  const status = useEnvironmentStatus();
   const project = $derived(projects.data?.find((item) => item.id === session.projectId));
 
   const overview = useCommand(
@@ -86,7 +87,7 @@
   const items = $derived(
     overview.data && registry.data
       ? buildItems(registry.data.entries, overview.data, scope).map((item) =>
-          item.key === "env" ? { ...item, alsoFoundBy: variables.map((variable) => variable.name) } : item,
+          item.key === "env" ? { ...item, alsoFoundBy: variables.flatMap((variable) => [variable.name, variable.description]) } : item,
         )
       : [],
   );
@@ -115,6 +116,12 @@
     return [...byCategory.entries()].sort(([a], [b]) => compareCategories(a, b));
   });
 
+  const globals = $derived(
+    (scope === "user" || scope === "effective") && overview.data
+      ? globalRows(registry.data?.entries ?? [], overview.data.globalValues, { search, onlySet, focusKey })
+      : [],
+  );
+
   const hiddenAdvanced = $derived(session.advanced ? 0 : items.length - visible.length);
 
   async function change(item: SettingItem, value: JsonValue | undefined) {
@@ -129,7 +136,7 @@
     );
   }
 
-  const outdated = $derived(editable ? outdatedSettings(items) : []);
+  const outdated = $derived(editable ? outdatedSettings(items, status.data?.activeVersion ?? null) : []);
 
   /** Several removals or moves in one file, shown together and saved as one change. */
   function batch(edits: JsonEdit[], summary: string, confirmLabel: string) {
@@ -245,7 +252,7 @@
         {#if files.length > 1}<h2 class="text-fg text-sm break-all">{item.file.path}</h2>{/if}
         <RawFileEditor file={item.file} feature="settings" summary={`Edited ${scopeMeta[item.scope].label.toLowerCase()} settings as JSON`} template={"{\n  \n}\n"} />
       {/each}
-    {:else if groups.length === 0 && scope !== "user" && scope !== "effective"}
+    {:else if groups.length === 0 && globals.length === 0}
       <EmptyState
         title={search ? "No settings match" : "Nothing is set here"}
         description={search ? "Try the key name, such as defaultMode, or part of the description." : "Turn off \"Only what is set\" to see every available setting."}
@@ -253,9 +260,9 @@
     {:else}
       {#if outdated.length > 0}
         <Notice tone="warning" title={outdated.length === 1 ? "A setting in this file is outdated" : "Some settings in this file are outdated"}>
-          {outdated.map(({ item, moveTo }) => (moveTo ? `${item.key} is replaced by ${moveTo.key}` : `${item.key} no longer does anything`)).join(". ")}.
+          {outdated.map((item) => `${item.key} no longer does anything`).join(". ")}.
           {#snippet actions()}
-            <Button variant="outline" size="sm" onclick={() => batch(outdatedEdits(outdated), "Updated outdated settings", "Update file")}>Review the update…</Button>
+            <Button variant="outline" size="sm" onclick={() => batch(resetEdits(outdated), "Removed settings that no longer work", "Update file")}>Review the update…</Button>
           {/snippet}
         </Notice>
       {/if}
@@ -277,8 +284,10 @@
             <div id={categoryId(category)} class="scroll-mt-4">
               <Section title={category}>
                 {#snippet aside()}
-                  {#if editable && resetEdits(members).length > 0 && category !== "Unrecognised keys"}
-                    <Button variant="ghost" size="sm" aria-label={`Reset ${category}`} onclick={() => batch(resetEdits(members), `Reset "${category}" settings`, "Reset")}>Reset…</Button>
+                  <!-- The whole group, whatever the filters show of it. -->
+                  {@const all = items.filter((item) => item.category === category)}
+                  {#if editable && resetEdits(all).length > 0 && category !== "Unrecognised keys"}
+                    <Button variant="ghost" size="sm" aria-label={`Reset ${category}`} onclick={() => batch(resetEdits(all), `Reset "${category}" settings`, "Reset")}>Reset…</Button>
                   {/if}
                 {/snippet}
                 {#each members as item (`${layer?.file.path ?? scope}:${item.key}`)}
@@ -287,8 +296,8 @@
               </Section>
             </div>
           {/each}
-          {#if (scope === "user" || scope === "effective") && overview.data}
-            <GlobalSettings entries={registry.data?.entries ?? []} values={overview.data.globalValues} {search} {onlySet} />
+          {#if globals.length > 0 && overview.data}
+            <GlobalSettings rows={globals} values={overview.data.globalValues} {focusKey} />
           {/if}
           {#if hiddenAdvanced > 0 && !onlySet}
             <p class={cn("text-fg-muted text-center")}>

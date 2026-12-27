@@ -53,16 +53,11 @@ class Runner {
    */
   async start(title: string, commandLine: string, request: StreamRequest): Promise<boolean> {
     if (this.busy) return false;
-    // Changing an MCP server removes it and adds it again: stopping between
-    // the two would lose it, so that one has no name to cancel it by.
-    const cancellable = request.cmd === "claude_manage" || request.cmd === "claude_update";
-    const id = cancellable ? newRunId() : null;
-    const sent: StreamRequest =
-      request.cmd === "claude_manage"
-        ? { cmd: request.cmd, args: { ...request.args, runId: id } }
-        : request.cmd === "claude_update"
-          ? { cmd: request.cmd, args: { ...request.args, runId: id } }
-          : request;
+    // Stopping an MCP change between removing and adding would lose the server,
+    // and stopping an update can leave claude unable to start: neither has a
+    // name to cancel it by.
+    const id = request.cmd === "claude_manage" ? newRunId() : null;
+    const sent: StreamRequest = request.cmd === "claude_manage" ? { cmd: request.cmd, args: { ...request.args, runId: id } } : request;
     const run: Run = { title, commandLine, lines: [], status: "running", error: null, exitCode: null, id, cancelling: false };
     this.current = run;
     const live = this.current;

@@ -32,7 +32,7 @@ Run one pass over what the other features already know and turn it into findings
    | Settings | `settings.invalid-json` | Danger | A settings file does not parse |
    | Settings | `settings.not-strict-json` | Warning | A settings file has comments or trailing commas |
    | Settings | `settings.ignored-here` | Warning | A value is set in a file Claude Code ignores it from |
-   | Settings | `settings.removed`, `settings.deprecated` | Warning | A key in use is marked removed or deprecated in the registry |
+   | Settings | `settings.removed`, `settings.deprecated` | Warning | A key in use is marked deprecated in the registry, or was removed in the installed version or an earlier one |
    | Settings | `settings.unrecognised` | Info | A top-level key in a file is described by no source |
    | Settings | `settings.cleanup-zero` | Danger | `cleanupPeriodDays` is 0 in effect |
    | Permissions | `sandbox.unsupported-on-windows` | Warning | The sandbox is on in effect and the environment is Windows |
@@ -55,7 +55,7 @@ Run one pass over what the other features already know and turn it into findings
    |---|---|---|---|
    | Installation | `install.version-not-allowed` | Warning | The installed version is outside `requiredMinimumVersion` or `requiredMaximumVersion` |
    | Settings | `settings.bad-value`, `settings.unlisted-value` | Warning, info | A value in any settings file has the wrong type or range, or is not in its list of choices (the rules a save is held to) |
-   | Settings | `env.outdated` | Warning | A variable in an `env` setting is removed or deprecated |
+   | Settings | `env.outdated` | Warning | A variable in an `env` setting is deprecated, or was removed in the installed version or an earlier one |
    | Settings | `env.shared-credential` | Warning | The project's shared settings hold a credential in `env` |
    | Settings | `settings.read-only` | Info | A user, project or local file cannot be written |
    | Missing programs | `programs.missing` | Warning | A hook, the status line or a local MCP server names a program that is not there. Only folders are looked into; nothing runs. No finding when it cannot be told: a shell builtin, a variable, a relative path, a tool Git Bash brings, or an unknown `PATH` |
@@ -67,6 +67,7 @@ Run one pass over what the other features already know and turn it into findings
 
 5. Routes are page paths with a query, for example `settings?scope=user&key=<key>`, `settings?scope=<level>&view=raw`, `permissions`, `hooks`, `statusline`, `skills?file=<path>`, `agents?file=<path>`, `instructions?file=<path>`, `mcp`, `plugins`, `environments`.
 6. The page shows a verdict first: everything looks right, a count of things needing attention (danger and warning), or "Nothing is wrong" when there are only notes. Then findings grouped as "Fix these", "Worth a look" and "Good to know", each with a button to its route, then the list of checks.
+When MCP servers are configured, the page also points to Check connections on the MCP servers page, without raising a finding.
 7. "Check again" runs the checks again. "Copy report" copies the findings as plain text: severity, area, title, detail.
 8. The page re-runs when the environment or project changes, and when the window regains focus after 30 seconds.
 

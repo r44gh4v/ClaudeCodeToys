@@ -55,6 +55,8 @@ const MANAGE_TIMEOUT: Duration = Duration::from_secs(600);
 /// Code's own records and cannot be cancelled.
 pub(crate) const MCP_EDIT_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long `claude auth status` may take.
+/// Long, because reaching it stops the update part-way.
+const UPDATE_TIMEOUT: Duration = Duration::from_secs(1800);
 const AUTH_TIMEOUT: Duration = Duration::from_secs(30);
 /// Lines of a connection check kept. A few per server is normal.
 const MCP_CHECK_MAX_LINES: usize = 2000;
@@ -229,10 +231,8 @@ impl AppApi {
             }
             StreamRequest::McpEdit(args) => self.runs.uncancellable(self.mcp_edit(args, emit)).await,
             StreamRequest::McpCopy(args) => self.runs.uncancellable(self.mcp_copy(args, emit)).await,
-            StreamRequest::ClaudeUpdate(args) => {
-                let id = args.run_id.clone();
-                self.runs.cancellable(id.as_deref(), self.claude_update(args, emit)).await
-            }
+            // Stopping a package manager part-way can leave claude unable to start.
+            StreamRequest::ClaudeUpdate(args) => self.runs.uncancellable(self.claude_update(args, emit)).await,
         };
         match outcome {
             Ok(code) => emit(StreamEvent::Exit { code, success: code == Some(0) }),
@@ -261,6 +261,7 @@ impl AppApi {
     /// `claude update`, with its output shown. Not on the allow-list of
     /// [`check_manage_args`]: it has a button of its own.
     async fn claude_update(&self, args: ClaudeUpdateArgs, emit: &(dyn Fn(StreamEvent) + Send + Sync)) -> ApiResult<Option<i32>> {
+        self.require_database()?;
         let (env, installation) = self.environments.active_claude(&args.environment).await?;
         emit(StreamEvent::Started { command_line: "claude update".to_owned() });
         let mask = |event: StreamEvent| match event {
@@ -268,7 +269,7 @@ impl AppApi {
             StreamEvent::Stderr { line } => emit(StreamEvent::Stderr { line: mask_account(&line) }),
             other => emit(other),
         };
-        let code = self.run_claude(&env, installation.path, vec!["update".to_owned()], None, MANAGE_TIMEOUT, &mask).await;
+        let code = self.run_claude(&env, installation.path, vec!["update".to_owned()], None, UPDATE_TIMEOUT, &mask).await;
         // The version may have changed; a status that cannot be read now is read later.
         let _ = self.environments.status(&args.environment, true).await;
         code

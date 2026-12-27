@@ -235,11 +235,7 @@ cwd?: string | null,
  */
 runId?: string | null, };
 
-export type ClaudeUpdateArgs = { environment: EnvironmentId, 
-/**
- * The caller's name for this run, to cancel it with `run_cancel`.
- */
-runId?: string | null, };
+export type ClaudeUpdateArgs = { environment: EnvironmentId, };
 
 export type CommandAssessment = { command: string, 
 /**

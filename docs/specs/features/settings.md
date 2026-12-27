@@ -41,10 +41,10 @@ Show every setting Claude Code reads, the value each settings file holds, the va
 12. Every settings preview, from the form, the JSON view or any other page, checks the values the change sets or alters against the settings the app ships knowledge of (the bundled schema and reference facts; `values.rs`, using `registry::check_value` in the domain). A wrong type, a fraction where a whole number is asked for, or a number outside the minimum or maximum is a problem: the review shows it and the save is refused. A value missing from a closed list of choices is only a warning, because the list may be older than the installed version. A list or a map is checked entry by entry: only entries the change adds or alters are judged, so an old bad entry beside them does not block the save. A key no source knows, a shape a source only guesses, and a value the change leaves as it was are not judged. A restore from History is the exception: it puts back content the file already held, so the same findings are reported as warnings in the restore preview and do not refuse it.
 
 13. Settings Claude Code keeps in `~/.claude.json` are listed read-only in the User and In effect views, with their values masked when they look like credentials.
-14. The `env` editor suggests the variables the registry knows, and finds them by name or description. The filter also finds the `env` row by a variable's name.
+14. The `env` editor suggests the variables the registry knows, and finds them by name or description. The filter also finds the `env` row by a variable's name or description.
 15. **Compare files** shows every set key with its value in each file, optionally only where they differ; a value holding a credential is masked.
 16. **Reset this file** and **Reset** beside a group remove the settings the app knows from the file as one change, always reviewed first. Unknown keys stay.
-17. A removed setting is offered for removal, and a deprecated one for a move to its replacement when exactly one setting of the same value type is named in its notice and is not set; both are one reviewed change. Other deprecated settings are left alone.
+17. A setting removed in the installed version or an earlier one is offered for removal, as one reviewed change. When the installed version is not known, nothing is offered. Deprecated settings still work and are left alone.
 18. In the Managed view every organisation file is listed and each can be read as JSON.
 
 ## Non-functional requirements

@@ -32,10 +32,6 @@ pub enum StreamRequest {
 #[serde(rename_all = "camelCase")]
 pub struct ClaudeUpdateArgs {
     pub environment: EnvironmentId,
-    /// The caller's name for this run, to cancel it with `run_cancel`.
-    #[serde(default)]
-    #[ts(optional = nullable)]
-    pub run_id: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]

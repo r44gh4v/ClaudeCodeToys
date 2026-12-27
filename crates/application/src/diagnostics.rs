@@ -274,13 +274,14 @@ impl DiagnosticsService {
 
         report.check("No deprecated, removed or unrecognised settings are in use");
         let registry = self.registry.get(&RegistryQuery { environment: query.environment.clone(), kinds: vec![CapabilityKind::Setting] }).await?;
+        let installed = status_version(&self.environments, &query.environment).await;
         for entry in &registry.entries {
             let in_use = overview.effective.resolutions.iter().any(|resolution| resolution.key == entry.name);
             if !in_use {
                 continue;
             }
             let route = Some(format!("settings?scope=effective&key={}", entry.name));
-            if let Some(version) = &entry.removed_in {
+            if let Some(version) = checks::gone_by(entry.removed_in.as_deref(), &installed) {
                 report.add(
                     "settings.removed",
                     Severity::Warning,
@@ -332,9 +333,9 @@ impl DiagnosticsService {
         let merged = &overview.effective.merged;
         report.check("Settings have values Claude Code accepts");
         self.value_checks(&overview, report);
-        self.version_checks(&status_version(&self.environments, &query.environment).await, merged, report);
+        self.version_checks(&installed, merged, report);
         report.check("Environment variables in settings are still supported and safely kept");
-        self.variable_checks(query, &overview, report).await?;
+        self.variable_checks(query, &overview, &installed, report).await?;
         report.check("Settings files can be changed");
         self.read_only_files(&overview, report);
         if merged.get("cleanupPeriodDays").and_then(Json::as_u64) == Some(0) {

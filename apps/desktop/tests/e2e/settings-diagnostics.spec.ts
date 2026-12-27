@@ -63,3 +63,15 @@ test("sign-in and updates run only when asked, without account details", async (
   await app.getByRole("alertdialog").getByRole("button", { name: "Update" }).click();
   await expect(app.getByRole("dialog", { name: /^Updating Claude Code/ })).toContainText("up to date");
 });
+
+test("a linked setting kept by Claude Code is scrolled to", async ({ app }) => {
+  await openPage(app, "Settings");
+  await app.evaluate(() => (location.hash = "#/settings?key=diffTool"));
+  await expect(app.locator('[data-setting="diffTool"]')).toBeInViewport();
+});
+
+test("a search that matches nothing says so", async ({ app }) => {
+  await openPage(app, "Settings");
+  await app.getByRole("searchbox", { name: "Filter settings" }).fill("no such setting anywhere");
+  await expect(app.getByText("No settings match")).toBeVisible();
+});

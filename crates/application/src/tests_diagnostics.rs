@@ -229,6 +229,50 @@ async fn settings_kept_in_the_global_file_are_shown_masked_and_nothing_else_of_i
     assert!(!text.contains("ghp_") && !text.contains("example.com"), "{text}");
 }
 
+#[tokio::test]
+async fn update_is_refused_while_the_database_cannot_be_used() {
+    let h = harness().await;
+    *h.store.0.lock().expect("lock") = Some(DatabaseProblem::Damaged);
+    let events = std::sync::Mutex::new(Vec::new());
+    let request = StreamRequest::ClaudeUpdate(ClaudeUpdateArgs { environment: EnvironmentId::host() });
+    h.api.run_stream(request, &|event| events.lock().expect("lock").push(event)).await;
+    let events = events.into_inner().expect("lock");
+    assert!(matches!(events.as_slice(), [StreamEvent::Failed { .. }]), "{events:?}");
+    assert!(h.runner.calls.lock().expect("lock").iter().all(|(_, args)| args.first().is_none_or(|first| first != "update")));
+}
+
+#[tokio::test]
+async fn a_removal_is_reported_only_for_a_version_that_has_dropped_it() {
+    let h = harness().await;
+    h.fs.put(&h.env, USER, r#"{"permissionExplainerEnabled":true,"taskOutputMaxChars":10}"#);
+    h.runner.respond(CLAUDE, &["--version"], "2.1.260 (Claude Code)\n");
+    let removed = titles(&report(&h).await, "settings.removed");
+    assert_eq!(removed, vec!["\"permissionExplainerEnabled\" was removed in Claude Code 2.1.257"]);
+}
+
+#[tokio::test]
+async fn a_program_with_spaces_in_an_exec_form_hook_is_not_cut() {
+    let h = harness().await;
+    h.fs.put(&h.env, "/opt/my tools/run", "");
+    h.fs.put(&h.env, USER, r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/opt/my tools/run","args":["a b"]}]}]}}"#);
+    assert_eq!(titles(&report(&h).await, "programs.missing"), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_plugin_hooks_file_that_does_not_parse_is_reported() {
+    let h = harness().await;
+    h.fs.put(&h.env, USER, r#"{"enabledPlugins":{"p@m":true}}"#);
+    h.fs.put(
+        &h.env,
+        "/home/me/.claude/plugins/installed_plugins.json",
+        r#"{"version":2,"plugins":{"p@m":[{"scope":"user","installPath":"/home/me/.claude/plugins/cache/m/p/1","version":"1"}]}}"#,
+    );
+    h.fs.put(&h.env, "/home/me/.claude/plugins/cache/m/p/1/hooks/hooks.json", "{ nope");
+    assert_eq!(found(&report(&h).await, "hooks.malformed").len(), 1);
+    h.fs.put(&h.env, PROJECT, "{ nope");
+    assert_eq!(found(&report(&h).await, "hooks.malformed").len(), 1, "a settings file has its own finding");
+}
+
 async fn auth(h: &Harness, exit_code: i32, stdout: &str) -> AuthStatus {
     h.runner.respond_with(CLAUDE, &["auth", "status"], ProcessOutput { exit_code: Some(exit_code), stdout: stdout.into(), stderr: String::new() });
     h.api.claude_auth_status(EnvArgs { environment: EnvironmentId::host(), refresh: false }).await.expect("status")
@@ -265,7 +309,7 @@ async fn update_runs_only_when_asked_and_masks_what_it_prints() {
 
     h.runner.respond(CLAUDE, &["update"], "Updated for me@example.com\n");
     let events = std::sync::Mutex::new(Vec::new());
-    let request = StreamRequest::ClaudeUpdate(ClaudeUpdateArgs { environment: EnvironmentId::host(), run_id: None });
+    let request = StreamRequest::ClaudeUpdate(ClaudeUpdateArgs { environment: EnvironmentId::host() });
     h.api.run_stream(request, &|event| events.lock().expect("lock").push(event)).await;
     let events = events.into_inner().expect("lock");
     assert_eq!(ran(&h), 1);

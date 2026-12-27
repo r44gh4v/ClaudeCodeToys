@@ -178,47 +178,47 @@ export function matchesSearch(item: SettingItem, query: string): boolean {
   );
 }
 
+/** Settings Claude Code keeps in its own file that the filters let through. The linked one always shows. */
+export function globalRows(
+  entries: readonly CapabilityEntry[],
+  values: JsonValue,
+  { search, onlySet, focusKey }: { search: string; onlySet: boolean; focusKey: string | null },
+): CapabilityEntry[] {
+  const needle = search.trim().toLowerCase();
+  return entries.filter((entry) => {
+    if (entry.kind !== "setting" || !entry.globalConfig) return false;
+    if (entry.name === focusKey) return true;
+    if (onlySet && valueAt(values, [entry.name]) === undefined) return false;
+    return !needle || `${entry.name} ${entry.title ?? ""} ${entry.description}`.toLowerCase().includes(needle);
+  });
+}
+
 /** Removes every setting these rows hold in the file, keeping keys the app does not know. */
 export function resetEdits(items: readonly SettingItem[]): JsonEdit[] {
   return items.filter((item) => item.entry !== null && item.here !== undefined).map((item) => ({ op: "remove", path: item.path }));
 }
 
-export interface Outdated {
-  item: SettingItem;
-  /** The setting its value moves to, when there is exactly one that takes the same kind of value. */
-  moveTo: SettingItem | null;
+/** The three numbers of a version, or null when it is not one. */
+function versionNumbers(text: string): number[] | null {
+  const parts = text.trim().replace(/^v/, "").split(/[.+-]/).slice(0, 3);
+  return parts.length === 3 && parts.every((part) => /^\d+$/.test(part)) ? parts.map(Number) : null;
+}
+
+/** Whether the installed version is one that no longer has it. An unknown version proves nothing. */
+function goneBy(removedIn: string, installed: string | null): boolean {
+  const [removed, current] = [versionNumbers(removedIn), installed === null ? null : versionNumbers(installed)];
+  if (!removed || !current) return false;
+  const differs = current.findIndex((part, index) => part !== removed[index]);
+  return differs === -1 || current[differs]! > removed[differs]!;
 }
 
 /**
- * Settings in this file that Claude Code no longer reads, and deprecated ones
- * that have a plain replacement. A deprecated setting without one still works,
- * so it is left alone: removing it could change what happens.
+ * Settings in this file that the installed Claude Code no longer reads. A
+ * deprecated setting still works, so it is left alone: removing it could change
+ * what happens, and no source says what would replace it value for value.
  */
-export function outdatedSettings(items: readonly SettingItem[]): Outdated[] {
-  return items.flatMap((item): Outdated[] => {
-    const entry = item.entry;
-    if (!entry || item.here === undefined || !(entry.removedIn || entry.deprecated)) return [];
-    const notice = entry.deprecated ?? "";
-    const named = items.filter(
-      (other) =>
-        other.key !== item.key &&
-        other.entry !== null &&
-        !other.entry.deprecated &&
-        !other.entry.removedIn &&
-        new RegExp(`(^|[^\\w.])${other.key.replace(/\./g, "\\.")}($|[^\\w.])`).test(notice) &&
-        JSON.stringify(other.entry.value?.valueType) === JSON.stringify(entry.value?.valueType),
-    );
-    const only = named.length === 1 ? named[0] : undefined;
-    const moveTo = only && only.here === undefined ? only : null;
-    return entry.removedIn || moveTo ? [{ item, moveTo }] : [];
-  });
-}
-
-export function outdatedEdits(outdated: readonly Outdated[]): JsonEdit[] {
-  return outdated.flatMap(({ item, moveTo }): JsonEdit[] => [
-    ...(moveTo ? [{ op: "set" as const, path: moveTo.path, value: item.here as JsonValue }] : []),
-    { op: "remove" as const, path: item.path },
-  ]);
+export function outdatedSettings(items: readonly SettingItem[], installed: string | null): SettingItem[] {
+  return items.filter((item) => item.here !== undefined && !!item.entry?.removedIn && goneBy(item.entry.removedIn, installed));
 }
 
 export interface CompareRow {
