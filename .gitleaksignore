@@ -1,5 +1,0 @@
-# Made-up values in redaction tests, flagged by the secret scan because they
-# have to look like credentials in a header. The lines now say so themselves;
-# these name the earlier commits that did not.
-d074366f6fd13e4834dd9d6bcd4a1f517f853e03:apps/desktop/tests/e2e/secrets-storage.spec.ts:curl-auth-header:36
-4f2a29b5995850c7e82d21c02438ab9c9105ebd2:crates/domain/src/redaction.rs:curl-auth-header:574
