@@ -198,14 +198,14 @@
     {/if}
 
     {#each lists as group (group.list)}
-      {@const members = shown.filter((entry) => entry.list === group.list)}
+      {const members = $derived(shown.filter((entry) => entry.list === group.list))}
       <Section title={group.title} description={group.description}>
         {#snippet aside()}<span class="text-fg-subtle text-xs tabular-nums">{members.length}</span>{/snippet}
         {#if members.length === 0}
           <p class="text-fg-subtle px-4 py-3">{scope === "effective" ? group.empty.replace(" at this level", "") : group.empty}</p>
         {/if}
         {#each members as entry (entry.rule)}
-          {@const report = reportFor(entry)}
+          {const report = $derived(reportFor(entry))}
           <div class="flex items-start gap-3 px-4 py-2.5">
             <div class="min-w-0 flex-1">
               <code class="text-fg text-xs break-all">{entry.rule}</code>

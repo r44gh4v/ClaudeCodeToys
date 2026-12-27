@@ -116,7 +116,7 @@
           <ErrorState message="This page could not be loaded." detail={loadError} />
         </div>
       {:else if loaded && loaded.path === page.path}
-        {@const PageComponent = loaded.component}
+        {const PageComponent = $derived(loaded.component)}
         {#key `${session.environment}:${page.path}`}
           <PageComponent />
         {/key}

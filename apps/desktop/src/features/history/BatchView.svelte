@@ -31,7 +31,7 @@
 {:else if detail.error}
   <ErrorState message={detail.error.message} detail={detail.error.detail} onretry={() => detail.refetch()} />
 {:else if detail.data}
-  {@const data = detail.data}
+  {const data = $derived(detail.data)}
   <div class="flex flex-col gap-4">
     <div class="flex items-start gap-4">
       <div class="min-w-0 flex-1">
@@ -70,7 +70,7 @@
       <p class="text-fg-muted mt-0.5 mb-2">Undo all takes them back newest first, as one change you can undo too. Open a step to see exactly what it changed.</p>
       <ol aria-label="Steps of this change, oldest first" class="bg-surface rounded-surface divide-line-subtle divide-y border-[length:var(--border-w)]">
         {#each steps as step (step.entry.id)}
-          {@const meta = kindMeta[step.entry.kind]}
+          {const meta = $derived(kindMeta[step.entry.kind])}
           <li>
             <a href={router.href("history", { id: step.entry.id })} class="hover:bg-hover flex items-center gap-3 px-3.5 py-2 transition-colors">
               <meta.icon class="text-fg-subtle size-4 shrink-0" aria-hidden="true" />

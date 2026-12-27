@@ -54,6 +54,9 @@ export default defineConfig({
     alias: { "@": path.resolve(import.meta.dirname, "src") },
     conditions: process.env.VITEST ? ["browser"] : undefined,
   },
+  // Vite allows one dev server per cache folder. Test servers get their own, so that the browser
+  // tests can run while `pnpm dev` is open, or in several groups at once.
+  cacheDir: process.env.CCT_WEB_PORT ? `node_modules/.vite-${process.env.CCT_WEB_PORT}` : "node_modules/.vite",
   clearScreen: false,
   server: {
     port: Number(process.env.CCT_WEB_PORT ?? 1420),

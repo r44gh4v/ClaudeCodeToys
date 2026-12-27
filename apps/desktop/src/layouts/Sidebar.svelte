@@ -36,7 +36,7 @@
   <div class="min-h-0 flex-1 overflow-y-auto px-2.5 pb-3">
     <!-- Drawn once the saved layout is known, so the pages do not jump about on start. -->
     {#each preferences.loaded ? groups : [] as group (group)}
-      {@const items = shown.filter((page) => page.group === group)}
+      {const items = $derived(shown.filter((page) => page.group === group))}
       {#if items.length > 0}
         <div class="mt-3 first:mt-1">
           {#if groupTitles[group]}
@@ -44,7 +44,7 @@
           {/if}
           <ul class="flex flex-col gap-px">
             {#each items as page (page.path)}
-              {@const current = router.location.path === page.path}
+              {const current = $derived(router.location.path === page.path)}
               <li>
                 <a
                   href={router.href(page.path)}
@@ -71,7 +71,7 @@
       <Switch size="sm" checked={session.advanced} onCheckedChange={(checked) => session.setAdvanced(checked)} />
     </label>
     {#each preferences.loaded ? footer : [] as page (page.path)}
-      {@const current = router.location.path === page.path}
+      {const current = $derived(router.location.path === page.path)}
       <a
         href={router.href(page.path)}
         aria-current={current ? "page" : undefined}

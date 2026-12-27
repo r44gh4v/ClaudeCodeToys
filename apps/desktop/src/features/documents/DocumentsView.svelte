@@ -223,8 +223,8 @@
     <div class="flex items-start gap-6">
       <nav aria-label={title} class="flex w-[19rem] shrink-0 flex-col gap-5">
         {#each kinds as kind (kind)}
-          {@const label = labels[kind]}
-          {@const members = items.filter((item) => item.kind === kind)}
+          {const label = $derived(labels[kind])}
+          {const members = $derived(items.filter((item) => item.kind === kind))}
           <div>
             <div class="flex items-center gap-2 px-1 pb-1.5">
               <h2 class="text-fg flex-1 text-base">{label?.plural}</h2>
@@ -236,7 +236,7 @@
             {:else}
               <ul class="bg-surface rounded-surface divide-line-subtle shadow-raised divide-y border-[length:var(--border-w)]">
                 {#each members as item (item.file.path)}
-                  {@const errors = item.problems.filter((problem) => problem.level === "error").length + item.imports.filter((imported) => !imported.exists).length}
+                  {const errors = $derived(item.problems.filter((problem) => problem.level === "error").length + item.imports.filter((imported) => !imported.exists).length)}
                   <li>
                     <button
                       type="button"

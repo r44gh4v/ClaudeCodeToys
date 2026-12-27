@@ -338,8 +338,8 @@
       <Section title="Servers">
         {#snippet aside()}<span class="text-fg-subtle text-xs tabular-nums">{mcp.data.servers.length}</span>{/snippet}
         {#each mcp.data.servers as server (`${server.scope}:${server.name}`)}
-          {@const inactive = server.shadowedBy !== null && server.shadowedBy !== undefined}
-          {@const health = healthFor(report, server)}
+          {const inactive = $derived(server.shadowedBy !== null && server.shadowedBy !== undefined)}
+          {const health = $derived(healthFor(report, server))}
           <div class="flex items-start gap-3 px-4 py-3" data-testid={`mcp-server-${server.scope}-${server.name}`}>
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-2">
@@ -516,7 +516,7 @@
               <span class="text-fg text-sm font-medium">{editRemote ? "Headers" : "Environment variables"} it has now</span>
               <ul class="divide-line-subtle rounded-control divide-y border">
                 {#each editKeys as key (key)}
-                  {@const removed = editRemove.includes(key)}
+                  {const removed = $derived(editRemove.includes(key))}
                   <li class="flex items-center gap-3 px-3 py-1.5">
                     <code class={["min-w-0 flex-1 truncate text-xs", removed ? "text-fg-muted line-through" : "text-fg"]}>{key}</code>
                     <span class="text-fg-muted text-xs">{removed ? "Will be removed" : key in editSet ? "New value below" : "Value kept"}</span>

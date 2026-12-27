@@ -40,8 +40,8 @@
 
 <span role="img" aria-label={summary} title={summary} class={cn("inline-flex h-[18px] w-4 flex-col justify-between", className)}>
   {#each layers as scope (scope)}
-    {@const sets = contributors.includes(scope)}
-    {@const wins = sets && (combined || winner === scope)}
+    {const sets = $derived(contributors.includes(scope))}
+    {const wins = $derived(sets && (combined || winner === scope))}
     <span
       class={cn(
         "h-[3px] rounded-[1px] transition-[width] duration-150",

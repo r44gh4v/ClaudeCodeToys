@@ -63,7 +63,7 @@
     }}
   />
 {:else if kind === "boolean-map"}
-  {@const keys = Object.keys(map)}
+  {const keys = $derived(Object.keys(map))}
   {#if keys.length === 0}
     <p class="text-fg-subtle">Nothing set.</p>
   {:else}

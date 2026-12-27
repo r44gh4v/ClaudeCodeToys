@@ -64,7 +64,7 @@
 
     <CommandGroup heading="Go to">
       {#each orderedPages as page (page.path)}
-        {@const combo = keys.get(`go.${pageId(page)}`)}
+        {const combo = $derived(keys.get(`go.${pageId(page)}`))}
         <CommandItem value={`page ${page.title} ${page.keywords ?? ""}`} onSelect={() => go(page.path)}>
           <page.icon />
           <span>{page.title}</span>
@@ -75,7 +75,7 @@
     </CommandGroup>
 
     <CommandGroup heading="Actions">
-      {@const modeCombo = keys.get("theme.mode")}
+      {const modeCombo = $derived(keys.get("theme.mode"))}
       <CommandItem
         value="action switch light dark mode appearance"
         onSelect={() => {

@@ -89,10 +89,10 @@
 </script>
 
 {#snippet tokenRow(token: ThemeToken)}
-  {@const value = values[token.name] ?? ""}
-  {@const id = `token-${mode}-${token.name.slice(2)}`}
-  {@const colour = token.kind === "colour" ? parseColour(value) : null}
-  {@const unreadable = token.kind === "colour" && value.trim() !== "" && colour === null}
+  {const value = $derived(values[token.name] ?? "")}
+  {const id = $derived(`token-${mode}-${token.name.slice(2)}`)}
+  {const colour = $derived(token.kind === "colour" ? parseColour(value) : null)}
+  {const unreadable = $derived(token.kind === "colour" && value.trim() !== "" && colour === null)}
   <Row title={token.label}>
     {#snippet meta()}
       <code class="text-fg-subtle text-xs">{token.name}</code>
