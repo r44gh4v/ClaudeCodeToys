@@ -561,7 +561,8 @@ async fn undo_all_shows_what_changed_since_and_refuses_to_act_on_a_stale_view() 
 
     let stale = h.api.history_restore_batch(RestoreBatchArgs { batch: done.batch.clone(), state: Some(seen.state.clone()), confirmed: false }).await;
     assert_eq!(stale.map(|_| ()).map_err(|error| error.code), Err(ErrorCode::Conflict), "the view the user saw is out of date");
-    assert_eq!(h.fs.text(&h.env, &edited).as_deref(), Some("# Edited afterwards\n"), "and nothing was undone");
+    // The file had Windows line endings, and saving text keeps them.
+    assert_eq!(h.fs.text(&h.env, &edited).as_deref(), Some("# Edited afterwards\r\n"), "and nothing was undone");
 
     let fresh = batch(&h, &done.batch).await;
     let flagged: Vec<&str> = fresh.steps.iter().filter(|step| step.changed_since).map(|step| step.entry.file.path.as_str()).collect();

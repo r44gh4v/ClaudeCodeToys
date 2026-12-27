@@ -49,9 +49,15 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - No shortcut runs while a dialog or menu is open. In a text box, only shortcuts that use Ctrl or Cmd run.
 - A setting of the wrong type, or a number outside its limits, is refused before a save, from the form, the JSON view and the launch command builder.
 - The Settings JSON view asks before showing a file that holds credentials, or a file too broken to read so that credentials cannot be ruled out. The Form view keeps credentials hidden.
+- A linked or junctioned Claude Code folder or project (also a mapped drive, or a folder under `/tmp` on macOS) works. A single linked file that leads outside those places opens read-only and says why.
+- Applying a profile never empties a list or a group of settings because the profile holds an empty one.
+- A save either happens completely or not at all. A change made by another program just before the save stops it, a save that fails leaves no entry in History, and a file set to read-only is shown as such and left alone.
+- A save keeps a text file's line endings. A file with the same key written twice in one object, or too large to open again, is not rewritten.
+- An earlier version with a problem (comments, invalid JSON, a value out of range) can be put back after a confirmation, and History can save a copy of the version from before a change wherever you choose. A copy that holds what looks like a password or token is written only after you confirm it.
 
 ### Security
 
+- New settings files, temporary files written during a save and the app's database can be read only by their owner on macOS, Linux and WSL.
 - A credential typed inside a hook command is masked in the list of hooks, in the review before saving and in History. The form for changing a hook shows the command as it is stored. A password or token inside a web address is masked too, including the address and arguments of an MCP server.
 - A user theme can only set design tokens. It cannot import style sheets, load web addresses, style elements directly or run anything. The app reads and writes its own files only inside its data folder and does not follow links or junctions there.
 - A shortcut that comes from an imported file or a hand-edited value cannot take keys that this computer keeps for editing text or for the system (for example Ctrl+Y or Ctrl+C); such shortcuts are left out and shown as left out in the import preview.
@@ -65,6 +71,5 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - The desktop app has run on Windows only: a development build has loaded its pages, except Status line and Preferences, and a save and an undo were performed there against trial folders. A Microsoft Store test package of the release build installs and starts in Windows Sandbox. No installer has been published.
 - Not yet run on macOS (no real Mac has been used) or native Linux. Writing into WSL is implemented but unverified.
 - The MCP connection check has been tested only against made-up `claude mcp list` output.
-- The History page does not show a restore's value warnings unless the review opens for another reason.
 - There is no updater. The Windows installer has been tried only in Windows Sandbox, and no macOS or Linux installer has been built. The automated interface tests run in a browser against sample data, not yet against the desktop window.
 - A skill folder holding a file that is not text, a file over 4 MB, a link, a key file or JSON with comments, or more than 200 files, 8 levels or 8 MB, cannot be renamed or duplicated in the app.

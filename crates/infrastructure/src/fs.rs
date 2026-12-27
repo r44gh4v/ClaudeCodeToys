@@ -175,6 +175,13 @@ pub(crate) fn write_atomic_host(target: &Path, content: &[u8], mode: Option<u32>
     result
 }
 
+/// Writes a file the user chose in the system's own dialog, so that a failure
+/// half-way leaves the file that was there. A link is written through.
+pub fn save_export(path: &Path, content: &[u8]) -> std::io::Result<()> {
+    let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    write_atomic_host(&target, content, None, None)
+}
+
 impl SystemFs {
     /// True when any component of the path is a link (as far as the host can
     /// tell). Only then is the slower Linux-side resolution needed.
@@ -364,9 +371,14 @@ impl EnvFs for SystemFs {
     async fn stat(&self, env: &EnvironmentInfo, path: &str) -> PortResult<FileStat> {
         match tokio::fs::metadata(host_path(env, path)).await {
             // WSL files come through the same share, which reports the Linux modification time.
-            Ok(metadata) => {
-                Ok(FileStat { exists: true, is_dir: metadata.is_dir(), is_file: metadata.is_file(), size: metadata.len(), modified: metadata.modified().ok() })
-            }
+            Ok(metadata) => Ok(FileStat {
+                exists: true,
+                is_dir: metadata.is_dir(),
+                is_file: metadata.is_file(),
+                size: metadata.len(),
+                read_only: metadata.is_file() && metadata.permissions().readonly(),
+                modified: metadata.modified().ok(),
+            }),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(FileStat::default()),
             Err(error) => Err(map_io(env, path, &error)),
         }

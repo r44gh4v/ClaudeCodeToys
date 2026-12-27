@@ -32,6 +32,7 @@ use crate::values::SettingValues;
 /// Largest file the pipeline will load. Configuration files are small;
 /// anything bigger is not something this application should be editing.
 pub(crate) const MAX_FILE_BYTES: usize = 4 * 1024 * 1024;
+const TOO_LARGE: &str = "This file is too large to open here.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum FileKind {
@@ -118,12 +119,27 @@ impl ConfigService {
         let (access, outside) = check_file(self.fs.as_ref(), &env, &projects, &normal, &resolved).await?;
         let shown = if outside { normal } else { resolved.clone() };
 
+        // Asked first, so that a huge file or a pipe is never read.
+        let stat = self.fs.stat(&env, &resolved).await?;
+        if stat.exists && !stat.is_file {
+            return Err(ApiError::unsupported("This is not a plain file, so it is not opened here."));
+        }
+        if stat.size > MAX_FILE_BYTES as u64 {
+            return Err(ApiError::unsupported(TOO_LARGE));
+        }
+        let access = match access {
+            Access::ReadWrite if stat.read_only => Access::ReadOnly(
+                "This file is set to read-only on disk, so it is not changed here. Clear the read-only setting first if you want to edit it.".to_owned(),
+            ),
+            access => access,
+        };
+
         let bytes = self.fs.read(&env, &resolved).await?;
         let (text, revision) = match bytes {
             None => (None, None),
             Some(bytes) => {
                 if bytes.len() > MAX_FILE_BYTES {
-                    return Err(ApiError::unsupported("This file is too large to open here."));
+                    return Err(ApiError::unsupported(TOO_LARGE));
                 }
                 let revision = revision_of(&bytes);
                 let text = String::from_utf8(bytes).map_err(|_| {
@@ -181,7 +197,9 @@ impl ConfigService {
 
         let after: Option<String> = match &request.change {
             FileChange::Delete => None,
-            FileChange::ReplaceText { text } => Some(text.clone()),
+            // A restore puts back exactly what was there.
+            FileChange::ReplaceText { text } if restoring => Some(text.clone()),
+            FileChange::ReplaceText { text } => Some(with_line_endings_of(before.as_deref(), text)),
             FileChange::JsonEdits { edits } => {
                 if kind == FileKind::Text {
                     return Err(ApiError::invalid("Structured edits only apply to JSON files."));
@@ -222,6 +240,20 @@ impl ConfigService {
                 }
             }
         }
+        if after.as_ref().is_some_and(|text| text.len() > MAX_FILE_BYTES) {
+            problems.push("The result would be larger than 4 MB, too large to open here again.".to_owned());
+        }
+        // Putting an earlier version back must stay possible, however that
+        // version was: what would refuse an edit only asks for a second look.
+        let mut unsound_restore = false;
+        if restoring && !problems.is_empty() {
+            unsound_restore = true;
+            warnings.extend(problems.drain(..).map(|problem| ChangeWarning {
+                severity: Severity::Warning,
+                code: "restore.invalid".to_owned(),
+                message: format!("The earlier version has a problem that it would bring back: {problem}"),
+            }));
+        }
         if reformatted {
             warnings.push(ChangeWarning {
                 severity: Severity::Info,
@@ -231,8 +263,9 @@ impl ConfigService {
         }
 
         // Security assessment of settings changes.
-        let mut requires_confirmation = false;
-        if kind == FileKind::Settings {
+        let mut requires_confirmation = unsound_restore;
+        // Text that does not parse has no settings to compare.
+        if kind == FileKind::Settings && (after.is_none() || after_value.is_some()) {
             let empty = serde_json::Value::Object(serde_json::Map::new());
             let (before_json, after_json) = (before_value.as_ref().unwrap_or(&empty), after_value.as_ref().unwrap_or(&empty));
             // Values of the wrong shape for a known setting refuse the save,
@@ -352,7 +385,12 @@ impl ConfigService {
             return Ok(CommitResult { history_id: None, revision: plan.current.revision });
         }
         if plan.preview.requires_confirmation && !commit.confirmed {
-            return Err(ApiError::new(ErrorCode::ConfirmationRequired, "This change reduces protection and needs your confirmation before it is saved."));
+            let why = if plan.preview.warnings.iter().any(|warning| warning.code == "restore.invalid") {
+                "Restoring this version needs your confirmation, because it has a problem."
+            } else {
+                "This change reduces protection and needs your confirmation before it is saved."
+            };
+            return Err(ApiError::new(ErrorCode::ConfirmationRequired, why));
         }
 
         let before = plan.current.text.clone();
@@ -458,10 +496,23 @@ impl ConfigService {
     }
 }
 
+/// New text for a file keeps the line endings the file has. A text box only
+/// gives back `\n`, which would otherwise rewrite every line of a Windows file.
+fn with_line_endings_of(before: Option<&str>, text: &str) -> String {
+    let Some(before) = before else { return text.to_owned() };
+    let lines = before.matches('\n').count();
+    if lines == 0 {
+        return text.to_owned();
+    }
+    let plain = text.replace("\r\n", "\n");
+    if before.matches("\r\n").count() * 2 > lines { plain.replace('\n', "\r\n") } else { plain }
+}
+
 fn parse_problem(error: &JsonDocError) -> ParseProblem {
     match error {
         JsonDocError::Malformed { line, column, message } => ParseProblem { line: *line as u32, column: *column as u32, message: message.clone() },
         JsonDocError::InvalidEdit { reason, .. } => ParseProblem { line: 0, column: 0, message: reason.clone() },
+        JsonDocError::DuplicateKey { line, .. } => ParseProblem { line: *line as u32, column: 0, message: error.to_string() },
     }
 }
 
@@ -473,6 +524,7 @@ fn json_error(error: JsonDocError) -> ApiError {
         )
         .with_detail(error.to_string()),
         JsonDocError::InvalidEdit { .. } => ApiError::invalid(error.to_string()),
+        JsonDocError::DuplicateKey { .. } => ApiError::new(ErrorCode::MalformedFile, format!("The file was left untouched: {error}.")),
     }
 }
 

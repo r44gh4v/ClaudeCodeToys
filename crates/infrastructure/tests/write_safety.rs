@@ -185,3 +185,41 @@ async fn new_settings_and_the_database_are_private_and_other_new_files_are_usual
         assert_eq!(mode(&real.root.join("data").join(name)), 0o600, "{name}");
     }
 }
+
+/// A disk that refuses the write, not only a script of one.
+#[tokio::test]
+async fn a_read_only_file_on_a_real_disk_is_not_writable() {
+    let real = real().await;
+    let path = real.root.join("home").join(".claude").join("CLAUDE.md");
+    put(&path, "mine\n");
+    let mut permissions = std::fs::metadata(&path).expect("metadata").permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&path, permissions.clone()).expect("read-only");
+
+    let state = real.api.config_read(file(&path)).await.expect("read");
+    assert!(!state.writable, "reported as not writable");
+    assert!(real.api.config_commit(replace(&state, "new")).await.is_err());
+    assert_eq!(std::fs::read_to_string(&path).expect("kept"), "mine\n");
+
+    #[allow(clippy::permissions_set_readonly_false)]
+    permissions.set_readonly(false);
+    std::fs::set_permissions(&path, permissions).expect("writable again");
+}
+
+#[test]
+fn an_export_replaces_the_chosen_file_whole_and_writes_through_a_link() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("export.json");
+    put(&path, "the earlier, longer export");
+    cct_infrastructure::fs::save_export(&path, b"new").expect("save");
+    assert_eq!(std::fs::read_to_string(&path).expect("read"), "new");
+    assert_eq!(std::fs::read_dir(dir.path()).expect("list").count(), 1, "no temporary file left");
+    #[cfg(unix)]
+    {
+        let link = dir.path().join("link.json");
+        std::os::unix::fs::symlink(&path, &link).expect("symlink");
+        cct_infrastructure::fs::save_export(&link, b"through").expect("save");
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), "through");
+        assert!(std::fs::symlink_metadata(&link).expect("link").file_type().is_symlink());
+    }
+}

@@ -28,11 +28,16 @@ impl cct_application::ports::FileSaver for DialogSaver {
         let (app, name, text) = (self.app.clone(), suggested_name.to_owned(), text.to_owned());
         // The dialog blocks until it is closed, so it runs off the async threads.
         let outcome = tauri::async_runtime::spawn_blocking(move || {
-            let Some(chosen) = app.dialog().file().set_file_name(&name).add_filter("JSON", &["json"]).blocking_save_file() else {
+            let mut dialog = app.dialog().file().set_file_name(&name);
+            if let Some((_, extension)) = name.rsplit_once('.') {
+                dialog = dialog.add_filter(extension.to_uppercase(), &[extension]);
+            }
+            let Some(chosen) = dialog.blocking_save_file() else {
                 return Ok(None);
             };
             let path = chosen.into_path().map_err(|error| PortError::Io(error.to_string()))?;
-            std::fs::write(&path, text).map_err(|error| PortError::Io(format!("could not write {}: {error}", path.display())))?;
+            cct_infrastructure::fs::save_export(&path, text.as_bytes())
+                .map_err(|error| PortError::Io(format!("could not write {}: {error}", path.display())))?;
             Ok(Some(path.to_string_lossy().into_owned()))
         })
         .await;

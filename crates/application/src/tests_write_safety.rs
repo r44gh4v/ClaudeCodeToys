@@ -6,6 +6,7 @@ use async_trait::async_trait;
 use cct_contracts::ApiHandler;
 use cct_contracts::dto::*;
 use cct_contracts::error::ErrorCode;
+use cct_domain::jsondoc::{JsonEdit, key_path};
 use pretty_assertions::assert_eq;
 use serde_json::json;
 
@@ -25,7 +26,15 @@ fn harness() -> Harness {
     harness_with(|_, _| Arc::new(MemoryHistory::default()))
 }
 
+fn harness_saving(saver: Arc<RecordingSaver>) -> Harness {
+    build(|_, _| Arc::new(MemoryHistory::default()), saver)
+}
+
 fn harness_with(history: impl Fn(&Arc<MemoryFs>, &EnvironmentInfo) -> Arc<dyn HistoryRepo>) -> Harness {
+    build(history, Arc::new(RecordingSaver::default()))
+}
+
+fn build(history: impl Fn(&Arc<MemoryFs>, &EnvironmentInfo) -> Arc<dyn HistoryRepo>, saver: Arc<RecordingSaver>) -> Harness {
     let env = linux_env();
     let fs = Arc::new(MemoryFs::new());
     let api = AppApi::new(
@@ -46,7 +55,7 @@ fn harness_with(history: impl Fn(&Arc<MemoryFs>, &EnvironmentInfo) -> Arc<dyn Hi
             clock: Arc::new(StepClock::default()),
             ids: Arc::new(SequentialIds::default()),
             opener: Arc::new(RecordingOpener::default()),
-            saver: Arc::new(RecordingSaver::default()),
+            saver,
             app_files: Arc::new(MemoryAppFiles::new()),
             history: history(&fs, &env),
             prefs: Arc::new(MemoryPrefs::default()),
@@ -258,4 +267,110 @@ async fn a_temporary_file_left_by_a_crash_is_not_carried_along() {
         .await
         .expect("copy");
     assert_eq!(h.fs.tree(&h.env, "/home/me/.claude/skills/second").into_keys().collect::<Vec<_>>(), vec!["SKILL.md".to_owned()]);
+}
+
+const INSTRUCTIONS: &str = "/home/me/.claude/CLAUDE.md";
+
+#[tokio::test]
+async fn a_read_only_file_is_reported_and_left_alone() {
+    let h = harness();
+    h.fs.put(&h.env, INSTRUCTIONS, "mine");
+    h.fs.set_mode(&h.env, INSTRUCTIONS, 0o400);
+    let state = read(&h, INSTRUCTIONS).await.expect("read");
+    assert!(!state.writable);
+    assert!(state.read_only_reason.as_deref().is_some_and(|reason| reason.contains("read-only")));
+    let refused = h.api.config_commit(replace(&state, "new")).await.expect_err("refused");
+    assert_eq!(refused.code, ErrorCode::PermissionDenied);
+    assert_eq!((h.fs.text(&h.env, INSTRUCTIONS).as_deref(), entries(&h).await), (Some("mine"), vec![]));
+}
+
+#[tokio::test]
+async fn nothing_too_large_to_open_is_saved_or_read() {
+    let h = harness();
+    h.fs.put(&h.env, INSTRUCTIONS, "small");
+    let state = read(&h, INSTRUCTIONS).await.expect("read");
+    let huge = "x".repeat(4 * 1024 * 1024 + 1);
+    let refused = h.api.config_commit(replace(&state, &huge)).await.expect_err("refused");
+    assert_eq!(refused.code, ErrorCode::InvalidInput);
+    assert_eq!(h.fs.text(&h.env, INSTRUCTIONS).as_deref(), Some("small"));
+
+    h.fs.put(&h.env, INSTRUCTIONS, &huge);
+    assert_eq!(read(&h, INSTRUCTIONS).await.map(|_| ()), Err(ErrorCode::Unsupported));
+    h.fs.put_special(&h.env, INSTRUCTIONS);
+    assert_eq!(read(&h, INSTRUCTIONS).await.map(|_| ()), Err(ErrorCode::Unsupported));
+}
+
+#[tokio::test]
+async fn saving_text_keeps_the_line_endings_of_the_file() {
+    for (before, typed, after) in [
+        ("one\r\ntwo\r\n", "one\ntwo\nthree\n", "one\r\ntwo\r\nthree\r\n"),
+        ("one\ntwo\n", "one\r\nchanged\r\n", "one\nchanged\n"),
+        ("no newline", "two\nlines", "two\nlines"),
+    ] {
+        let h = harness();
+        h.fs.put(&h.env, INSTRUCTIONS, before);
+        let state = read(&h, INSTRUCTIONS).await.expect("read");
+        h.api.config_commit(replace(&state, typed)).await.expect("save");
+        assert_eq!(h.fs.text(&h.env, INSTRUCTIONS).as_deref(), Some(after));
+        // And the earlier version comes back byte for byte.
+        let id = entries(&h).await[0].id.clone();
+        let current = read(&h, INSTRUCTIONS).await.expect("read").revision;
+        h.api.history_restore(RestoreArgs { id, base_revision: current, confirmed: false }).await.expect("restore");
+        assert_eq!(h.fs.text(&h.env, INSTRUCTIONS).as_deref(), Some(before));
+    }
+}
+
+#[tokio::test]
+async fn an_earlier_version_with_problems_can_be_restored_after_a_confirmation() {
+    for earlier in ["{\n  // mine\n  \"model\": \"opus\"\n}\n", "{ not json", "[1]"] {
+        let h = harness();
+        h.fs.put(&h.env, USER_SETTINGS, earlier);
+        let state = read(&h, USER_SETTINGS).await.expect("read");
+        h.api.config_commit(replace(&state, "{}\n")).await.expect("repair");
+        let id = entries(&h).await[0].id.clone();
+
+        let detail = h.api.history_detail(IdArgs { id: id.clone() }).await.expect("detail");
+        assert_eq!(detail.restore_preview.problems, Vec::<String>::new(), "{earlier}");
+        assert!(detail.restore_preview.requires_confirmation);
+        assert!(detail.restore_preview.warnings.iter().any(|warning| warning.code == "restore.invalid"));
+        let args = RestoreArgs { id, base_revision: detail.current_revision, confirmed: false };
+        let unconfirmed = h.api.history_restore(args.clone()).await.expect_err("asks first");
+        assert_eq!(unconfirmed.code, ErrorCode::ConfirmationRequired);
+        h.api.history_restore(RestoreArgs { confirmed: true, ..args }).await.expect("restore");
+        assert_eq!(h.fs.text(&h.env, USER_SETTINGS).as_deref(), Some(earlier));
+    }
+}
+
+#[tokio::test]
+async fn a_stored_version_can_be_saved_elsewhere_even_when_the_file_cannot_be_read() {
+    let saver = Arc::new(RecordingSaver::default());
+    let h = harness_saving(saver.clone());
+    let earlier = "{ \"env\": { \"GITHUB_TOKEN\": \"ghp_abcdefghijklmnopqrstuvwxyz0123456789\" } }";
+    h.fs.put(&h.env, USER_SETTINGS, earlier);
+    let state = read(&h, USER_SETTINGS).await.expect("read");
+    h.api.config_commit(CommitRequest { confirmed: true, ..replace(&state, "{}") }).await.expect("save");
+    let id = entries(&h).await[0].id.clone();
+    h.fs.put_bytes(&h.env, USER_SETTINGS, &[0xff, 0xfe]);
+
+    let detail = h.api.history_detail(IdArgs { id: id.clone() }).await.expect("still shown");
+    assert_eq!(detail.restore_preview.problems.len(), 1, "{:?}", detail.restore_preview.problems);
+    let asked = h.api.history_export(HistoryExportArgs { id: id.clone(), confirmed: false }).await.expect_err("holds a token");
+    assert_eq!(asked.code, ErrorCode::ConfirmationRequired);
+    assert!(saver.saved.lock().expect("lock").is_empty());
+    h.api.history_export(HistoryExportArgs { id, confirmed: true }).await.expect("export");
+    assert_eq!(*saver.saved.lock().expect("lock"), vec![("earlier-settings.json".to_owned(), earlier.to_owned())]);
+}
+
+#[tokio::test]
+async fn a_file_with_a_key_written_twice_is_not_edited() {
+    let h = harness();
+    let text = "{\n  \"model\": \"a\",\n  \"model\": \"b\"\n}\n";
+    h.fs.put(&h.env, USER_SETTINGS, text);
+    let state = read(&h, USER_SETTINGS).await.expect("read");
+    let mut commit = replace(&state, "");
+    commit.request.change = FileChange::JsonEdits { edits: vec![JsonEdit::Set { path: key_path(&["theme"]), value: json!("dark") }] };
+    let refused = h.api.config_commit(commit).await.expect_err("refused");
+    assert_eq!(refused.code, ErrorCode::MalformedFile);
+    assert!(refused.message.contains("\"model\"") && refused.message.contains("line 3"), "{}", refused.message);
+    assert_eq!(h.fs.text(&h.env, USER_SETTINGS).as_deref(), Some(text));
 }

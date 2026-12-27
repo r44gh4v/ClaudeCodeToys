@@ -149,6 +149,9 @@ pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
     fs.put(&host, "/work/app/.mcp.json", MCP_JSON);
     fs.put(&host, "/work/app/CLAUDE.md", "# App\n\nRun `pnpm test` before committing.\n\n@docs/architecture.md\n");
     fs.put(&host, "/work/website/package.json", "{}");
+    // Written by hand, with a comment Claude Code would not accept: an earlier
+    // version like this can still be put back from History.
+    fs.put(&host, "/work/website/.claude/settings.json", "{\n  // Keep transcripts longer.\n  \"cleanupPeriodDays\": 60\n}\n");
     fs.put(&host, "/etc/claude-code/managed-settings.json", "{\n  \"cleanupPeriodDays\": 14\n}\n");
 
     fs.put(&wsl, "/home/dev/.claude/settings.json", "{\n  \"model\": \"haiku\",\n  \"sandbox\": { \"enabled\": true }\n}\n");

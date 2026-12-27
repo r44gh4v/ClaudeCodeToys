@@ -66,6 +66,8 @@ pub struct FileStat {
     /// those can wait forever.
     pub is_file: bool,
     pub size: u64,
+    /// A file set to read-only: nobody may write to it.
+    pub read_only: bool,
     /// When the content last changed, as the file system reports it. `None`
     /// when the file is missing or the file system keeps no such time.
     /// Callers that cache what they read compare it with `size`, since a
