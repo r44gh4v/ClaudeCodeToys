@@ -29,6 +29,8 @@ Show how much Claude Code has been used in an environment: tokens per day, per m
 10. The page shows: the token total with its four parts; responses, sessions and active days; the cost with an "Estimate" label when present; tokens per day as bars or as a table; a bar per model; a row per project folder; the notes; and how many files were read.
 11. The bar chart labels a few days, shows a day's figures on hover or focus, and moves between days with the arrow keys.
 12. A period with no responses shows an empty state.
+13. The fullest context is the largest sum of input, cache read and cache write tokens of one response in the period, labelled as derived. It is absent when there are no responses.
+14. "Export figures" saves the days, models and folders as a CSV file where the user chooses. A text field that a spreadsheet would run as a formula is written with a leading apostrophe.
 
 ## Non-functional requirements
 
@@ -48,7 +50,7 @@ Show how much Claude Code has been used in an environment: tokens per day, per m
 
 | Command | Arguments | Result |
 |---|---|---|
-| `usage_summary` | `UsageQuery` (`environment`, `days`) | `UsageSummary` (`TokenTotals`, `UsageDay[]`, `UsageByModel[]`, `UsageByProject[]`, `recordedCostUsd`, `sessionsWithCost`, `costIncomplete`, `filesRead`, `filesSkipped`, `notes`) |
+| `usage_summary` | `UsageQuery` (`environment`, `days`) | `UsageSummary` (`TokenTotals`, `UsageDay[]`, `UsageByModel[]`, `UsageByProject[]`, `recordedCostUsd`, `sessionsWithCost`, `costIncomplete`, `largestContext`, `filesRead`, `filesSkipped`, `notes`) |
 
 ## Dependencies
 

@@ -18,7 +18,7 @@ A desktop toolbox for Claude Code: see what is installed, change settings safely
 - **Explains usage.** Token use per day, model and project, read from Claude Code's own session records on your machine.
 - **Checks for problems.** A diagnostics page that reads your configuration and points at what to fix.
 
-Pages: Overview, Settings, Launch options, Permissions, Instructions, Status line, Skills and commands, Agents, Hooks, MCP servers, Plugins, Projects, Profiles, Environments, History, Usage, Diagnostics, Appearance, Preferences.
+Pages: Overview, Settings, Launch options, Permissions, Instructions, Status line, Skills and commands, Agents, Hooks, MCP servers, Plugins, Projects, Profiles, Environments, History, Usage, Conversations, Diagnostics, Appearance, Preferences.
 
 ## Privacy
 

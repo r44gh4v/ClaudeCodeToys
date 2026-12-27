@@ -47,7 +47,7 @@ History holds full file content (and, for deleted or created files, their permis
 How long history is kept:
 
 - **Default: until the user deletes it.** Nothing is deleted on its own.
-- **Deleting.** The History page deletes recorded changes older than a number of days (1 to 3650), or all of them, after saying how many recorded steps will go and that they can no longer be undone. A change of several files goes only as a whole. The files themselves are not touched.
+- **Deleting.** The History page deletes recorded changes older than a number of days (1 to 3650), or all of them, in every environment, after saying how many recorded steps will go in each and that they can no longer be undone. A change of several files goes only as a whole. The files themselves are not touched.
 - **Retention.** The user can choose to keep changes for 30 days, 90 days or a year (the app preference `history`). Older changes are deleted each time the app starts.
 - Deleting runs with SQLite's secure delete, which overwrites the freed space, and clears the write-ahead log afterwards.
 - **Copies of the database** kept beside it (made before an upgrade, or set aside when a fresh one was started) hold history too. Deleting all history removes the copies made before an upgrade; deleting older changes does not. A database set aside also holds profiles and projects and stays until the user deletes it.

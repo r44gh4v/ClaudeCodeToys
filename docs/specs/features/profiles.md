@@ -38,6 +38,8 @@ A profile is a named fragment of a settings file. Applying one sets exactly the 
 
     In every accepted case, values that look like credentials are dropped and counted in a note, and `$schema` is removed.
 
+11. "Compare" shows a profile beside another profile, or beside the settings file of the level chosen under "Apply it". Settings are named by their dotted keys. Against a file only the profile's settings are listed, and a list differs only when the file lacks one of the profile's entries. Both sides are masked; whether they differ is judged from the real values.
+
 ## Non-functional requirements
 
 - Profiles live in the app's database, not in Claude Code's configuration.
@@ -66,6 +68,7 @@ A profile is a named fragment of a settings file. Applying one sets exactly the 
 | `profiles_capture` | `ProfileTarget` (id ignored) | `Profile` (unsaved, empty id) |
 | `profiles_export` | `IdArgs` | `ExportedFile` |
 | `profiles_import` | `ImportProfileArgs` | `ImportedProfile` |
+| `profiles_compare` | `ProfileCompareArgs` | `ProfileCompareRow[]` |
 | `export_save` | `SaveExportArgs` | `SavedExport` (path absent when the dialog was closed) |
 | `config_preview`, `config_commit` | The planned `ChangeRequest` | `ChangePreview`, `CommitResult` |
 

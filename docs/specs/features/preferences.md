@@ -68,7 +68,7 @@ Let the user make the app itself work their way: change its keyboard shortcuts, 
 
 ### Overview
 
-17. The Overview's sections are listed in `navigation/overview.ts`: Claude Code status, Needs a look, Where your settings come from, Recent changes, What ClaudeCodeToys knows about your version. The page lists them with a switch and move buttons, and "Reset Overview".
+17. The Overview's sections are listed in `navigation/overview.ts`: Claude Code status, Needs a look, Where your settings come from, What Claude Code has to work with, Recent changes, What ClaudeCodeToys knows about your version. The page lists them with a switch and move buttons, and "Reset Overview".
 18. The Overview draws its sections in the saved order and leaves out hidden ones. A hidden section asks the backend for nothing. With every section hidden it says so and links to the arrangement. Its header has an "Arrange" button that opens this part of Preferences.
 
 ### Project order

@@ -18,6 +18,8 @@ One file per built feature. Each was written from the code, not from a plan: it 
 | Environments | [environments.md](environments.md) | Find the host and WSL distributions, the Claude Code installations in each, and reach their files |
 | Profiles | [profiles.md](profiles.md) | Keep named sets of settings, apply them to a settings file, and share them as files |
 | Usage | [usage.md](usage.md) | Summarise token usage from local session transcripts |
+| Conversations | [conversations.md](conversations.md) | List recent conversations with a command that continues each |
+| Search | [search.md](search.md) | Find pages, settings and the things the pages list |
 | Diagnostics | [diagnostics.md](diagnostics.md) | Run local checks over the setup and point to the page that fixes each finding |
 | Preferences | [preferences.md](preferences.md) | Change keyboard shortcuts, arrange the sidebar, the Overview and the project list, and share that as a file |
 

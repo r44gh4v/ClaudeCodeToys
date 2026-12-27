@@ -26,9 +26,9 @@ Keep the list of folders the user works in with Claude Code. Choosing one makes 
 5. The name defaults to the folder's last component, at most 80 characters.
 6. After adding, the page makes the project the active one.
 7. "Browse" opens the system folder picker. It is offered only in the desktop app and only for the host environment. For a WSL environment the section tells the user to type the path as it appears inside the distribution.
-8. "Use" makes a project active and records the time (`touch`). The active project is stored per environment in the session preference. "Use" is disabled when the folder no longer exists.
+8. "Use" makes a project active and records the time (`touch`). The active project is stored per environment in the session preference. "Use" and the entry in the top bar are disabled when the folder no longer exists, choosing a project in either place counts as opening it, and no configuration file is written inside a project whose folder is gone.
 9. The star toggles the favourite flag. The folder button reveals the project in the file manager. The pencil opens a dialog holding the current name; Rename sends the trimmed new name through `projects_update` (an empty name cannot be sent, an unchanged one sends nothing). Only the name in the app's database changes: the folder keeps its name. The bin asks first, then removes the record.
-10. `projects_discover` reads the keys of the `projects` object in the environment's global config file and returns each as a path with whether it exists and whether it is registered. The page lists those that exist and are not registered, each with an Add button.
+10. `projects_discover` reads the keys of the `projects` object in the environment's global config file and returns each as a path with whether it exists and whether it is registered. The page lists those that exist and are not registered, each with an Add button. While it reads, and when it fails, the page says so.
 
 ## Non-functional requirements
 
