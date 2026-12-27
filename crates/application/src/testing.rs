@@ -376,6 +376,7 @@ impl ProcessRunner for ScriptedRunner {
 pub struct FixedProbe {
     pub environments: Vec<EnvironmentInfo>,
     pub executables: Mutex<Vec<FoundExecutable>>,
+    pub search_path: Mutex<Option<String>>,
 }
 
 impl FixedProbe {
@@ -383,6 +384,7 @@ impl FixedProbe {
         Self {
             environments,
             executables: Mutex::new(claude_paths.iter().map(|path| FoundExecutable { path: (*path).to_owned(), resolved_path: None, on_path: true }).collect()),
+            search_path: Mutex::new(None),
         }
     }
 }
@@ -394,7 +396,11 @@ impl EnvironmentProbe for FixedProbe {
     }
 
     async fn probe(&self, env: &EnvironmentInfo) -> PortResult<EnvironmentProbeResult> {
-        Ok(EnvironmentProbeResult { environment: env.clone(), executables: self.executables.lock().expect("lock").clone() })
+        Ok(EnvironmentProbeResult {
+            environment: env.clone(),
+            executables: self.executables.lock().expect("lock").clone(),
+            search_path: self.search_path.lock().expect("lock").clone(),
+        })
     }
 }
 
