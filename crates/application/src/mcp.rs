@@ -21,7 +21,7 @@ use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_domain::jsondoc::{JsonEdit, PathSeg, parse_json};
 use cct_domain::mcp_health::{parse_mcp_list, strip_terminal_codes};
 use cct_domain::pathutil::PathStyle;
-use cct_domain::redaction::{MASK, is_secret_key, is_variable_reference, looks_like_secret_value, redact_args, redact_text, secret_strings};
+use cct_domain::redaction::{MASK, is_secret_key, is_variable_reference, looks_like_secret_value, passwords_in_args, redact_args, redact_text, secret_strings};
 use cct_domain::scope::{ClaudePaths, global_config_project_key};
 use serde_json::Value as Json;
 
@@ -70,7 +70,7 @@ fn mask_entry(entry: &Json) -> Json {
             (_, Json::String(text)) if is_secret_key(key) || looks_like_secret_value(text) => Json::String(MASK.to_owned()),
             ("args", Json::Array(items)) => {
                 let texts: Vec<&str> = items.iter().filter_map(Json::as_str).collect();
-                let mut shown = shown_args(&texts, takes_pairs(entry)).0.into_iter();
+                let mut shown = shown_args(&texts, entry).0.into_iter();
                 Json::Array(items.iter().map(|item| if item.is_string() { shown.next().map_or(Json::Null, Json::String) } else { item.clone() }).collect())
             }
             (_, Json::Object(_)) => mask_entry(value),
@@ -85,10 +85,10 @@ fn mask_entry(entry: &Json) -> Json {
 /// Arguments as they may be shown, and the values hidden because of the flag
 /// they follow: those are hidden whatever they look like, as `env` and
 /// `headers` members are.
-fn shown_args(args: &[&str], pairs: bool) -> (Vec<String>, Vec<String>) {
+fn shown_args(args: &[&str], entry: &Json) -> (Vec<String>, Vec<String>) {
     let mut taken = References { mask: true, ..References::default() };
-    let flagged = taken.flag_values(args, pairs, true);
-    let shown = redact_args(args)
+    let flagged = taken.flag_values(args, takes_pairs(entry), true);
+    let shown = redact_args(command_of(entry), args)
         .into_iter()
         .zip(args)
         .zip(flagged)
@@ -98,6 +98,10 @@ fn shown_args(args: &[&str], pairs: bool) -> (Vec<String>, Vec<String>) {
         })
         .collect();
     (shown, taken.taken.into_iter().map(|(_, value)| value).collect())
+}
+
+fn command_of(entry: &Json) -> &str {
+    entry.get("command").and_then(Json::as_str).unwrap_or_default()
 }
 
 /// `mcp-proxy` takes a header or variable as two arguments, name then value.
@@ -123,7 +127,7 @@ fn hidden_values(entry: &Json, shown: &Json, out: &mut Vec<String>) {
 /// credentials among them. A server's entry given as JSON is masked as the
 /// server list shows it.
 pub fn masked_command(args: &[String]) -> (Vec<String>, Vec<String>) {
-    let mut shown = redact_args(args);
+    let mut shown = redact_args("claude", args);
     let mut hidden = Vec::new();
     for (arg, shown) in args.iter().zip(&mut shown) {
         match serde_json::from_str::<Json>(arg) {
@@ -131,7 +135,7 @@ pub fn masked_command(args: &[String]) -> (Vec<String>, Vec<String>) {
                 let masked = mask_entry(&entry);
                 hidden_values(&entry, &masked, &mut hidden);
                 let texts: Vec<&str> = entry.get("args").and_then(Json::as_array).into_iter().flatten().filter_map(Json::as_str).collect();
-                hidden.extend(shown_args(&texts, takes_pairs(&entry)).1);
+                hidden.extend(shown_args(&texts, &entry).1);
                 *shown = masked.to_string();
             }
             _ if shown == MASK => hidden.push(arg.clone()),
@@ -161,10 +165,10 @@ pub struct PlannedEdit {
 /// was shown the same way. Several can look alike (every value after a secret
 /// flag does), so the argument shown before it tells them apart. `None` when
 /// that does not settle which value is meant.
-fn resolve_args(stored: &[&str], pairs: bool, incoming: &[String]) -> Option<Vec<Json>> {
+fn resolve_args(stored: &[&str], entry: &Json, incoming: &[String]) -> Option<Vec<Json>> {
     // How an argument is shown depends on the one before it, so the stored
     // list is masked as a whole.
-    let shown = shown_args(stored, pairs).0;
+    let shown = shown_args(stored, entry).0;
     let before = |list: &[String], at: usize| at.checked_sub(1).map(|i| list[i].clone());
     let differ = |alike: &[usize]| alike.windows(2).any(|pair| stored[pair[0]] != stored[pair[1]]);
     let mut used = vec![false; stored.len()];
@@ -218,7 +222,7 @@ pub fn apply_edit(original: &Json, edit: &McpEditArgs) -> ApiResult<Json> {
     if let Some(args) = &edit.args {
         let stored_args: Vec<&str> =
             stored.get("args").and_then(Json::as_array).map(|items| items.iter().filter_map(Json::as_str).collect()).unwrap_or_default();
-        let next = resolve_args(&stored_args, takes_pairs(original), args).ok_or_else(|| hidden("An argument"))?;
+        let next = resolve_args(&stored_args, original, args).ok_or_else(|| hidden("An argument"))?;
         if next.is_empty() {
             entry.shift_remove("args");
         } else {
@@ -449,6 +453,16 @@ impl References {
         }
     }
 
+    /// An argument such as `-pVALUE` or `name:VALUE`, of which only `password`
+    /// is taken out: the variable holds the password and nothing else.
+    fn password(&mut self, wanted: &str, text: &str, password: std::ops::Range<usize>) -> String {
+        // A default inside a reference cannot hold another reference.
+        if text[..password.start].contains("${") && text[password.end..].contains('}') {
+            return self.name(wanted, text);
+        }
+        format!("{}{}{}", &text[..password.start], self.name(wanted, &text[password.clone()]), &text[password.end..])
+    }
+
     /// A text of which `shown` is the masked form.
     fn text(&mut self, wanted: &str, text: &str, shown: &str) -> String {
         if shown == text {
@@ -537,7 +551,7 @@ fn references_in(server: &str, entry: &Json, strict: bool) -> (Json, Vec<String>
                 ("args", Json::Array(items)) => {
                     let texts: Vec<&str> = items.iter().filter_map(Json::as_str).collect();
                     let flagged = references.flag_values(&texts, takes_pairs(entry), strict);
-                    let mut known = redact_args(&texts).into_iter().zip(flagged);
+                    let mut known = redact_args(command_of(entry), &texts).into_iter().zip(flagged).zip(passwords_in_args(command_of(entry), &texts));
                     let mut flag = None;
                     let next = items
                         .iter()
@@ -545,14 +559,19 @@ fn references_in(server: &str, entry: &Json, strict: bool) -> (Json, Vec<String>
                             let Some(text) = item.as_str() else {
                                 return item.clone();
                             };
-                            let Some((redacted, flagged)) = known.next() else {
+                            let Some(((redacted, flagged), password)) = known.next() else {
                                 return item.clone();
                             };
                             let wanted = flag.take().unwrap_or(fallback.as_str());
                             if text.starts_with('-') {
                                 flag = Some(text);
                             }
-                            Json::String(flagged.unwrap_or_else(|| references.text(wanted, text, &redacted)))
+                            Json::String(match (flagged, password) {
+                                (Some(flagged), _) => flagged,
+                                // `-u` would make a poor name.
+                                (None, Some(password)) => references.password(if wanted.starts_with("--") { wanted } else { &fallback }, text, password),
+                                (None, None) => references.text(wanted, text, &redacted),
+                            })
                         })
                         .collect();
                     Json::Array(next)

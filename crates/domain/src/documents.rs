@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::Json;
 use crate::frontmatter::{self, FieldEdit, Frontmatter, FrontmatterError};
 use crate::pathutil::{PathStyle, file_name, parent};
+use crate::redaction::MASK;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -204,6 +205,13 @@ pub fn uses_frontmatter(kind: DocKind) -> bool {
 /// Checks a document against what Claude Code expects of its kind.
 pub fn validate(kind: DocKind, frontmatter: &Frontmatter) -> Vec<DocProblem> {
     let mut problems = Vec::new();
+    let masked = |value: &Json| value.to_string().contains(MASK);
+    if frontmatter.body.contains(MASK) || frontmatter.fields.values().any(masked) {
+        problems.push(problem(
+            ProblemLevel::Warning,
+            format!("{MASK} stands where a password or key was left out of an export. Put your own value there, or a reference such as ${{MY_TOKEN}}."),
+        ));
+    }
     if !uses_frontmatter(kind) {
         return problems;
     }
@@ -424,6 +432,17 @@ mod tests {
 
     fn levels(problems: &[DocProblem]) -> Vec<ProblemLevel> {
         problems.iter().map(|p| p.level).collect()
+    }
+
+    #[test]
+    fn a_credential_left_out_of_an_export_is_pointed_out() {
+        for text in
+            [format!("---\ndescription: Deploy\n---\nSend `Authorization: Bearer {MASK}`\n"), format!("---\ndescription: Deploy with {MASK}\n---\nGo\n")]
+        {
+            assert_eq!(levels(&validate(DocKind::Command, &parse(&text))), vec![ProblemLevel::Warning], "{text}");
+        }
+        assert_eq!(levels(&validate(DocKind::Memory, &parse(&format!("Use {MASK}\n")))), vec![ProblemLevel::Warning]);
+        assert!(validate(DocKind::Command, &parse("---\ndescription: Deploy\n---\nUse ${MY_TOKEN}\n")).is_empty());
     }
 
     #[test]

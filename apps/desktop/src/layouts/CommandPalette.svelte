@@ -233,7 +233,8 @@
   const groups = $derived(searchPalette(entries, query));
 </script>
 
-<CommandDialog bind:open title="Search" description="Search pages, settings, your skills, servers and projects, and actions" class="sm:max-w-[40rem]" shouldFilter={false}>
+<!-- Without vimBindings={false} the text box takes Ctrl+K for "up", so the shortcut could not close search, nor open it again while it fades out. -->
+<CommandDialog bind:open vimBindings={false} title="Search" description="Search pages, settings, your skills, servers and projects, and actions" class="sm:max-w-[40rem]" shouldFilter={false}>
   <CommandInput bind:value={query} placeholder="Search settings, skills, servers, projects…" aria-controls="search-results" />
   <CommandList id="search-results" class="max-h-[min(60vh,28rem)]">
     {#if loading.length === 0}

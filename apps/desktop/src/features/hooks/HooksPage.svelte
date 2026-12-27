@@ -311,7 +311,7 @@
       <div class="bg-surface rounded-surface border-[length:var(--border-w)]">
         <EmptyState
           icon={Webhook}
-          title={scope === "effective" ? "No hooks are set up" : `No hooks at the ${scope} level`}
+          title={scope === "effective" ? "No hooks in your settings files" : `No hooks at the ${scope} level`}
           description="A hook can format files after Claude edits them, block risky commands, or notify you when Claude needs input."
         >
           {#snippet actions()}

@@ -70,6 +70,22 @@ test("search finds a skill and a server, and opens them", async ({ app }) => {
   await expect(app.getByRole("option")).toHaveCount(0);
 });
 
+test("search opens again at once after it was closed", async ({ app }) => {
+  const dialog = app.getByRole("dialog");
+  for (let time = 0; time < 3; time++) {
+    await app.keyboard.press("Control+k");
+    await expect(dialog.getByRole("combobox")).toBeFocused();
+    await app.keyboard.press("Escape");
+  }
+  await app.keyboard.press("Control+k");
+  await dialog.getByRole("combobox").fill("notion");
+  await expect(app.getByRole("option", { name: /notion/ })).toBeVisible();
+
+  // The same keys close it.
+  await app.keyboard.press("Control+k");
+  await expect(dialog).toHaveCount(0);
+});
+
 test("picking a flag in search filters the Launch options page that is already open", async ({ app }) => {
   await openPage(app, "Launch options");
   await app.keyboard.press("Control+k");

@@ -45,7 +45,7 @@ pub fn parse_settings_schema(schema: &Json) -> SchemaCatalog {
         let resolved = resolve(schema, hooks);
         if let Some(events) = resolved.get("properties").and_then(Json::as_object) {
             for (name, fragment) in events {
-                let description = resolve(schema, fragment).get("description").and_then(Json::as_str).unwrap_or_default().to_owned();
+                let description = description_of(resolve(schema, fragment).get("description"));
                 catalog.hook_events.push((name.clone(), description));
             }
         }
@@ -56,7 +56,7 @@ pub fn parse_settings_schema(schema: &Json) -> SchemaCatalog {
 fn collect(root: &Json, key: &str, fragment: &Json, depth: usize, out: &mut Vec<SchemaProperty>) {
     let resolved = resolve(root, fragment);
     let (value, understood) = value_spec(root, resolved);
-    let description = fragment.get("description").or_else(|| resolved.get("description")).and_then(Json::as_str).unwrap_or_default().to_owned();
+    let description = description_of(fragment.get("description").or_else(|| resolved.get("description")));
     let deprecated = resolved.get("deprecated").and_then(Json::as_bool).unwrap_or(false) || description.to_ascii_lowercase().starts_with("deprecated");
     let is_plain_object = matches!(value.value_type, ValueType::Object);
     out.push(SchemaProperty { key: key.to_owned(), description, value, deprecated, understood, raw: fragment.clone() });
@@ -70,6 +70,25 @@ fn collect(root: &Json, key: &str, fragment: &Json, depth: usize, out: &mut Vec<
             collect(root, &format!("{key}.{child}"), child_fragment, depth + 1, out);
         }
     }
+}
+
+/// The schema's authors mark what they did not find in the documentation with
+/// this word, at times with a note to themselves in brackets.
+const AUTHORS_MARK: &str = "UNDOCUMENTED.";
+
+/// A description without what its authors left for each other. Whether
+/// something is documented is decided from all sources, not from the mark.
+fn description_of(text: Option<&Json>) -> String {
+    let lines = text.and_then(Json::as_str).unwrap_or_default().lines().map(|line| {
+        let Some(rest) = line.trim_start().strip_prefix(AUTHORS_MARK) else { return line.to_owned() };
+        let rest = rest.trim();
+        // A note about a page of the documentation: "(x.md does not say so)".
+        match (rest.rfind(" ("), rest.rfind(')')) {
+            (Some(open), Some(close)) if open < close && rest[open..close].contains(".md ") => format!("{}{}", &rest[..open], &rest[close + 1..]),
+            _ => rest.to_owned(),
+        }
+    });
+    lines.collect::<Vec<_>>().join("\n")
 }
 
 /// Follows a local `$ref` (`#/definitions/x`, `#/$defs/x`), a few levels deep.
@@ -199,6 +218,20 @@ mod tests {
 
     fn prop<'a>(catalog: &'a SchemaCatalog, key: &str) -> &'a SchemaProperty {
         catalog.properties.iter().find(|p| p.key == key).unwrap_or_else(|| panic!("{key} not in schema catalog"))
+    }
+
+    #[test]
+    fn notes_the_authors_left_for_each_other_are_not_shown() {
+        let schema = json!({ "properties": {
+            "mode": { "type": "string", "description": "How to start.\n\"ask\": asks first.\nUNDOCUMENTED. \"manual\": like \"ask\" (modes.md is not updated yet).\n\"auto\": decides." },
+            "strict": { "type": "boolean", "description": "UNDOCUMENTED. Refuses other hosts" },
+        }});
+        let described: Vec<_> = parse_settings_schema(&schema).properties.into_iter().map(|p| (p.key, p.description)).collect();
+        assert!(
+            described.contains(&("mode".into(), "How to start.\n\"ask\": asks first.\n\"manual\": like \"ask\".\n\"auto\": decides.".into())),
+            "{described:?}"
+        );
+        assert!(described.contains(&("strict".into(), "Refuses other hosts".into())), "{described:?}");
     }
 
     #[test]
