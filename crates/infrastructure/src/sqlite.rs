@@ -89,15 +89,37 @@ fn beside(path: &Path, suffix: &str) -> PathBuf {
 }
 
 /// A name beside the database that nothing has yet, so that no kept copy is
-/// ever written over.
+/// ever written over. A log left under a name takes that name too.
 fn unused(path: &Path, suffix: &str) -> PathBuf {
     let mut candidate = beside(path, suffix);
     let mut number = 1;
-    while candidate.exists() {
+    while ["", "-wal", "-shm"].iter().any(|side| beside(&candidate, side).exists()) {
         number += 1;
         candidate = beside(path, &format!("{suffix}.{number}"));
     }
     candidate
+}
+
+/// Renames every file that is there, or none of them. Gives back what moved,
+/// so that undoing it never touches anything else.
+fn move_together(files: &[(PathBuf, PathBuf)]) -> std::io::Result<Vec<&(PathBuf, PathBuf)>> {
+    let mut moved = Vec::new();
+    for file in files {
+        let (from, to) = file;
+        if !from.exists() {
+            continue;
+        }
+        if let Err(error) = std::fs::rename(from, to) {
+            move_back(&moved)?;
+            return Err(error);
+        }
+        moved.push(file);
+    }
+    Ok(moved)
+}
+
+fn move_back(moved: &[&(PathBuf, PathBuf)]) -> std::io::Result<()> {
+    moved.iter().try_for_each(|(from, to)| std::fs::rename(to, from))
 }
 
 /// Every copy of these kinds beside the database, with what SQLite keeps next to them.
@@ -258,20 +280,8 @@ impl Store for Database {
         let kept = unused(&path, ".set-aside");
         // The write-ahead log belongs to the file and moves with it.
         let files = ["", "-wal", "-shm"].map(|suffix| (beside(&path, suffix), beside(&kept, suffix)));
-        let move_all = |back: bool| -> std::io::Result<()> {
-            for (from, to) in &files {
-                let (from, to) = if back { (to, from) } else { (from, to) };
-                if from.exists() {
-                    std::fs::rename(from, to)?;
-                }
-            }
-            Ok(())
-        };
-        if let Err(error) = move_all(false) {
-            // The log belongs with its database: neither is left without the other.
-            move_all(true).map_err(storage)?;
-            return Err(storage(error));
-        }
+        // The log belongs with its database: neither is left without the other.
+        let moved = move_together(&files).map_err(storage)?;
         match open_pool(&path).await {
             Ok(pool) => {
                 let mut state = self.state.write().unwrap_or_else(PoisonError::into_inner);
@@ -280,8 +290,11 @@ impl Store for Database {
                 Ok(())
             }
             Err((_, reason)) => {
-                let _ = std::fs::remove_file(&path);
-                move_all(true).map_err(storage)?;
+                // Whatever is there now was made by the attempt to start again.
+                for (made, _) in &files {
+                    let _ = std::fs::remove_file(made);
+                }
+                move_back(&moved).map_err(storage)?;
                 Err(PortError::Storage(reason))
             }
         }
@@ -942,20 +955,39 @@ mod tests {
         assert_eq!(Database::open(&path).await.expect("reopen").all().await.expect("all").len(), 1);
     }
 
+    #[test]
+    fn a_log_that_cannot_move_leaves_the_database_where_it_was() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("app.db");
+        let log = dir.path().join("app.db-wal");
+        std::fs::write(&path, GARBAGE).expect("write");
+        std::fs::write(&log, b"log").expect("log");
+        // A folder with something in it cannot be renamed over.
+        let in_the_way = dir.path().join("kept-wal");
+        std::fs::create_dir_all(in_the_way.join("something")).expect("folder");
+
+        let files = [(path.clone(), dir.path().join("kept")), (log.clone(), in_the_way.clone())];
+        assert!(move_together(&files).is_err());
+        assert_eq!(std::fs::read(&path).expect("back"), GARBAGE);
+        assert_eq!(std::fs::read(&log).expect("log"), b"log");
+        assert!(in_the_way.join("something").is_dir(), "what was never moved stays");
+        assert!(!dir.path().join("kept").exists());
+    }
+
     #[tokio::test]
-    async fn a_log_that_cannot_move_leaves_the_database_where_it_was() {
+    async fn a_log_left_by_an_earlier_set_aside_is_not_taken_for_this_one() {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("app.db");
         std::fs::write(&path, GARBAGE).expect("write");
         let (db, _) = Database::open_or_degrade(&path).await.expect("opens in memory");
         std::fs::write(dir.path().join("app.db-wal"), b"log").expect("log");
-        // A folder with something in it cannot be renamed over.
-        std::fs::create_dir_all(dir.path().join("app.db.set-aside-wal").join("in-the-way")).expect("folder");
+        std::fs::write(dir.path().join("app.db.set-aside-wal"), b"an earlier log").expect("earlier");
 
-        assert!(db.start_fresh().await.is_err());
-        assert_eq!(std::fs::read(&path).expect("back"), GARBAGE);
-        assert_eq!(std::fs::read(dir.path().join("app.db-wal")).expect("log"), b"log");
-        assert!(!dir.path().join("app.db.set-aside").exists());
+        db.start_fresh().await.expect("start fresh");
+        assert_eq!(std::fs::read(dir.path().join("app.db.set-aside-wal")).expect("earlier"), b"an earlier log");
+        assert_eq!(std::fs::read(dir.path().join("app.db.set-aside.2")).expect("kept"), GARBAGE);
+        assert_eq!(std::fs::read(dir.path().join("app.db.set-aside.2-wal")).expect("its log"), b"log");
+        db.close().await;
     }
 
     #[tokio::test]
