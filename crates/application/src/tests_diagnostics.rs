@@ -1,0 +1,378 @@
+//! Diagnostics, one case that raises each finding and one that stays quiet,
+//! and the two commands that run only when asked for. `claude` is scripted.
+
+use std::sync::Arc;
+
+use cct_contracts::ApiHandler;
+use cct_contracts::dto::*;
+use cct_contracts::stream::{ClaudeUpdateArgs, StreamEvent, StreamRequest};
+use pretty_assertions::assert_eq;
+
+use crate::api::{AppApi, Ports};
+use crate::ports::{EnvFs, ProcessOutput};
+use crate::testing::*;
+
+const CLAUDE: &str = "/home/me/.local/bin/claude";
+const ROOT: &str = "/work/app";
+const USER: &str = "/home/me/.claude/settings.json";
+const PROJECT: &str = "/work/app/.claude/settings.json";
+
+struct Harness {
+    api: AppApi,
+    fs: Arc<MemoryFs>,
+    env: EnvironmentInfo,
+    runner: Arc<ScriptedRunner>,
+    store: Arc<FakeStore>,
+    fetcher: Arc<FakeFetcher>,
+}
+
+async fn harness() -> Harness {
+    let env = linux_env();
+    let fs = Arc::new(MemoryFs::new());
+    let runner = Arc::new(ScriptedRunner::new());
+    runner.respond(CLAUDE, &["--version"], "2.1.322 (Claude Code)\n");
+    runner.serve_help_from(format!("{}/../../tests/fixtures/cli-help/2.1.322", env!("CARGO_MANIFEST_DIR")));
+    fs.put(&env, "/work/app/README.md", "# App\n");
+    for program in ["/usr/bin/git", "/usr/bin/prettier", "/usr/bin/node"] {
+        fs.put(&env, program, "");
+    }
+    let probe = FixedProbe::new(vec![env.clone()], &[CLAUDE]);
+    *probe.search_path.lock().expect("lock") = Some("/usr/bin".into());
+    let store = Arc::new(FakeStore::default());
+    let fetcher = Arc::new(FakeFetcher::sample(&format!("{}/../..", env!("CARGO_MANIFEST_DIR"))));
+    let api = AppApi::new(
+        AppInfo {
+            name: "ClaudeCodeToys".into(),
+            version: "0.0.0-test".into(),
+            contract_version: cct_contracts::CONTRACT_VERSION.into(),
+            os: OsFamily::Linux,
+            data_dir: "/data".into(),
+            log_dir: "/logs".into(),
+            debug_build: true,
+            install: InstallInfo::from_channel(InstallChannel::Dev),
+        },
+        Ports {
+            fs: fs.clone(),
+            runner: runner.clone(),
+            probe: Arc::new(probe),
+            clock: Arc::new(StepClock::default()),
+            ids: Arc::new(SequentialIds::default()),
+            opener: Arc::new(RecordingOpener::default()),
+            saver: Arc::new(RecordingSaver::default()),
+            window: Arc::new(RecordingWindow::default()),
+            app_files: Arc::new(MemoryAppFiles::new()),
+            store: store.clone(),
+            fetcher: fetcher.clone(),
+            history: Arc::new(MemoryHistory::default()),
+            prefs: Arc::new(MemoryPrefs::default()),
+            projects: Arc::new(MemoryProjects::default()),
+            registry: Arc::new(MemoryRegistry::default()),
+            profiles: Arc::new(MemoryProfiles::default()),
+        },
+    );
+    api.projects_add(AddProjectArgs { environment: EnvironmentId::host(), path: ROOT.into(), name: None }).await.expect("project");
+    Harness { api, fs, env, runner, store, fetcher }
+}
+
+fn query() -> SettingsQuery {
+    SettingsQuery { environment: EnvironmentId::host(), project_root: Some(ROOT.into()) }
+}
+
+async fn report(h: &Harness) -> DiagnosticsReport {
+    h.api.diagnostics_run(query()).await.expect("diagnostics")
+}
+
+/// The details of the findings with one id.
+fn found<'a>(report: &'a DiagnosticsReport, id: &str) -> Vec<&'a Finding> {
+    report.findings.iter().filter(|finding| finding.id == id).collect()
+}
+
+fn titles(report: &DiagnosticsReport, id: &str) -> Vec<String> {
+    found(report, id).iter().map(|finding| finding.title.clone()).collect()
+}
+
+#[tokio::test]
+async fn a_healthy_setup_has_nothing_to_report() {
+    let h = harness().await;
+    h.fs.put(
+        &h.env,
+        USER,
+        r#"{"model":"opus","env":{"DEBUG":"1"},"statusLine":{"type":"command","command":"node line.js"},
+            "hooks":{"PostToolUse":[{"matcher":"Edit","hooks":[{"type":"command","command":"prettier --write ."},
+            {"type":"command","command":"cd /tmp && true"},{"type":"command","command":"\"$CLAUDE_PROJECT_DIR\"/x.sh"}]}]}}"#,
+    );
+    h.fs.put(&h.env, "/work/app/.mcp.json", r#"{"mcpServers":{"ok":{"command":"/usr/bin/node"},"web":{"type":"http","url":"https://example.com"}}}"#);
+    h.fs.put(&h.env, "/home/me/.claude/skills/a/SKILL.md", "---\ndescription: A\n---\nSee [notes](notes.md).\n");
+    h.fs.put(&h.env, "/home/me/.claude/skills/a/notes.md", "x");
+    h.fs.put(&h.env, "/home/me/.claude/agents/b.md", "---\nname: b\ndescription: B\nskills: a, tools:other\n---\nx\n");
+
+    let report = report(&h).await;
+    let serious: Vec<_> = report.findings.iter().filter(|finding| finding.severity != Severity::Info).map(|finding| (&finding.id, &finding.detail)).collect();
+    assert_eq!(serious, Vec::<(&String, &String)>::new());
+}
+
+#[tokio::test]
+async fn a_value_of_the_wrong_shape_in_any_file_is_reported() {
+    let h = harness().await;
+    h.fs.put(&h.env, USER, r#"{"model":5}"#);
+    h.fs.put(&h.env, PROJECT, r#"{"model":"opus","includeCoAuthoredBy":"yes"}"#);
+    let report = report(&h).await;
+    let titles = titles(&report, "settings.bad-value");
+    assert_eq!(titles.len(), 2, "{titles:?}");
+    assert!(titles.iter().any(|title| title.contains("model")) && titles.iter().any(|title| title.contains("includeCoAuthoredBy")));
+}
+
+#[tokio::test]
+async fn a_check_that_cannot_run_is_not_counted_as_passed() {
+    let h = harness().await;
+    let healthy = report(&h).await;
+    assert!(found(&healthy, "diagnostics.check-failed").is_empty());
+    assert!(healthy.checks.iter().any(|check| check == "Enabled plugins are installed"));
+
+    h.fs.put(&h.env, "/home/me/.claude/plugins/installed_plugins.json", "{ nope");
+    let broken = report(&h).await;
+    assert!(!broken.checks.iter().any(|check| check == "Enabled plugins are installed"), "{:?}", broken.checks);
+    assert!(titles(&broken, "diagnostics.check-failed").contains(&"Some checks of Plugins could not run".to_owned()));
+}
+
+#[tokio::test]
+async fn variables_in_settings_are_checked() {
+    let h = harness().await;
+    h.fs.put(&h.env, USER, r#"{"env":{"ANTHROPIC_API_KEY":"sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789"}}"#);
+    assert!(found(&report(&h).await, "env.shared-credential").is_empty(), "the user's own file is not shared");
+
+    h.fs.put(&h.env, PROJECT, r#"{"env":{"ANTHROPIC_API_KEY":"sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789"}}"#);
+    let report = report(&h).await;
+    let shared = found(&report, "env.shared-credential");
+    assert_eq!(shared.len(), 1);
+    assert!(!format!("{shared:?}").contains("sk-ant-api03"));
+}
+
+#[tokio::test]
+async fn a_version_outside_what_settings_require_is_reported() {
+    let h = harness().await;
+    let managed = "/etc/claude-code/managed-settings.json";
+    h.fs.put(&h.env, managed, r#"{"requiredMinimumVersion":"2.1.0"}"#);
+    assert!(found(&report(&h).await, "install.version-not-allowed").is_empty());
+    h.fs.put(&h.env, managed, r#"{"requiredMinimumVersion":"9.0.0"}"#);
+    assert_eq!(found(&report(&h).await, "install.version-not-allowed").len(), 1);
+}
+
+#[tokio::test]
+async fn a_read_only_file_is_pointed_out() {
+    let h = harness().await;
+    h.fs.put(&h.env, USER, "{}");
+    assert!(found(&report(&h).await, "settings.read-only").is_empty());
+    h.fs.set_mode(&h.env, USER, 0o444);
+    assert_eq!(found(&report(&h).await, "settings.read-only").len(), 1);
+}
+
+#[tokio::test]
+async fn missing_programs_are_found_without_running_anything() {
+    let h = harness().await;
+    h.fs.put(
+        &h.env,
+        USER,
+        r#"{"statusLine":{"type":"command","command":"ccline --short"},
+            "hooks":{"Stop":[{"hooks":[{"type":"command","command":"/opt/tools/notify.sh now"}]}]}}"#,
+    );
+    h.fs.put(&h.env, "/work/app/.mcp.json", r#"{"mcpServers":{"files":{"command":"uvx","args":["x"]}}}"#);
+    let report = report(&h).await;
+    let mut missing = titles(&report, "programs.missing");
+    missing.sort();
+    assert_eq!(
+        missing,
+        vec![
+            "A Stop hook needs \"/opt/tools/notify.sh\", which was not found",
+            "The MCP server \"files\" needs \"uvx\", which was not found",
+            "The status line needs \"ccline\", which was not found",
+        ]
+    );
+    assert!(found(&report, "programs.git-missing").is_empty());
+    let calls = h.runner.calls.lock().expect("lock");
+    assert!(
+        calls.iter().all(|(program, args)| program == CLAUDE && (args.contains(&"--version".to_owned()) || args.contains(&"--help".to_owned()))),
+        "{calls:?}"
+    );
+}
+
+#[tokio::test]
+async fn broken_references_and_hook_entries_are_reported() {
+    let h = harness().await;
+    h.fs.put(&h.env, USER, r#"{"hooks":{"Stop":[{"matcher":""}]}}"#);
+    h.fs.put(&h.env, "/home/me/.claude/skills/a/SKILL.md", "---\ndescription: A\n---\nSee [notes](notes.md).\n");
+    h.fs.put(&h.env, "/home/me/.claude/agents/b.md", "---\nname: b\ndescription: B\nskills:\n  - gone\n---\nx\n");
+    let report = report(&h).await;
+    assert_eq!(found(&report, "skills.broken-link").len(), 1);
+    assert_eq!(found(&report, "skills.unknown-reference").len(), 1);
+    assert_eq!(found(&report, "hooks.malformed").len(), 1);
+}
+
+#[tokio::test]
+async fn a_database_that_cannot_be_used_is_reported() {
+    let h = harness().await;
+    assert!(found(&report(&h).await, "app.database").is_empty());
+    *h.store.0.lock().expect("lock") = Some(DatabaseProblem::Damaged);
+    assert_eq!(found(&report(&h).await, "app.database").len(), 1);
+}
+
+#[tokio::test]
+async fn settings_kept_in_the_global_file_are_shown_masked_and_nothing_else_of_it() {
+    let h = harness().await;
+    h.fs.put(
+        &h.env,
+        "/home/me/.claude.json",
+        r#"{"autoConnectIde":true,"diffTool":"ghp_abcdefghijklmnopqrstuvwxyz0123456789","oauthAccount":{"emailAddress":"me@example.com"}}"#,
+    );
+    let overview = h.api.settings_overview(query()).await.expect("settings");
+    let values = overview.global_values.as_object().expect("object");
+    assert_eq!(values.get("autoConnectIde"), Some(&serde_json::json!(true)));
+    let text = overview.global_values.to_string();
+    assert!(!text.contains("ghp_") && !text.contains("example.com"), "{text}");
+}
+
+#[tokio::test]
+async fn update_is_refused_while_the_database_cannot_be_used() {
+    let h = harness().await;
+    *h.store.0.lock().expect("lock") = Some(DatabaseProblem::Damaged);
+    let events = std::sync::Mutex::new(Vec::new());
+    let request = StreamRequest::ClaudeUpdate(ClaudeUpdateArgs { environment: EnvironmentId::host() });
+    h.api.run_stream(request, &|event| events.lock().expect("lock").push(event)).await;
+    let events = events.into_inner().expect("lock");
+    assert!(matches!(events.as_slice(), [StreamEvent::Failed { .. }]), "{events:?}");
+    assert!(h.runner.calls.lock().expect("lock").iter().all(|(_, args)| args.first().is_none_or(|first| first != "update")));
+}
+
+#[tokio::test]
+async fn a_removal_is_reported_only_for_a_version_that_has_dropped_it() {
+    let h = harness().await;
+    h.fs.put(&h.env, USER, r#"{"permissionExplainerEnabled":true,"taskOutputMaxChars":10}"#);
+    h.runner.respond(CLAUDE, &["--version"], "2.1.260 (Claude Code)\n");
+    let removed = titles(&report(&h).await, "settings.removed");
+    assert_eq!(removed, vec!["\"permissionExplainerEnabled\" was removed in Claude Code 2.1.257"]);
+}
+
+#[tokio::test]
+async fn a_program_with_spaces_in_an_exec_form_hook_is_not_cut() {
+    let h = harness().await;
+    h.fs.put(&h.env, "/opt/my tools/run", "");
+    h.fs.put(&h.env, USER, r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/opt/my tools/run","args":["a b"]}]}]}}"#);
+    assert_eq!(titles(&report(&h).await, "programs.missing"), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_plugin_hooks_file_that_does_not_parse_is_reported() {
+    let h = harness().await;
+    h.fs.put(&h.env, USER, r#"{"enabledPlugins":{"p@m":true}}"#);
+    h.fs.put(
+        &h.env,
+        "/home/me/.claude/plugins/installed_plugins.json",
+        r#"{"version":2,"plugins":{"p@m":[{"scope":"user","installPath":"/home/me/.claude/plugins/cache/m/p/1","version":"1"}]}}"#,
+    );
+    h.fs.put(&h.env, "/home/me/.claude/plugins/cache/m/p/1/hooks/hooks.json", "{ nope");
+    assert_eq!(found(&report(&h).await, "hooks.malformed").len(), 1);
+    h.fs.put(&h.env, PROJECT, "{ nope");
+    assert_eq!(found(&report(&h).await, "hooks.malformed").len(), 1, "a settings file has its own finding");
+}
+
+#[tokio::test]
+async fn a_deprecated_variable_in_settings_is_reported() {
+    let h = harness().await;
+    let page = "# Variables\n\n## Variables\n\n| Variable | Purpose |\n| :-- | :-- |\n| `OLD_NAME` | Deprecated, use the new name |\n";
+    h.fetcher.answer("https://code.claude.com/docs/en/env-vars.md", Ok(page.as_bytes().to_vec()));
+    h.api.reference.accept_short_pages();
+    h.api.prefs_set(PrefEntry { key: "reference.download".into(), value: true.into() }).await.expect("preference");
+    h.api.reference_update(()).await.expect("reference");
+    h.fs.put(&h.env, USER, r#"{"env":{"DEBUG":"1"}}"#);
+    assert!(found(&report(&h).await, "env.outdated").is_empty());
+    h.fs.put(&h.env, USER, r#"{"env":{"OLD_NAME":"1"}}"#);
+    assert_eq!(titles(&report(&h).await, "env.outdated"), vec!["The variable OLD_NAME is outdated"]);
+}
+
+#[tokio::test]
+async fn a_value_outside_a_list_of_choices_is_pointed_out() {
+    let h = harness().await;
+    h.fs.put(&h.env, USER, r#"{"permissions":{"defaultMode":"plan"}}"#);
+    assert!(found(&report(&h).await, "settings.unlisted-value").is_empty());
+    h.fs.put(&h.env, USER, r#"{"permissions":{"defaultMode":"turbo"}}"#);
+    assert_eq!(found(&report(&h).await, "settings.unlisted-value").len(), 1);
+}
+
+#[tokio::test]
+async fn a_search_path_without_git_is_pointed_out() {
+    let h = harness().await;
+    assert!(found(&report(&h).await, "programs.git-missing").is_empty());
+    h.fs.remove_file(&h.env, "/usr/bin/git").await.expect("remove");
+    assert_eq!(found(&report(&h).await, "programs.git-missing").len(), 1);
+}
+
+async fn auth(h: &Harness, exit_code: i32, stdout: &str) -> AuthStatus {
+    h.runner.respond_with(CLAUDE, &["auth", "status"], ProcessOutput { exit_code: Some(exit_code), stdout: stdout.into(), stderr: String::new() });
+    h.api.claude_auth_status(EnvArgs { environment: EnvironmentId::host(), refresh: false }).await.expect("status")
+}
+
+#[tokio::test]
+async fn the_sign_in_status_carries_no_account_details() {
+    let h = harness().await;
+    let signed_in = auth(&h, 0, r#"{"loggedIn":true,"authMethod":"claude.ai","email":"me@example.com","orgName":"Example"}"#).await;
+    assert_eq!(signed_in, AuthStatus { signed_in: Some(true), method: Some("claude.ai".into()) });
+    let signed_out = auth(&h, 1, r#"{"loggedIn":false,"authMethod":"none"}"#).await;
+    assert_eq!(signed_out, AuthStatus { signed_in: Some(false), method: None });
+    let unreadable = auth(&h, 0, "Signed in as me@example.com with sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789\n").await;
+    assert_eq!(unreadable, AuthStatus { signed_in: None, method: None }, "nothing it printed is passed on");
+}
+
+#[tokio::test]
+async fn update_runs_only_when_asked_and_masks_what_it_prints() {
+    let h = harness().await;
+    report(&h).await;
+    h.api.settings_overview(query()).await.expect("settings");
+    let ran = |h: &Harness| {
+        h.runner
+            .calls
+            .lock()
+            .expect("lock")
+            .iter()
+            .filter(|(_, args)| !args.contains(&"--help".to_owned()) && args.first().is_some_and(|a| a == "update" || a == "auth"))
+            .count()
+    };
+    assert_eq!(ran(&h), 0);
+
+    h.runner.respond(CLAUDE, &["update"], "Updated for me@example.com\n");
+    let events = std::sync::Mutex::new(Vec::new());
+    let request = StreamRequest::ClaudeUpdate(ClaudeUpdateArgs { environment: EnvironmentId::host() });
+    h.api.run_stream(request, &|event| events.lock().expect("lock").push(event)).await;
+    let events = events.into_inner().expect("lock");
+    assert_eq!(ran(&h), 1);
+    assert!(
+        events.iter().any(|event| matches!(event, StreamEvent::Stdout { line } if line.starts_with("Updated for") && !line.contains("example.com"))),
+        "{events:?}"
+    );
+    assert!(matches!(events.last(), Some(StreamEvent::Exit { success: true, .. })));
+}
+
+#[tokio::test]
+async fn a_server_file_that_tells_nothing_is_not_counted_as_checked() {
+    let checks = ["MCP servers are configured correctly", "Programs named by hooks, the status line and MCP servers can be found"];
+    let passed = |report: &DiagnosticsReport| checks.iter().filter(|name| report.checks.iter().any(|check| check == *name)).count();
+    for file in ["/home/me/.claude.json", "/etc/claude-code/managed-mcp.json"] {
+        let h = harness().await;
+        let quiet = report(&h).await;
+        assert!(found(&quiet, "diagnostics.check-failed").is_empty());
+        assert_eq!(passed(&quiet), 2, "a file that is not there is nothing to report");
+
+        h.fs.put(&h.env, file, "{ nope");
+        let broken = report(&h).await;
+        let failed = found(&broken, "diagnostics.check-failed");
+        assert_eq!(failed.len(), 1, "{file}");
+        assert!(failed[0].detail.contains(file), "{}", failed[0].detail);
+        assert_eq!(passed(&broken), 0, "{file}");
+        assert!(found(&broken, "mcp.invalid-json").is_empty(), "it is not the project's file");
+
+        h.fs.put(&h.env, file, "{}");
+        h.fs.fail_reads_of(file);
+        let unreadable = report(&h).await;
+        assert!(found(&unreadable, "diagnostics.check-failed").iter().any(|finding| finding.detail.contains(file)), "{file}");
+        assert_eq!(passed(&unreadable), 0, "{file}");
+    }
+}

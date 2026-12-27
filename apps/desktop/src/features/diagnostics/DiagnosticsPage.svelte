@@ -22,6 +22,11 @@
     { enabled: () => !projects.isPending, staleTime: 30_000 },
   );
 
+  // Reads the configuration only: nothing is connected to.
+  const mcp = useCommand("mcp_list", () => ({ environment: session.environment, projectRoot: project?.path ?? null }), {
+    enabled: () => !projects.isPending,
+  });
+
   const groups: { severity: Severity; title: string; icon: typeof Info; tone: string }[] = [
     { severity: "danger", title: "Fix these", icon: CircleAlert, tone: "text-danger" },
     { severity: "warning", title: "Worth a look", icon: TriangleAlert, tone: "text-warning-fg" },
@@ -99,6 +104,13 @@
         </Section>
       {/if}
     {/each}
+
+    {#if (mcp.data?.servers.length ?? 0) > 0}
+      <p class="text-fg-muted">
+        Diagnostics does not connect to MCP servers. To see whether yours respond, use
+        <a class="text-brand-fg font-medium underline underline-offset-2" href="#/mcp">Check connections on the MCP servers page</a>.
+      </p>
+    {/if}
 
     <Section title="What was checked" plain>
       <ul class="grid grid-cols-1 gap-x-8 gap-y-1.5 sm:grid-cols-2">

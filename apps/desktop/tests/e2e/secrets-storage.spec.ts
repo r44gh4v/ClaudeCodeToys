@@ -79,3 +79,147 @@ test("the forms for a hook and the status line ask before showing a credential",
   await expect(app.locator("body")).toContainText("x-api-key:");
   await expect(app.locator("body")).not.toContainText("9f8a7b6c5d");
 });
+
+test("the Settings and Permissions pages hide a credential typed inside a value", async ({ app, backend }) => {
+  const original = await backend.file(USER_SETTINGS);
+  const settings = JSON.parse(original) as Record<string, unknown>;
+  const command = "./line.sh --password 9f8a7b6c5d"; // gitleaks:allow (made up)
+  settings.statusLine = { type: "command", command };
+  settings.permissions = { allow: ["Bash(deploy --password 9f8a7b6c5d)"] }; // gitleaks:allow (made up)
+  await replace(backend, JSON.stringify(settings, null, 2));
+  // Changed behind the app's back, so start from a fresh read.
+  await app.reload();
+  const main = app.getByRole("main");
+  const row = main.locator('[data-setting="statusLine.command"]');
+  const nowhere = async () => {
+    await expect(main).not.toContainText("9f8a7b6c5d");
+    const held = await app.evaluate(() => [...document.querySelectorAll("input, textarea, [title], [aria-label]")].map((node) => `${(node as HTMLInputElement).value ?? ""} ${node.getAttribute("title")} ${node.getAttribute("aria-label")} ${node.getAttribute("placeholder")}`).join("\n"));
+    expect(held).not.toContain("9f8a7b6c5d");
+  };
+
+  await openPage(app, "Settings");
+  await main.getByRole("searchbox", { name: "Filter settings" }).fill("statusLine.command");
+  await expect(row).toContainText("••••••••");
+  await nowhere();
+
+  // The combined view hides it too, until asked.
+  await main.getByRole("radio", { name: "In effect" }).click();
+  await expect(row).toContainText("••••••••");
+  await nowhere();
+
+  // The JSON view asks before showing the file.
+  await main.getByRole("radio", { name: "User" }).click();
+  await main.getByRole("radio", { name: "JSON" }).click();
+  await expect(main).toContainText("statusLine.command");
+  await expect(main.getByRole("button", { name: "Show the file, including credentials" })).toBeVisible();
+  await nowhere();
+  await main.getByRole("radio", { name: "Form" }).click();
+  await main.getByRole("searchbox", { name: "Filter settings" }).fill("statusLine.command");
+
+  // Asked for, the stored text is there, and editing saves what was typed.
+  await row.getByRole("button", { name: /^Show / }).click();
+  const field = row.getByRole("textbox");
+  await expect(field).toHaveValue(command);
+  await field.fill(`${command} --wide`);
+  await field.press("Tab");
+  await expect.poll(async () => backend.file(USER_SETTINGS)).toContain(`${command} --wide`);
+
+  await openPage(app, "Permissions");
+  await expect(main).toContainText("••••••••");
+  await nowhere();
+  // Removing a hidden rule does not name it, in the message either.
+  await main.getByRole("button", { name: "Remove the hidden rule" }).click();
+  await expect(app.getByText("Removed an allow rule that holds a credential")).toBeVisible();
+  await expect(app.locator("body")).not.toContainText("9f8a7b6c5d");
+
+  await replace(backend, JSON.stringify(settings, null, 2));
+  await app.reload();
+  await main.getByRole("button", { name: "Show the rule, including the credential" }).click();
+  await expect(main).toContainText("Bash(deploy --password 9f8a7b6c5d)");
+
+  await replace(backend, original);
+});
+
+test("showing a credential in the combined view holds for that project only", async ({ app, backend }) => {
+  const original = await backend.file(USER_SETTINGS);
+  const settings = JSON.parse(original) as Record<string, unknown>;
+  settings.statusLine = { type: "command", command: "./line.sh --password 9f8a7b6c5d" }; // gitleaks:allow (made up)
+  settings.permissions = { allow: ["Bash(deploy --password 9f8a7b6c5d)"] }; // gitleaks:allow (made up)
+  await replace(backend, JSON.stringify(settings, null, 2));
+  const website = await backend.call<{ id: string }>("projects_add", { environment: "host", path: "/work/website", name: "Website" });
+  const [first] = await backend.call<{ id: string; name: string }[]>("projects_list", { environment: "host" }).then((all) => all.filter((item) => item.id !== website.id));
+  if (!first) throw new Error("the sample backend has no project");
+  await backend.call("prefs_set", { key: "session", value: { environment: "host", projects: { host: website.id }, advanced: false } });
+  await app.reload();
+  const main = app.getByRole("main");
+  const switchTo = async (name: string) => {
+    await app.getByRole("button", { name: /^Project:/ }).click();
+    await app.getByRole("menuitem", { name: new RegExp(name) }).click();
+  };
+
+  for (const [page, show] of [
+    ["Settings", /^Show .*, including the credential$/],
+    ["Permissions", "Show the rule, including the credential"],
+  ] as const) {
+    await openPage(app, page);
+    await main.getByRole("radio", { name: "In effect" }).click();
+    if (page === "Settings") await main.getByRole("searchbox", { name: "Filter settings" }).fill("statusLine.command");
+    // Both projects have been looked at, so switching keeps the rows on screen.
+    await expect(main).toContainText("••••••••");
+    await switchTo(first.name);
+    await expect(main).toContainText("••••••••");
+    await main.getByRole("button", { name: show }).click();
+    await expect(main).toContainText("9f8a7b6c5d");
+    await switchTo("Website");
+    await expect(main).toContainText("••••••••");
+    await expect(main).not.toContainText("9f8a7b6c5d");
+  }
+
+  await backend.call("projects_remove", { id: website.id });
+  await replace(backend, original);
+});
+
+test("a file is not opened as text without asking when its text holds a credential", async ({ app, backend }) => {
+  const main = app.getByRole("main");
+  const show = main.getByRole("button", { name: "Show the file, including credentials" });
+
+  // Only under a key that is repeated further down: none of the file's settings gives it away.
+  const original = await backend.file(USER_SETTINGS);
+  await replace(backend, original.replace("{", '{\n  "note": "--password 9f8a7b6c5d",\n  "note": "",')); // gitleaks:allow (made up)
+  await app.reload();
+  await openPage(app, "Settings");
+  await main.getByRole("radio", { name: "JSON" }).click();
+  await expect(show).toBeVisible();
+  await expect(main.locator("textarea")).toHaveCount(0);
+  await show.click();
+  await expect(main.locator("textarea")).toHaveValue(/9f8a7b6c5d/);
+  await replace(backend, original);
+
+  const file = "/work/app/.mcp.json";
+  const servers = await backend.file(file);
+  const state = await backend.call<{ revision: string }>("config_read", { environment: "host", path: file });
+  const text = JSON.stringify({ mcpServers: { private: { command: "npx", env: { API_KEY: "9f8a7b6c5d" } } } }, null, 2); // gitleaks:allow (made up)
+  await backend.call("config_commit", {
+    request: { file: { environment: "host", path: file }, baseRevision: state.revision, change: { kind: "replaceText", text } },
+    confirmed: true,
+    feature: "tests",
+    summary: null,
+  });
+  const [project] = await backend.call<{ id: string }[]>("projects_list", { environment: "host" });
+  await backend.call("prefs_set", { key: "session", value: { environment: "host", projects: { host: project?.id }, advanced: false } });
+  await app.reload();
+  await openPage(app, "MCP servers");
+  await main.getByRole("button", { name: "Edit as text" }).click();
+  await expect(show).toBeVisible();
+  await expect(main.locator("textarea")).toHaveCount(0);
+  await show.click();
+  await expect(main.locator("textarea")).toHaveValue(/9f8a7b6c5d/);
+
+  const now = await backend.call<{ revision: string }>("config_read", { environment: "host", path: file });
+  await backend.call("config_commit", {
+    request: { file: { environment: "host", path: file }, baseRevision: now.revision, change: { kind: "replaceText", text: servers } },
+    confirmed: true,
+    feature: "tests",
+    summary: null,
+  });
+});

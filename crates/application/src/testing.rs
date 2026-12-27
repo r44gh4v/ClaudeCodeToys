@@ -54,6 +54,8 @@ pub struct MemoryFs {
     dirs: Mutex<BTreeSet<(String, String)>>,
     /// Paths whose writes fail, to exercise error handling.
     failing_writes: Mutex<Vec<String>>,
+    /// Paths whose reads fail, likewise.
+    failing_reads: Mutex<Vec<String>>,
     /// Paths whose removal fails, likewise.
     failing_removals: Mutex<Vec<String>>,
     /// Folders that cannot be listed.
@@ -150,6 +152,10 @@ impl MemoryFs {
         self.failing_lists.lock().expect("lock").push(path.to_owned());
     }
 
+    pub fn fail_reads_of(&self, path: &str) {
+        self.failing_reads.lock().expect("lock").push(path.to_owned());
+    }
+
     pub fn fail_removals_of(&self, path: &str) {
         self.failing_removals.lock().expect("lock").push(path.to_owned());
     }
@@ -157,6 +163,7 @@ impl MemoryFs {
     /// Lets writes and removals succeed again.
     pub fn stop_failing(&self) {
         self.failing_writes.lock().expect("lock").clear();
+        self.failing_reads.lock().expect("lock").clear();
         self.failing_removals.lock().expect("lock").clear();
         self.failing_lists.lock().expect("lock").clear();
     }
@@ -199,6 +206,9 @@ impl MemoryFs {
 #[async_trait]
 impl EnvFs for MemoryFs {
     async fn read(&self, env: &EnvironmentInfo, path: &str) -> PortResult<Option<Vec<u8>>> {
+        if self.failing_reads.lock().expect("lock").iter().any(|p| p == path) {
+            return Err(PortError::PermissionDenied(format!("cannot read {path}")));
+        }
         Ok(self.bytes(env, path))
     }
 

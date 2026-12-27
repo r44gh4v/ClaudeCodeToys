@@ -278,6 +278,9 @@ pub struct FileState {
     pub parse_problem: Option<ParseProblem>,
     /// JSON that only parses with comments or trailing commas.
     pub lenient: bool,
+    /// The text as written holds what looks like a credential, so it is shown
+    /// on screen only when asked for.
+    pub holds_credentials: bool,
     pub writable: bool,
     /// Why the file cannot be edited here, when it cannot.
     #[ts(optional = nullable)]
@@ -568,7 +571,8 @@ pub struct SettingsLayerInfo {
     pub writable: bool,
     #[ts(optional = nullable)]
     pub read_only_reason: Option<String>,
-    /// Dotted keys whose values are credentials and should be masked.
+    /// Dotted keys whose values hold a credential and should be hidden
+    /// until asked for. List members are written `key[0]`.
     pub secret_keys: Vec<String>,
 }
 
@@ -581,6 +585,24 @@ pub struct SettingsOverview {
     /// Lowest precedence first. Managed drop-in files follow the base file.
     pub layers: Vec<SettingsLayerInfo>,
     pub effective: EffectiveSettings,
+    /// The same as a layer's `secret_keys`, for the combined value.
+    pub effective_secret_keys: Vec<String>,
+    /// Values of the settings Claude Code keeps in `~/.claude.json`, by name.
+    /// Shown, never changed here; anything that looks like a credential is masked.
+    pub global_values: Json,
+}
+
+/// Whether Claude Code says it is signed in. Only asked when the user asks;
+/// nothing of it is stored.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthStatus {
+    /// Unknown when the answer could not be read.
+    #[ts(optional = nullable)]
+    pub signed_in: Option<bool>,
+    /// How it is signed in, in Claude Code's own short name.
+    #[ts(optional = nullable)]
+    pub method: Option<String>,
 }
 
 // ---------------------------------------------------------------------------

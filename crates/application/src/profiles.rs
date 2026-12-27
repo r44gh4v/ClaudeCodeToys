@@ -13,7 +13,7 @@ use cct_contracts::dto::{
 };
 use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_domain::jsondoc::{JsonEdit, JsonPath, PathSeg, parse_json};
-use cct_domain::redaction::{MASK, redact_json, redact_text};
+use cct_domain::redaction::{MASK, mask_credentials};
 use cct_domain::scope::ClaudePaths;
 use serde_json::{Value as Json, json};
 
@@ -130,26 +130,6 @@ pub fn edits_for(fragment: &Json) -> Vec<JsonEdit> {
     let mut edits = Vec::new();
     walk(fragment, &mut Vec::new(), &mut edits);
     edits
-}
-
-/// [`redact_json`], which judges a string by its key and overall shape, plus
-/// the text inside it: a command line can hold a credential too.
-pub(crate) fn mask_credentials(value: &Json) -> Json {
-    fn walk(original: &Json, masked: &mut Json) {
-        match (original, masked) {
-            (Json::String(text), masked) if redact_text(text) != *text => *masked = Json::String(MASK.to_owned()),
-            (Json::Array(items), Json::Array(masked)) => items.iter().zip(masked).for_each(|(item, masked)| walk(item, masked)),
-            (Json::Object(map), Json::Object(masked)) => map.iter().for_each(|(key, child)| {
-                if let Some(masked) = masked.get_mut(key) {
-                    walk(child, masked);
-                }
-            }),
-            _ => {}
-        }
-    }
-    let mut masked = redact_json(value);
-    walk(value, &mut masked);
-    masked
 }
 
 /// Each setting a fragment names, as `edits_for` walks it: objects are

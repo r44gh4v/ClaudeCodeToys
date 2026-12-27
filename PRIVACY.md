@@ -11,7 +11,7 @@ ClaudeCodeToys runs on your computer and keeps everything there. It has no accou
 - Claude Code's configuration files for you and for the projects you add: settings, permissions, hooks, MCP server configuration, skills, agents, commands, output styles, rules and instruction files.
 - Claude Code's session records, to total up token use. It extracts token counts, dates, model names and folder paths. It does not extract what you or the model wrote. The Conversations page reads only the start and the end of recent records for the folder and model, with each file's name, size and date.
 - The installed Claude Code version and where it is installed, in each environment (for example each WSL distribution).
-- Claude Code's own state file, `~/.claude.json`, which can hold credentials. The app opens it to find how Claude Code was installed, which project folders it knows, and your MCP servers. It uses only those entries, masks credentials in them before showing them, and keeps no copy of the file. Changing an MCP server kept there records nothing in History.
+- Claude Code's own state file, `~/.claude.json`, which can hold credentials. The app opens it to find how Claude Code was installed, which project folders it knows, your MCP servers, and the settings Claude Code keeps there, which the Settings page shows. It uses only those entries, masks credentials in them before showing them, and keeps no copy of the file. Changing an MCP server kept there records nothing in History.
 
 It does not open Claude Code's credential store (`.credentials.json`).
 
@@ -47,6 +47,8 @@ Some things you ask for use the network through other programs:
 
 - Opening a documentation link, or the releases or privacy page from About, opens your web browser.
 - Installing or updating a plugin, adding a marketplace or adding an MCP server runs the `claude` command, which contacts whatever services that command needs. The app shows the command's output.
+- Check sign-in on the Environments page runs `claude auth status` when you press it. The app shows whether you are signed in and how, keeps none of the answer, does not show your e-mail address or other account details, and never opens the sign-in file.
+- Update Claude Code on the Environments page asks first, then runs `claude update`, which contacts its update servers or your package manager's.
 - Check connections on the MCP servers page asks first, then runs `claude mcp list`, which starts your local MCP servers and contacts your remote ones.
 - If you got the app from the Microsoft Store, Microsoft records the installation under its own privacy terms and gives the publisher summary figures such as numbers of installs and crashes. The app itself sends nothing.
 - The Windows installer downloads Microsoft's WebView2 runtime only if it is missing from your computer, as it is needed to show the app's window. Windows 11 already has it.

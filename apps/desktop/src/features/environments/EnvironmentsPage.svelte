@@ -1,6 +1,7 @@
 <script lang="ts">
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import { Button, Chip, CopyButton, ErrorState, LoadingRows, Notice, Page, Row, Section } from "@/design-system";
+  import AccountAndUpdates from "./AccountAndUpdates.svelte";
   import { BackendError, type EnvironmentInfo, type EnvironmentStatus, type InstallMethod, backend, toBackendError } from "@/lib/ipc";
   import { refresh } from "@/lib/query";
   import { useEnvironmentStatus, useEnvironments } from "@/stores/context.svelte";
@@ -163,6 +164,9 @@
                 </Notice>
               </div>
             {/if}
+          {/if}
+          {#if status.installations.some((installation) => installation.active)}
+            <AccountAndUpdates environment={env} />
           {/if}
           <Row title="Configuration folder" description={status.environment.configDirOverridden ? "Set by the CLAUDE_CONFIG_DIR variable." : undefined}>
             {#snippet meta()}

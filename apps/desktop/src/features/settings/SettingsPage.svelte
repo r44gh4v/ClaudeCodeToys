@@ -7,12 +7,26 @@
   import { useCommand } from "@/lib/query";
   import { router } from "@/navigation/router.svelte";
   import { changes } from "@/stores/changes.svelte";
-  import { useProjects } from "@/stores/context.svelte";
+  import { useEnvironmentStatus, useProjects } from "@/stores/context.svelte";
   import { session } from "@/stores/session.svelte";
   import SettingRow from "@/components/settings/SettingRow.svelte";
-  import { type ScopeView, type SettingItem, buildItems, compareCategories, credentialSummary, layerFor, matchesSearch } from "@/components/settings/model";
+  import {
+    type ScopeView,
+    type SettingItem,
+    buildItems,
+    compareCategories,
+    credentialSummary,
+    globalRows,
+    layerFor,
+    matchesSearch,
+    outdatedSettings,
+    resetEdits,
+  } from "@/components/settings/model";
+  import CompareScopes from "./CompareScopes.svelte";
+  import GlobalSettings from "./GlobalSettings.svelte";
 
   const projects = useProjects();
+  const status = useEnvironmentStatus();
   const project = $derived(projects.data?.find((item) => item.id === session.projectId));
 
   const overview = useCommand(
@@ -20,7 +34,8 @@
     () => ({ environment: session.environment, projectRoot: project?.path ?? null }),
     { enabled: () => !projects.isPending },
   );
-  const registry = useCommand("registry_get", () => ({ environment: session.environment, kinds: ["setting"] }), { staleTime: 5 * 60_000 });
+  const registry = useCommand("registry_get", () => ({ environment: session.environment, kinds: ["setting", "env-var"] }), { staleTime: 5 * 60_000 });
+  const variables = $derived((registry.data?.entries ?? []).filter((entry) => entry.kind === "env-var").map((entry) => ({ name: entry.name, description: entry.description })));
 
   // The view is kept in the address so links and the palette can target it.
   const query = $derived(router.location.query);
@@ -30,6 +45,7 @@
     if ((wanted === "project" || wanted === "local") && project) return wanted;
     return "user";
   });
+  const comparing = $derived(query.view === "compare");
   const view = $derived(query.view === "raw" && scope !== "effective" ? "raw" : "form");
   const focusKey = $derived(query.key ?? null);
 
@@ -44,6 +60,8 @@
     { value: "effective" as const, label: "In effect", title: "What Claude Code ends up using, and where each value comes from" },
   ]);
 
+  // Organisation settings can be several files, merged in order.
+  const managedFiles = $derived(overview.data?.layers.filter((item) => item.scope === "managed" && item.exists) ?? []);
   const layer = $derived(overview.data ? layerFor(overview.data, scope) : undefined);
   const editable = $derived(scope !== "effective" && scope !== "managed" && (layer?.writable ?? false) && !layer?.parseProblem);
 
@@ -51,11 +69,13 @@
   // holding credentials is shown only after the user asks. The answer holds
   // only while that file stays on screen in this view.
   let revealed = $state<string | null>(null);
-  const layerKey = $derived(layer ? `${layer.file.environment} ${layer.file.path}` : null);
+  const files = $derived(scope === "managed" && managedFiles.length > 0 ? managedFiles : layer ? [layer] : []);
+  const secretKeys = $derived(files.flatMap((item) => item.secretKeys));
+  const layerKey = $derived(layer ? `${layer.file.environment} ${files.map((item) => item.file.path).join(" ")}` : null);
   // A file that does not parse has no known credentials: the backend finds them in the parsed
   // value, so for such a file the answer "none" would only mean "not looked for".
-  const unreadable = $derived((layer?.parseProblem ?? null) !== null);
-  const showRaw = $derived((!unreadable && (layer?.secretKeys.length ?? 0) === 0) || (layerKey !== null && revealed === layerKey));
+  const unreadable = $derived(files.some((item) => (item.parseProblem ?? null) !== null));
+  const showRaw = $derived((!unreadable && secretKeys.length === 0) || (layerKey !== null && revealed === layerKey));
   // Forgotten however the file is left: the two switches here, a project or
   // environment change, or a link that changes the address.
   const onScreen = $derived(view === "raw" ? layerKey : null);
@@ -64,7 +84,13 @@
     revealed = null;
   });
 
-  const items = $derived(overview.data && registry.data ? buildItems(registry.data.entries, overview.data, scope) : []);
+  const items = $derived(
+    overview.data && registry.data
+      ? buildItems(registry.data.entries, overview.data, scope).map((item) =>
+          item.key === "env" ? { ...item, alsoFoundBy: variables.flatMap((variable) => [variable.name, variable.description]) } : item,
+        )
+      : [],
+  );
 
   const visible = $derived(
     items.filter((item) => {
@@ -90,6 +116,12 @@
     return [...byCategory.entries()].sort(([a], [b]) => compareCategories(a, b));
   });
 
+  const globals = $derived(
+    (scope === "user" || scope === "effective") && overview.data
+      ? globalRows(registry.data?.entries ?? [], overview.data.globalValues, { search, onlySet, focusKey })
+      : [],
+  );
+
   const hiddenAdvanced = $derived(session.advanced ? 0 : items.length - visible.length);
 
   async function change(item: SettingItem, value: JsonValue | undefined) {
@@ -101,6 +133,17 @@
         feature: "settings",
         summary: value === undefined ? `Removed "${item.title}" from ${scopeMeta[layer.scope].label.toLowerCase()} settings` : `Changed "${item.title}"`,
       },
+    );
+  }
+
+  const outdated = $derived(editable && overview.data ? outdatedSettings(items, overview.data, scope, status.data?.activeVersion ?? null) : []);
+
+  /** Several removals or moves in one file, shown together and saved as one change. */
+  function batch(edits: JsonEdit[], summary: string, confirmLabel: string) {
+    if (!layer || edits.length === 0) return;
+    void changes.apply(
+      { file: layer.file, baseRevision: layer.revision ?? null, change: { kind: "jsonEdits", edits } },
+      { feature: "settings", summary, review: true, confirmLabel },
     );
   }
 
@@ -119,9 +162,17 @@
       label="Which settings file"
       value={scope}
       options={scopeOptions}
-      onchange={(next) => router.replaceQuery({ scope: next === "user" ? undefined : next, view: next === "effective" ? undefined : query.view })}
+      onchange={(next) => router.replaceQuery({ scope: next === "user" ? undefined : next, view: next === "effective" || comparing ? undefined : query.view })}
     />
-    {#if scope !== "effective"}
+    <Button variant="outline" size="sm" aria-pressed={comparing} onclick={() => router.replaceQuery({ view: comparing ? undefined : "compare" })}>Compare files</Button>
+    {#if editable && view === "form" && !comparing && resetEdits(items).length > 0}
+      <Button
+        variant="outline"
+        size="sm"
+        onclick={() => batch(resetEdits(items), `Reset the ${scopeMeta[scope as "user"].label.toLowerCase()} settings`, "Reset file")}>Reset this file…</Button
+      >
+    {/if}
+    {#if scope !== "effective" && !comparing}
       <Segmented
         label="Editor"
         value={view}
@@ -133,7 +184,7 @@
       />
     {/if}
     <div class="flex-1"></div>
-    {#if view === "form"}
+    {#if view === "form" && !comparing}
       <label class="text-fg-muted flex items-center gap-2">
         <Switch size="sm" checked={onlySet} onCheckedChange={(checked) => (onlySet = checked)} />
         Only what is set
@@ -152,13 +203,20 @@
   {:else if registry.error}
     <ErrorState message={registry.error.message} detail={registry.error.detail} onretry={() => registry.refetch()} />
   {:else}
+    {#if comparing && overview.data}
+      <CompareScopes overview={overview.data} entries={registry.data?.entries ?? []} />
+    {:else}
     {#if scope === "effective"}
       <Notice tone="info" title="This is the combined result">
         Claude Code merges every file: managed wins over local, local over project, project over user. Lists are joined. Choose a file above to change a value.
       </Notice>
     {:else if scope === "managed"}
       <Notice tone="info" title="Managed settings are read-only">
-        {layer?.exists ? "These are set by your organisation and override everything else." : "No managed settings are installed on this computer."}
+        {managedFiles.length > 0 ? "These are set by your organisation and override everything else." : "No managed settings are installed on this computer."}
+        {#if managedFiles.length > 1}
+          Read in this order, later files winning:
+          {#each managedFiles as item (item.file.path)}<code class="block text-xs break-all">{item.file.path}</code>{/each}
+        {/if}
       </Notice>
     {:else if layer?.parseProblem}
       <Notice tone="danger" title="This file is not valid JSON, so the form is read-only">
@@ -180,7 +238,7 @@
         {#if unreadable}
           The file is not valid JSON, so the app cannot tell whether it holds credentials.
         {:else}
-          {credentialSummary(layer.secretKeys)}
+          {credentialSummary(secretKeys)}
         {/if}
         The JSON view shows the file exactly as it is written, so {unreadable ? "any" : "they"} would be on screen. Check that no one else can see your screen first{unreadable
           ? "."
@@ -190,13 +248,30 @@
         {/snippet}
       </Notice>
     {:else if view === "raw" && layer}
-      <RawFileEditor file={layer.file} feature="settings" summary={`Edited ${scopeMeta[layer.scope].label.toLowerCase()} settings as JSON`} template={"{\n  \n}\n"} />
-    {:else if groups.length === 0}
+      {#each files as item (item.file.path)}
+        {#if files.length > 1}<h2 class="text-fg text-sm break-all">{item.file.path}</h2>{/if}
+        <RawFileEditor file={item.file} revealed={layerKey !== null && revealed === layerKey} feature="settings" summary={`Edited ${scopeMeta[item.scope].label.toLowerCase()} settings as JSON`} template={"{\n  \n}\n"} />
+      {/each}
+    {:else if groups.length === 0 && globals.length === 0}
       <EmptyState
         title={search ? "No settings match" : "Nothing is set here"}
         description={search ? "Try the key name, such as defaultMode, or part of the description." : "Turn off \"Only what is set\" to see every available setting."}
       />
     {:else}
+      {#if outdated.length > 0}
+        <Notice tone="warning" title={outdated.length === 1 ? "A setting in this file is outdated" : "Some settings in this file are outdated"}>
+          {outdated.map((item) => item.why).join(". ")}.
+          {#snippet actions()}
+            <Button variant="outline" size="sm" onclick={() =>
+                batch(
+                  outdated.flatMap((item) => item.edits),
+                  "Updated outdated settings",
+                  "Update file",
+                )}>Review the update…</Button
+            >
+          {/snippet}
+        </Notice>
+      {/if}
       <div class="flex items-start gap-8">
         <nav aria-label="Setting categories" class="sticky top-0 hidden w-48 shrink-0 flex-col gap-px lg:flex">
           {#each groups as [category, members] (category)}
@@ -214,12 +289,22 @@
           {#each groups as [category, members] (category)}
             <div id={categoryId(category)} class="scroll-mt-4">
               <Section title={category}>
+                {#snippet aside()}
+                  <!-- The whole group, whatever the filters show of it. -->
+                  {@const all = items.filter((item) => item.category === category)}
+                  {#if editable && resetEdits(all).length > 0 && category !== "Unrecognised keys"}
+                    <Button variant="ghost" size="sm" aria-label={`Reset ${category}`} onclick={() => batch(resetEdits(all), `Reset "${category}" settings`, "Reset")}>Reset…</Button>
+                  {/if}
+                {/snippet}
                 {#each members as item (`${layer?.file.path ?? scope}:${item.key}`)}
-                  <SettingRow {item} {scope} file={layer?.file} {editable} secretKeys={layer?.secretKeys ?? []} highlighted={item.key === focusKey} onchange={change} />
+                  <SettingRow {item} {scope} file={layer?.file} {editable} suggestions={item.key === "env" ? variables : undefined} highlighted={item.key === focusKey} onchange={change} />
                 {/each}
               </Section>
             </div>
           {/each}
+          {#if globals.length > 0 && overview.data}
+            <GlobalSettings rows={globals} values={overview.data.globalValues} {focusKey} />
+          {/if}
           {#if hiddenAdvanced > 0 && !onlySet}
             <p class={cn("text-fg-muted text-center")}>
               {hiddenAdvanced} advanced {hiddenAdvanced === 1 ? "setting is" : "settings are"} hidden.
@@ -228,6 +313,7 @@
           {/if}
         </div>
       </div>
+    {/if}
     {/if}
   {/if}
 </Page>

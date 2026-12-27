@@ -19,13 +19,15 @@
     /** Keys (relative to this value) holding credentials. */
     secretKeys?: readonly string[];
     placeholder?: string;
+    /** Known names for a map of names to text. */
+    suggestions?: readonly { name: string; description: string }[];
     /** Names the file and setting, so typed text stays with the place it was typed for. */
     draftKey: string;
     /** Resolves to false when the value was not saved. */
     onchange: (value: JsonValue | undefined) => unknown;
   }
 
-  let { kind, value, label, disabled = false, secretKeys = [], placeholder, draftKey, onchange }: Props = $props();
+  let { kind, value, label, disabled = false, secretKeys = [], placeholder, suggestions, draftKey, onchange }: Props = $props();
 
   const list = $derived(Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []);
 
@@ -106,6 +108,7 @@
   />
 {:else if kind === "string-map"}
   <KeyValueList
+        {suggestions}
     entries={stringMap}
     {label}
     {disabled}

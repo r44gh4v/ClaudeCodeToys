@@ -160,6 +160,11 @@ impl EnvironmentService {
         vars
     }
 
+    /// The PATH of the user's shell in an environment that has been probed.
+    pub async fn search_path(&self, id: &EnvironmentId) -> Option<String> {
+        self.search_paths.read().await.get(id).cloned()
+    }
+
     async fn read_version(&self, env: &EnvironmentInfo, path: &str) -> (Option<String>, Option<String>) {
         let mut spec = ProcessSpec::new(path, &["--version"]).timeout(VERSION_TIMEOUT);
         spec.env_vars = self.claude_env(env).await;

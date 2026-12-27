@@ -419,6 +419,7 @@ async fn settings_overview_reports_provenance() {
     assert!(overview.layers[2].parse_problem.is_some(), "broken local file is reported, not hidden");
     assert!(!overview.layers[3].writable);
     assert_eq!(overview.layers[0].secret_keys, vec!["env.GITHUB_TOKEN"]);
+    assert_eq!(overview.effective_secret_keys, vec!["env.GITHUB_TOKEN"]);
 
     let merged = &overview.effective.merged;
     assert_eq!(merged["model"], json!("sonnet"));

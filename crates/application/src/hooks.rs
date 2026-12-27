@@ -26,8 +26,9 @@ use crate::documents::DocumentService;
 use crate::environments::EnvironmentService;
 use crate::plugins::PluginService;
 use crate::ports::EnvFs;
-use crate::profiles::{credentials_in, mask_credentials, without_secrets};
+use crate::profiles::{credentials_in, without_secrets};
 use crate::settings::SettingsService;
+use cct_domain::redaction::mask_credentials;
 
 const EXPORT_KIND: &str = "claudecodetoys.hooks";
 const MAX_IMPORT_BYTES: usize = 256 * 1024;
@@ -59,6 +60,10 @@ impl Found<'_> {
         let mut lines = Vec::new();
         if let Some((_, text)) = main {
             let mut line = redact_text(text);
+            // With `args` no shell splits the command, so a path with spaces is one program.
+            if self.handler.contains_key("args") && line.contains(char::is_whitespace) && !line.contains('"') {
+                line = format!("\"{line}\"");
+            }
             for arg in redact_args(&self.args()) {
                 line.push(' ');
                 if arg.is_empty() || arg.contains(char::is_whitespace) {

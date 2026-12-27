@@ -827,6 +827,28 @@ async fn plugins_report_enablement_and_missing_files() {
     assert_eq!(overview.marketplaces[0].installed_plugins, 2);
 }
 
+#[tokio::test]
+async fn a_marketplace_that_cannot_be_read_says_what_to_do() {
+    let h = harness().await;
+    h.fs.put(
+        &h.env,
+        "/home/me/.claude/plugins/known_marketplaces.json",
+        r#"{"broken":{"source":{"source":"directory","path":"/work/broken"},"installLocation":"/work/broken"},
+            "gone":{"source":{"source":"directory","path":"/work/gone"},"installLocation":"/work/gone"}}"#,
+    );
+    h.fs.put(&h.env, "/work/broken/.claude-plugin/marketplace.json", "{ nope");
+
+    let notes = h.api.plugins_catalog(query()).await.expect("catalog").notes;
+    assert_eq!(
+        notes,
+        vec![
+            "The list of \"broken\" could not be read: it is not valid JSON (line 1, column 3). The file is /work/broken/.claude-plugin/marketplace.json."
+                .to_owned(),
+            "The folder of \"gone\", /work/gone, is no longer there. Put it back, or remove the marketplace.".to_owned(),
+        ]
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Usage
 // ---------------------------------------------------------------------------
@@ -1073,4 +1095,21 @@ async fn destructive_hook_commands_are_flagged_wherever_they_already_exist() {
     let assessed = &h.api.hooks_assess(AssessCommandsArgs { commands: vec![address.into()] }).await.expect("assess")[0];
     assert_eq!(assessed.shown, format!("https://example.com/hook?team=7&token={MASK}"));
     assert_eq!(assessed.warning, None);
+}
+
+#[tokio::test]
+async fn a_file_says_when_its_text_holds_a_credential() {
+    let h = harness().await;
+    let path = "/home/me/.claude/settings.json";
+    // gitleaks:allow (made up)
+    for (text, holds) in [
+        ("{\n  // password: 9f8a7b6c5d\n}\n", true),
+        (r#"{ "env": { "API_KEY": "9f8a7b6c5d" }, "env": {} }"#, true), // gitleaks:allow (made up)
+        (r#"{ "mcpServers": { "a": { "headers": { "X-Team": "9f8a7b6c5d" } } } }"#, true), // gitleaks:allow (made up)
+        (r#"{ "permissions": { "deny": ["Bash(npm token:*)"] } }"#, false),
+    ] {
+        h.fs.put(&h.env, path, text);
+        let state = h.api.config_read(FileRef { environment: EnvironmentId::host(), path: path.into() }).await.expect("read");
+        assert_eq!(state.holds_credentials, holds, "{text}");
+    }
 }

@@ -24,6 +24,14 @@ pub enum StreamRequest {
     McpEdit(McpEditArgs),
     /// Copies or moves a server into Claude Code's own records.
     McpCopy(McpCopyArgs),
+    /// Runs `claude update`, only when the user asks. It may use the network.
+    ClaudeUpdate(ClaudeUpdateArgs),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaudeUpdateArgs {
+    pub environment: EnvironmentId,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]

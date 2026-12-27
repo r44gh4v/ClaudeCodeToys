@@ -64,6 +64,8 @@ Network activity that can follow from using the app, all started by an explicit 
 | Opening a documentation link, or the releases or privacy page from About | The user's browser | An ordinary page request |
 | Installing or updating a plugin, adding a marketplace, adding an MCP server | The `claude` command, run by the app with its output shown | Whatever Claude Code sends for that command |
 | Check connections on the MCP servers page, after confirmation | The `claude mcp list` command, which starts local servers and contacts remote ones | Whatever Claude Code and each server send |
+| **Check sign-in** on the Environments page | `claude auth status`, run by the app only when pressed. The app keeps and shows whether you are signed in and how, never the account details, and does not read the sign-in file. An answer it cannot read is not shown at all | Whatever Claude Code sends for that command |
+| **Update Claude Code** on the Environments page, after confirmation | `claude update`, run by the app with its output shown, masked | Whatever Claude Code, or the package manager it was installed with, sends |
 | Installing on Windows when the WebView2 runtime is missing (rare: Windows 11 and updated Windows 10 have it) | The installer, not the app: it downloads Microsoft's WebView2 bootstrapper, which downloads the runtime | Ordinary download requests to Microsoft |
 
 Planned features that would add network use, each requiring its own setting, off until chosen, and an entry in this table before it ships:
@@ -92,5 +94,5 @@ There is none: no analytics, crash reporting or usage reporting. If any is ever 
 
 1. Each requirement S1 to S11 has at least one automated test or a configuration file that enforces it, named in the table.
 2. `pnpm layers:check` lists the shipped crates and fails if a networking crate appears.
-3. A seeded credential placed in every kind of file the app reads never appears in any API response other than an explicit raw-file read of that file, nor in logs. Not met in full: the interface receives the stored command of a hook or the status line, and shows it in a form only when asked.
+3. A seeded credential placed in every kind of file the app reads never appears in any API response other than an explicit raw-file read of that file, nor in logs. Not met in full: the interface receives stored settings and commands so that they can be edited. A value the app recognises as holding a credential is shown on screen only when asked: in the hook and status line forms, the settings form, the permission rules, the settings JSON view and the project's `.mcp.json` opened as text. A file opened as text is judged by its text as well as its values, so a credential in a comment or under a repeated key counts.
 4. `PRIVACY.md` contains no statement that is not backed by a row in this document.

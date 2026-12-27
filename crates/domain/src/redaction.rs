@@ -135,6 +135,12 @@ fn is_reference(word: &str) -> bool {
     word.strip_prefix('$').is_some_and(|rest| rest.starts_with(|c: char| c == '{' || c == '(' || c == '_' || c.is_ascii_uppercase()))
 }
 
+/// `*` with whatever closes around it, as in the rule `Bash(npm token:*)`:
+/// it matches anything and holds nothing.
+fn is_wildcard(value: &str) -> bool {
+    value.contains('*') && value.chars().all(|c| is_wrapping(c) || matches!(c, '*' | ')' | ']' | '}' | '>' | ',' | ';' | '.'))
+}
+
 /// The arguments of a program with its credentials masked. Unlike free
 /// text, each argument is one value, however many words it holds, and the
 /// one after `--api-key` is masked whole.
@@ -235,7 +241,29 @@ pub fn secret_strings(value: &Json) -> Vec<String> {
     out
 }
 
-/// Dotted paths of the secret values inside `value`, for masking in forms.
+/// [`redact_json`], which judges a string by its key and overall shape, plus
+/// the text inside it: a command line can hold a credential too. A value
+/// holding one is masked whole.
+pub fn mask_credentials(value: &Json) -> Json {
+    fn walk(original: &Json, masked: &mut Json) {
+        match (original, masked) {
+            (Json::String(text), masked) if redact_text(text) != *text => *masked = Json::String(MASK.to_owned()),
+            (Json::Array(items), Json::Array(masked)) => items.iter().zip(masked).for_each(|(item, masked)| walk(item, masked)),
+            (Json::Object(map), Json::Object(masked)) => map.iter().for_each(|(key, child)| {
+                if let Some(masked) = masked.get_mut(key) {
+                    walk(child, masked);
+                }
+            }),
+            _ => {}
+        }
+    }
+    let mut masked = redact_json(value);
+    walk(value, &mut masked);
+    masked
+}
+
+/// Dotted paths of the values inside `value` that hold a credential, for
+/// hiding them in forms until asked for.
 pub fn secret_paths(value: &Json) -> Vec<String> {
     fn walk(original: &Json, redacted: &Json, prefix: &str, out: &mut Vec<String>) {
         match (original, redacted) {
@@ -257,7 +285,7 @@ pub fn secret_paths(value: &Json) -> Vec<String> {
         }
     }
     let mut out = Vec::new();
-    walk(value, &redact_json(value), "", &mut out);
+    walk(value, &mask_credentials(value), "", &mut out);
     out
 }
 
@@ -471,7 +499,7 @@ fn redact_token(token: &str, pending: Pending, out: &mut String) -> Pending {
             let rest = token.trim_start_matches(opening);
             let lead = &token[..token.len() - rest.len()];
             let core = rest.trim_end_matches(closing);
-            if core.is_empty() || is_reference(core) {
+            if core.is_empty() || is_reference(core) || is_wildcard(core) {
                 out.push_str(token);
                 return Pending::Nothing;
             }
@@ -498,6 +526,7 @@ fn redact_token(token: &str, pending: Pending, out: &mut String) -> Pending {
     }
     if let Some((key, value)) = trimmed.split_once('=')
         && !value.is_empty()
+        && !is_wildcard(value)
         && (is_secret_key(key.trim_start_matches('-')) || looks_like_secret_value(value))
     {
         let unwrapped = value.trim_start_matches(is_wrapping);
@@ -512,6 +541,7 @@ fn redact_token(token: &str, pending: Pending, out: &mut String) -> Pending {
     if let Some((key, value)) = trimmed.split_once(':')
         && !value.is_empty()
         && !value.starts_with("//")
+        && !is_wildcard(value)
         && is_secret_key(key)
     {
         out.push_str(&token.replace(value, MASK));
@@ -550,6 +580,14 @@ mod tests {
         for key in ["model", "MAX_THINKING_TOKENS", "apiKeyHelper", "keybindings", "MAX_MCP_OUTPUT_TOKENS", "command", "url", "monkey"] {
             assert!(!is_secret_key(key), "{key} should not be secret");
         }
+    }
+
+    #[test]
+    fn a_wildcard_after_a_secret_word_is_not_a_credential() {
+        for rule in ["Bash(npm token:*)", "Bash(aws secretsmanager:*)", "Bash(gh auth login --with-token *)", "Bash(vault --token=*)"] {
+            assert_eq!(redact_text(rule), rule);
+        }
+        assert!(secret_paths(&json!({ "permissions": { "deny": ["Bash(npm token:*)", "Bash(aws secretsmanager:*)"] } })).is_empty());
     }
 
     #[test]
@@ -598,6 +636,16 @@ mod tests {
         assert_eq!(mask_secrets_in_line("    \"API_KEY\": \"sk-ant-secret-value-123\",", &secrets), format!("    \"API_KEY\": \"{MASK}\","));
         // A short secret is masked only as a whole quoted string.
         assert_eq!(mask_secrets_in_line("  \"X\": \"1\", \"port\": 8081", &secrets), format!("  \"X\": \"{MASK}\", \"port\": 8081"));
+    }
+
+    #[test]
+    fn finds_a_credential_typed_inside_any_value() {
+        let input = json!({
+            "statusLine": { "type": "command", "command": "GITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123456789 ./line.sh" },
+            "permissions": { "allow": ["Read", "Bash(deploy --password hunter2)"] },
+            "note": "nothing to hide"
+        });
+        assert_eq!(secret_paths(&input), vec!["statusLine.command".to_owned(), "permissions.allow[1]".to_owned()]);
     }
 
     #[test]

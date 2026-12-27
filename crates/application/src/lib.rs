@@ -38,6 +38,8 @@ mod feature_tests;
 #[cfg(test)]
 mod pipeline_tests;
 #[cfg(test)]
+mod tests_diagnostics;
+#[cfg(test)]
 mod tests_discovery;
 #[cfg(test)]
 mod tests_distribution;

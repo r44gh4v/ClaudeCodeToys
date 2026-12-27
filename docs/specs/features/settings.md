@@ -40,6 +40,13 @@ Show every setting Claude Code reads, the value each settings file holds, the va
 11. Values Claude Code ignores from a file are removed before merging and reported: `permissions.defaultMode` of `auto` or `bypassPermissions` in project or local files, keys the registry limits to other levels, and keys that belong in `~/.claude.json`.
 12. Every settings preview, from the form, the JSON view or any other page, checks the values the change sets or alters against the settings the app ships knowledge of (the bundled schema and reference facts; `values.rs`, using `registry::check_value` in the domain). A wrong type, a fraction where a whole number is asked for, or a number outside the minimum or maximum is a problem: the review shows it and the save is refused. A value missing from a closed list of choices is only a warning, because the list may be older than the installed version. A list or a map is checked entry by entry: only entries the change adds or alters are judged, so an old bad entry beside them does not block the save. A key no source knows, a shape a source only guesses, and a value the change leaves as it was are not judged. A restore from History is the exception: it puts back content the file already held, so the same findings are reported as warnings in the restore preview and do not refuse it.
 
+13. Settings Claude Code keeps in `~/.claude.json` are listed read-only in the User and In effect views, with their values masked when they look like credentials.
+14. The `env` editor suggests the variables the registry knows, and finds them by name or description. The filter also finds the `env` row by a variable's name or description.
+15. **Compare files** shows every set key with its value in each file, optionally only where they differ; a value holding a credential is masked.
+16. **Reset this file** and **Reset** beside a group remove the settings the app knows from the file as one change, always reviewed first. Unknown keys stay.
+17. A setting the installed version no longer reads (removed, or without effect, as `keybindingFlavor` from 2.1.261) is offered for removal. `includeCoAuthoredBy` is offered as a move to `attribution` (`false` becomes empty `commit` and `pr` text, only when no file sets `attribution`; `true` is removed), and not at all when another file holds the other value. All of it is one reviewed change. When the installed version is not known, nothing is offered. Other deprecated settings still work and are left alone.
+18. In the Managed view every organisation file is listed and each can be read as JSON.
+
 ## Non-functional requirements
 
 - Edits preserve the rest of the file: key order, unknown keys, indentation, line endings.
@@ -77,7 +84,7 @@ Environments (which machine), Projects (project and local files), the capability
 
 - A settings file that does not exist is shown as empty and is created by the first change.
 - A file whose top level is not a JSON object is treated as empty and takes no part in the result.
-- Several managed files exist: the Managed view shows, per key, the value of the last managed file that sets it. Its JSON view opens only the base file.
+- Several managed files exist: the Managed view shows, per key, the value of the last managed file that sets it. Its JSON view shows each file.
 - A choice value that is not in the registry's list is still shown, marked as not listed.
 - A number field ignores text that is not a number; an integer setting drops the fraction. A value typed in the JSON view is checked by the backend instead (requirement 12).
 - A file that already holds a wrong value can still be saved by a change that leaves that value alone, also when the value is a list or map and the change adds another entry to it (`values.rs` test).
@@ -143,8 +150,9 @@ A refused or cancelled change leaves a simple control showing the stored value. 
 | 14 | Journey "understand a setting" covers search. The rest has no test |
 | 15 | `pipeline_tests::a_value_of_the_wrong_shape_for_a_known_setting_is_refused`; `values.rs` tests (limits, every documented default passes, a typical file passes); `domain/src/registry/check.rs` tests |
 
+Requirements 13 to 18: `tests_diagnostics.rs` (global settings), `components/settings/outdated.test.ts` and `tests/e2e/settings-diagnostics.spec.ts`. Requirement 18 has no test.
+
 ## Not built
 
 - Masking of credentials inside the JSON view. It asks before showing the file instead.
-- A JSON view for managed drop-in files.
 - Checks of text patterns, and of settings known only from the installed version's discovered registry: the value check uses the knowledge bundled with the app.
