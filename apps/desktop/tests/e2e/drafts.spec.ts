@@ -158,3 +158,59 @@ test("a profile being written is not replaced without asking", async ({ app }) =
   await question(app).getByRole("button", { name: "Keep editing" }).click();
   await expect(app.getByRole("textbox", { name: "Name" })).toHaveValue("Mine");
 });
+
+/** Makes one backend command fail, as a broken connection or a refusal would. */
+async function failing(page: Page, command: string) {
+  await page.route("**/__cct/call", (route) =>
+    (route.request().postDataJSON() as { cmd: string }).cmd === command
+      ? route.fulfill({ json: { error: { code: "INTERNAL", message: `No answer to ${command}.`, retryable: false } } })
+      : route.continue(),
+  );
+}
+
+test("closing the window asks while something is unsaved", async ({ app }) => {
+  const asks = () => app.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+  const text = await openMemory(app);
+  expect(await asks()).toBe(false);
+  await text.fill("# Half written\n");
+  expect(await asks()).toBe(true);
+});
+
+test("saving a profile twice in a row makes one profile", async ({ app, backend }) => {
+  await openPage(app, "Profiles");
+  await app.getByRole("button", { name: "New profile" }).click();
+  await app.getByRole("textbox", { name: "Name" }).fill("Only once");
+  await app.locator("form").evaluate((form: HTMLFormElement) => {
+    form.requestSubmit();
+    form.requestSubmit();
+  });
+  await expect(app.getByRole("heading", { level: 2, name: "Only once" })).toBeVisible();
+  const made = (await backend.call<{ id: string; name: string }[]>("profiles_list")).filter((profile) => profile.name === "Only once");
+  expect(made).toHaveLength(1);
+  await backend.call("profiles_delete", { id: made[0]!.id });
+});
+
+test("there is nothing to copy while no command could be built", async ({ app }) => {
+  await failing(app, "cli_compose");
+  await openPage(app, "Launch options");
+  await expect(app.getByText("No answer to cli_compose.")).toBeVisible();
+  await expect(app.getByRole("button", { name: "Copy", exact: true })).toBeDisabled();
+});
+
+test("a server that cannot be checked says so", async ({ app }) => {
+  await failing(app, "mcp_check");
+  await openPage(app, "MCP servers");
+  await app.getByRole("button", { name: "Add server" }).first().click();
+  const dialog = app.getByRole("dialog", { name: "Add an MCP server" });
+  await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("tickets");
+  await dialog.getByRole("textbox", { name: "Program" }).fill("npx");
+  await dialog.getByRole("button", { name: "Add server" }).click();
+  await expect(dialog.getByText("No answer to mcp_check.")).toBeVisible();
+});
+
+test("hook commands that cannot be shown say why", async ({ app }) => {
+  await failing(app, "hooks_assess");
+  await openPage(app, "Hooks");
+  await expect(app.getByText("The hook commands could not be shown")).toBeVisible();
+  await expect(app.getByRole("button", { name: "Try again" })).toBeVisible();
+});
