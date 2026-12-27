@@ -23,6 +23,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - Pages: Overview, Settings, Launch options, Permissions, Hooks, Instructions, Skills and commands, Agents, MCP servers, Plugins, Projects, Environments, Profiles, History, Usage, Diagnostics, Appearance, Status line, Preferences.
 - Four themes (Workshop, Toybox, Terminal, High contrast) with light and dark modes, density and reduced-motion settings.
 - A command palette. It also finds your skills, commands, agents, instruction files, MCP servers, hooks, plugins, projects, profiles, environment variables and advanced settings, by name and description only, and says when something could not be read.
+- The search key closes search when it is already open. On Windows and Linux, Ctrl+K moved up the list instead, and a shortcut pressed just after choosing a result was ignored.
 - A Conversations page lists your recent Claude Code conversations with the folder, date, model and size of each, and a command you can copy to continue one. What was said is not shown or kept.
 - A profile can be compared with another profile, or with what a settings file holds now, with credentials masked.
 - The Overview shows problems Diagnostics found, your MCP servers, skills and agents, and the profile applied last.

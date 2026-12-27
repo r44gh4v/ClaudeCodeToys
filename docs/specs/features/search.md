@@ -16,6 +16,7 @@ Code: `apps/desktop/src/layouts/CommandPalette.svelte`, `layouts/palette.ts`.
 | Criterion | Test |
 |---|---|
 | Matching, order, group limit | `layouts/palette.test.ts` |
+| The search key closes search, and opens it again straight after a choice | Journey "the search key closes search, and opens it again at once after a choice" |
 | Opening an item, no values | Journey "search finds a skill and a server, and opens them" |
 | A launch option on the open page | Journey "picking a flag in search filters the Launch options page that is already open" |
 

@@ -96,8 +96,6 @@ test("picking a flag in search filters the Launch options page that is already o
 
   // Asking for the same flag again, after clearing the box, filters again.
   await filter.fill("");
-  // A key pressed while the dialog is still closing does not open it again.
-  await expect(app.getByRole("dialog")).toHaveCount(0);
   await app.keyboard.press("Control+k");
   await app.getByRole("dialog").getByRole("combobox").fill("--model");
   await app.getByRole("option", { name: /^--model/ }).first().click();
