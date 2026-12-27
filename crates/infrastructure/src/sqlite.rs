@@ -398,8 +398,12 @@ impl HistoryRepo for Database {
         let deleted = sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM change_history WHERE {PURGE_WHERE}"))).bind(before).execute(&mut *connection).await;
         let _ = sqlx::query("PRAGMA secure_delete = OFF").execute(&mut *connection).await;
         let removed = deleted.map_err(storage)?.rows_affected();
-        // The copies kept beside the database hold history too.
-        let path = self.read().path.clone().filter(|_| before.is_none());
+        // The copies kept beside the database hold history too. While the database cannot be
+        // used they may be the only good ones, so they stay.
+        let path = {
+            let state = self.read();
+            state.path.clone().filter(|_| before.is_none() && state.problem.is_none())
+        };
         if let Some(path) = path {
             for copy in copies(&path).map_err(storage)? {
                 std::fs::remove_file(&copy).map_err(storage)?;
@@ -904,6 +908,9 @@ mod tests {
         // The in-memory fallback works.
         db.set(&PrefEntry { key: "k".into(), value: json!(true) }).await.expect("set");
         assert_eq!(std::fs::read(&path).expect("original"), GARBAGE, "the original file is untouched");
+        // Deleting history now must not take the copies with it.
+        db.purge(None, false).await.expect("purge");
+        assert!(dir.path().join("app.db.set-aside").exists());
 
         db.start_fresh().await.expect("start fresh");
         assert_eq!(db.status().problem, None);
