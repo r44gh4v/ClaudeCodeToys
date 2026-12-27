@@ -33,6 +33,16 @@ ignore = [
   # release accepts libsqlite3-sys 0.39 or later.
   # Recorded 2026-11-17 in docs/specs/security-and-privacy.md.
   { id = "RUSTSEC-2026-0459", reason = "No fixed sqlx release yet; the app opens only its own database file" },
+  # zbus before 6.9.0 stops reading from D-Bus after a message with an unknown
+  # header field. Linux only. tauri-plugin-single-instance 2.5.5, the latest
+  # stable release, requires zbus 5, so no fixed version can be selected.
+  # Exposure here: the app uses D-Bus only to notice that it is already open.
+  # Another program of the same user could stop a second start from bringing
+  # the open window forward. No data is read, changed or lost.
+  # Remove this entry as soon as a stable release of the plugin uses zbus
+  # 6.9 or later (tauri-apps/plugins-workspace pull request 3759).
+  # Recorded 2026-12-27 in docs/specs/security-and-privacy.md.
+  { id = "RUSTSEC-2026-0724", reason = "No fixed plugin release yet; affects only the already-open check on Linux" },
 ]
 
 [licenses]

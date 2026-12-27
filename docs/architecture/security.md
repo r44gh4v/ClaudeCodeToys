@@ -16,7 +16,7 @@ ClaudeCodeToys runs locally with the user's privileges. It reads and writes deve
 | Config corruption | Crash mid-write, concurrent edit by Claude Code | Atomic temp-file + rename, base-revision hash check, automatic backup, malformed files never overwritten |
 | Malicious imported content | Imported profile/skill/hook bundle | Imports are validated, previewed as a diff, never executed, and commands inside them are flagged for review |
 | Untrusted CLI output | Help text containing control sequences | Output is treated as data: ANSI stripped, length-capped, never evaluated |
-| Supply chain | Vulnerable dependency | Lockfiles committed, minimal dependency set. `cargo deny` and `pnpm audit` are written into the CI workflow, which has never run; `pnpm deps:check` runs them locally |
+| Supply chain | Vulnerable dependency | Lockfiles committed, minimal dependency set. `cargo deny` and `pnpm audit` run in CI on every pull request; `pnpm deps:check` runs them locally |
 | Tampered update | Malicious installer | No updater exists yet. When built: signature verification against a compiled-in key, signing keys only in the release pipeline's secrets ([specs/update-management.md](../specs/update-management.md)) |
 
 ## Tauri hardening

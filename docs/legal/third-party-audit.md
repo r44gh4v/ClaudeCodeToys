@@ -1,6 +1,6 @@
 # Third-party licensing audit
 
-Status: first inventory taken 2026-11-17; plan accepted; the checks are set up in CI, which has never run. Engineering research, not legal advice.
+Status: first inventory taken 2026-11-17; plan accepted; the checks run in CI on every pull request. Engineering research, not legal advice.
 
 ## Purpose
 
@@ -86,7 +86,7 @@ Not allowed without a decision record: GPL, LGPL, AGPL, SSPL, any "source-availa
 | Step | What | State |
 |---|---|---|
 | 1 | Inventory by hand (this document) | Done |
-| 2 | `deny.toml` encoding the policy; `cargo deny check` in CI | `deny.toml` written; licenses, bans and sources pass locally. The CI workflow is written and has not run |
+| 2 | `deny.toml` encoding the policy; `cargo deny check` in CI | `deny.toml` written; passes locally and in CI |
 | 3 | npm check in CI: fail on a license outside the policy among production dependencies | Not started |
 | 4 | Generate `THIRD_PARTY_NOTICES` at release from what is actually linked and bundled | Done: `scripts/generate-notices.mjs` (`pnpm notices`). It follows the normal dependencies of `cct-desktop` for one target (or several, with one `--target` each), adds the production npm packages (the fonts' OFL texts among them) and the material listed in `packaging/notices/vendored.json` (the shadcn-svelte components and the SchemaStore schema). On Windows x64 it covers 303 crates, 46 npm packages and 2 other items. Ten packages ship no license file of their own; the file names them and their license |
 | 5 | Show the notices in the app (an About section) and install them beside the app | Installed beside the app: `pnpm build` uses `apps/desktop/src-tauri/tauri.release.conf.json`, which generates the notices for the target being built and adds `LICENSE.txt`, `NOTICE.txt` and `THIRD_PARTY_NOTICES.txt` to every installer and package (on Windows, in the installation folder). The Microsoft Store package includes them too. Each release also carries one `THIRD_PARTY_NOTICES.txt` covering every platform in it. Not yet shown in the app |

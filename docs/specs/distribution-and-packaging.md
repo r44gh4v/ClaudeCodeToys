@@ -1,6 +1,6 @@
 # Distribution and packaging
 
-Status: accepted as a roadmap 2026-11-17. Since 2026-12-01 the Windows installer is built and was tried in Windows Sandbox (see "What was built and tried" below); the macOS and Linux formats are configured but have not been built, since no Mac or Linux build machine has been used; the release workflow and the package-manager templates are written and have never run against a real release. Nothing is published or submitted except by a maintainer, following [distribution/releasing.md](../distribution/releasing.md).
+Status: accepted as a roadmap 2026-11-17. Since 2026-12-01 the Windows installer is built and was tried in Windows Sandbox (see "What was built and tried" below); a trial of the release workflow on 2026-12-27 built the macOS and Linux files too, which have not been installed anywhere; the package-manager templates have never run against a real release. Nothing is published or submitted except by a maintainer, following [distribution/releasing.md](../distribution/releasing.md).
 
 ## Principles
 
@@ -42,7 +42,7 @@ Formats come from the Tauri bundler unless noted. `bundle.targets` in `apps/desk
 
 | Step | Artifact or channel | State |
 |---|---|---|
-| 1 | `.app` in a DMG, Apple silicon and Intel as separate downloads | **Configured, never built.** The release workflow builds both on an Apple silicon runner. A disk image has no installer to write a marker, so the release job compiles in `CCT_BUILD_CHANNEL=direct`; a marker inside the app would outrank Homebrew's signal |
+| 1 | `.app` in a DMG, Apple silicon and Intel as separate downloads | **Built once in a trial, never installed.** The release workflow builds both on an Apple silicon runner. A disk image has no installer to write a marker, so the release job compiles in `CCT_BUILD_CHANNEL=direct`; a marker inside the app would outrank Homebrew's signal |
 | 1 | Signing and notarisation | Not set up. Hardened runtime when it is. The app needs no special entitlements for its own work; it starts `claude` as a child process and reads files in the user's home folder, which prompts for folder access where macOS requires it |
 | 2 | Homebrew Cask in the project's own tap | **Template** in `packaging/homebrew/claudecodetoys.rb`. The main cask repository has notability rules a new project does not meet. The cask sets `auto_updates false` and the app detects its Caskroom entry |
 | Later | Mac App Store | The sandbox forbids starting an arbitrary `claude` binary and reading `~/.claude` without user-granted access. Treat as unlikely |
@@ -51,7 +51,7 @@ Formats come from the Tauri bundler unless noted. `bundle.targets` in `apps/desk
 
 | Step | Artifact or channel | State |
 |---|---|---|
-| 1 | `.deb` | **Configured, never built.** The release workflow builds it on Ubuntu 22.04, so that it needs an older glibc and installs on more systems. No marker file is needed: the bundler writes the package type into the executable, which gives the `deb` channel. Depends on the distribution's WebKitGTK. `.rpm` is left out for now; listing `rpm` in `bundle.targets` adds it, and the app already reads its package type |
+| 1 | `.deb` | **Built once in a trial, never installed.** The release workflow builds it on Ubuntu 22.04, so that it needs an older glibc and installs on more systems. No marker file is needed: the bundler writes the package type into the executable, which gives the `deb` channel. Depends on the distribution's WebKitGTK. `.rpm` is left out for now; listing `rpm` in `bundle.targets` adds it, and the app already reads its package type |
 | 2 | AUR `-bin` package | **Template** in `packaging/aur/`: a `PKGBUILD` and `.SRCINFO` that repackage the `.deb` and write the marker `aur` into `/usr/lib/ClaudeCodeToys/`. Published by whoever maintains it |
 | None | AppImage | **Not made.** It is not among the bundle targets, the release workflow and `pnpm release:artifacts` leave it out, and the app does not read an AppImage package type from the bundler. The `APPIMAGE` variable is still recognised, so a copy someone else repackaged reports `app-image` and is not sent to the releases page |
 | Later | Flatpak on Flathub | The sandbox hides `~/.claude` and the host's `claude` binary. It needs home-folder access and `flatpak-spawn --host`, which Flathub reviewers question. Decide after the first three formats have users |
@@ -90,9 +90,9 @@ Decided 2026-12-05. Where this differs from the tables above, the tables describ
 
 Two workflows, kept separate so that building can never publish by accident.
 
-**`ci.yml`**, on pushes to `main` and on every pull request. It has never run. On Windows, macOS and Linux: Clippy and the Rust tests, contract drift included. On Linux only: format, type-check, frontend lint and tests, layer check, release script tests, browser journeys with the accessibility audit, dependency license and vulnerability checks, a secret scan and, on pull requests, the sign-off check.
+**`ci.yml`**, on pushes to `main` and on every pull request. On Windows, macOS and Linux: Clippy and the Rust tests, contract drift included. On Linux only: format, type-check, frontend lint and tests, layer check, release script tests, browser journeys with the accessibility audit, dependency license and vulnerability checks, a secret scan and, on pull requests, the sign-off check.
 
-**`release.yml`**, started only by hand by someone with permission, or by a version tag a maintainer pushes. Written 2026-12-01; it has never run. Its YAML was checked locally:
+**`release.yml`**, started only by hand by someone with permission, or by a version tag a maintainer pushes. Written 2026-12-01; run once, started by hand, as a trial on 2026-12-27 (every job passed; the draft was checked and deleted). It has not been started by a tag yet:
 
 1. **check**: the tag, `Cargo.toml`, `package.json` and `tauri.conf.json` agree on the version; `CHANGELOG.md` has notes for it (a section of its own when started by a tag); and the repository address in `Cargo.toml`, which the app links to, is the repository the workflow runs in. Done by `scripts/release-artifacts.mjs --check`, before anything is built.
 2. **build**, on Windows x64, macOS Apple silicon, macOS Intel and Linux x64: `tauri build` with the release configuration for each target. Only the macOS jobs set `CCT_BUILD_CHANNEL` (`direct`); the Windows installer writes its marker and each Linux package records its type.
@@ -140,8 +140,8 @@ Semantic versioning. **One version number for the whole app and for every channe
 | Phase | Outcome | Blocked by |
 |---|---|---|
 | D0 | This document; install-channel model in the backend; CI workflow | Done |
-| D1 | Unsigned test installers built in CI for all three platforms and installed by hand once on each | Windows done locally (built, tried in Windows Sandbox). macOS and Linux wait for CI |
-| D2 | Release workflow producing a draft release with checksums, notices and SBOM | Written, and the gathering step run locally; the workflow has not run |
+| D1 | Unsigned test installers built in CI for all three platforms and installed by hand once on each | Windows done locally (built, tried in Windows Sandbox). macOS and Linux built in CI; installing them by hand is still to do |
+| D2 | Release workflow producing a draft release with checksums, notices and SBOM | Done: a trial on 2026-12-27 produced a complete draft, which was deleted |
 | D3 | Signed and notarised artifacts; update signing; self-update on `direct` | A decision on signing |
 | D4 | winget manifest, Homebrew tap, AUR package prepared and submitted by a maintainer | Templates and the filling script done; submission needs a published release |
 | DS | Microsoft Store: packaging prepared and tried in Windows Sandbox. Submission by the maintainer | App version 1.0.0, the first release; notices generator; the maintainer's Partner Center account |
