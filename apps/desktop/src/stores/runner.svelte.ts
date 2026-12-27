@@ -42,7 +42,9 @@ class Runner {
    * command exits successfully. Every view is refreshed afterwards.
    */
   run(title: string, args: string[], options: { cwd?: string | null } = {}): Promise<boolean> {
-    return this.start(title, `claude ${args.join(" ")}`, { cmd: "claude_manage", args: { environment: session.environment, args, cwd: options.cwd ?? null } });
+    // An argument can carry a credential, so only the command's name is shown
+    // until the backend reports the whole line, masked.
+    return this.start(title, `claude ${args.slice(0, 2).join(" ")} …`, { cmd: "claude_manage", args: { environment: session.environment, args, cwd: options.cwd ?? null } });
   }
 
   /**

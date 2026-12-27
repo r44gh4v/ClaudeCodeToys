@@ -7,13 +7,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::mcp::masked_command;
 use cct_contracts::ApiHandler;
 use cct_contracts::dto::*;
 use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_contracts::stream::{ClaudeManageArgs, StreamEvent, StreamRequest};
 use cct_domain::pathutil::wsl_to_unc;
 use cct_domain::permissions::{analyse_rule, explain_rule};
-use cct_domain::redaction::redact_text;
+use cct_domain::redaction::{mask_secrets_in_line, redact_text};
 
 use crate::cli;
 use crate::config::ConfigService;
@@ -197,7 +198,8 @@ impl AppApi {
                 return Err(ApiError::invalid("The working folder must be a registered project."));
             }
         }
-        emit(StreamEvent::Started { command_line: redact_text(&format!("claude {}", args.args.join(" "))) });
+        let (shown, _) = masked_command(&args.args);
+        emit(StreamEvent::Started { command_line: format!("claude {}", shown.join(" ")) });
         self.run_claude(&env, installation.path, args.args, args.cwd, MANAGE_TIMEOUT, emit).await
     }
 
@@ -214,17 +216,20 @@ impl AppApi {
         emit: &(dyn Fn(StreamEvent) + Send + Sync),
     ) -> ApiResult<Option<i32>> {
         let env_vars = self.environments.claude_env(env).await;
+        // A credential given to the command may come back in what it prints.
+        let (_, hidden) = masked_command(&args);
         let spec = ProcessSpec { program, args, cwd, env_vars, timeout };
-        struct Forward<'a>(&'a (dyn Fn(StreamEvent) + Send + Sync));
+        struct Forward<'a>(&'a (dyn Fn(StreamEvent) + Send + Sync), Vec<String>);
         impl OutputSink for Forward<'_> {
             fn send(&self, chunk: OutputChunk) {
+                let mask = |line: String| redact_text(&mask_secrets_in_line(&line, &self.1));
                 (self.0)(match chunk {
-                    OutputChunk::Stdout(line) => StreamEvent::Stdout { line: redact_text(&line) },
-                    OutputChunk::Stderr(line) => StreamEvent::Stderr { line: redact_text(&line) },
+                    OutputChunk::Stdout(line) => StreamEvent::Stdout { line: mask(line) },
+                    OutputChunk::Stderr(line) => StreamEvent::Stderr { line: mask(line) },
                 });
             }
         }
-        Ok(self.ports.runner.run_streaming(env, spec, &Forward(emit)).await?)
+        Ok(self.ports.runner.run_streaming(env, spec, &Forward(emit, hidden)).await?)
     }
 
     /// Changes a server Claude Code keeps in its own records. Claude Code

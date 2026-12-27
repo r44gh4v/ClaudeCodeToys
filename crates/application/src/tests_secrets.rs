@@ -1,0 +1,75 @@
+//! Credentials on the way to the screen: what a command line and a
+//! command's output show.
+
+use std::sync::{Arc, Mutex};
+
+use cct_contracts::dto::*;
+use cct_contracts::stream::{ClaudeManageArgs, StreamEvent, StreamRequest};
+use pretty_assertions::assert_eq;
+
+use crate::api::{AppApi, Ports};
+use crate::testing::*;
+
+const CLAUDE: &str = "/home/me/.local/bin/claude";
+
+fn harness() -> (AppApi, Arc<ScriptedRunner>) {
+    let runner = Arc::new(ScriptedRunner::new());
+    runner.respond(CLAUDE, &["--version"], "2.1.322 (Claude Code)\n");
+    let api = AppApi::new(
+        AppInfo {
+            name: "ClaudeCodeToys".into(),
+            version: "0.0.0-test".into(),
+            contract_version: cct_contracts::CONTRACT_VERSION.into(),
+            os: OsFamily::Linux,
+            data_dir: "/data".into(),
+            log_dir: "/logs".into(),
+            debug_build: true,
+            install: InstallInfo::from_channel(InstallChannel::Dev),
+        },
+        Ports {
+            fs: Arc::new(MemoryFs::new()),
+            runner: runner.clone(),
+            probe: Arc::new(FixedProbe::new(vec![linux_env()], &[CLAUDE])),
+            clock: Arc::new(StepClock::default()),
+            ids: Arc::new(SequentialIds::default()),
+            opener: Arc::new(RecordingOpener::default()),
+            saver: Arc::new(RecordingSaver::default()),
+            app_files: Arc::new(MemoryAppFiles::new()),
+            history: Arc::new(MemoryHistory::default()),
+            prefs: Arc::new(MemoryPrefs::default()),
+            projects: Arc::new(MemoryProjects::default()),
+            registry: Arc::new(MemoryRegistry::default()),
+            profiles: Arc::new(MemoryProfiles::default()),
+        },
+    );
+    (api, runner)
+}
+
+#[tokio::test]
+async fn adding_a_server_never_shows_its_credentials() {
+    let (api, runner) = harness();
+    // None of these values has a shape that gives it away.
+    let entry = r#"{"command":"npx","args":["srv","--api-key","arg-value-1"],"env":{"GITHUB_TOKEN":"env-value-2","MY_THING":"env-value-3"}}"#;
+    let args = ["mcp", "add-json", "db", entry, "-s", "user"];
+    runner.respond(CLAUDE, &args, "Added db with env-value-3 and --api-key arg-value-1\n");
+
+    let sent = Mutex::new(Vec::new());
+    let request = StreamRequest::ClaudeManage(ClaudeManageArgs {
+        environment: EnvironmentId::host(),
+        args: args.iter().map(|arg| (*arg).to_owned()).collect(),
+        cwd: None,
+        run_id: None,
+    });
+    api.run_stream(request, &|event| sent.lock().expect("lock").push(event)).await;
+    let sent = sent.into_inner().expect("lock");
+
+    let Some(StreamEvent::Started { command_line }) = sent.first() else { panic!("{sent:?}") };
+    assert!(command_line.starts_with("claude mcp add-json db {") && command_line.ends_with(" -s user"), "{command_line}");
+    let shown = serde_json::to_string(&sent).expect("json");
+    for secret in ["arg-value-1", "env-value-2", "env-value-3"] {
+        assert!(!shown.contains(secret), "{secret} in {shown}");
+    }
+    // What Claude Code was given is unmasked.
+    let calls = runner.calls.lock().expect("lock");
+    assert_eq!(calls.last().expect("call").1, args);
+}
