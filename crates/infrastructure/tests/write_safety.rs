@@ -145,3 +145,43 @@ async fn one_linked_skill_folder_is_shown_and_not_written_and_nothing_else_escap
     let blocked = real.api.config_read(file(&skills.join("evil").join("id_rsa.md"))).await;
     assert_eq!(blocked.map_err(|e| e.code).map(|_| ()), Err(ErrorCode::SecurityBlocked));
 }
+
+/// Another program saving between the check and the rename, on a real disk.
+#[tokio::test]
+async fn a_file_that_changed_is_not_replaced_or_removed() {
+    use cct_application::ports::{EnvFs, PortError};
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut env = linux_env();
+    if cfg!(windows) {
+        env.path_style = PathStyle::Windows;
+    }
+    let path = dir.path().join("settings.json");
+    put(&path, "theirs");
+    let (fs, name) = (SystemFs::new(), text(&path));
+    assert_eq!(fs.write_if_unchanged(&env, &name, Some(b"mine"), b"new", None).await, Err(PortError::Changed));
+    assert_eq!(fs.write_if_unchanged(&env, &name, None, b"new", None).await, Err(PortError::Changed));
+    assert_eq!(fs.remove_if_unchanged(&env, &name, b"mine").await, Err(PortError::Changed));
+    assert_eq!(std::fs::read_to_string(&path).expect("kept"), "theirs");
+    assert_eq!(std::fs::read_dir(dir.path()).expect("list").count(), 1, "no temporary file left");
+    fs.write_if_unchanged(&env, &name, Some(b"theirs"), b"new", None).await.expect("unchanged file is replaced");
+    assert_eq!(std::fs::read_to_string(&path).expect("written"), "new");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn new_settings_and_the_database_are_private_and_other_new_files_are_usual() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |path: &Path| std::fs::metadata(path).expect("metadata").permissions().mode() & 0o777;
+    let real = real().await;
+    let config = real.root.join("home").join(".claude");
+    for name in ["settings.json", "CLAUDE.md"] {
+        let state = real.api.config_read(file(&config.join(name))).await.expect("read");
+        real.api.config_commit(replace(&state, "{}\n")).await.expect("save");
+    }
+    std::fs::write(real.root.join("usual"), "x").expect("write");
+    assert_eq!(mode(&config.join("settings.json")), 0o600);
+    assert_eq!(mode(&config.join("CLAUDE.md")), mode(&real.root.join("usual")));
+    for name in ["app.db", "app.db-wal"] {
+        assert_eq!(mode(&real.root.join("data").join(name)), 0o600, "{name}");
+    }
+}

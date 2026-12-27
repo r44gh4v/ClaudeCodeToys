@@ -420,8 +420,7 @@ async fn a_write_that_fails_half_way_is_taken_back_and_nothing_is_lost() {
     assert!(h.fs.removed_dirs().ends_with(&["audit/scripts/lib", "audit/scripts", "audit"].map(skill)), "{:?}", h.fs.removed_dirs());
 
     // History tells the story as one change that left everything as it was.
-    // The write path records a step before it writes, so the step that
-    // failed is there too.
+    // The step that failed changed nothing, so it is not one of them.
     let recorded = entries(&h).await;
     let id = recorded[0].batch.clone().expect("a batch");
     let steps = batch(&h, &id).await;
@@ -432,7 +431,6 @@ async fn a_write_that_fails_half_way_is_taken_back_and_nothing_is_lost() {
             "Renamed the skill \"review\" to \"audit\": added .gitignore",
             "Renamed the skill \"review\" to \"audit\": added reference.md",
             "Renamed the skill \"review\" to \"audit\": added scripts/lib/util.py",
-            "Renamed the skill \"review\" to \"audit\": added scripts/run.sh",
             "Renamed the skill \"review\" to \"audit\": removed scripts/lib/util.py again, because the rename stopped",
             "Renamed the skill \"review\" to \"audit\": removed reference.md again, because the rename stopped",
             "Renamed the skill \"review\" to \"audit\": removed .gitignore again, because the rename stopped",

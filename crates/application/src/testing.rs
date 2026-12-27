@@ -171,10 +171,22 @@ impl EnvFs for MemoryFs {
         Ok(())
     }
 
-    async fn write_atomic_with_mode(&self, env: &EnvironmentInfo, path: &str, content: &[u8], mode: u32) -> PortResult<()> {
+    async fn write_if_unchanged(&self, env: &EnvironmentInfo, path: &str, expected: Option<&[u8]>, content: &[u8], mode: Option<u32>) -> PortResult<()> {
+        if self.bytes(env, path).as_deref() != expected {
+            return Err(PortError::Changed);
+        }
         self.write_atomic(env, path, content).await?;
-        self.set_mode(env, path, mode);
+        if let Some(mode) = mode {
+            self.set_mode(env, path, mode);
+        }
         Ok(())
+    }
+
+    async fn remove_if_unchanged(&self, env: &EnvironmentInfo, path: &str, expected: &[u8]) -> PortResult<()> {
+        if self.bytes(env, path).as_deref() != Some(expected) {
+            return Err(PortError::Changed);
+        }
+        self.remove_file(env, path).await
     }
 
     async fn mode(&self, env: &EnvironmentInfo, path: &str) -> PortResult<Option<u32>> {
@@ -558,6 +570,11 @@ impl HistoryRepo for MemoryHistory {
             return Err(PortError::Storage("disk full".to_owned()));
         }
         self.records.lock().expect("lock").push(record.clone());
+        Ok(())
+    }
+
+    async fn remove(&self, id: &str) -> PortResult<()> {
+        self.records.lock().expect("lock").retain(|record| record.entry.id != id);
         Ok(())
     }
 

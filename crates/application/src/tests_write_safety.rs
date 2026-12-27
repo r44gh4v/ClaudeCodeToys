@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use async_trait::async_trait;
 use cct_contracts::ApiHandler;
 use cct_contracts::dto::*;
 use cct_contracts::error::ErrorCode;
@@ -9,6 +10,7 @@ use pretty_assertions::assert_eq;
 use serde_json::json;
 
 use crate::api::{AppApi, Ports};
+use crate::ports::{HistoryRecord, HistoryRepo, PortResult};
 use crate::testing::*;
 
 const USER_SETTINGS: &str = "/home/me/.claude/settings.json";
@@ -20,6 +22,10 @@ struct Harness {
 }
 
 fn harness() -> Harness {
+    harness_with(|_, _| Arc::new(MemoryHistory::default()))
+}
+
+fn harness_with(history: impl Fn(&Arc<MemoryFs>, &EnvironmentInfo) -> Arc<dyn HistoryRepo>) -> Harness {
     let env = linux_env();
     let fs = Arc::new(MemoryFs::new());
     let api = AppApi::new(
@@ -42,7 +48,7 @@ fn harness() -> Harness {
             opener: Arc::new(RecordingOpener::default()),
             saver: Arc::new(RecordingSaver::default()),
             app_files: Arc::new(MemoryAppFiles::new()),
-            history: Arc::new(MemoryHistory::default()),
+            history: history(&fs, &env),
             prefs: Arc::new(MemoryPrefs::default()),
             projects: Arc::new(MemoryProjects::default()),
             registry: Arc::new(MemoryRegistry::default()),
@@ -98,10 +104,9 @@ fn replace(state: &FileState, text: &str) -> CommitRequest {
 /// dotfiles folder, macOS `/tmp` or a mapped drive.
 #[tokio::test]
 async fn a_linked_config_folder_and_a_linked_project_work() {
-    for (link, target, path) in [
-        ("/home/me/.claude", "/home/me/dotfiles/claude", "/home/me/.claude/settings.json"),
-        ("/tmp/app", "/private/tmp/app", "/tmp/app/.claude/settings.json"),
-    ] {
+    for (link, target, path) in
+        [("/home/me/.claude", "/home/me/dotfiles/claude", "/home/me/.claude/settings.json"), ("/tmp/app", "/private/tmp/app", "/tmp/app/.claude/settings.json")]
+    {
         let h = harness();
         let real = path.replacen(link, target, 1);
         h.fs.put(&h.env, &real, "{\n  \"model\": \"opus\"\n}\n");
@@ -164,4 +169,93 @@ async fn a_project_that_is_a_link_to_the_home_folder_is_refused() {
     h.fs.put(&h.env, "/work/home/x", "");
     h.fs.link("/work/home", "/home/me");
     assert_eq!(h.api.projects_add(project_env(&h, "/work/home")).await.map(|_| ()).map_err(|e| e.code), Err(ErrorCode::InvalidInput));
+}
+
+async fn entries(h: &Harness) -> Vec<HistoryEntry> {
+    h.api.history_list(HistoryQuery { environment: None, path: None, limit: 100 }).await.expect("history")
+}
+
+#[tokio::test]
+async fn a_write_that_fails_leaves_no_history_entry() {
+    let h = harness();
+    h.fs.put(&h.env, USER_SETTINGS, "{}");
+    let state = read(&h, USER_SETTINGS).await.expect("read");
+    h.fs.fail_writes_to(USER_SETTINGS);
+    let failed = h.api.config_commit(replace(&state, "{\"model\":\"x\"}")).await.expect_err("refused");
+    assert_eq!(failed.code, ErrorCode::PermissionDenied);
+    assert_eq!(entries(&h).await, vec![]);
+
+    h.fs.fail_removals_of(USER_SETTINGS);
+    let mut delete = replace(&state, "");
+    delete.request.change = FileChange::Delete;
+    h.api.config_commit(delete).await.expect_err("refused");
+    assert_eq!(entries(&h).await, vec![]);
+}
+
+/// History in which another program rewrites the file while the entry is
+/// being recorded, between the revision check and the write.
+struct Meddled {
+    inner: MemoryHistory,
+    fs: Arc<MemoryFs>,
+    env: EnvironmentInfo,
+}
+
+#[async_trait]
+impl HistoryRepo for Meddled {
+    async fn insert(&self, record: &HistoryRecord) -> PortResult<()> {
+        self.fs.put(&self.env, &record.entry.file.path, "theirs");
+        self.inner.insert(record).await
+    }
+    async fn remove(&self, id: &str) -> PortResult<()> {
+        self.inner.remove(id).await
+    }
+    async fn list(&self, query: &HistoryQuery) -> PortResult<Vec<HistoryEntry>> {
+        self.inner.list(query).await
+    }
+    async fn get(&self, id: &str) -> PortResult<Option<HistoryRecord>> {
+        self.inner.get(id).await
+    }
+    async fn batch(&self, batch: &str) -> PortResult<Vec<HistoryRecord>> {
+        self.inner.batch(batch).await
+    }
+    async fn purge(&self, before: Option<&str>, dry_run: bool) -> PortResult<u32> {
+        self.inner.purge(before, dry_run).await
+    }
+}
+
+#[tokio::test]
+async fn a_change_made_between_the_check_and_the_write_is_not_overwritten() {
+    for delete in [false, true] {
+        let h = harness_with(|fs, env| Arc::new(Meddled { inner: MemoryHistory::default(), fs: fs.clone(), env: env.clone() }));
+        h.fs.put(&h.env, "/home/me/.claude/CLAUDE.md", "mine");
+        let state = read(&h, "/home/me/.claude/CLAUDE.md").await.expect("read");
+        let mut commit = replace(&state, "new");
+        if delete {
+            commit.request.change = FileChange::Delete;
+        }
+        let refused = h.api.config_commit(commit).await.expect_err("conflict");
+        assert_eq!(refused.code, ErrorCode::Conflict);
+        assert_eq!(h.fs.text(&h.env, "/home/me/.claude/CLAUDE.md").as_deref(), Some("theirs"));
+        assert_eq!(entries(&h).await, vec![]);
+    }
+}
+
+#[tokio::test]
+async fn a_temporary_file_left_by_a_crash_is_not_carried_along() {
+    let h = harness();
+    let folder = "/home/me/.claude/skills/review";
+    h.fs.put(&h.env, &format!("{folder}/SKILL.md"), "---\nname: review\ndescription: d\n---\n");
+    h.fs.put(&h.env, &format!("{folder}/.SKILL.md.cct-0123456789abcdef0123456789abcdef.tmp"), "half");
+    h.api
+        .docs_copy_folder(CopyDocArgs {
+            environment: h.env.id.clone(),
+            project_root: None,
+            kind: DocKind::Skill,
+            source: format!("{folder}/SKILL.md"),
+            scope: ConfigScope::User,
+            name: "second".into(),
+        })
+        .await
+        .expect("copy");
+    assert_eq!(h.fs.tree(&h.env, "/home/me/.claude/skills/second").into_keys().collect::<Vec<_>>(), vec!["SKILL.md".to_owned()]);
 }

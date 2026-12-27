@@ -78,6 +78,25 @@ fn resolve_host(style: PathStyle, path: &str) -> String {
     normal
 }
 
+/// The file is no longer what the caller read.
+#[derive(Debug, thiserror::Error)]
+#[error("the file changed on disk")]
+struct ChangedOnDisk;
+
+/// Fails unless the file at `path` holds `expected` (`None`: is not there).
+fn still_holds(path: &Path, expected: Option<&[u8]>) -> std::io::Result<()> {
+    let now = match std::fs::read(path) {
+        Ok(bytes) => Some(bytes),
+        Err(error) if error.kind() == ErrorKind::NotFound => None,
+        Err(error) => return Err(error),
+    };
+    if now.as_deref() == expected { Ok(()) } else { Err(std::io::Error::other(ChangedOnDisk)) }
+}
+
+fn write_error(env: &EnvironmentInfo, path: &str, error: &std::io::Error) -> PortError {
+    if error.get_ref().is_some_and(|inner| inner.is::<ChangedOnDisk>()) { PortError::Changed } else { map_io(env, path, error) }
+}
+
 /// Sets exactly these permission bits, whatever the umask says.
 #[cfg(unix)]
 fn set_host_mode(path: &Path, mode: u32) -> std::io::Result<()> {
@@ -101,21 +120,29 @@ fn host_mode(_metadata: &std::fs::Metadata) -> Option<u32> {
     None
 }
 
-/// The temporary file starts out closed to others when it is to have its own
-/// permissions, so a private file is never briefly readable by them.
-fn create_temp(path: &Path, mode: Option<u32>) -> std::io::Result<std::fs::File> {
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    if mode.is_some() {
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    }
-    #[cfg(not(unix))]
-    let _ = mode;
-    options.open(path)
+/// Creates the temporary file closed to others, so content that holds a
+/// credential is never readable by them. Also says which permissions a new
+/// file gets here, for one that has none to take over.
+fn create_temp(path: &Path) -> std::io::Result<(std::fs::File, Option<u32>)> {
+    let file = std::fs::OpenOptions::new().write(true).create_new(true).open(path)?;
+    let usual = host_mode(&file.metadata()?);
+    set_host_mode(path, 0o600)?;
+    Ok((file, usual))
 }
 
-pub(crate) fn write_atomic_host(target: &Path, content: &[u8], mode: Option<u32>) -> std::io::Result<()> {
+/// Makes a rename last through a power cut. Windows has no way to ask for it.
+fn sync_folder(dir: &Path) {
+    #[cfg(unix)]
+    if let Ok(folder) = std::fs::File::open(dir) {
+        let _ = folder.sync_all();
+    }
+    #[cfg(not(unix))]
+    let _ = dir;
+}
+
+/// Writes through a temporary file renamed into place. With `expected`, the
+/// target is compared with it just before the rename.
+pub(crate) fn write_atomic_host(target: &Path, content: &[u8], mode: Option<u32>, expected: Option<Option<&[u8]>>) -> std::io::Result<()> {
     use std::io::Write;
     let dir = target.parent().ok_or_else(|| std::io::Error::new(ErrorKind::InvalidInput, "path has no parent folder"))?;
     std::fs::create_dir_all(dir)?;
@@ -123,7 +150,7 @@ pub(crate) fn write_atomic_host(target: &Path, content: &[u8], mode: Option<u32>
     let temp = dir.join(format!(".{name}.cct-{}.tmp", uuid::Uuid::new_v4().simple()));
 
     let result = (|| {
-        let mut file = create_temp(&temp, mode)?;
+        let (mut file, usual) = create_temp(&temp)?;
         file.write_all(content)?;
         file.sync_all()?;
         drop(file);
@@ -132,11 +159,18 @@ pub(crate) fn write_atomic_host(target: &Path, content: &[u8], mode: Option<u32>
             set_host_mode(&temp, mode)?;
         } else if let Ok(metadata) = std::fs::metadata(target) {
             let _ = std::fs::set_permissions(&temp, metadata.permissions());
+        } else if let Some(usual) = usual {
+            set_host_mode(&temp, usual)?;
+        }
+        if let Some(expected) = expected {
+            still_holds(target, expected)?;
         }
         std::fs::rename(&temp, target)
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(&temp);
+    } else {
+        sync_folder(dir);
     }
     result
 }
@@ -157,14 +191,17 @@ impl SystemFs {
         false
     }
 
-    async fn write(&self, env: &EnvironmentInfo, path: &str, content: &[u8], mode: Option<u32>) -> PortResult<()> {
+    async fn write(&self, env: &EnvironmentInfo, path: &str, content: &[u8], mode: Option<u32>, expected: Option<Option<&[u8]>>) -> PortResult<()> {
         if env.id.wsl_distro().is_some() {
-            return self.write_atomic_wsl(env, path, content, mode).await;
+            return self.write_atomic_wsl(env, path, content, mode, expected).await;
         }
         let target = host_path(env, path);
         let bytes = content.to_vec();
-        let outcome = tokio::task::spawn_blocking(move || write_atomic_host(&target, &bytes, mode)).await.map_err(|e| PortError::Io(e.to_string()))?;
-        outcome.map_err(|error| map_io(env, path, &error))
+        let expected = expected.map(|content| content.map(<[u8]>::to_vec));
+        let outcome = tokio::task::spawn_blocking(move || write_atomic_host(&target, &bytes, mode, expected.as_ref().map(Option::as_deref)))
+            .await
+            .map_err(|e| PortError::Io(e.to_string()))?;
+        outcome.map_err(|error| write_error(env, path, &error))
     }
 
     async fn wsl(&self, env: &EnvironmentInfo, program: &str, args: &[&str], input: Option<&[u8]>) -> PortResult<String> {
@@ -179,34 +216,50 @@ impl SystemFs {
     }
 
     /// Writes a file inside a WSL distribution using Linux tools, without a
-    /// shell: copy the old file's ownership and mode onto a temporary file,
-    /// fill it, then rename it over the target. With `mode`, the new file
-    /// gets those permissions instead.
-    async fn write_atomic_wsl(&self, env: &EnvironmentInfo, path: &str, content: &[u8], mode: Option<u32>) -> PortResult<()> {
+    /// shell: keep the old file's owner on a temporary file closed to others,
+    /// fill and flush it, check that all of it arrived, give it the old
+    /// permissions (or `mode`), then rename it over the target.
+    async fn write_atomic_wsl(&self, env: &EnvironmentInfo, path: &str, content: &[u8], mode: Option<u32>, expected: Option<Option<&[u8]>>) -> PortResult<()> {
         let dir = parent(PathStyle::Posix, path).ok_or_else(|| PortError::Io(format!("{path} has no parent folder")))?;
         let temp = format!("{path}.cct-{}.tmp", uuid::Uuid::new_v4().simple());
         self.wsl(env, "mkdir", &["-p", "--", &dir], None).await?;
-        let existed = self.stat(env, path).await.map(|s| s.exists).unwrap_or(false);
-        if mode.is_some() {
-            // Closed to others while it is filled.
-            self.wsl(env, "install", &["-m", "600", "--", "/dev/null", &temp], None).await?;
-        } else if existed {
-            self.wsl(env, "cp", &["-p", "--", path, &temp], None).await?;
+        let current = self.mode(env, path).await?;
+        let filled = async {
+            let usual = if let Some(current) = current {
+                self.wsl(env, "cp", &["-p", "--", path, &temp], None).await?;
+                current
+            } else {
+                // What a new file gets here, by the distribution's own rules.
+                self.wsl(env, "touch", &["--", &temp], None).await?;
+                self.mode(env, &temp).await?.unwrap_or(0o600)
+            };
+            self.wsl(env, "chmod", &["600", "--", &temp], None).await?;
+            self.wsl(env, "dd", &[&format!("of={temp}"), "conv=fsync", "status=none"], Some(content)).await?;
+            let size = self.wsl(env, "stat", &["-c", "%s", "--", &temp], None).await?;
+            if size.trim().parse::<usize>().ok() != Some(content.len()) {
+                return Err(PortError::Io(format!("Only part of {path} arrived, so it was left as it was.")));
+            }
+            self.wsl(env, "chmod", &[&format!("{:o}", mode.unwrap_or(usual) & 0o777), "--", &temp], None).await?;
+            if let Some(expected) = expected
+                && self.read(env, path).await?.as_deref() != expected
+            {
+                return Err(PortError::Changed);
+            }
+            self.wsl(env, "mv", &["-f", "--", &temp, path], None).await?;
+            Ok(())
         }
-        let mut write = self.wsl(env, "dd", &[&format!("of={temp}"), "status=none"], Some(content)).await;
-        if let Some(mode) = mode
-            && write.is_ok()
-        {
-            write = self.wsl(env, "chmod", &[&format!("{:o}", mode & 0o777), "--", &temp], None).await;
+        .await;
+        match filled {
+            Ok(()) => {
+                // The rename is not on disk until its folder is.
+                let _ = self.wsl(env, "sync", &["--", &dir], None).await;
+                Ok(())
+            }
+            Err(error) => {
+                let _ = self.wsl(env, "rm", &["-f", "--", &temp], None).await;
+                Err(error)
+            }
         }
-        let finish = match write {
-            Ok(_) => self.wsl(env, "mv", &["-f", "--", &temp, path], None).await.map(|_| ()),
-            Err(error) => Err(error),
-        };
-        if finish.is_err() {
-            let _ = self.wsl(env, "rm", &["-f", "--", &temp], None).await;
-        }
-        finish
     }
 }
 
@@ -234,11 +287,18 @@ impl EnvFs for SystemFs {
     }
 
     async fn write_atomic(&self, env: &EnvironmentInfo, path: &str, content: &[u8]) -> PortResult<()> {
-        self.write(env, path, content, None).await
+        self.write(env, path, content, None, None).await
     }
 
-    async fn write_atomic_with_mode(&self, env: &EnvironmentInfo, path: &str, content: &[u8], mode: u32) -> PortResult<()> {
-        self.write(env, path, content, Some(mode)).await
+    async fn write_if_unchanged(&self, env: &EnvironmentInfo, path: &str, expected: Option<&[u8]>, content: &[u8], mode: Option<u32>) -> PortResult<()> {
+        self.write(env, path, content, mode, Some(expected)).await
+    }
+
+    async fn remove_if_unchanged(&self, env: &EnvironmentInfo, path: &str, expected: &[u8]) -> PortResult<()> {
+        if self.read(env, path).await?.as_deref() != Some(expected) {
+            return Err(PortError::Changed);
+        }
+        self.remove_file(env, path).await
     }
 
     async fn mode(&self, env: &EnvironmentInfo, path: &str) -> PortResult<Option<u32>> {

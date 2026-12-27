@@ -17,7 +17,7 @@ use cct_contracts::dto::{
 use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_domain::documents::skill_folder;
 use cct_domain::jsondoc::{self, JsonDocError, JsonEdit, display_path};
-use cct_domain::pathutil::{file_name, normalize};
+use cct_domain::pathutil::{PathStyle, file_name, normalize};
 use cct_domain::redaction::{mask_secrets_in_line, redact_text, secret_strings};
 use cct_domain::security::{Level, assess_settings_change};
 use cct_domain::textdiff::{TextDiffResult, diff_text};
@@ -26,7 +26,7 @@ use tokio::sync::Mutex;
 
 use crate::environments::EnvironmentService;
 use crate::policy::{Access, check_file};
-use crate::ports::{Clock, EnvFs, HistoryRecord, HistoryRepo, IdGen, ProjectRepo};
+use crate::ports::{CHANGED_ON_DISK, Clock, EnvFs, HistoryRecord, HistoryRepo, IdGen, PortError, ProjectRepo};
 use crate::values::SettingValues;
 
 /// Largest file the pipeline will load. Configuration files are small;
@@ -166,10 +166,7 @@ impl ConfigService {
             return Err(ApiError::new(ErrorCode::PermissionDenied, reason.clone()));
         }
         if request.base_revision != current.revision {
-            return Err(ApiError::new(
-                ErrorCode::Conflict,
-                "This file changed on disk since it was loaded, probably by Claude Code or another editor. Reload it and apply your change again.",
-            ));
+            return Err(ApiError::new(ErrorCode::Conflict, CHANGED_ON_DISK));
         }
 
         // A settings file stays one when the link it is leads to another name.
@@ -300,6 +297,20 @@ impl ConfigService {
         Ok(self.plan(request, true).await?.preview)
     }
 
+    /// The same file however its path is written: links followed, and on
+    /// Windows regardless of letter case.
+    async fn lock_key(&self, file: &FileRef) -> String {
+        let mut path = file.path.clone();
+        if let Ok(env) = self.environments.ready(&file.environment).await {
+            let normal = normalize(env.path_style, &path);
+            path = self.fs.resolve(&env, &normal).await.unwrap_or(normal);
+            if env.path_style == PathStyle::Windows {
+                path = path.to_lowercase();
+            }
+        }
+        format!("{}\u{1}{path}", file.environment)
+    }
+
     /// Applies a change through the full pipeline.
     pub async fn commit(&self, commit: &CommitRequest) -> ApiResult<CommitResult> {
         self.commit_as(commit, None).await
@@ -327,7 +338,7 @@ impl ConfigService {
         mode: Option<u32>,
     ) -> ApiResult<CommitResult> {
         let lock = {
-            let key = format!("{}\u{1}{}", commit.request.file.environment, commit.request.file.path);
+            let key = self.lock_key(&commit.request.file).await;
             let mut locks = self.locks.lock().await;
             locks.entry(key).or_default().clone()
         };
@@ -348,11 +359,13 @@ impl ConfigService {
         let env = &plan.current.env;
         let path = &plan.current.path;
 
+        let file_kind = kind_of(env, path);
         // What brings the file back has to know its permissions: read them
         // while it is still there.
         let mode = match (&before, &plan.after) {
             (Some(_), None) => self.fs.mode(env, path).await?,
-            (None, Some(_)) => mode,
+            // A settings file can hold tokens, so a new one is private.
+            (None, Some(_)) => mode.or_else(|| (file_kind == FileKind::Settings).then_some(0o600)),
             _ => None,
         };
 
@@ -381,20 +394,31 @@ impl ConfigService {
         };
         self.history.insert(&record).await?;
 
-        match &plan.after {
-            Some(text) => match mode {
-                Some(mode) => self.fs.write_atomic_with_mode(env, path, text.as_bytes(), mode).await?,
-                None => self.fs.write_atomic(env, path, text.as_bytes()).await?,
+        let expected = before.as_deref().map(str::as_bytes);
+        let written = match &plan.after {
+            Some(text) => self.fs.write_if_unchanged(env, path, expected, text.as_bytes(), mode).await,
+            None => match expected {
+                Some(expected) => self.fs.remove_if_unchanged(env, path, expected).await,
+                None => Ok(()),
             },
-            None => {
-                self.fs.remove_file(env, path).await?;
-                // A skill is a folder. One that held nothing but its main file
-                // would stay behind as an empty shell; anything else in it is kept.
-                if let Some(folder) = skill_folder(env.path_style, path)
-                    && let Err(error) = self.fs.remove_dir_if_empty(env, &folder).await
-                {
-                    tracing::warn!(path = %folder, environment = %env.id, %error, "the emptied skill folder could not be removed");
-                }
+        };
+        if let Err(error) = written {
+            // History shows what happened on disk. The entry goes unless the
+            // change was made after all, or the file cannot be read to tell.
+            let made =
+                error != PortError::Changed && self.fs.read(env, path).await.map_or(true, |now| now.as_deref() == plan.after.as_deref().map(str::as_bytes));
+            if !made && let Err(left) = self.history.remove(&record.entry.id).await {
+                tracing::warn!(path = %path, environment = %env.id, error = %left, "the history entry of a change that failed could not be removed");
+            }
+            return Err(error.into());
+        }
+        if plan.after.is_none() {
+            // A skill is a folder. One that held nothing but its main file
+            // would stay behind as an empty shell; anything else in it is kept.
+            if let Some(folder) = skill_folder(env.path_style, path)
+                && let Err(error) = self.fs.remove_dir_if_empty(env, &folder).await
+            {
+                tracing::warn!(path = %folder, environment = %env.id, %error, "the emptied skill folder could not be removed");
             }
         }
         tracing::info!(feature = %record.entry.feature, path = %path, environment = %env.id, "configuration change saved");
