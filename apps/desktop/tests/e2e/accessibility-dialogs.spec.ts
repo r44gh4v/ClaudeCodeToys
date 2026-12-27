@@ -206,8 +206,12 @@ test("dialogs, menus and forms that open later pass the accessibility rules in e
   await expect(app.getByRole("main").getByRole("heading", { level: 2, name: "New skill" })).toBeVisible();
   await check("unsaved skill", "main");
 
-  // Hooks: add and change.
-  await openPage(app, "Hooks");
+  // The question asked before leaving unsaved text, then hooks: add and change.
+  await app.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Hooks", exact: true }).click();
+  await expect(app.getByRole("alertdialog")).toBeVisible();
+  await check("discard unsaved changes", "alertdialog");
+  await app.getByRole("alertdialog").getByRole("button", { name: "Discard changes" }).click();
+  await expect(app.getByRole("heading", { level: 1, name: "Hooks" })).toBeVisible();
   await app.getByRole("button", { name: "Add hook" }).first().click();
   await expect(dialog).toBeVisible();
   await check("add a hook", "dialog");
