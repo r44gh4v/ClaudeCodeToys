@@ -6,7 +6,9 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
-use cct_contracts::dto::{DiscoveredProject, EnvironmentId, EnvironmentInfo, HistoryEntry, HistoryQuery, PrefEntry, Profile, Project, RegistryChangeNotice};
+use cct_contracts::dto::{
+    DatabaseStatus, DiscoveredProject, EnvironmentId, EnvironmentInfo, HistoryEntry, HistoryQuery, PrefEntry, Profile, Project, RegistryChangeNotice,
+};
 use cct_contracts::error::{ApiError, ErrorCode};
 use cct_domain::registry::RegistrySnapshot;
 
@@ -288,6 +290,14 @@ pub trait HistoryRepo: Send + Sync {
     /// them stay. With `dry_run` nothing is deleted. Returns how many entries
     /// were deleted, or would be.
     async fn purge(&self, before: Option<&str>, dry_run: bool) -> PortResult<u32>;
+}
+
+/// The health of the database behind the repositories.
+#[async_trait]
+pub trait Store: Send + Sync {
+    fn status(&self) -> DatabaseStatus;
+    /// Keeps the unusable database under another name and opens an empty one.
+    async fn start_fresh(&self) -> PortResult<()>;
 }
 
 #[async_trait]

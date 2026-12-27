@@ -26,7 +26,7 @@ use tokio::sync::Mutex;
 
 use crate::environments::EnvironmentService;
 use crate::policy::{Access, check_access};
-use crate::ports::{Clock, EnvFs, HistoryRecord, HistoryRepo, IdGen, ProjectRepo};
+use crate::ports::{Clock, EnvFs, HistoryRecord, HistoryRepo, IdGen, ProjectRepo, Store};
 use crate::values::SettingValues;
 
 /// Largest file the pipeline will load. Configuration files are small;
@@ -86,9 +86,11 @@ pub struct ConfigService {
     values: Arc<SettingValues>,
     /// One lock per file so two commits to the same file cannot interleave.
     locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    store: Arc<dyn Store>,
 }
 
 impl ConfigService {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         environments: Arc<EnvironmentService>,
         fs: Arc<dyn EnvFs>,
@@ -97,8 +99,9 @@ impl ConfigService {
         clock: Arc<dyn Clock>,
         ids: Arc<dyn IdGen>,
         values: Arc<SettingValues>,
+        store: Arc<dyn Store>,
     ) -> Self {
-        Self { environments, fs, projects, history, clock, ids, values, locks: Mutex::new(HashMap::new()) }
+        Self { environments, fs, projects, history, clock, ids, values, locks: Mutex::new(HashMap::new()), store }
     }
 
     async fn load(&self, file: &FileRef) -> ApiResult<Current> {
@@ -321,6 +324,13 @@ impl ConfigService {
         batch: Option<&str>,
         mode: Option<u32>,
     ) -> ApiResult<CommitResult> {
+        // Without a database the way back would be kept in memory only, and
+        // be gone when the app closes.
+        if self.store.status().problem.is_some() {
+            return Err(ApiError::unsupported(
+                "Nothing was changed: the app's database cannot be used, so the change could not be kept in History. The notice at the top of the window says what to do.",
+            ));
+        }
         let lock = {
             let key = format!("{}\u{1}{}", commit.request.file.environment, commit.request.file.path);
             let mut locks = self.locks.lock().await;

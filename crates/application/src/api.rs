@@ -27,7 +27,7 @@ use crate::plugins::PluginService;
 use crate::policy::check_access;
 use crate::ports::{
     AppFiles, Clock, EnvFs, EnvironmentProbe, FileSaver, HistoryRepo, IdGen, OutputChunk, OutputSink, PortError, PrefRepo, ProcessRunner, ProcessSpec,
-    ProfileRepo, ProjectRepo, RegistryRepo, SystemOpener,
+    ProfileRepo, ProjectRepo, RegistryRepo, Store, SystemOpener,
 };
 use crate::preferences;
 use crate::profiles::ProfileService;
@@ -56,6 +56,7 @@ const MCP_CHECK_MAX_LINES: usize = 2000;
 
 /// Everything the application needs from its host.
 pub struct Ports {
+    pub store: Arc<dyn Store>,
     pub fs: Arc<dyn EnvFs>,
     pub runner: Arc<dyn ProcessRunner>,
     pub probe: Arc<dyn EnvironmentProbe>,
@@ -105,6 +106,7 @@ impl AppApi {
             ports.clock.clone(),
             ports.ids.clone(),
             values,
+            ports.store.clone(),
         ));
         let history = Arc::new(HistoryService::new(config.clone(), ports.history.clone(), ports.clock.clone()));
         let registry = Arc::new(RegistryService::new(
@@ -409,6 +411,15 @@ impl ApiHandler for AppApi {
     async fn run_cancel(&self, args: IdArgs) -> ApiResult<()> {
         self.runs.cancel(&args.id);
         Ok(())
+    }
+
+    async fn database_status(&self, _: ()) -> ApiResult<DatabaseStatus> {
+        Ok(self.ports.store.status())
+    }
+
+    async fn database_start_fresh(&self, _: ()) -> ApiResult<DatabaseStatus> {
+        self.ports.store.start_fresh().await?;
+        Ok(self.ports.store.status())
     }
 
     async fn open_external(&self, args: UrlArgs) -> ApiResult<()> {

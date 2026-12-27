@@ -1,8 +1,9 @@
-//! Credentials on the way to the screen: what a command line and a
-//! command's output show.
+//! Credentials on the way to the screen, and what is refused while the
+//! app's database cannot be used.
 
 use std::sync::{Arc, Mutex};
 
+use cct_contracts::ApiHandler;
 use cct_contracts::dto::*;
 use cct_contracts::stream::{ClaudeManageArgs, StreamEvent, StreamRequest};
 use pretty_assertions::assert_eq;
@@ -13,6 +14,10 @@ use crate::testing::*;
 const CLAUDE: &str = "/home/me/.local/bin/claude";
 
 fn harness() -> (AppApi, Arc<ScriptedRunner>) {
+    harness_with(None)
+}
+
+fn harness_with(problem: Option<DatabaseProblem>) -> (AppApi, Arc<ScriptedRunner>) {
     let runner = Arc::new(ScriptedRunner::new());
     runner.respond(CLAUDE, &["--version"], "2.1.322 (Claude Code)\n");
     let api = AppApi::new(
@@ -35,6 +40,7 @@ fn harness() -> (AppApi, Arc<ScriptedRunner>) {
             opener: Arc::new(RecordingOpener::default()),
             saver: Arc::new(RecordingSaver::default()),
             app_files: Arc::new(MemoryAppFiles::new()),
+            store: Arc::new(FakeStore(Mutex::new(problem))),
             history: Arc::new(MemoryHistory::default()),
             prefs: Arc::new(MemoryPrefs::default()),
             projects: Arc::new(MemoryProjects::default()),
@@ -72,4 +78,23 @@ async fn adding_a_server_never_shows_its_credentials() {
     // What Claude Code was given is unmasked.
     let calls = runner.calls.lock().expect("lock");
     assert_eq!(calls.last().expect("call").1, args);
+}
+
+#[tokio::test]
+async fn no_file_is_changed_while_the_database_cannot_be_used() {
+    let (api, _) = harness_with(Some(DatabaseProblem::Damaged));
+    let file = FileRef { environment: EnvironmentId::host(), path: "/home/me/.claude/settings.json".into() };
+    let request = CommitRequest {
+        request: ChangeRequest { file: file.clone(), base_revision: None, change: FileChange::ReplaceText { text: "{}".into() } },
+        feature: "settings".into(),
+        summary: None,
+        confirmed: true,
+    };
+    let refused = api.config_commit(request.clone()).await.expect_err("refused");
+    assert!(refused.message.contains("Nothing was changed"), "{}", refused.message);
+    assert!(!api.config_read(file.clone()).await.expect("read").exists);
+
+    assert_eq!(api.database_start_fresh(()).await.expect("fresh").problem, None);
+    api.config_commit(request).await.expect("saved");
+    assert!(api.config_read(file).await.expect("read").exists);
 }

@@ -91,6 +91,7 @@
         <Notice tone="warning">
           {count === 1 ? "1 recorded step" : `${count} recorded steps`} will be deleted. {count === 1 ? "It" : "They"} can no longer be undone.
           A change of several files counts one step for each file.
+          {#if which === "all"}Copies of the database that the app kept beside it, which hold history too, are removed as well.{/if}
         </Notice>
       {/if}
       <DialogFooter>

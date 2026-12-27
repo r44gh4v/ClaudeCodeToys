@@ -5,8 +5,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use cct_application::testing::{
-    FixedProbe, MemoryAppFiles, MemoryFs, MemoryHistory, MemoryPrefs, MemoryProfiles, MemoryProjects, MemoryRegistry, RecordingOpener, RecordingSaver,
-    ScriptedRunner, SequentialIds, linux_env,
+    FakeStore, FixedProbe, MemoryAppFiles, MemoryFs, MemoryHistory, MemoryPrefs, MemoryProfiles, MemoryProjects, MemoryRegistry, RecordingOpener,
+    RecordingSaver, ScriptedRunner, SequentialIds, linux_env,
 };
 use cct_application::{AppApi, Ports};
 use cct_contracts::ApiHandler;
@@ -214,6 +214,7 @@ pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
             opener: Arc::new(RecordingOpener::default()),
             saver: Arc::new(RecordingSaver::default()),
             app_files: app_files(repo_root),
+            store: Arc::new(FakeStore::default()),
             history: Arc::new(MemoryHistory::default()),
             prefs: Arc::new(MemoryPrefs::default()),
             projects: Arc::new(MemoryProjects::default()),

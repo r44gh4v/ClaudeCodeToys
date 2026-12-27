@@ -55,6 +55,7 @@ fn harness() -> Harness {
             opener: Arc::new(RecordingOpener::default()),
             saver: Arc::new(RecordingSaver::default()),
             app_files: Arc::new(MemoryAppFiles::new()),
+            store: Arc::new(FakeStore::default()),
             history: Arc::new(MemoryHistory::default()),
             prefs: Arc::new(MemoryPrefs::default()),
             projects: Arc::new(MemoryProjects::default()),

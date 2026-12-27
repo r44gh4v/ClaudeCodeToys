@@ -12,6 +12,7 @@
   import { session } from "@/stores/session.svelte";
   import { appearance } from "@/themes/appearance.svelte";
   import CommandPalette from "./CommandPalette.svelte";
+  import DatabaseNotice from "./DatabaseNotice.svelte";
   import ReviewDialog from "./ReviewDialog.svelte";
   import RunDialog from "./RunDialog.svelte";
   import Sidebar from "./Sidebar.svelte";
@@ -106,6 +107,7 @@
     <!-- A coloured edge marks a non-host environment, so edits never land in the wrong place unnoticed. -->
     <div class={isWsl ? "bg-scope-local h-0.5 shrink-0" : "h-0.5 shrink-0"} aria-hidden="true"></div>
     <TopBar onsearch={() => (paletteOpen = true)} />
+    <DatabaseNotice />
     <main id="main" tabindex="-1" class="min-h-0 flex-1 outline-none">
       {#if !page}
         <div class="p-8">

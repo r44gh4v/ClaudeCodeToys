@@ -146,8 +146,9 @@ fn build_state(app: &tauri::App) -> Result<AppState, Box<dyn std::error::Error>>
 
     let (mut ports, outcome) = tauri::async_runtime::block_on(cct_infrastructure::build_ports(&data_dir))?;
     ports.saver = Arc::new(DialogSaver { app: app.handle().clone() });
-    if let cct_infrastructure::OpenOutcome::Degraded { reason, kept_at } = &outcome {
-        tracing::error!(%reason, ?kept_at, "the application database could not be opened; history and preferences are in memory for this session");
+    if let cct_infrastructure::OpenOutcome::Degraded { problem, reason } = &outcome {
+        // The window says so too: it asks for the database's state.
+        tracing::error!(%reason, ?problem, "the application database could not be opened; history and preferences are in memory for this session");
     }
     let info = AppInfo {
         name: app.package_info().name.clone(),

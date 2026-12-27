@@ -78,6 +78,30 @@ impl InstallInfo {
     }
 }
 
+/// Why the app's own database cannot be used.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum DatabaseProblem {
+    /// The file is not a database, or parts of it are broken.
+    Damaged,
+    /// A newer version of the app wrote it.
+    Newer,
+    /// It could not be opened: no permission, a full disk, another program.
+    Unavailable,
+}
+
+/// The state of the app's own database. While there is a problem, history
+/// and preferences are held in memory and configuration files are not changed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DatabaseStatus {
+    pub problem: Option<DatabaseProblem>,
+    /// The database file.
+    pub path: String,
+    /// What the database reported, for a bug report.
+    pub detail: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct PrefEntry {
