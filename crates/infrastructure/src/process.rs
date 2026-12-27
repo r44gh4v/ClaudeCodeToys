@@ -3,18 +3,50 @@
 //! Programs are always started with an argument vector; nothing here builds
 //! a shell command line. For WSL the program runs through `wsl.exe --exec`,
 //! which bypasses the Linux shell as well.
+//!
+//! What a program starts goes with it. On the host each program gets a
+//! session of its own (Unix) or a kill-on-close job (Windows), ended when
+//! the program is done, runs out of time or is no longer waited for. Killing
+//! `wsl.exe` only hangs up the Linux side, which a process can ignore, so
+//! there the processes are found by a mark in their environment and killed.
 
-use std::process::Stdio;
-use std::time::Duration;
+use std::future::Future;
+use std::io::Write as _;
+use std::pin::pin;
+use std::process::{ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use cct_application::ports::{OutputChunk, OutputSink, PortError, PortResult, ProcessOutput, ProcessRunner, ProcessSpec};
 use cct_contracts::dto::EnvironmentInfo;
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use process_wrap::tokio::{ChildWrapper, CommandWrap, KillOnDrop};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 
 /// Captured output larger than this is truncated.
 const MAX_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
+/// Streamed output is shown line by line, so it has tighter limits: what one
+/// line, and one run in all, may hold.
+const MAX_LINE_BYTES: usize = 16 * 1024;
+const MAX_STREAM_BYTES: usize = 1024 * 1024;
+const MAX_STREAM_LINES: usize = 5000;
+/// How long output is still read after a program has exited. Something it
+/// left running may hold the pipes open for good.
+const DRAIN_GRACE: Duration = Duration::from_secs(1);
+/// Marks the Linux processes of one run.
+const WSL_MARK: &str = "CCT_RUN";
+/// Kills every process carrying the mark given as `$1`. It goes through the
+/// list twice, for a process that was being started during the first pass.
+const WSL_KILL_SCRIPT: &str = r#"
+for pass in 1 2; do
+  for dir in /proc/[0-9]*; do
+    if tr '\0' '\n' 2>/dev/null < "$dir/environ" | grep -qxF "CCT_RUN=$1"; then
+      kill -KILL "${dir#/proc/}" 2>/dev/null
+    fi
+  done
+done
+"#;
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -59,6 +91,101 @@ pub(crate) fn command_for(env: &EnvironmentInfo, spec: &ProcessSpec) -> Command 
     command
 }
 
+/// A started program together with everything it starts.
+struct Tree {
+    child: Box<dyn ChildWrapper>,
+    /// The distribution and the mark of a run inside WSL.
+    wsl: Option<(String, String)>,
+    /// The program ran to its end, so nothing needs hunting down inside WSL.
+    finished: bool,
+}
+
+impl Tree {
+    fn spawn(env: &EnvironmentInfo, mut spec: ProcessSpec, pipe_input: bool) -> PortResult<Self> {
+        let wsl = env.id.wsl_distro().map(|distro| (distro.to_owned(), uuid::Uuid::new_v4().simple().to_string()));
+        if let Some((_, mark)) = &wsl {
+            spec.env_vars.push((WSL_MARK.to_owned(), mark.clone()));
+        }
+        let mut command = command_for(env, &spec);
+        if pipe_input {
+            command.stdin(Stdio::piped());
+        }
+        let mut wrap = CommandWrap::from(command);
+        // `wsl.exe` itself is left alone: what matters runs inside Linux.
+        if wsl.is_none() {
+            #[cfg(windows)]
+            wrap.wrap(process_wrap::tokio::CreationFlags(CREATE_NO_WINDOW)).wrap(process_wrap::tokio::JobObject);
+            #[cfg(unix)]
+            wrap.wrap(process_wrap::tokio::ProcessSession);
+        }
+        let child = wrap.wrap(KillOnDrop).spawn().map_err(|e| spawn_error(&spec.program, &e))?;
+        Ok(Self { child, wsl, finished: false })
+    }
+}
+
+impl Drop for Tree {
+    fn drop(&mut self) {
+        if !self.finished
+            && let Some((distro, mark)) = &self.wsl
+        {
+            kill_in_wsl(distro, mark);
+        }
+        // Ends the program if it is still running, and anything it left behind.
+        let _ = self.child.start_kill();
+    }
+}
+
+/// Kills the Linux processes of one run, and waits for that (briefly), so
+/// that they are gone when a cancelled or timed-out run is reported.
+fn kill_in_wsl(distro: &str, mark: &str) {
+    let mut command = std::process::Command::new("wsl.exe");
+    command.args(["-d", distro, "--exec", "sh", "-s", "--", mark]);
+    command.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, CREATE_NO_WINDOW);
+    let Ok(mut killer) = command.spawn() else {
+        tracing::warn!("processes inside WSL could not be stopped: wsl.exe did not start");
+        return;
+    };
+    if let Some(mut stdin) = killer.stdin.take() {
+        let _ = stdin.write_all(WSL_KILL_SCRIPT.as_bytes());
+    }
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while matches!(killer.try_wait(), Ok(None)) {
+        if Instant::now() > deadline {
+            let _ = killer.kill();
+            tracing::warn!("processes inside WSL may still be running: stopping them took too long");
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Waits for the program to exit while its pipes are served by `pipes`, then
+/// gives whatever it left behind a moment to finish writing.
+async fn exit_then_drain(tree: &mut Tree, pipes: impl Future<Output = ()>) -> std::io::Result<ExitStatus> {
+    let mut pipes = pin!(pipes);
+    let drained = AtomicBool::new(false);
+    let status = {
+        // The program itself, not the whole group: what it left running must
+        // not hold up its result.
+        let mut exit = pin!(tree.child.inner_mut().wait());
+        let drain = async {
+            (&mut pipes).await;
+            drained.store(true, Ordering::Relaxed);
+        };
+        let mut drain = pin!(drain);
+        tokio::select! {
+            status = &mut exit => status,
+            () = &mut drain => exit.await,
+        }
+    };
+    if !drained.load(Ordering::Relaxed) {
+        let _ = tokio::time::timeout(DRAIN_GRACE, pipes).await;
+    }
+    status
+}
+
 fn spawn_error(program: &str, error: &std::io::Error) -> PortError {
     match error.kind() {
         std::io::ErrorKind::NotFound => PortError::NotFound(format!("The program \"{program}\" was not found.")),
@@ -87,8 +214,10 @@ fn wsl_unavailable(env: &EnvironmentInfo, output: &ProcessOutput) -> Option<Port
         .then(|| PortError::EnvUnavailable(format!("{} could not be reached. Check that the WSL distribution is installed and can start.", env.label)))
 }
 
-async fn read_capped(mut reader: impl tokio::io::AsyncRead + Unpin) -> Vec<u8> {
-    let mut buffer = Vec::new();
+async fn read_capped(reader: Option<impl AsyncRead + Unpin>, buffer: &mut Vec<u8>) {
+    let Some(mut reader) = reader else {
+        return;
+    };
     let mut chunk = [0u8; 8192];
     loop {
         match reader.read(&mut chunk).await {
@@ -102,51 +231,101 @@ async fn read_capped(mut reader: impl tokio::io::AsyncRead + Unpin) -> Vec<u8> {
             }
         }
     }
-    buffer
+}
+
+/// What is left of the output one streaming run may show.
+struct Allowance<'a> {
+    sink: &'a dyn OutputSink,
+    lines: AtomicUsize,
+    bytes: AtomicUsize,
+    said_so: AtomicBool,
+}
+
+impl<'a> Allowance<'a> {
+    fn new(sink: &'a dyn OutputSink) -> Self {
+        Self { sink, lines: AtomicUsize::new(0), bytes: AtomicUsize::new(0), said_so: AtomicBool::new(false) }
+    }
+
+    fn send(&self, error: bool, line: &[u8], cut: bool) {
+        let lines = self.lines.fetch_add(1, Ordering::Relaxed);
+        let bytes = self.bytes.fetch_add(line.len(), Ordering::Relaxed);
+        if lines >= MAX_STREAM_LINES || bytes >= MAX_STREAM_BYTES {
+            if !self.said_so.swap(true, Ordering::Relaxed) {
+                self.sink.send(OutputChunk::Stderr("More output followed than can be shown here.".to_owned()));
+            }
+            return;
+        }
+        let mut text = String::from_utf8_lossy(line).trim_end_matches(['\n', '\r']).to_owned();
+        if cut {
+            // Half a word is dropped with the rest: part of a credential
+            // might not be recognised when the line is masked.
+            if let Some(space) = text.rfind(char::is_whitespace) {
+                text.truncate(space);
+            }
+            text.push_str(" … (line cut short)");
+        }
+        self.sink.send(if error { OutputChunk::Stderr(text) } else { OutputChunk::Stdout(text) });
+    }
+
+    /// Forwards `reader` line by line. Bytes that are not UTF-8 are replaced
+    /// rather than ending the stream, and a long line is cut.
+    async fn forward(&self, reader: Option<impl AsyncRead + Unpin>, error: bool) {
+        let Some(reader) = reader else {
+            return;
+        };
+        let mut reader = BufReader::new(reader);
+        let mut line = Vec::new();
+        let mut cut = false;
+        loop {
+            let (used, ended) = match reader.fill_buf().await {
+                Ok([]) | Err(_) => break,
+                Ok(buffer) => {
+                    let newline = buffer.iter().position(|byte| *byte == b'\n');
+                    let used = newline.map_or(buffer.len(), |at| at + 1);
+                    let text = &buffer[..newline.unwrap_or(used)];
+                    let room = MAX_LINE_BYTES - line.len();
+                    cut |= text.len() > room;
+                    line.extend_from_slice(&text[..text.len().min(room)]);
+                    (used, newline.is_some())
+                }
+            };
+            reader.consume(used);
+            if ended {
+                self.send(error, &line, cut);
+                line.clear();
+                cut = false;
+            }
+        }
+        if !line.is_empty() {
+            self.send(error, &line, cut);
+        }
+    }
 }
 
 impl SystemRunner {
     /// Runs a command with optional standard input and captures its output.
     pub(crate) async fn run_with_input(&self, env: &EnvironmentInfo, spec: ProcessSpec, input: Option<&[u8]>) -> PortResult<ProcessOutput> {
-        let mut command = command_for(env, &spec);
-        if input.is_some() {
-            command.stdin(Stdio::piped());
-        }
-        let mut child = command.spawn().map_err(|e| spawn_error(&spec.program, &e))?;
-        let stdout = child.stdout.take();
-        let stderr = child.stderr.take();
-        let stdin = child.stdin.take();
-        let owned_input = input.map(<[u8]>::to_vec);
+        let (program, limit) = (spec.program.clone(), spec.timeout);
+        let mut tree = Tree::spawn(env, spec, input.is_some())?;
+        let stdout = tree.child.stdout().take();
+        let stderr = tree.child.stderr().take();
+        let stdin = tree.child.stdin().take();
+        let (mut out, mut err) = (Vec::new(), Vec::new());
 
-        let work = async {
+        let pipes = async {
             let feed = async {
-                if let (Some(mut stdin), Some(bytes)) = (stdin, owned_input) {
-                    let _ = stdin.write_all(&bytes).await;
+                if let (Some(mut stdin), Some(bytes)) = (stdin, input) {
+                    let _ = stdin.write_all(bytes).await;
                     let _ = stdin.shutdown().await;
                 }
             };
-            let out = async {
-                match stdout {
-                    Some(reader) => read_capped(reader).await,
-                    None => Vec::new(),
-                }
-            };
-            let err = async {
-                match stderr {
-                    Some(reader) => read_capped(reader).await,
-                    None => Vec::new(),
-                }
-            };
-            let ((), out, err) = tokio::join!(feed, out, err);
-            let status = child.wait().await;
-            (status, out, err)
+            tokio::join!(feed, read_capped(stdout, &mut out), read_capped(stderr, &mut err));
         };
 
-        let (status, out, err) = match tokio::time::timeout(spec.timeout, work).await {
-            Ok(result) => result,
-            Err(_) => return Err(PortError::Timeout), // dropping the child kills it
-        };
-        let status = status.map_err(|e| PortError::Io(format!("waiting for \"{}\" failed: {e}", spec.program)))?;
+        // Leaving early drops the tree, which kills it.
+        let status = tokio::time::timeout(limit, exit_then_drain(&mut tree, pipes)).await.map_err(|_| PortError::Timeout)?;
+        let status = status.map_err(|e| PortError::Io(format!("waiting for \"{program}\" failed: {e}")))?;
+        tree.finished = true;
         let output = ProcessOutput { exit_code: status.code(), stdout: decode_output(&out), stderr: decode_output(&err) };
         if !output.success()
             && let Some(error) = wsl_unavailable(env, &output)
@@ -164,34 +343,18 @@ impl ProcessRunner for SystemRunner {
     }
 
     async fn run_streaming(&self, env: &EnvironmentInfo, spec: ProcessSpec, sink: &dyn OutputSink) -> PortResult<Option<i32>> {
-        let mut child = command_for(env, &spec).spawn().map_err(|e| spawn_error(&spec.program, &e))?;
-        let stdout = child.stdout.take();
-        let stderr = child.stderr.take();
-
-        let work = async {
-            let out = async {
-                if let Some(reader) = stdout {
-                    let mut lines = BufReader::new(reader).lines();
-                    while let Ok(Some(line)) = lines.next_line().await {
-                        sink.send(OutputChunk::Stdout(line));
-                    }
-                }
-            };
-            let err = async {
-                if let Some(reader) = stderr {
-                    let mut lines = BufReader::new(reader).lines();
-                    while let Ok(Some(line)) = lines.next_line().await {
-                        sink.send(OutputChunk::Stderr(line));
-                    }
-                }
-            };
-            tokio::join!(out, err);
-            child.wait().await
+        let (program, limit) = (spec.program.clone(), spec.timeout);
+        let mut tree = Tree::spawn(env, spec, false)?;
+        let stdout = tree.child.stdout().take();
+        let stderr = tree.child.stderr().take();
+        let allowance = Allowance::new(sink);
+        let pipes = async {
+            tokio::join!(allowance.forward(stdout, false), allowance.forward(stderr, true));
         };
-        match tokio::time::timeout(spec.timeout, work).await {
-            Ok(status) => Ok(status.map_err(|e| PortError::Io(format!("waiting for \"{}\" failed: {e}", spec.program)))?.code()),
-            Err(_) => Err(PortError::Timeout),
-        }
+        let status = tokio::time::timeout(limit, exit_then_drain(&mut tree, pipes)).await.map_err(|_| PortError::Timeout)?;
+        let status = status.map_err(|e| PortError::Io(format!("waiting for \"{program}\" failed: {e}")))?;
+        tree.finished = true;
+        Ok(status.code())
     }
 }
 
