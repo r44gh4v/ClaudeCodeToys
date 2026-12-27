@@ -39,6 +39,11 @@ pub fn record_panics(log_dir: &'static OnceLock<PathBuf>, version: &'static str)
     }));
 }
 
+/// Creates the app's data folder, or says which folder could not be.
+pub fn create_data_folder(folder: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(folder).map_err(|error| data_folder_error(folder, &error.to_string()))
+}
+
 /// A start-up failure to do with the app's data folder, naming the folder.
 pub fn data_folder_error(folder: &Path, error: &str) -> String {
     format!("The app's data folder {} could not be used: {error}", folder.display())
@@ -84,6 +89,14 @@ mod tests {
             assert!(message.contains("/data/app") && message.contains("Check that the folder can be written to"), "{message}");
             assert!(!message.contains("may help"), "{message}");
         }
+    }
+
+    #[test]
+    fn a_data_folder_that_cannot_be_made_is_named() {
+        let taken = tempfile::NamedTempFile::new().expect("a file");
+        let folder = taken.path().join("data");
+        let error = create_data_folder(&folder).expect_err("a file is in the way");
+        assert!(error.contains(&folder.display().to_string()), "{error}");
     }
 
     #[test]

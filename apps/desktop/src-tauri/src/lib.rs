@@ -237,7 +237,7 @@ fn build_state(app: &tauri::App) -> Result<AppState, Box<dyn std::error::Error>>
     };
     let _ = LOG_DIR.set(log_dir.clone());
     let unusable = |error: String| cct_infrastructure::crash::data_folder_error(&data_dir, &error);
-    std::fs::create_dir_all(&data_dir).map_err(|error| unusable(error.to_string()))?;
+    cct_infrastructure::crash::create_data_folder(&data_dir)?;
     let log_guard = start_logging(&log_dir);
 
     let (mut ports, outcome) = tauri::async_runtime::block_on(cct_infrastructure::build_ports(&data_dir)).map_err(|error| unusable(error.to_string()))?;
