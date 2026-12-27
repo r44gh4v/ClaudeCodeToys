@@ -48,10 +48,14 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - Search shows each page's keyboard shortcut and lists pages in the sidebar's order.
 - No shortcut runs while a dialog or menu is open. In a text box, only shortcuts that use Ctrl or Cmd run.
 - A setting of the wrong type, or a number outside its limits, is refused before a save, from the form, the JSON view and the launch command builder.
+- A running plugin or MCP command, and a running connection check, can be cancelled. Cancelling, running out of time and quitting the app also end the processes the command started, inside WSL too. A change to an existing MCP server is the exception: it is allowed to finish, and quitting waits for it.
+- The app runs the `claude` your terminal runs, with your shell's `PATH` and configuration folder, on Linux and WSL, including installations made with a Node version manager. macOS is handled the same way but has not been run.
 - The Settings JSON view asks before showing a file that holds credentials, or a file too broken to read so that credentials cannot be ruled out. The Form view keeps credentials hidden.
 
 ### Security
 
+- The command line copied for Command Prompt or PowerShell can no longer run a second command or lose quotes when an argument holds special characters.
+- If changing an MCP server fails or gets no answer, the server is added back as it was; when even that fails, you are shown what it was, with credentials masked.
 - A credential typed inside a hook command is masked in the list of hooks, in the review before saving and in History. The form for changing a hook shows the command as it is stored. A password or token inside a web address is masked too, including the address and arguments of an MCP server.
 - A user theme can only set design tokens. It cannot import style sheets, load web addresses, style elements directly or run anything. The app reads and writes its own files only inside its data folder and does not follow links or junctions there.
 - A shortcut that comes from an imported file or a hand-edited value cannot take keys that this computer keeps for editing text or for the system (for example Ctrl+Y or Ctrl+C); such shortcuts are left out and shown as left out in the import preview.

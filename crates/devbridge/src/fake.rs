@@ -199,6 +199,8 @@ pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
     runner.serve_help_from(repo_root.join("tests").join("fixtures").join("cli-help").join("2.1.322"));
     // The connection check, in the shape Claude Code prints it: one outcome of each kind.
     runner.respond(CLAUDE, &["mcp", "list"], MCP_LIST);
+    // A source that never answers, to try cancelling a command.
+    runner.hang_after(CLAUDE, &["plugin", "marketplace", "add", "example/never-answers"], "Fetching the marketplace\n");
 
     let api = AppApi::new(
         info,

@@ -18,6 +18,7 @@ pub mod preferences;
 pub mod profiles;
 pub mod projects;
 pub mod registry;
+pub mod runs;
 pub mod settings;
 pub mod templates;
 #[cfg(any(test, feature = "testing"))]
@@ -32,5 +33,7 @@ mod batch_tests;
 mod feature_tests;
 #[cfg(test)]
 mod pipeline_tests;
+#[cfg(test)]
+mod tests_processes;
 
 pub use api::{AppApi, Ports};

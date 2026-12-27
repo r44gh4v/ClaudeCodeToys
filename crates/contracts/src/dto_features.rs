@@ -361,6 +361,19 @@ pub struct McpCheckLine {
     pub text: String,
 }
 
+/// What a connection check is asked about.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct McpConnectionArgs {
+    pub environment: EnvironmentId,
+    #[ts(optional = nullable)]
+    pub project_root: Option<String>,
+    /// The caller's name for this check, to cancel it with `run_cancel`.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub run_id: Option<String>,
+}
+
 /// The result of asking Claude Code to connect to every server.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

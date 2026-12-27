@@ -283,7 +283,12 @@
     {/if}
 
     {#if checkRunning}
-      <Notice tone="info" title="Checking connections">Claude Code is starting and contacting each server. This can take up to a minute.</Notice>
+      <Notice tone="info" title="Checking connections">
+        {#snippet actions()}
+          <Button variant="outline" size="sm" onclick={() => void connectionChecks.cancel()}>Cancel check</Button>
+        {/snippet}
+        Claude Code is starting and contacting each server. This can take up to a minute.
+      </Notice>
     {:else if checkError}
       <Notice tone="danger" title="The check could not be run">{checkError}</Notice>
     {/if}

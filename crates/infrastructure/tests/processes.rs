@@ -1,0 +1,173 @@
+//! Running programs for real: what they start must not outlive the run.
+
+use std::path::Path;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use cct_application::ports::{OutputChunk, OutputSink, PortError, ProcessRunner, ProcessSpec};
+use cct_contracts::dto::EnvironmentInfo;
+use cct_infrastructure::probe::host_environment;
+use cct_infrastructure::process::SystemRunner;
+
+#[derive(Default)]
+struct Collect(Mutex<Vec<String>>);
+
+impl Collect {
+    fn lines(&self) -> Vec<String> {
+        self.0.lock().expect("lock").clone()
+    }
+}
+
+impl OutputSink for Collect {
+    fn send(&self, chunk: OutputChunk) {
+        let (OutputChunk::Stdout(line) | OutputChunk::Stderr(line)) = chunk;
+        self.0.lock().expect("lock").push(line);
+    }
+}
+
+/// A program that starts a grandchild which keeps adding to `beat.txt` in
+/// `dir`, prints "started", and then either waits or leaves at once.
+fn with_grandchild(dir: &Path, parent_waits: bool) -> ProcessSpec {
+    let mut spec = if cfg!(windows) {
+        std::fs::write(dir.join("beat.cmd"), "@echo off\r\n:again\r\necho x>>beat.txt\r\nping -n 2 127.0.0.1 >nul\r\ngoto again\r\n").expect("script");
+        let wait = if parent_waits { "ping -n 40 127.0.0.1 >nul\r\n" } else { "" };
+        std::fs::write(dir.join("parent.cmd"), format!("@echo off\r\nstart /b cmd /d /c .\\beat.cmd\r\necho started\r\n{wait}")).expect("script");
+        ProcessSpec::new("cmd", &["/d", "/c", ".\\parent.cmd"])
+    } else {
+        let wait = if parent_waits { "sleep 40" } else { "sleep 0.5" };
+        let script = format!("(while :; do echo x >> beat.txt; sleep 0.1; done) & echo started; {wait}");
+        ProcessSpec::new("sh", &["-c", &script])
+    };
+    spec.cwd = Some(dir.to_string_lossy().into_owned());
+    spec
+}
+
+fn beats(dir: &Path) -> u64 {
+    std::fs::metadata(dir.join("beat.txt")).map_or(0, |file| file.len())
+}
+
+async fn assert_the_grandchild_is_gone(dir: &Path) {
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let before = beats(dir);
+    assert!(before > 0, "the grandchild never ran");
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert_eq!(beats(dir), before, "the grandchild is still running");
+}
+
+#[tokio::test]
+async fn a_time_limit_ends_what_the_program_started() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let spec = with_grandchild(dir.path(), true).timeout(Duration::from_secs(3));
+    let output = Collect::default();
+    let result = SystemRunner.run_streaming(&host_environment(), spec, &output).await;
+    assert_eq!(result, Err(PortError::Timeout));
+    assert_eq!(output.lines(), ["started"]);
+    assert_the_grandchild_is_gone(dir.path()).await;
+}
+
+#[tokio::test]
+async fn abandoning_a_run_ends_what_the_program_started() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let spec = with_grandchild(dir.path(), true).timeout(Duration::from_secs(60));
+    let output = Collect::default();
+    let env = host_environment();
+    let run = SystemRunner.run_streaming(&env, spec, &output);
+    // Cancelling is dropping the run part-way.
+    assert!(tokio::time::timeout(Duration::from_secs(3), run).await.is_err());
+    assert_the_grandchild_is_gone(dir.path()).await;
+}
+
+#[tokio::test]
+async fn something_left_running_does_not_turn_success_into_a_time_limit() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let spec = with_grandchild(dir.path(), false).timeout(Duration::from_secs(20));
+    let started = Instant::now();
+    let output = SystemRunner.run(&host_environment(), spec).await.expect("finishes");
+    assert!(output.success(), "{output:?}");
+    assert_eq!(output.stdout.trim(), "started");
+    assert!(started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
+    assert_the_grandchild_is_gone(dir.path()).await;
+}
+
+fn print_file(dir: &Path, bytes: &[u8]) -> ProcessSpec {
+    std::fs::write(dir.join("out.bin"), bytes).expect("file");
+    let mut spec = if cfg!(windows) { ProcessSpec::new("cmd", &["/d", "/c", "type out.bin"]) } else { ProcessSpec::new("cat", &["out.bin"]) };
+    spec.cwd = Some(dir.to_string_lossy().into_owned());
+    spec
+}
+
+async fn streamed(env: &EnvironmentInfo, spec: ProcessSpec) -> Vec<String> {
+    let output = Collect::default();
+    assert_eq!(SystemRunner.run_streaming(env, spec, &output).await, Ok(Some(0)));
+    output.lines()
+}
+
+#[tokio::test]
+async fn output_that_is_not_utf8_does_not_end_the_stream() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let lines = streamed(&host_environment(), print_file(dir.path(), b"one\ncaf\xe9\r\nthree")).await;
+    assert_eq!(lines, ["one", "caf\u{fffd}", "three"]);
+}
+
+#[tokio::test]
+async fn streamed_output_is_limited() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let env = host_environment();
+
+    let long = format!("{}SECRETPART{}\nafter\n", "word ".repeat(3200), "x".repeat(100_000));
+    let lines = streamed(&env, print_file(dir.path(), long.as_bytes())).await;
+    assert!(lines[0].len() < 17 * 1024 && lines[0].ends_with("(line cut short)"), "{}", lines[0].len());
+    assert!(!lines[0].contains("SECRET"), "a word cut in half is dropped");
+    assert_eq!(lines[1], "after");
+
+    let many = "line\n".repeat(20_000);
+    let lines = streamed(&env, print_file(dir.path(), many.as_bytes())).await;
+    assert_eq!(lines.len(), 5001);
+    assert!(lines[5000].starts_with("More output"), "{}", lines[5000]);
+
+    let wide = format!("{}\n", "w".repeat(10_000)).repeat(500);
+    let lines = streamed(&env, print_file(dir.path(), wide.as_bytes())).await;
+    assert!(lines.iter().map(String::len).sum::<usize>() < 1100 * 1024);
+}
+
+#[cfg(windows)]
+mod wsl {
+    use super::*;
+    use cct_contracts::dto::{EnvKind, EnvironmentId, OsFamily, PathStyle};
+
+    fn distro() -> EnvironmentInfo {
+        let name = std::env::var("CCT_TEST_WSL_DISTRO").unwrap_or_else(|_| "Ubuntu".to_owned());
+        EnvironmentInfo {
+            id: EnvironmentId::wsl(&name),
+            kind: EnvKind::Wsl,
+            label: name,
+            os: OsFamily::Linux,
+            path_style: PathStyle::Posix,
+            ..host_environment()
+        }
+    }
+
+    async fn still_running(marker: &str) -> bool {
+        // The bracket keeps pgrep from finding itself.
+        let pattern = format!("[s]leep {marker}");
+        SystemRunner.run(&distro(), ProcessSpec::new("pgrep", &["-f", &pattern])).await.expect("pgrep").success()
+    }
+
+    #[tokio::test]
+    #[ignore = "needs a WSL distribution: cargo test -p cct-infrastructure --test processes -- --ignored"]
+    async fn cancel_and_time_limit_end_the_linux_processes() {
+        // Ignoring the hang-up is what survives when only wsl.exe is killed.
+        let script = |marker: &str| format!("trap '' HUP INT TERM; (sleep {marker} &) ; setsid sleep {marker} & sleep {marker}");
+
+        let spec = ProcessSpec::new("sh", &["-c", &script("3111")]).timeout(Duration::from_secs(5));
+        let env = distro();
+        assert_eq!(SystemRunner.run(&env, spec).await, Err(PortError::Timeout));
+        assert!(!still_running("3111").await, "left running after the time limit");
+
+        let spec = ProcessSpec::new("sh", &["-c", &script("3222")]).timeout(Duration::from_secs(60));
+        let output = Collect::default();
+        let run = SystemRunner.run_streaming(&env, spec, &output);
+        assert!(tokio::time::timeout(Duration::from_secs(5), run).await.is_err());
+        assert!(!still_running("3222").await, "left running after a cancelled run");
+    }
+}

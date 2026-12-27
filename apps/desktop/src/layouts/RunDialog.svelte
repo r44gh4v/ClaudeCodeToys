@@ -8,6 +8,12 @@
   import { runner } from "@/stores/runner.svelte";
 
   const run = $derived(runner.current);
+  const running = $derived(run?.status === "running");
+
+  // A command is left only by cancelling it or letting it finish.
+  function keepOpen(event: Event) {
+    if (running) event.preventDefault();
+  }
   let log = $state<HTMLElement | null>(null);
 
   // Keep the newest output in view.
@@ -24,7 +30,7 @@
   }}
 >
   {#if run}
-    <DialogContent class="flex max-h-[80vh] flex-col gap-4 sm:max-w-[42rem]" showCloseButton={run.status !== "running"}>
+    <DialogContent class="flex max-h-[80vh] flex-col gap-4 sm:max-w-[42rem]" showCloseButton={!running} onEscapeKeydown={keepOpen} onInteractOutside={keepOpen}>
       <DialogHeader>
         <DialogTitle class="flex items-center gap-2">
           {#if run.status === "running"}
@@ -64,7 +70,14 @@
 
       <DialogFooter>
         <CopyButton text={run.lines.map((line) => line.text).join("\n")} label="Copy output" variant="outline" size="default" />
-        <Button disabled={run.status === "running"} onclick={() => runner.dismiss()}>{run.status === "running" ? "Running…" : "Close"}</Button>
+        <!-- One button that changes, so that focus stays on it when the command ends. -->
+        <Button
+          variant={running && run.id ? "outline" : "default"}
+          disabled={running && (!run.id || run.cancelling)}
+          onclick={() => (running ? void runner.cancel() : runner.dismiss())}
+        >
+          {#if !running}Close{:else if !run.id}Running…{:else if run.cancelling}Stopping…{:else}Cancel command{/if}
+        </Button>
       </DialogFooter>
     </DialogContent>
   {/if}
