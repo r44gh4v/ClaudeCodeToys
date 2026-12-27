@@ -10,6 +10,7 @@ import {
   VERSION_FILES,
   artifactName,
   aurPkgver,
+  aurRecipe,
   cargoChecksums,
   changelogSection,
   checkBaseUrl,
@@ -87,22 +88,48 @@ test("the project's own changelog has a section the notes can come from", () => 
 test("names bundles by product, version, platform and architecture", () => {
   assert.deepEqual(describeBundle("ClaudeCodeToys_1.0.0_x64-setup.exe", "1.0.0"), {
     platform: "windows",
-    arch: "x64",
+    arch: null,
     kind: "Windows installer",
-    target: "x86_64-pc-windows-msvc",
-    name: "ClaudeCodeToys_1.0.0_windows_x64-setup.exe",
+    targets: ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"],
+    name: "ClaudeCodeToys_1.0.0_windows-setup.exe",
   });
-  assert.equal(describeBundle("ClaudeCodeToys_1.0.0_aarch64.dmg", "1.0.0")?.name, "ClaudeCodeToys_1.0.0_macos_aarch64.dmg");
-  assert.equal(describeBundle("ClaudeCodeToys_1.0.0_x64.dmg", "1.0.0")?.target, "x86_64-apple-darwin");
-  assert.equal(describeBundle("ClaudeCodeToys_1.0.0_amd64.deb", "1.0.0")?.target, "x86_64-unknown-linux-gnu");
-  // Other versions, other products, other kinds of file and the updater's archives are left alone.
-  assert.equal(describeBundle("ClaudeCodeToys_0.0.9_x64-setup.exe", "1.0.0"), null);
-  assert.equal(describeBundle("Other_1.0.0_x64-setup.exe", "1.0.0"), null);
-  assert.equal(describeBundle("ClaudeCodeToys_1.0.0_x64_en-US.msi", "1.0.0"), null);
-  assert.equal(describeBundle("ClaudeCodeToys_1.0.0_x64-setup.exe.sig", "1.0.0"), null);
-  // No AppImage is made, so none is gathered.
-  assert.equal(describeBundle("ClaudeCodeToys_1.0.0_amd64.AppImage", "1.0.0"), null);
+  const names = {
+    "ClaudeCodeToys_1.0.0_universal.dmg": "ClaudeCodeToys_1.0.0_macos_universal.dmg",
+    "ClaudeCodeToys_1.0.0_amd64.deb": "ClaudeCodeToys_1.0.0_linux_amd64.deb",
+    "ClaudeCodeToys_1.0.0_arm64.deb": "ClaudeCodeToys_1.0.0_linux_arm64.deb",
+    "ClaudeCodeToys-1.0.0-1.x86_64.rpm": "ClaudeCodeToys_1.0.0_linux_x86_64.rpm",
+    "ClaudeCodeToys-1.0.0-1.aarch64.rpm": "ClaudeCodeToys_1.0.0_linux_aarch64.rpm",
+  };
+  for (const [built, published] of Object.entries(names)) assert.equal(describeBundle(built, "1.0.0")?.name, published, built);
+  assert.deepEqual(describeBundle("ClaudeCodeToys_1.0.0_universal.dmg", "1.0.0")?.targets, ["x86_64-apple-darwin", "aarch64-apple-darwin"]);
+  // Other versions, other products, other kinds of file and the updater's archives are left
+  // alone, as are the single-architecture builds that are not published.
+  for (const other of [
+    "ClaudeCodeToys_0.0.9_x64-setup.exe",
+    "Other_1.0.0_x64-setup.exe",
+    "ClaudeCodeToys_1.0.0_arm64-setup.exe",
+    "ClaudeCodeToys_1.0.0_x64.dmg",
+    "ClaudeCodeToys_1.0.0_x64_en-US.msi",
+    "ClaudeCodeToys_1.0.0_x64-setup.exe.sig",
+    "ClaudeCodeToys_1.0.0_amd64.AppImage",
+  ]) {
+    assert.equal(describeBundle(other, "1.0.0"), null, other);
+  }
   assert.equal(artifactName("1.0.0", "linux", "amd64", ".deb"), "ClaudeCodeToys_1.0.0_linux_amd64.deb");
+});
+
+test("fills the Arch recipe for the architectures the release has", () => {
+  const template = readFileSync(join(root, "packaging", "aur", "PKGBUILD"), "utf8");
+  const release = { version: "1.0.0", repository: "https://example.org/repo" };
+  const amd64 = { url: "https://example.org/a.deb", sha256: "a".repeat(64) };
+  const both = aurRecipe(template, { ...release, debs: { amd64, arm64: { url: "https://example.org/b.deb", sha256: "b".repeat(64) } } });
+  assert.match(both, /arch=\('x86_64' 'aarch64'\)/);
+  assert.match(both, /source_aarch64=\("https:\/\/example.org\/b.deb"\)/);
+  const one = aurRecipe(template, { ...release, debs: { amd64 } });
+  assert.match(one, /arch=\('x86_64'\)/);
+  assert.doesNotMatch(one, /aarch64|\{\{|^##/m);
+  const info = aurRecipe(readFileSync(join(root, "packaging", "aur", ".SRCINFO"), "utf8"), { ...release, debs: { amd64 } });
+  assert.doesNotMatch(info, /aarch64|\{\{/);
 });
 
 test("writes and reads SHA256SUMS in the sha256sum format", () => {

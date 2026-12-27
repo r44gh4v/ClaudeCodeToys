@@ -89,43 +89,44 @@ export function changelogSection(text, version) {
 
 // --- Artifacts ---------------------------------------------------------------
 
-const BUNDLE_NAME = /^(?<product>.+?)_(?<version>\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)_(?<arch>[0-9A-Za-z]+)(?<suffix>-setup\.exe|\.dmg|\.deb)$/;
-const PLATFORM_OF = { "-setup.exe": "windows", ".dmg": "macos", ".deb": "linux" };
-const KIND_OF = { "-setup.exe": "Windows installer", ".dmg": "macOS disk image", ".deb": "Debian and Ubuntu package" };
+// Tauri names most bundles `Product_version_arch.ext`, and an .rpm `Product-version-release.arch.rpm`.
+const BUNDLE_NAME = /^(?<product>.+?)_(?<version>\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)_(?<arch>[0-9A-Za-z_]+?)(?<suffix>-setup\.exe|\.dmg|\.deb)$/;
+const RPM_NAME = /^(?<product>.+?)-(?<version>\d+\.\d+\.\d+(?:[-_.~][0-9A-Za-z.]+)?)-\d+\.(?<arch>x86_64|aarch64)(?<suffix>\.rpm)$/;
 
-/** The Rust target each platform and architecture in a file name was built for. */
-const TARGET_OF = {
-  "windows x64": "x86_64-pc-windows-msvc",
-  "windows arm64": "aarch64-pc-windows-msvc",
-  "macos x64": "x86_64-apple-darwin",
-  "macos aarch64": "aarch64-apple-darwin",
-  "linux amd64": "x86_64-unknown-linux-gnu",
-  "linux aarch64": "aarch64-unknown-linux-gnu",
-  "linux arm64": "aarch64-unknown-linux-gnu",
+/**
+ * Every file a release publishes, by `platform arch` as in its name: what it is and the Rust
+ * targets built into it. The Windows installer and the macOS disk image carry both.
+ */
+const FILES = {
+  "windows -setup.exe": { kind: "Windows installer", targets: ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"] },
+  "macos universal.dmg": { kind: "macOS disk image", targets: ["x86_64-apple-darwin", "aarch64-apple-darwin"] },
+  "linux amd64.deb": { kind: "Debian and Ubuntu package", targets: ["x86_64-unknown-linux-gnu"] },
+  "linux arm64.deb": { kind: "Debian and Ubuntu package", targets: ["aarch64-unknown-linux-gnu"] },
+  "linux x86_64.rpm": { kind: "RPM package", targets: ["x86_64-unknown-linux-gnu"] },
+  "linux aarch64.rpm": { kind: "RPM package", targets: ["aarch64-unknown-linux-gnu"] },
 };
 
 /**
  * What a file made by the Tauri bundler is, and the name it is published under, which adds the
- * platform: `ClaudeCodeToys_1.0.0_x64-setup.exe` becomes `ClaudeCodeToys_1.0.0_windows_x64-setup.exe`.
- * Null for any other file, or a file of another product or version.
+ * platform: `ClaudeCodeToys_1.0.0_universal.dmg` becomes `ClaudeCodeToys_1.0.0_macos_universal.dmg`.
+ * The Windows installer is built from the x64 bundle and carries ARM64 too, so its name has no
+ * architecture. Null for any other file, or a file of another product or version.
  */
 export function describeBundle(fileName, version, product = PRODUCT) {
-  const match = BUNDLE_NAME.exec(fileName);
+  const match = BUNDLE_NAME.exec(fileName) ?? RPM_NAME.exec(fileName);
   if (!match || match.groups.product !== product || match.groups.version !== version) return null;
   const { arch, suffix } = match.groups;
-  const platform = PLATFORM_OF[suffix];
-  return {
-    platform,
-    arch,
-    kind: KIND_OF[suffix],
-    target: TARGET_OF[`${platform} ${arch}`] ?? null,
-    name: `${product}_${version}_${platform}_${arch}${suffix}`,
-  };
+  const platform = { "-setup.exe": "windows", ".dmg": "macos", ".deb": "linux", ".rpm": "linux" }[suffix];
+  if (suffix === "-setup.exe" && arch !== "x64") return null;
+  const file = FILES[suffix === "-setup.exe" ? `${platform} ${suffix}` : `${platform} ${arch}${suffix}`];
+  if (!file) return null;
+  const name = suffix === "-setup.exe" ? artifactName(version, platform, null, suffix, product) : artifactName(version, platform, arch, suffix, product);
+  return { platform, arch: suffix === "-setup.exe" ? null : arch, kind: file.kind, targets: file.targets, name };
 }
 
 /** The published name of an artifact, for the manifests that point at one. */
 export function artifactName(version, platform, arch, suffix, product = PRODUCT) {
-  return `${product}_${version}_${platform}_${arch}${suffix}`;
+  return arch ? `${product}_${version}_${platform}_${arch}${suffix}` : `${product}_${version}_${platform}${suffix}`;
 }
 
 /**
@@ -134,6 +135,24 @@ export function artifactName(version, platform, arch, suffix, product = PRODUCT)
  */
 export function aurPkgver(version) {
   return version.replace(/-/g, "_");
+}
+
+/**
+ * The Arch recipe (packaging/aur) for one release: the template without its `##` notes, filled,
+ * and without the ARM64 lines when the release has no ARM64 package. `debs` maps `amd64` and
+ * `arm64` to `{ url, sha256 }`.
+ */
+export function aurRecipe(template, { version, repository, debs }, where) {
+  const text = template
+    .split(/\r?\n/)
+    .filter((line) => !line.startsWith("##") && (debs.arm64 || !/_aarch64|^\s*arch = aarch64$/.test(line)))
+    .join("\n")
+    .replace(" 'aarch64'", debs.arm64 ? " 'aarch64'" : "");
+  return fillTemplate(
+    text,
+    { aurPkgver: aurPkgver(version), repository, linuxAmd64DebUrl: debs.amd64.url, linuxAmd64DebSha256: debs.amd64.sha256, linuxArm64DebUrl: debs.arm64?.url, linuxArm64DebSha256: debs.arm64?.sha256 },
+    where,
+  );
 }
 
 /** SHA256SUMS in the format `sha256sum -c` reads, one line per file, in a fixed order. */

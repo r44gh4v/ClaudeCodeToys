@@ -53,6 +53,13 @@ if (targets.length === 0) {
   if (!target) throw new Error("could not determine the Rust target; pass --target");
   targets.push(target);
 }
+// Tauri's name for a macOS build of both chips is not a target cargo knows, and the Windows
+// installer of a release carries the ARM64 program beside the x64 one.
+const expanded = new Set(
+  targets.flatMap((target) => (target === "universal-apple-darwin" ? ["x86_64-apple-darwin", "aarch64-apple-darwin"] : [target])),
+);
+if (process.env.CCT_REQUIRE_ARM64 && expanded.has("x86_64-pc-windows-msvc")) expanded.add("aarch64-pc-windows-msvc");
+targets.splice(0, targets.length, ...expanded);
 const packagesById = new Map();
 const shipped = new Set();
 for (const target of targets) {
