@@ -1,8 +1,8 @@
 # Instructions, Skills and commands, Agents
 
-Status: describes the feature as built on 2026-12-01, templates included.
+Status: describes the feature as built on 2026-12-28, templates, search and sharing included.
 
-Code: `apps/desktop/src/features/documents` (three pages on `DocumentsView.svelte` and `DocumentEditor.svelte`; `TemplatePicker.svelte`, `SaveTemplateDialog.svelte`), `components/OwnerChip.svelte`; `crates/application/src/documents.rs`, `templates.rs`, `config.rs`; `crates/domain/src/documents.rs`, `skill_files.rs`, `frontmatter.rs`, `ownership.rs`.
+Code: `apps/desktop/src/features/documents` (three pages on `DocumentsView.svelte` and `DocumentEditor.svelte`; `TemplatePicker.svelte`, `SaveTemplateDialog.svelte`, `SkillVisibility.svelte`, `SkillFiles.svelte`, `model.ts`), `components/OwnerChip.svelte`; `crates/application/src/documents.rs`, `documents/sharing.rs`, `templates.rs`, `config.rs`; `crates/domain/src/documents.rs`, `skill_files.rs`, `frontmatter.rs`, `ownership.rs`.
 
 ## Purpose
 
@@ -17,6 +17,12 @@ List the Markdown files Claude Code reads, show what is wrong with each, and let
 | Agents (`agents`) | `agent` | `agents` folders |
 
 Folders are searched in the user configuration folder, in `<project>/.claude` when a project is chosen, and, for skills, agents and output styles, in the organisation's policy folder. Instruction files are `CLAUDE.md` for the organisation, the user and the project (root and `.claude`), the project's `AGENTS.md` and `CLAUDE.local.md`, and the Markdown files of the project's auto-memory folder.
+
+Three more places are listed:
+
+- **Subfolders of the project.** `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` and `.claude/CLAUDE.md` in folders below the project. The search goes at most 6 folders deep, reads at most 1,500 folders and lists at most 100 files; it skips folders whose name starts with a dot and `node_modules`, `target`, `vendor`, `dist`, `build`, `out`, `coverage`, `venv` and `__pycache__`, and follows no link. The list says when something was left out.
+- **Imported files.** A Markdown file that a listed instruction file imports, and what that imports, when the file policy allows the app to read it (at most 50).
+- **Plugins.** Skills, commands, agents and output styles in the standard folders of each installed plugin that applies here, named `plugin:name`, owned by the plugin and read-only. Folders a plugin declares elsewhere in its manifest are not read.
 
 ## User stories
 
@@ -46,6 +52,12 @@ Folders are searched in the user configuration folder, in `<project>/.claude` wh
 14. Save as template (any open document, read-only ones included): keeps the text as it is in the editor in the app's data folder, `templates/<kind>/<name>.md`, under a name that follows rule 12. A name already used for that kind is replaced only after the dialog says so. A user template can be deleted from the New dialog after confirmation; a built-in one cannot, whatever the interface sends. Templates are text and nothing in one runs.
 15. Unsaved text is never dropped without asking. If the file changes on disk under an edited draft, the editor says so and offers to compare, keep the draft or use the new content, and cannot save until one is chosen. Choosing another document, page, project or environment, or closing the window, asks first. The desktop window asks even when minimised (it is brought back first); if the page no longer responds, the system's own dialog offers to close anyway or wait, so the window can always be closed. Quitting from the macOS menu or with Cmd+Q does not ask. These rules hold for every text editor in the app, the settings JSON view and add boxes, the profile and theme editors, the permission rule box and the open hook, status line and MCP server forms; closing one of those forms with Escape or a click beside it asks too. A hook form finds its hook again if the file changed and will not save over a different one; the status line form asks which version to keep. A box that saves a single value goes back to the stored value when its save is cancelled or fails. Nothing watches files: they are read again when the window regains focus, and every save names the content it was made from.
 
+16. Search: `docs_search` returns the listed documents whose name, description or text holds what was typed, capital letters aside.
+17. Use of a skill (not for plugin or organisation skills): the editor shows the `skillOverrides` entry for the skill and changes it through the change flow. The change goes into the settings file that decides now; without one, into your settings for your own skill and into the project's local settings for a project's. "On" removes the entry unless a weaker file says otherwise. An organisation's entry cannot be overridden. The skill's files are not touched.
+18. Other files: a skill's page lists the files in its folder besides `SKILL.md`, with sizes, up to 200 files and 8 levels. A link is named and not followed.
+19. Export: `docs_export` gives the document's main file under its own name, with anything that looks like a credential masked, and says how many lines were masked. It is saved where the user chooses. A skill's other files are not part of it, and the page says so.
+20. Import: the user chooses a file (at most 512 KiB of text), a name (suggested from the file) and a level. `docs_import` checks them and returns the target and the text with the `name` line set, writing nothing. It opens unsaved, like a new document.
+
 ## Non-functional requirements
 
 - A field edit preserves comments, key order, unknown fields, the body and line endings.
@@ -73,6 +85,10 @@ Folders are searched in the user configuration folder, in `<project>/.claude` wh
 | `docs_inspect` | `DocInspectArgs` | `DocInspection` |
 | `frontmatter_apply` | `FrontmatterEditArgs` (`FieldEdit[]`; `null` removes a field) | `TextResult` |
 | `config_read`, `config_preview`, `config_commit` | `FileRef`, `ChangeRequest` (`replaceText`, `delete`), `CommitRequest` | `FileState`, `ChangePreview`, `CommitResult` |
+| `docs_search` | `SearchDocsArgs` | Paths of the matching documents |
+| `docs_skill_files` | `DocFileArgs` | `SkillFiles` |
+| `docs_export` | `DocFileArgs` | `ExportedFile`, then `export_save` |
+| `docs_import` | `ImportDocArgs` | `NewDoc` |
 | `reveal_path` | `FileRef` | Nothing |
 | `templates_list` | `TemplatesQuery` (kinds) | `DocTemplate[]` (kind, name, owner, summary) |
 | `templates_save` | `SaveTemplateArgs` (kind, name, text, replace) | `DocTemplate` |
@@ -115,7 +131,10 @@ Failures are shown as a toast; the dialog stays open.
 - Deleting removes one file and, for a skill, an empty folder. A folder with anything in it is never removed.
 - Moving a skill removes each old file through the change flow, only while it still holds what was copied, and then only folders that are empty, inside the skill's own folder. A link inside a skill folder is refused, because removing it through the change flow would remove the file it points to.
 - A renamed, copied or restored file gets the permission bits (`0o777` at most, never set-user-id or the like) of the file it continues, on macOS, Linux and WSL. A file that is to have its own bits is closed to others while it is written.
-- Imports are resolved and checked for existence only. Imported files are not opened.
+- An import is read only when it is a Markdown file that the file policy allows, checked where it is written and where it leads. Anything else is only checked for existence.
+- A plugin's file is read only when it stays where it is listed, with no link leading elsewhere.
+- Export, the file list and search take a listed document only (search: the listed ones), so none can be pointed at another file.
+- An imported file is text from someone else that tells Claude what to do. It is never written before the user has seen it and saved it, its name must follow rule 12 so it cannot leave its folder, and the dialog warns about the source.
 
 ## Acceptance criteria
 
@@ -136,6 +155,13 @@ Failures are shown as a toast; the dialog stays open.
 15. On macOS, Linux and WSL, rename, copy and restore keep a file's permission bits.
 16. Empty folders inside a skill folder stay where they are, and do not stop the skill being renamed back.
 17. A document saved as a template starts a new document of its kind, with its `name` line set to the new name; the template list marks each template's owner; a built-in template cannot be deleted.
+
+18. Instruction files in subfolders are listed within the stated limits, heavy folders and links aside, and the list says when it stopped early.
+19. An import can be opened exactly when the policy allows reading it.
+20. Plugin documents are listed with their owner and cannot be written.
+21. Search matches names, descriptions and text.
+22. A skill is turned off and on without editing it, and its other files are listed.
+23. An export holds no recognised credential; an import writes nothing until saved and refuses bad names, sizes and content.
 
 ## Testing
 
@@ -158,9 +184,16 @@ Failures are shown as a toast; the dialog stays open.
 | 15 | `batch_tests::a_script_stays_runnable_through_rename_copy_and_undo`, `a_renamed_or_deleted_document_keeps_its_permissions`; on a real disk (Unix) `infrastructure/tests/skill_permissions.rs` |
 | 16 | `batch_tests::empty_folders_stay_behind_and_do_not_block_the_old_name` |
 | 17 | `application/src/templates.rs` tests (save, list, replace, refusals, delete by owner); `feature_tests::a_new_document_can_start_from_a_template_the_user_saved`; journey "start a skill from a template of your own, then delete the template"; the save and delete template dialogs in the dialog audit |
+| 18 | `tests_documents::instruction_files_in_subfolders_are_found_and_heavy_folders_are_skipped`, `the_subfolder_search_stops_at_its_limit_and_says_so`; journey "open a subfolder's instruction file, and a file that one imports" |
+| 19 | `tests_documents::imported_files_can_be_opened_only_where_the_app_may_read`; the same journey |
+| 20 | `tests_documents::plugin_documents_are_listed_and_cannot_be_written`; journey "a plugin's skill is listed and cannot be changed" |
+| 21 | `tests_documents::search_looks_in_names_descriptions_and_text`; journey "search the skills, turn one off, and see what else is in its folder" |
+| 22 | `tests_documents::a_skills_other_files_are_listed_without_following_links`; `features/documents/model.test.ts`; the same journey |
+| 23 | `tests_documents::an_export_holds_the_file_with_credentials_masked`, `an_import_is_only_planned_under_the_chosen_name`; journey "export a command, then import it under another name" |
 
 ## Not built
 
-- Search or filtering in the list.
-- Comparing two levels of the same name, and switching a document on or off. The extensibility spec lists both as planned.
-- Documents provided by plugins are not listed.
+- Comparing two levels of the same name. The extensibility spec lists it as planned.
+- Switching anything other than a skill on or off: Claude Code has no per-item switch for the others that the app knows of.
+- Exporting or importing a skill's whole folder.
+- Duplicating a plugin's document directly: export it and import the file.

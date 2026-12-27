@@ -8,6 +8,7 @@
   import BookmarkPlus from "@lucide/svelte/icons/bookmark-plus";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import Copy from "@lucide/svelte/icons/copy";
+  import Download from "@lucide/svelte/icons/download";
   import FolderOpen from "@lucide/svelte/icons/folder-open";
   import Pencil from "@lucide/svelte/icons/pencil";
   import Trash2 from "@lucide/svelte/icons/trash-2";
@@ -41,9 +42,13 @@
   import { cn } from "@/lib/cn";
   import { BackendError, type DocItem, type DocKind, type FieldSpec, type FileRef, type JsonValue, backend } from "@/lib/ipc";
   import { count } from "@/lib/format";
+  import { saveTextFile } from "@/lib/native";
   import { useCommand } from "@/lib/query";
   import { changes } from "@/stores/changes.svelte";
   import { drafts, sameText } from "@/stores/drafts.svelte";
+  import { session } from "@/stores/session.svelte";
+  import SkillFiles from "./SkillFiles.svelte";
+  import SkillVisibility from "./SkillVisibility.svelte";
 
   interface Props {
     kind: DocKind;
@@ -55,6 +60,9 @@
     fields: readonly FieldSpec[];
     /** What to call this kind of thing, e.g. "skill". */
     noun: string;
+    projectRoot: string | null;
+    /** Shows an imported file that the list holds. */
+    onopen: (path: string) => void;
     onsaved: () => void;
     ondeleted: () => void;
     /** Offered when this kind of document can be copied under another name. */
@@ -65,7 +73,7 @@
     onsaveastemplate?: (text: string) => void;
   }
 
-  let { kind, file, item, template = "", fields, noun, onsaved, ondeleted, onduplicate, onrename, onsaveastemplate }: Props = $props();
+  let { kind, file, item, template = "", fields, noun, projectRoot, onopen, onsaved, ondeleted, onduplicate, onrename, onsaveastemplate }: Props = $props();
 
   const isNew = $derived(item === null);
   const loaded = useCommand("config_read", () => file, { enabled: () => !isNew });
@@ -161,6 +169,21 @@
     }
   }
 
+  async function exportFile() {
+    try {
+      const exported = await backend.call("docs_export", { environment: session.environment, projectRoot, kind, source: file.path });
+      const outcome = await saveTextFile(exported.name, exported.text);
+      if (outcome.kind === "cancelled") return;
+      const masked = exported.leftOut > 0 ? `${exported.leftOut} ${exported.leftOut === 1 ? "line looked" : "lines looked"} like a credential and ${exported.leftOut === 1 ? "was" : "were"} masked.` : undefined;
+      const others = kind === "skill" ? "Only the main file is exported, not the other files in the skill's folder." : undefined;
+      toast.success(outcome.kind === "saved" ? `Saved to ${outcome.path}` : `Downloaded ${exported.name}`, {
+        description: [masked, others].filter(Boolean).join(" ") || undefined,
+      });
+    } catch (error) {
+      toast.error(error instanceof BackendError ? error.message : "That could not be exported.");
+    }
+  }
+
   let confirmingDelete = $state(false);
   async function remove() {
     confirmingDelete = false;
@@ -207,6 +230,9 @@
       >
         <FolderOpen />
       </Button>
+      {#if ready}
+        <Button variant="ghost" size="icon-sm" aria-label={`Export this ${noun}`} title={finishFirst ?? "Export to a file"} disabled={dirty} onclick={exportFile}><Download /></Button>
+      {/if}
       {#if onduplicate}
         <Button variant="ghost" size="icon-sm" aria-label={`Duplicate this ${noun}`} title={finishFirst ?? "Duplicate"} disabled={dirty} onclick={onduplicate}><Copy /></Button>
       {/if}
@@ -248,6 +274,9 @@
             <li class="flex items-center gap-3 px-3 py-2">
               <code class="text-fg min-w-0 flex-1 truncate text-xs" title={imported.resolved}>@{imported.raw}</code>
               <span class="text-fg-subtle text-xs">line {imported.line}</span>
+              {#if imported.openable}
+                <Button variant="outline" size="sm" aria-label={`Open ${imported.raw}`} onclick={() => onopen(imported.resolved)}>Open</Button>
+              {/if}
               {#if imported.exists}<Chip tone="success">Found</Chip>{:else}<Chip tone="danger" title={`Looked for ${imported.resolved}`}>Not found</Chip>{/if}
             </li>
           {/each}
@@ -335,6 +364,10 @@
       </div>
     {/if}
 
+    {#if item && kind === "skill" && item.owner !== "plugin" && item.owner !== "managed"}
+      <SkillVisibility skill={item.name} scope={item.scope} {projectRoot} />
+    {/if}
+
     <div class="flex flex-col gap-2">
       <Label for="document-text" class="text-fg text-base font-medium">{fields.length > 0 ? "The whole file" : "Contents"}</Label>
       <Textarea
@@ -346,6 +379,10 @@
         oninput={(event) => edit((event.currentTarget as HTMLTextAreaElement).value)}
       />
     </div>
+
+    {#if item && kind === "skill"}
+      <SkillFiles source={file.path} {projectRoot} />
+    {/if}
 
     {#if writable}
       <!--

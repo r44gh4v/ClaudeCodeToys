@@ -58,6 +58,9 @@ pub struct MemoryFs {
     failing_removals: Mutex<Vec<String>>,
     /// Symbolic links: path -> target.
     links: Mutex<HashMap<String, String>>,
+    /// How often resolving a path went through a link: in a WSL
+    /// distribution, each of these is a process.
+    link_resolutions: AtomicU64,
     /// Folders removed because they were empty, in the order they went.
     removed_dirs: Mutex<Vec<String>>,
     /// Entries that are not plain files, such as pipes, keyed like files.
@@ -159,6 +162,26 @@ impl MemoryFs {
     pub fn put_special(&self, env: &EnvironmentInfo, path: &str) {
         self.put_bytes(env, path, b"");
         self.specials.lock().expect("lock").insert(Self::key(env, path));
+    }
+
+    /// Where a path leads, and whether a link was on the way.
+    fn target(&self, env: &EnvironmentInfo, path: &str) -> (String, bool) {
+        let normal = normalize(env.path_style, path);
+        let links = self.links.lock().expect("lock");
+        // Resolve a link on the path itself or on any ancestor.
+        let mut current = Some(normal.clone());
+        while let Some(candidate) = current {
+            if let Some(target) = links.get(&candidate) {
+                let rest = &normal[candidate.len()..];
+                return (normalize(env.path_style, &format!("{target}{rest}")), true);
+            }
+            current = parent(env.path_style, &candidate);
+        }
+        (normal, false)
+    }
+
+    pub fn link_resolutions(&self) -> u64 {
+        self.link_resolutions.load(Ordering::SeqCst)
     }
 
     pub fn link(&self, path: &str, target: &str) {
@@ -267,7 +290,7 @@ impl EnvFs for MemoryFs {
 
     async fn stat(&self, env: &EnvironmentInfo, path: &str) -> PortResult<FileStat> {
         // Like the real file system, ask about what a link leads to.
-        let key = Self::key(env, &self.resolve(env, path).await?);
+        let key = Self::key(env, &self.target(env, path).0);
         let files = self.files.lock().expect("lock");
         if let Some(bytes) = files.get(&key) {
             let is_file = !self.specials.lock().expect("lock").contains(&key);
@@ -283,18 +306,11 @@ impl EnvFs for MemoryFs {
     }
 
     async fn resolve(&self, env: &EnvironmentInfo, path: &str) -> PortResult<String> {
-        let normal = normalize(env.path_style, path);
-        let links = self.links.lock().expect("lock");
-        // Resolve a link on the path itself or on any ancestor.
-        let mut current = Some(normal.clone());
-        while let Some(candidate) = current {
-            if let Some(target) = links.get(&candidate) {
-                let rest = &normal[candidate.len()..];
-                return Ok(normalize(env.path_style, &format!("{target}{rest}")));
-            }
-            current = parent(env.path_style, &candidate);
+        let (target, linked) = self.target(env, path);
+        if linked {
+            self.link_resolutions.fetch_add(1, Ordering::SeqCst);
         }
-        Ok(normal)
+        Ok(target)
     }
 }
 

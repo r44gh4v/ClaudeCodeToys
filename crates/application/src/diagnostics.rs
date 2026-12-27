@@ -8,14 +8,15 @@
 use std::sync::Arc;
 
 use cct_contracts::dto::{
-    CapabilityKind, ConfigScope, DiagnosticsReport, DocKind, DocsQuery, Finding, McpApproval, OsFamily, ProblemLevel, RegistryQuery, RuleList, SettingsQuery,
-    Severity, SupportStatus,
+    CapabilityKind, ConfigScope, DiagnosticsReport, DocKind, DocsQuery, Finding, McpApproval, OsFamily, Owner, ProblemLevel, RegistryQuery, RuleList,
+    SettingsQuery, Severity, SupportStatus,
 };
 use cct_contracts::error::ApiResult;
 use cct_domain::permissions::analyse_rule;
 use serde_json::Value as Json;
 
 use crate::documents::DocumentService;
+use crate::documents::sharing::IN_SUBFOLDER;
 use crate::environments::EnvironmentService;
 use crate::mcp::McpService;
 use crate::plugins::PluginService;
@@ -436,7 +437,8 @@ impl DiagnosticsService {
         else {
             return;
         };
-        for item in &docs.items {
+        // A plugin's files are read-only, so nothing here could be done about them.
+        for item in docs.items.iter().filter(|item| item.owner != Owner::Plugin) {
             let (page, label) = match item.kind {
                 DocKind::Skill | DocKind::Command | DocKind::OutputStyle => ("skills", "skill or command"),
                 DocKind::Agent => ("agents", "agent"),
@@ -465,7 +467,8 @@ impl DiagnosticsService {
                     Some("Open it"),
                 );
             }
-            if item.kind == DocKind::Memory && item.approx_tokens > LARGE_INSTRUCTIONS_TOKENS {
+            let every_session = !item.note.as_deref().is_some_and(|note| note.ends_with(IN_SUBFOLDER));
+            if item.kind == DocKind::Memory && every_session && item.approx_tokens > LARGE_INSTRUCTIONS_TOKENS {
                 report.add(
                     "instructions.large",
                     Severity::Info,

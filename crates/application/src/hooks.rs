@@ -15,6 +15,7 @@ use cct_contracts::dto::{
 use cct_contracts::error::{ApiError, ApiResult};
 use cct_domain::frontmatter;
 use cct_domain::jsondoc::{JsonEdit, PathSeg, parse_json};
+use cct_domain::ownership::Owner;
 use cct_domain::pathutil::{PathStyle, file_name};
 use cct_domain::redaction::{redact_args, redact_text};
 use cct_domain::security::destructive_reason;
@@ -234,7 +235,8 @@ impl HookService {
         }
 
         let docs = DocsQuery { environment: query.environment.clone(), project_root: query.project_root.clone(), kinds: vec![DocKind::Skill, DocKind::Agent] };
-        for item in self.documents.overview(&docs).await?.items {
+        // What a plugin brings is read below, with the plugin.
+        for item in self.documents.overview(&docs).await?.items.into_iter().filter(|item| item.owner != Owner::Plugin) {
             if let Some(hooks) = item.frontmatter.get("hooks") {
                 let source = if item.kind == DocKind::Agent { HookSource::Agent } else { HookSource::Skill };
                 collect(hooks, &Origin { source, scope: Some(item.scope), name: Some(&item.name), path: &item.file.path, active: true }, &mut out);

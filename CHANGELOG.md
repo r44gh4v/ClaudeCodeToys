@@ -20,6 +20,11 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - Four themes (Workshop, Toybox, Terminal, High contrast) with light and dark modes, density and reduced-motion settings.
 - A command palette.
 - Skills, commands, agents, output styles and rules can be duplicated, renamed and deleted. A copy opens for checking before anything is written; a rename and a delete are both kept in History. Deleting a skill removes its folder when nothing else is in it.
+- The Instructions, Skills and commands, and Agents lists can be searched, by name and by what is written in the files.
+- Instruction files in a project's subfolders are listed, and a file that an instruction file imports can be opened when it is one the app may read.
+- The skills, commands, agents and output styles that your plugins bring are listed, read-only.
+- A skill can be turned off, or limited, from its page without editing it, and the page lists the other files in its folder. Your choice is never written into the settings file a project shares with its team.
+- A skill, command, agent, output style, rule or instruction file can be exported to a file, with anything that looks like a credential masked, and imported again. An import opens for checking and is written only when you save it.
 - A hook can be changed and duplicated, not only added and removed. Changing one keeps everything about it that the form does not show.
 - A profile can be exported to a file and shared, and a profile file imported. An imported profile opens for checking first; credentials in it are left out (a hook or status line with one in its command is left out whole), and nothing is applied until you choose to. To share your current settings, start a profile from them and export it.
 - Deleting a profile can be undone from the message that confirms it.
@@ -88,6 +93,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - Adding an MCP server is refused when one of that name is already there, instead of replacing it.
 - A credential that follows its name, as in `--api-key VALUE` or `x-api-key: VALUE`, is masked wherever commands and settings are shown, also when nothing about the value gives it away. Adding an MCP server shows its command line with the credentials masked, and masks them in what Claude Code prints.
 - A credential typed inside a hook command is masked in the list of hooks, in the review before saving and in History. The forms for changing a hook or the status line hide such a command until you ask to see it. A password or token inside a web address is masked too, including the address and arguments of an MCP server.
+- A credential written in backticks, brackets or bold, as in instruction files, is masked too.
 - A user theme can only set design tokens. It cannot import style sheets, load web addresses, style elements directly or run anything. The app reads and writes its own files only inside its data folder and does not follow links or junctions there.
 - A shortcut that comes from an imported file or a hand-edited value cannot take keys that this computer keeps for editing text or for the system (for example Ctrl+Y or Ctrl+C); such shortcuts are left out and shown as left out in the import preview.
 
