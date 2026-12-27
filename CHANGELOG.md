@@ -25,6 +25,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - Deleting a profile can be undone from the message that confirms it.
 - An MCP server can be changed after it is added. Credentials it already has stay hidden and are kept; you name only what to add, replace or remove.
 - An MCP server can be copied or moved between your own entries and projects. A shared project file only ever receives references such as `${API_KEY}` in place of credentials.
+- Values given to an MCP server with `-H`, `--header`, `-e` or `--env` are hidden like its variables and headers, and are never written into a shared or exported file.
 - MCP servers and hooks can be exported to a file without credentials, and imported after you have seen them.
 - Anything you cannot change (built in, from a plugin, set by your organisation, kept by Claude Code) is marked as such and says why.
 - Projects can be renamed in the app; the folder is not touched.

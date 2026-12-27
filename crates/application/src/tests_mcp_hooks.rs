@@ -331,6 +331,62 @@ async fn a_value_that_is_only_partly_a_reference_is_not_shared() {
 }
 
 #[tokio::test]
+async fn a_value_given_to_a_header_or_variable_flag_is_not_shared() {
+    let cases: [&[&str]; 8] = [
+        &["mcp-remote", "https://x.test/mcp", "--header", "X-Auth: zzsecret3"],
+        &["mcp-remote", "https://x.test/mcp", "--header=X-Auth:zzsecret3"],
+        &["-HX-Auth: zzsecret3"],
+        &["run", "-e", "MY_THING=zzsecret6", "img"],
+        &["run", "--env", "DATABASE_URL=zzsecret7", "img"],
+        &["run", "--env=DATABASE_URL=zzsecret7", "img"],
+        &["run", "-eMY_THING=zzsecret6", "img"],
+        &["mcp-proxy", "--headers", "X-Auth", "zzsecret3", "-e", "MY_THING", "zzsecret6", "https://x.test/sse"],
+    ];
+    for args in cases {
+        let file = json!({ "mcpServers": { "db": { "command": "docker", "args": args } } }).to_string();
+        let (api, _, _) = harness(&[(GLOBAL, file.clone())]).await;
+        let copied = serde_json::to_string(&api.mcp_plan_copy(copy(McpScope::Project, false)).await.expect("plan")).expect("json");
+        let export = McpExportArgs { environment: EnvironmentId::host(), project_root: None, scope: McpScope::User };
+        let exported = api.mcp_export(export).await.expect("export").text;
+        let imported = format!("{:?}", api.mcp_import(ImportTextArgs { text: file }).await.expect("import"));
+        for text in [copied, exported, imported] {
+            assert!(!text.contains("zzsecret") && text.contains("${"), "{args:?}: {text}");
+        }
+    }
+
+    // Nor do they reach the window, in the list or in the command that is shown.
+    let args = ["run", "-e", "MY_THING=zzsecret6", "-e", "OTHER=zzsecret7", "--header", "X-Auth: zzsecret3", "img"];
+    let entry = json!({ "command": "docker", "args": args });
+    let (shown, hidden) = crate::mcp::masked_command(&["mcp".to_owned(), "add-json".to_owned(), "db".to_owned(), entry.to_string()]);
+    let (api, _, _) = harness(&[(GLOBAL, json!({ "mcpServers": { "db": entry } }).to_string())]).await;
+    let listed = api.mcp_list(SettingsQuery { environment: EnvironmentId::host(), project_root: None }).await.expect("list");
+    assert!(!format!("{shown:?}{listed:?}").contains("zzsecret"), "{shown:?} {listed:?}");
+    assert!(hidden.contains(&"zzsecret3".to_owned()) && hidden.contains(&"zzsecret6".to_owned()), "{hidden:?}");
+    // A change keeps each hidden value with its own name.
+    let kept_args: Vec<String> = listed.servers[0].args.iter().filter(|arg| !arg.starts_with("MY_THING")).cloned().collect();
+    let edit = McpEditArgs {
+        environment: EnvironmentId::host(),
+        project_root: None,
+        name: "db".into(),
+        scope: McpScope::User,
+        command: None,
+        url: None,
+        args: Some(kept_args.into_iter().enumerate().filter(|(at, _)| *at != 1).map(|(_, arg)| arg).collect()),
+        set: Default::default(),
+        remove: Vec::new(),
+    };
+    let next = crate::mcp::apply_edit(&entry, &edit).expect("edit");
+    assert_eq!(next["args"], json!(["run", "-e", "OTHER=zzsecret7", "--header", "X-Auth: zzsecret3", "img"]));
+
+    let kept = json!({ "command": "docker", "args": ["run", "-e", "HOME_DIR", "--env", "KEY=${KEY}", "--header", "Authorization: Bearer ${T}", "img"] });
+    assert_eq!(crate::mcp::with_references("db", &kept).0, kept);
+    // A shared server is warned about these just as it is about `env` and `headers`.
+    let warned = |args: &[&str]| !crate::mcp::check_entry("a", McpScope::Project, &json!({ "command": "docker", "args": args })).is_empty();
+    assert!(warned(&["--header", "X-Auth: zzsecret3"]) && warned(&["-e", "API_TOKEN=zzsecret6"]));
+    assert!(!warned(&["run", "-e", "NODE_ENV=production", "img"]));
+}
+
+#[tokio::test]
 async fn a_read_only_project_file_can_be_exported_and_copied_from() {
     let servers = json!({ "mcpServers": { "db": { "command": "srv" } } });
     let (api, _, fs) = harness(&[("/work/app/.mcp.json", servers.to_string())]).await;

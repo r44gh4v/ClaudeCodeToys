@@ -132,7 +132,7 @@ Requirements 12 to 15 are criteria of their own, numbered as in the table below.
 | 8 | Diagnostics reports the same condition (`feature_tests::diagnostics_find_real_problems_and_stay_quiet_otherwise`). The chip on this page has no test |
 | 9 | No test |
 | 12, 13 | `tests_mcp_hooks::hooks_are_listed_from_every_place_and_broken_entries_are_reported` |
-| 14 | `features/hooks/templates.test.ts`; journey "a ready-made hook is shown in full, reviewed and added". No ready-made hook has been fired by Claude Code itself |
+| 14 | `features/hooks/templates.test.ts`; journey "a ready-made hook is shown in full, reviewed and added". No ready-made hook has been fired by Claude Code itself. The sound command was run by hand on Windows (Git Bash, PowerShell) and WSL, and the Linux notification command on a Linux desktop computer; the macOS one has not been run |
 | 15 | `tests_mcp_hooks` (adding, export and import); journey "hooks go to a file and come back" |
 
 The Add and Change dialogs are in the dialog accessibility audit.

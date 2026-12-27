@@ -66,7 +66,7 @@ fn mask_entry(entry: &Json) -> Json {
             (_, Json::String(text)) if is_secret_key(key) || looks_like_secret_value(text) => Json::String(MASK.to_owned()),
             ("args", Json::Array(items)) => {
                 let texts: Vec<&str> = items.iter().filter_map(Json::as_str).collect();
-                let mut shown = redact_args(&texts).into_iter();
+                let mut shown = shown_args(&texts, takes_pairs(entry)).0.into_iter();
                 Json::Array(items.iter().map(|item| if item.is_string() { shown.next().map_or(Json::Null, Json::String) } else { item.clone() }).collect())
             }
             (_, Json::Object(_)) => mask_entry(value),
@@ -76,6 +76,30 @@ fn mask_entry(entry: &Json) -> Json {
         masked.insert(key.clone(), hidden);
     }
     Json::Object(masked)
+}
+
+/// Arguments as they may be shown, and the values hidden because of the flag
+/// they follow: those are hidden whatever they look like, as `env` and
+/// `headers` members are.
+fn shown_args(args: &[&str], pairs: bool) -> (Vec<String>, Vec<String>) {
+    let mut taken = References { mask: true, ..References::default() };
+    let flagged = taken.flag_values(args, pairs, true);
+    let shown = redact_args(args)
+        .into_iter()
+        .zip(args)
+        .zip(flagged)
+        .map(|((redacted, arg), flagged)| match flagged {
+            Some(masked) if redacted == *arg => masked,
+            _ => redacted,
+        })
+        .collect();
+    (shown, taken.taken.into_iter().map(|(_, value)| value).collect())
+}
+
+/// `mcp-proxy` takes a header or variable as two arguments, name then value.
+fn takes_pairs(entry: &Json) -> bool {
+    let args = entry.get("args").and_then(Json::as_array).into_iter().flatten();
+    entry.get("command").into_iter().chain(args).filter_map(Json::as_str).any(|text| text.contains("mcp-proxy"))
 }
 
 /// The texts of `entry` that are shown as nothing but a mask, to be masked
@@ -102,6 +126,8 @@ pub fn masked_command(args: &[String]) -> (Vec<String>, Vec<String>) {
             Ok(entry @ Json::Object(_)) => {
                 let masked = mask_entry(&entry);
                 hidden_values(&entry, &masked, &mut hidden);
+                let texts: Vec<&str> = entry.get("args").and_then(Json::as_array).into_iter().flatten().filter_map(Json::as_str).collect();
+                hidden.extend(shown_args(&texts, takes_pairs(&entry)).1);
                 *shown = masked.to_string();
             }
             _ if shown == MASK => hidden.push(arg.clone()),
@@ -131,10 +157,10 @@ pub struct PlannedEdit {
 /// was shown the same way. Several can look alike (every value after a secret
 /// flag does), so the argument shown before it tells them apart. `None` when
 /// that does not settle which value is meant.
-fn resolve_args(stored: &[&str], incoming: &[String]) -> Option<Vec<Json>> {
+fn resolve_args(stored: &[&str], pairs: bool, incoming: &[String]) -> Option<Vec<Json>> {
     // How an argument is shown depends on the one before it, so the stored
     // list is masked as a whole.
-    let shown = redact_args(stored);
+    let shown = shown_args(stored, pairs).0;
     let before = |list: &[String], at: usize| at.checked_sub(1).map(|i| list[i].clone());
     let differ = |alike: &[usize]| alike.windows(2).any(|pair| stored[pair[0]] != stored[pair[1]]);
     let mut used = vec![false; stored.len()];
@@ -188,7 +214,7 @@ pub fn apply_edit(original: &Json, edit: &McpEditArgs) -> ApiResult<Json> {
     if let Some(args) = &edit.args {
         let stored_args: Vec<&str> =
             stored.get("args").and_then(Json::as_array).map(|items| items.iter().filter_map(Json::as_str).collect()).unwrap_or_default();
-        let next = resolve_args(&stored_args, args).ok_or_else(|| hidden("An argument"))?;
+        let next = resolve_args(&stored_args, takes_pairs(original), args).ok_or_else(|| hidden("An argument"))?;
         if next.is_empty() {
             entry.shift_remove("args");
         } else {
@@ -308,10 +334,8 @@ pub fn check_entry(name: &str, scope: McpScope, entry: &Json) -> Vec<String> {
                 }
             }
         }
-        if ["command", "url", "args"]
-            .iter()
-            .any(|field| entry.get(*field).is_some_and(|value| with_references(name, &serde_json::json!({ *field: value })).0.get(*field) != Some(value)))
-        {
+        let shareable = references_in(name, entry, false).0;
+        if ["command", "url", "args"].iter().any(|field| entry.get(*field) != shareable.get(*field)) {
             problems.push(
                 "The program, address or arguments hold a credential in a file that is shared with the project. Write it as a reference such as ${MY_TOKEN}."
                     .to_owned(),
@@ -333,25 +357,84 @@ fn variable_name(text: &str) -> String {
 
 /// The names given to the values that were taken out, one for each value.
 #[derive(Default)]
-struct References(Vec<(String, String)>);
+struct References {
+    taken: Vec<(String, String)>,
+    /// Put the mask where the value was, for showing, and not a reference.
+    mask: bool,
+}
 
 impl References {
     fn name(&mut self, wanted: &str, value: &str) -> String {
         let wanted = variable_name(wanted);
         let mut name = wanted.clone();
         let mut number = 1;
-        while self.0.iter().any(|(taken, held)| *taken == name && held != value) {
+        while self.taken.iter().any(|(taken, held)| *taken == name && held != value) {
             number += 1;
             name = format!("{wanted}_{number}");
         }
-        if !self.0.iter().any(|(taken, _)| *taken == name) {
-            self.0.push((name.clone(), value.to_owned()));
+        if !self.taken.iter().any(|(taken, _)| *taken == name) {
+            self.taken.push((name.clone(), value.to_owned()));
         }
-        format!("${{{name}}}")
+        if self.mask { MASK.to_owned() } else { format!("${{{name}}}") }
     }
 
     /// An `env` or `headers` value. Anything that is not already a reference
     /// is taken out: a value need not look like a credential to be one.
+    /// The value of a header or variable flag, taken out as a member of
+    /// `headers` or `env` would be. `strict` takes out every value, as a copy
+    /// does; without it a variable goes only when it looks like a credential,
+    /// which is what an `env` member is warned about. `None` when the text is
+    /// not one of these.
+    fn flagged(&mut self, takes: Takes, text: &str, strict: bool) -> Option<String> {
+        match takes {
+            Takes::Header => match text.split_once(':').map(|parts| (parts, ": ")).or_else(|| text.split_once('=').map(|parts| (parts, "="))) {
+                Some(((name, value), separator)) if !name.is_empty() => {
+                    let value = value.trim();
+                    Some(if value.is_empty() { text.to_owned() } else { format!("{name}{separator}{}", self.member(name, value)) })
+                }
+                _ => strict.then(|| self.member("header", text)),
+            },
+            Takes::Env => {
+                let (name, value) = text.split_once('=').filter(|(name, _)| is_variable_word(name))?;
+                (strict || is_secret_key(name) || looks_like_secret_value(value)).then(|| format!("{name}={}", self.member(name, value)))
+            }
+        }
+    }
+
+    /// For each argument, what stands in its place because it is the value of
+    /// a header or variable flag. `None` leaves it to the rest of the masking.
+    fn flag_values(&mut self, args: &[&str], pairs: bool, strict: bool) -> Vec<Option<String>> {
+        let mut takes = None;
+        let mut pair = None;
+        args.iter()
+            .map(|&text| {
+                if text.starts_with('-') {
+                    pair = None;
+                    takes = None;
+                }
+                if let Some(name) = pair.take() {
+                    return Some(self.member(name, text));
+                }
+                if let Some(kind) = takes.take() {
+                    if pairs && !text.contains([':', '=']) {
+                        pair = Some(text);
+                        return Some(text.to_owned());
+                    }
+                    if let Some(next) = self.flagged(kind, text, strict) {
+                        return Some(next);
+                    }
+                }
+                match value_flag(text)? {
+                    (kind, None) => {
+                        takes = Some(kind);
+                        None
+                    }
+                    (kind, Some((before, value))) => self.flagged(kind, value, strict).map(|next| format!("{before}{next}")),
+                }
+            })
+            .collect()
+    }
+
     fn member(&mut self, key: &str, text: &str) -> String {
         if text.is_empty() || is_variable_reference(text) || (is_harmless(text) && !is_secret_key(key)) {
             return text.to_owned();
@@ -384,11 +467,52 @@ impl References {
     }
 }
 
+/// What a flag says about the value that follows it.
+#[derive(Clone, Copy)]
+enum Takes {
+    Header,
+    Env,
+}
+
+fn is_variable_word(text: &str) -> bool {
+    !text.is_empty() && !text.starts_with(|c: char| c.is_ascii_digit()) && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// `--header`, `-e` and the like. The second part is the value and what stands
+/// before it, when both are in one argument.
+fn value_flag(text: &str) -> Option<(Takes, Option<(&str, &str)>)> {
+    for (flag, takes) in [("--header", Takes::Header), ("--headers", Takes::Header), ("--env", Takes::Env), ("-H", Takes::Header), ("-e", Takes::Env)] {
+        let Some(rest) = text.strip_prefix(flag) else {
+            continue;
+        };
+        if rest.is_empty() {
+            return Some((takes, None));
+        }
+        if let Some(value) = rest.strip_prefix('=') {
+            return Some((takes, Some((&text[..=flag.len()], value))));
+        }
+        // `-HName: value` and `-eNAME=value`.
+        let attached = !flag.starts_with("--")
+            && match takes {
+                Takes::Header => rest.contains(':'),
+                Takes::Env => rest.split_once('=').is_some_and(|(name, _)| is_variable_word(name)),
+            };
+        if attached {
+            return Some((takes, Some((flag, rest))));
+        }
+    }
+    None
+}
+
 /// The entry with every credential written as a reference to an environment
 /// variable, and the names of those variables. This is what may be put in a
 /// file that others read.
 pub fn with_references(server: &str, entry: &Json) -> (Json, Vec<String>) {
-    fn walk(server: &str, entry: &Json, shown: &Json, references: &mut References) -> Json {
+    references_in(server, entry, true)
+}
+
+fn references_in(server: &str, entry: &Json, strict: bool) -> (Json, Vec<String>) {
+    fn walk(server: &str, entry: &Json, shown: &Json, strict: bool, references: &mut References) -> Json {
         let (Json::Object(map), Json::Object(shown)) = (entry, shown) else {
             return entry.clone();
         };
@@ -406,25 +530,30 @@ pub fn with_references(server: &str, entry: &Json) -> (Json, Vec<String>) {
                         .collect(),
                 ),
                 ("args", Json::Array(items)) => {
+                    let texts: Vec<&str> = items.iter().filter_map(Json::as_str).collect();
+                    let flagged = references.flag_values(&texts, takes_pairs(entry), strict);
+                    let mut known = redact_args(&texts).into_iter().zip(flagged);
                     let mut flag = None;
                     let next = items
                         .iter()
-                        .zip(masked.as_array().into_iter().flatten())
-                        .map(|(item, masked)| {
-                            let (Some(text), Some(masked)) = (item.as_str(), masked.as_str()) else {
+                        .map(|item| {
+                            let Some(text) = item.as_str() else {
+                                return item.clone();
+                            };
+                            let Some((redacted, flagged)) = known.next() else {
                                 return item.clone();
                             };
                             let wanted = flag.take().unwrap_or(fallback.as_str());
                             if text.starts_with('-') {
                                 flag = Some(text);
                             }
-                            Json::String(references.text(wanted, text, masked))
+                            Json::String(flagged.unwrap_or_else(|| references.text(wanted, text, &redacted)))
                         })
                         .collect();
                     Json::Array(next)
                 }
                 (_, Json::String(text)) => Json::String(references.text(&fallback, text, masked.as_str().unwrap_or(MASK))),
-                (_, Json::Object(_)) => walk(server, value, masked, references),
+                (_, Json::Object(_)) => walk(server, value, masked, strict, references),
                 _ => value.clone(),
             };
             out.insert(key.clone(), next);
@@ -432,8 +561,8 @@ pub fn with_references(server: &str, entry: &Json) -> (Json, Vec<String>) {
         Json::Object(out)
     }
     let mut references = References::default();
-    let next = walk(server, entry, &mask_entry(entry), &mut references);
-    (next, references.0.into_iter().map(|(name, _)| name).collect())
+    let next = walk(server, entry, &mask_entry(entry), strict, &mut references);
+    (next, references.taken.into_iter().map(|(name, _)| name).collect())
 }
 
 fn server(name: &str, scope: McpScope, entry: &Json, source: &str) -> McpServer {
