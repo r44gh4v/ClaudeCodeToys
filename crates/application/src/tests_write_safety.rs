@@ -315,6 +315,21 @@ async fn a_read_only_file_is_reported_and_left_alone() {
 }
 
 #[tokio::test]
+async fn a_file_locked_behind_a_share_that_calls_it_writable_is_left_alone() {
+    let h = harness();
+    h.fs.put(&h.env, INSTRUCTIONS, "mine");
+    h.fs.hide_permissions_from_stat();
+    let before = read(&h, INSTRUCTIONS).await.expect("read");
+    assert!(before.writable);
+    h.fs.set_mode(&h.env, INSTRUCTIONS, 0o400);
+    let state = read(&h, INSTRUCTIONS).await.expect("read");
+    assert!(!state.writable);
+    let refused = h.api.config_commit(replace(&state, "new")).await.expect_err("refused");
+    assert_eq!(refused.code, ErrorCode::PermissionDenied);
+    assert_eq!((h.fs.text(&h.env, INSTRUCTIONS).as_deref(), entries(&h).await), (Some("mine"), vec![]));
+}
+
+#[tokio::test]
 async fn nothing_too_large_to_open_is_saved_or_read() {
     let h = harness();
     h.fs.put(&h.env, INSTRUCTIONS, "small");

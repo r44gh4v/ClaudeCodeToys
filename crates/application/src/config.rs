@@ -127,8 +127,11 @@ impl ConfigService {
         if stat.size > MAX_FILE_BYTES as u64 {
             return Err(ApiError::unsupported(TOO_LARGE));
         }
+        // The share a WSL file is read through does not carry Linux
+        // permissions, so those are asked for as well.
+        let locked = access.writable() && stat.exists && (stat.read_only || self.fs.mode(&env, &resolved).await?.is_some_and(|mode| mode & 0o222 == 0));
         let access = match access {
-            Access::ReadWrite if stat.read_only => Access::ReadOnly(
+            Access::ReadWrite if locked => Access::ReadOnly(
                 "This file is set to read-only on disk, so it is not changed here. Clear the read-only setting first if you want to edit it.".to_owned(),
             ),
             access => access,

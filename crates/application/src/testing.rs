@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use async_trait::async_trait;
 use cct_contracts::dto::{
@@ -65,6 +65,8 @@ pub struct MemoryFs {
     /// the same instant still differ.
     written_at: Mutex<HashMap<(String, String), u64>>,
     writes: AtomicU64,
+    /// Makes `stat` call every file writable, as the WSL share does.
+    share_hides_permissions: AtomicBool,
 }
 
 impl MemoryFs {
@@ -126,6 +128,11 @@ impl MemoryFs {
     /// Gives a file permission bits, as `chmod` would.
     pub fn set_mode(&self, env: &EnvironmentInfo, path: &str, mode: u32) {
         self.modes.lock().expect("lock").insert(Self::key(env, path), mode);
+    }
+
+    /// From now on only `mode` tells the permissions, as for a WSL file.
+    pub fn hide_permissions_from_stat(&self) {
+        self.share_hides_permissions.store(true, Ordering::SeqCst);
     }
 
     pub fn fail_writes_to(&self, path: &str) {
@@ -264,7 +271,8 @@ impl EnvFs for MemoryFs {
             let is_file = !self.specials.lock().expect("lock").contains(&key);
             let stamp = self.written_at.lock().expect("lock").get(&key).copied().unwrap_or_default();
             let modified = Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(stamp));
-            let read_only = self.modes.lock().expect("lock").get(&key).is_some_and(|mode| mode & 0o222 == 0);
+            let read_only =
+                !self.share_hides_permissions.load(Ordering::SeqCst) && self.modes.lock().expect("lock").get(&key).is_some_and(|mode| mode & 0o222 == 0);
             return Ok(FileStat { exists: true, is_dir: false, is_file, size: bytes.len() as u64, read_only, modified });
         }
         let is_dir =
