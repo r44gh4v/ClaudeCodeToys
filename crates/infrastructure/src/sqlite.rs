@@ -852,6 +852,7 @@ mod tests {
         let env = EnvironmentId::host();
         assert!(db.latest(&env).await.expect("latest").is_none());
         let snapshot = RegistrySnapshot {
+            data_stamp: String::new(),
             cli_version: Some("2.1.322".into()),
             created_at: "2026-11-17T10:00:00Z".into(),
             entries: vec![CapabilityEntry::new(CapabilityKind::CliOption, &[], "--model")],

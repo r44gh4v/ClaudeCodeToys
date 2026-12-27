@@ -59,6 +59,7 @@ async fn harness() -> Harness {
             registry: Arc::new(MemoryRegistry::default()),
             profiles: Arc::new(MemoryProfiles::default()),
             app_files: Arc::new(MemoryAppFiles::new()),
+            fetcher: Arc::new(FakeFetcher::default()),
         },
     );
     api.projects_add(AddProjectArgs { environment: EnvironmentId::host(), path: ROOT.into(), name: None }).await.expect("project");

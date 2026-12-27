@@ -1,6 +1,6 @@
 //! Discovers environments and the Claude Code executables inside them.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
@@ -209,10 +209,71 @@ fn clean(path: &Path) -> String {
     text.strip_prefix(r"\\?\").unwrap_or(&text).to_owned()
 }
 
+/// The `PATH` a terminal opened now would have on Windows: the folders the app
+/// was started with, then any added to the stored `PATH` since. An installer
+/// changes only the stored one. `None` when nothing was added.
+fn with_added_folders(process: &str, stored: &[String], variable: impl Fn(&str) -> Option<String>) -> Option<String> {
+    let same = |folder: &str| folder.trim_end_matches('\\').to_lowercase();
+    let mut seen: HashSet<String> = process.split(';').map(same).collect();
+    let mut added = Vec::new();
+    for folder in stored.iter().flat_map(|value| value.split(';')) {
+        let folder = expand_variables(folder.trim().trim_matches('"'), &variable);
+        if !folder.is_empty() && seen.insert(same(&folder)) {
+            added.push(folder);
+        }
+    }
+    (!added.is_empty()).then(|| [process.trim_end_matches(';').to_owned()].into_iter().chain(added).collect::<Vec<_>>().join(";"))
+}
+
+/// Replaces `%NAME%` as Windows does; a name that is not set stays as written.
+fn expand_variables(text: &str, variable: &impl Fn(&str) -> Option<String>) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find('%') {
+        let (before, after) = rest.split_at(start);
+        out.push_str(before);
+        let Some(end) = after[1..].find('%') else {
+            rest = after;
+            break;
+        };
+        match variable(&after[1..=end]) {
+            Some(value) => out.push_str(&value),
+            None => out.push_str(&after[..end + 2]),
+        }
+        rest = &after[end + 2..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The machine's and the user's stored `PATH`, as they are now.
+#[cfg(windows)]
+fn stored_path() -> Vec<String> {
+    use winreg::RegKey;
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    [(HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"), (HKEY_CURRENT_USER, "Environment")]
+        .into_iter()
+        .filter_map(|(root, key)| RegKey::predef(root).open_subkey(key).ok()?.get_value::<String, _>("Path").ok())
+        .collect()
+}
+
+#[cfg(not(windows))]
+fn stored_path() -> Vec<String> {
+    Vec::new()
+}
+
+/// The `PATH` to search and to run Claude Code with, where Windows has gained
+/// folders since the app started.
+fn refreshed_path() -> Option<String> {
+    let process = std::env::var("PATH").unwrap_or_default();
+    with_added_folders(&process, &stored_path(), |name| std::env::var(name).ok())
+}
+
 /// Finds `claude` on the host: every hit on PATH in order, then well-known
 /// install locations that may not be on PATH.
-fn find_on_host(home: &str) -> Vec<FoundExecutable> {
-    let on_path = std::env::var_os("PATH").map(|path| std::env::split_paths(&path).collect()).unwrap_or_default();
+fn find_on_host(home: &str, search_path: Option<&str>) -> Vec<FoundExecutable> {
+    let path = search_path.map(Into::into).or_else(|| std::env::var_os("PATH"));
+    let on_path = path.map(|path| std::env::split_paths(&path).collect()).unwrap_or_default();
     let home = PathBuf::from(home);
     let mut well_known: Vec<PathBuf> = vec![home.join(".local").join("bin"), home.join(".claude").join("local"), home.join(".npm-global").join("bin")];
     if cfg!(windows) {
@@ -358,13 +419,18 @@ impl EnvironmentProbe for SystemProbe {
         if env.id.is_host() {
             let mut environment = host_environment();
             let home = environment.home.clone();
-            let mut executables = tokio::task::spawn_blocking(move || find_on_host(&home)).await.map_err(|e| PortError::Io(e.to_string()))?;
+            let (mut executables, added) = tokio::task::spawn_blocking(move || {
+                let added = refreshed_path();
+                (find_on_host(&home, added.as_deref()), added)
+            })
+            .await
+            .map_err(|e| PortError::Io(e.to_string()))?;
             let answer = self.host_shell_answer(&environment).await;
             if let Some(answer) = &answer {
                 put_shell_answer_first(&mut executables, answer.claude.as_deref());
                 apply_config_dir(&mut environment, answer.config_dir.as_deref());
             }
-            return Ok(EnvironmentProbeResult { environment, executables, search_path: answer.and_then(|answer| answer.path) });
+            return Ok(EnvironmentProbeResult { environment, executables, search_path: answer.and_then(|answer| answer.path).or(added) });
         }
 
         // The script goes in on standard input, so no quoting passes through
@@ -426,6 +492,23 @@ mod tests {
         assert_eq!(probe.or_last_answer("host", Some(answer.clone())), Some(answer.clone()));
         assert_eq!(probe.or_last_answer("host", None), Some(answer));
         assert_eq!(probe.or_last_answer("wsl:Ubuntu", None), None, "each environment has its own");
+    }
+
+    #[test]
+    fn folders_added_to_windows_path_since_the_start_are_searched() {
+        let variable = |name: &str| (name == "USERPROFILE").then(|| r"C:\home\me".to_owned());
+        let stored = [r"C:\Windows;C:\Tools\".to_owned(), r"%USERPROFILE%\.local\bin;c:\tools;%MISSING%\x".to_owned()];
+        assert_eq!(
+            with_added_folders(r"C:\windows\;C:\Git;", &stored, variable).as_deref(),
+            Some(r"C:\windows\;C:\Git;C:\Tools\;C:\home\me\.local\bin;%MISSING%\x")
+        );
+        assert_eq!(with_added_folders(r"C:\Windows", &[r"c:\windows\".to_owned()], variable), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_stored_windows_path_can_be_read() {
+        assert!(stored_path().iter().any(|value| value.to_lowercase().contains("system32")));
     }
 
     #[test]

@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use cct_application::testing::{
-    FakeStore, FixedProbe, MemoryAppFiles, MemoryFs, MemoryHistory, MemoryPrefs, MemoryProfiles, MemoryProjects, MemoryRegistry, RecordingOpener,
+    FakeFetcher, FakeStore, FixedProbe, MemoryAppFiles, MemoryFs, MemoryHistory, MemoryPrefs, MemoryProfiles, MemoryProjects, MemoryRegistry, RecordingOpener,
     RecordingSaver, ScriptedRunner, SequentialIds, linux_env,
 };
 use cct_application::{AppApi, Ports};
@@ -222,6 +222,7 @@ pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
             saver: Arc::new(RecordingSaver::default()),
             app_files: app_files(repo_root),
             store: Arc::new(FakeStore::default()),
+            fetcher: Arc::new(FakeFetcher::sample(&repo_root.to_string_lossy())),
             history: Arc::new(MemoryHistory::default()),
             prefs: Arc::new(MemoryPrefs::default()),
             projects: Arc::new(MemoryProjects::default()),
@@ -229,6 +230,7 @@ pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
             profiles: Arc::new(MemoryProfiles::default()),
         },
     );
+    api.reference.accept_short_pages();
     let _ = api.projects_add(AddProjectArgs { environment: EnvironmentId::host(), path: "/work/app".to_owned(), name: Some("App".to_owned()) }).await;
     api
 }

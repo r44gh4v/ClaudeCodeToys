@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import CircleCheck from "@lucide/svelte/icons/circle-check";
   import LayoutList from "@lucide/svelte/icons/layout-list";
@@ -16,6 +17,8 @@
   import { useEnvironmentStatus, useEnvironments, useProjects } from "@/stores/context.svelte";
   import { preferences } from "@/stores/preferences.svelte";
   import { session } from "@/stores/session.svelte";
+  import ChangesDialog from "./ChangesDialog.svelte";
+  import { changeTitle } from "./changes";
 
   // The sections in the order chosen on the Preferences page, without the
   // hidden ones. Nothing is drawn until the saved layout is known.
@@ -50,6 +53,15 @@
 
   const active = $derived(status.data?.installations.find((installation) => installation.active));
   const unread = $derived((notices.data ?? []).filter((notice) => !notice.acknowledged));
+
+  // Reading the settings or the options can be what notices a change, so the
+  // notices are asked for again once either has arrived.
+  $effect(() => {
+    if (registry.dataUpdatedAt || settings.dataUpdatedAt) void untrack(() => showing("attention") && notices.refetch());
+  });
+
+  let reading = $state<string | null>(null);
+  const read = (id: string) => void backend.call("registry_acknowledge", { id }).then(() => refreshAll());
 
   // Things worth the user's attention, most serious first.
   const attention = $derived.by(() => {
@@ -86,12 +98,9 @@
       const removed = notice.diff.changes.filter((change) => change.change === "removed").length;
       items.push({
         tone: "info",
-        title: `Claude Code changed from ${notice.diff.fromVersion ?? "an earlier version"} to ${notice.diff.toVersion ?? "a new version"}`,
+        title: changeTitle(notice.diff),
         body: `${added} new, ${removed} removed and ${notice.diff.changes.length - added - removed} changed options and settings were found.`,
-        action: {
-          label: "Mark as read",
-          run: () => void backend.call("registry_acknowledge", { id: notice.id }).then(() => refreshAll()),
-        },
+        action: { label: "See what changed", run: () => (reading = notice.id) },
       });
     }
     return items;
@@ -124,6 +133,8 @@
     return (settings.data?.layers ?? []).filter((layer) => layer.scope === scope).reduce((count, layer) => count + Object.keys(layer.value as object).length, 0);
   }
 </script>
+
+<ChangesDialog notice={unread.find((notice) => notice.id === reading) ?? null} onclose={() => (reading = null)} onread={read} />
 
 <Page title="Overview" description="What is installed, how it is configured, and anything that needs a look.">
   {#snippet actions()}

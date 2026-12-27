@@ -4,7 +4,7 @@
 
 use serde_json::json;
 
-use super::model::{AcceptedValue, CapabilityEntry, CapabilityKind, Confidence, SourceKind, SourceRef, SupportStatus, ValueSpec, ValueType};
+use super::model::{AcceptedValue, CapabilityEntry, CapabilityKind, Confidence, Positional, SourceKind, SourceRef, SupportStatus, ValueSpec, ValueType};
 use super::overlay;
 use crate::Json;
 use crate::cli_help::{HelpDoc, HelpOption};
@@ -24,6 +24,55 @@ fn command_line(command_path: &[String]) -> String {
 // CLI help
 // ---------------------------------------------------------------------------
 
+/// The words of a usage line, keeping a bracketed group together.
+fn usage_tokens(line: &str) -> Vec<&str> {
+    let mut tokens = Vec::new();
+    let (mut depth, mut start) = (0_i32, None);
+    for (at, c) in line.char_indices() {
+        match c {
+            '[' | '<' => depth += 1,
+            ']' | '>' => depth -= 1,
+            _ => {}
+        }
+        if c.is_whitespace() && depth <= 0 {
+            if let Some(from) = start.take() {
+                tokens.push(&line[from..at]);
+            }
+        } else if start.is_none() {
+            start = Some(at);
+        }
+    }
+    tokens.extend(start.map(|from| &line[from..]));
+    tokens
+}
+
+/// The positional arguments a usage line names, after `claude` and the
+/// command's own words. Flags, their values, `[options]` and `[command]`
+/// are not among them.
+fn usage_positionals(usage: &str, command_words: usize) -> Vec<Positional> {
+    let mut found = Vec::new();
+    let mut after_flag = false;
+    for token in usage_tokens(usage.lines().next().unwrap_or_default()).into_iter().skip(1 + command_words) {
+        let follows_flag = std::mem::replace(&mut after_flag, token.starts_with('-'));
+        let (close, required) = match token.chars().next() {
+            Some('<') => ('>', true),
+            Some('[') => (']', false),
+            _ => continue,
+        };
+        // `<id>|--all`: what follows the bracket is another way to call it.
+        let Some(end) = token.rfind(close) else { continue };
+        let inner = token[1..end].trim();
+        let repeatable = inner.ends_with("...") || token[end + 1..].starts_with("...");
+        let name = inner.trim_end_matches("...").trim();
+        let placeholder = ["options", "command", "commands", "subcommand"].iter().any(|word| name.eq_ignore_ascii_case(word));
+        if follows_flag || placeholder || name.is_empty() || name.starts_with('-') || name.contains(' ') {
+            continue;
+        }
+        found.push(Positional { name: name.to_owned(), required, repeatable });
+    }
+    found
+}
+
 /// Entries for one command: the command itself, its options and arguments.
 pub fn entries_from_help(command_path: &[String], doc: &HelpDoc, at: &str) -> Vec<CapabilityEntry> {
     let detail = format!("{} --help", command_line(command_path));
@@ -36,6 +85,7 @@ pub fn entries_from_help(command_path: &[String], doc: &HelpDoc, at: &str) -> Ve
     command.confidence = Confidence::High;
     command.sources.push(source(SourceKind::CliHelp, &detail, at, Confidence::High));
     command.raw = Some(json!({ "usage": doc.usage, "unparsed": doc.unparsed }));
+    command.positionals = doc.usage.as_deref().map(|usage| usage_positionals(usage, command_path.len())).unwrap_or_default();
     entries.push(command);
 
     for argument in &doc.arguments {
@@ -57,7 +107,9 @@ pub fn entries_from_help(command_path: &[String], doc: &HelpDoc, at: &str) -> Ve
         entry.description = listed.description.clone();
         entry.confidence = Confidence::Medium;
         entry.sources.push(source(SourceKind::CliHelp, &detail, at, Confidence::Medium));
-        entry.raw = Some(json!({ "usage": format!("{} {}", command_line(&path), listed.args).trim(), "listedUnder": listed.group }));
+        let usage = format!("{} {}", command_line(&path), listed.args);
+        entry.positionals = usage_positionals(&usage, path.len());
+        entry.raw = Some(json!({ "usage": usage.trim(), "listedUnder": listed.group }));
         entries.push(entry);
     }
 
@@ -704,5 +756,23 @@ mod tests {
         assert_eq!(parse_default("[]"), json!([]));
         assert_eq!(suggestions_from_description("Where it is saved (local, user, or project) (default: \"local\")"), vec!["local", "user", "project"]);
         assert!(suggestions_from_description("Answer once and leave (handy in scripts)").is_empty());
+    }
+
+    #[test]
+    fn usage_lines_name_what_a_command_takes() {
+        let named = |usage: &str, words: usize| -> Vec<(String, bool, bool)> {
+            usage_positionals(usage, words).into_iter().map(|p| (p.name, p.required, p.repeatable)).collect()
+        };
+        let one = |name: &str, required: bool, repeatable: bool| (name.to_owned(), required, repeatable);
+        assert_eq!(
+            named("claude mcp add [options] <name> <commandOrUrl> [args...]", 2),
+            [one("name", true, false), one("commandOrUrl", true, false), one("args", false, true)]
+        );
+        assert_eq!(named("claude [options] [command] [prompt]", 0), [one("prompt", false, false)]);
+        assert_eq!(named("claude plugin|plugins [options] [command]", 1), []);
+        assert_eq!(named("claude respawn <id>|--all", 1), [one("id", true, false)]);
+        assert_eq!(named("claude rm <id> [--discard <commit>@<tree>] [--force <tree>]", 1), [one("id", true, false)]);
+        assert_eq!(named("claude logs <id|name>", 1), [one("id|name", true, false)]);
+        assert_eq!(named("claude x --from <file> [to]...", 1), [one("to", false, true)]);
     }
 }

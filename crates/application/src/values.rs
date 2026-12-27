@@ -11,10 +11,9 @@ use std::collections::BTreeMap;
 
 use cct_contracts::dto::{ChangeWarning, Severity};
 use cct_domain::registry::convert::entries_from_schema;
-use cct_domain::registry::{CapabilityKind, ValueSpec, ValueType, check_value, merge_entries};
+use cct_domain::registry::{CapabilityKind, DocumentedCapabilities, ValueSpec, ValueType, check_value, merge_entries};
+use cct_domain::schema::SchemaCatalog;
 use serde_json::Value as Json;
-
-use crate::registry::BundledKnowledge;
 
 /// What a change to a settings file does wrong, by the registry's rules.
 #[derive(Debug, Default, PartialEq)]
@@ -32,8 +31,8 @@ pub struct SettingValues {
 }
 
 impl SettingValues {
-    pub fn from_knowledge(knowledge: &BundledKnowledge) -> Self {
-        let entries = merge_entries(vec![entries_from_schema(&knowledge.schema, &knowledge.documented.fetched_at), knowledge.documented.entries.clone()]);
+    pub fn from_sources(schema: &SchemaCatalog, documented: &DocumentedCapabilities) -> Self {
+        let entries = merge_entries(vec![entries_from_schema(schema, &documented.fetched_at), documented.entries.clone()]);
         let specs = entries
             .into_iter()
             // Only shapes the sources state clearly; `~/.claude.json` keys are not settings-file keys.
@@ -99,7 +98,7 @@ mod tests {
     use serde_json::json;
 
     fn values() -> SettingValues {
-        SettingValues::from_knowledge(&BundledKnowledge::load())
+        crate::knowledge::ReferenceData::bundled().values
     }
 
     #[test]

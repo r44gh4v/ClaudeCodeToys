@@ -25,9 +25,9 @@ use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 
 use crate::environments::EnvironmentService;
+use crate::knowledge::Knowledge;
 use crate::policy::{Access, check_file};
 use crate::ports::{CHANGED_ON_DISK, Clock, EnvFs, HistoryRecord, HistoryRepo, IdGen, PortError, ProjectRepo, Store};
-use crate::values::SettingValues;
 
 /// Largest file the pipeline will load. Configuration files are small;
 /// anything bigger is not something this application should be editing.
@@ -87,7 +87,7 @@ pub struct ConfigService {
     clock: Arc<dyn Clock>,
     ids: Arc<dyn IdGen>,
     /// The value shapes of known settings, checked in every settings preview.
-    values: Arc<SettingValues>,
+    knowledge: Arc<Knowledge>,
     /// One lock per file so two commits to the same file cannot interleave.
     locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     store: Arc<dyn Store>,
@@ -102,10 +102,10 @@ impl ConfigService {
         history: Arc<dyn HistoryRepo>,
         clock: Arc<dyn Clock>,
         ids: Arc<dyn IdGen>,
-        values: Arc<SettingValues>,
+        knowledge: Arc<Knowledge>,
         store: Arc<dyn Store>,
     ) -> Self {
-        Self { environments, fs, projects, history, clock, ids, values, locks: Mutex::new(HashMap::new()), store }
+        Self { environments, fs, projects, history, clock, ids, knowledge, locks: Mutex::new(HashMap::new()), store }
     }
 
     async fn load(&self, file: &FileRef) -> ApiResult<Current> {
@@ -278,7 +278,7 @@ impl ConfigService {
             // whether they came from the form, the JSON view or another page.
             // A restore is only warned: the file held these values before, and
             // every change has to stay reversible.
-            let findings = self.values.check_change(before_json, after_json);
+            let findings = self.knowledge.current().values.check_change(before_json, after_json);
             if restoring {
                 warnings.extend(findings.problems.into_iter().map(|message| ChangeWarning {
                     severity: Severity::Warning,

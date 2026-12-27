@@ -36,6 +36,8 @@ impl EnvironmentService {
             return Ok(cached);
         }
         let mut listed = self.probe.list().await?;
+        // What was learned about an environment that is gone goes with it.
+        self.statuses.write().await.retain(|id, _| listed.iter().any(|env| env.id == *id));
         // Keep what deeper probes already learned about each environment.
         let statuses = self.statuses.read().await;
         for env in &mut listed {

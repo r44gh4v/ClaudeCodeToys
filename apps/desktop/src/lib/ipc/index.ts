@@ -9,7 +9,7 @@ import { tauriTransport } from "./tauri";
 import type { Transport } from "./transport";
 
 export * from "./generated/contract";
-export { BackendError } from "./transport";
+export { BackendError, toBackendError } from "./transport";
 
 export type CommandName = keyof Commands;
 export type CommandArgs<K extends CommandName> = Commands[K]["args"];

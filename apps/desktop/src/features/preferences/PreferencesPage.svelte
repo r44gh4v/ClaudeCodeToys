@@ -4,6 +4,7 @@
   import { Button, Page } from "@/design-system";
   import { router } from "@/navigation/router.svelte";
   import OverviewSection from "./OverviewSection.svelte";
+  import ReferenceSection from "./ReferenceSection.svelte";
   import ShortcutsSection from "./ShortcutsSection.svelte";
   import SidebarSection from "./SidebarSection.svelte";
   import TransferSection from "./TransferSection.svelte";
@@ -15,6 +16,7 @@
     { id: "sidebar", title: "Sidebar", component: SidebarSection },
     { id: "overview", title: "Overview", component: OverviewSection },
     { id: "transfer", title: "Export and import", component: TransferSection },
+    { id: "reference", title: "Reference information", component: ReferenceSection },
   ];
 
   function reveal(id: string, focus: boolean) {

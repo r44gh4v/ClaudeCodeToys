@@ -17,8 +17,8 @@ use cct_domain::registry::RegistrySnapshot;
 
 use crate::ports::{
     AppFiles, Clock, DirEntry, EnvFs, EnvironmentProbe, EnvironmentProbeResult, FileSaver, FileStat, FoundExecutable, HistoryRecord, HistoryRepo, IdGen,
-    OutputChunk, OutputSink, PortError, PortResult, PrefRepo, ProcessOutput, ProcessRunner, ProcessSpec, ProfileRepo, ProjectRepo, RegistryRepo, Store,
-    SystemOpener,
+    OutputChunk, OutputSink, PortError, PortResult, PrefRepo, ProcessOutput, ProcessRunner, ProcessSpec, ProfileRepo, ProjectRepo, ReferenceFetcher,
+    RegistryRepo, Store, SystemOpener,
 };
 
 /// A Linux-like environment for tests.
@@ -326,6 +326,8 @@ pub struct ScriptedRunner {
     timeouts: Mutex<HashMap<(String, Vec<String>), String>>,
     /// (program, args) -> what is printed by a run that then never ends.
     hanging: Mutex<HashMap<(String, Vec<String>), String>>,
+    /// Captured runs with these arguments never end, whatever the program.
+    stalled: Mutex<Vec<Vec<String>>>,
     /// (program, args) -> the error instead of a result.
     failures: Mutex<HashMap<(String, Vec<String>), PortError>>,
     /// How many runs that never end have been abandoned.
@@ -359,9 +361,19 @@ impl ScriptedRunner {
         self.hanging.lock().expect("lock").insert((program.to_owned(), args.iter().map(|a| (*a).to_owned()).collect()), stdout.to_owned());
     }
 
+    /// Makes every captured run with these arguments wait for ever.
+    pub fn hang_on(&self, args: &[&str]) {
+        self.stalled.lock().expect("lock").push(args.iter().map(|a| (*a).to_owned()).collect());
+    }
+
     /// Fails as the process adapter does: not started, or out of time.
     pub fn fail(&self, program: &str, args: &[&str], error: PortError) {
         self.failures.lock().expect("lock").insert((program.to_owned(), args.iter().map(|a| (*a).to_owned()).collect()), error);
+    }
+
+    /// Undoes [`Self::fail`].
+    pub fn recover(&self, program: &str, args: &[&str]) {
+        self.failures.lock().expect("lock").remove(&(program.to_owned(), args.iter().map(|a| (*a).to_owned()).collect()));
     }
 
     /// Answers `<program> <path...> --help` from saved help pages.
@@ -390,6 +402,10 @@ impl ProcessRunner for ScriptedRunner {
         self.calls.lock().expect("lock").push((spec.program.clone(), spec.args.clone()));
         self.cwds.lock().expect("lock").push(spec.cwd.clone());
         self.envs.lock().expect("lock").push(spec.env_vars.clone());
+        let stalled = self.stalled.lock().expect("lock").contains(&spec.args);
+        if stalled {
+            std::future::pending::<()>().await;
+        }
         if let Some(error) = self.failures.lock().expect("lock").get(&(spec.program.clone(), spec.args.clone())) {
             return Err(error.clone());
         }
@@ -799,5 +815,43 @@ impl RegistryRepo for MemoryRegistry {
             change.acknowledged = true;
         }
         Ok(())
+    }
+}
+
+/// Answers fetches from what a test put there; anything else fails.
+#[derive(Default)]
+pub struct FakeFetcher {
+    answers: Mutex<HashMap<String, PortResult<Vec<u8>>>>,
+    asked: Mutex<Vec<String>>,
+}
+
+impl FakeFetcher {
+    /// The project's own short pages and the bundled schema, at the
+    /// addresses the app asks for. `repo_root` is the repository.
+    pub fn sample(repo_root: &str) -> Self {
+        let fetcher = Self::default();
+        for page in ["settings-reference", "env-vars", "cli-reference", "hooks"] {
+            let text = std::fs::read(format!("{repo_root}/tests/fixtures/docs/{page}.md")).map_err(|e| PortError::Io(e.to_string()));
+            fetcher.answer(&format!("https://code.claude.com/docs/en/{page}.md"), text);
+        }
+        fetcher.answer("https://www.schemastore.org/claude-code-settings.json", Ok(crate::knowledge::BUNDLED_SCHEMA.as_bytes().to_vec()));
+        fetcher
+    }
+
+    pub fn answer(&self, url: &str, answer: PortResult<Vec<u8>>) {
+        self.answers.lock().expect("lock").insert(url.to_owned(), answer);
+    }
+
+    /// Every address asked for, in order.
+    pub fn asked(&self) -> Vec<String> {
+        self.asked.lock().expect("lock").clone()
+    }
+}
+
+#[async_trait]
+impl ReferenceFetcher for FakeFetcher {
+    async fn fetch(&self, url: &str, _max_bytes: usize) -> PortResult<Vec<u8>> {
+        self.asked.lock().expect("lock").push(url.to_owned());
+        self.answers.lock().expect("lock").get(url).cloned().unwrap_or_else(|| Err(PortError::Io("not reachable".to_owned())))
     }
 }
