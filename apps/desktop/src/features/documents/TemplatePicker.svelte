@@ -68,7 +68,7 @@
   {:else}
     <RadioGroup value={value} onValueChange={(next) => onchange(next)} aria-labelledby="new-doc-template-label" class="gap-1">
       {#each templates as template (templateKey(template))}
-        {@const id = `template-${template.owner}-${template.name}`}
+        {const id = $derived(`template-${template.owner}-${template.name}`)}
         <div class="hover:bg-hover rounded-control flex items-start gap-2.5 px-2 py-1.5">
           <RadioGroupItem value={templateKey(template)} {id} class="mt-0.5" />
           <Label for={id} class="flex min-w-0 flex-1 flex-col items-start gap-0.5 font-normal">

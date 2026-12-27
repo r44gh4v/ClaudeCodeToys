@@ -105,7 +105,7 @@
         <EmptyState icon={Blocks} title="No plugins installed" description="Install one below by its name and marketplace, for example formatter@claude-plugins-official." />
       {/if}
       {#each plugins.data.plugins as plugin (plugin.id)}
-        {@const elsewhere = decidedElsewhere(plugin)}
+        {const elsewhere = $derived(decidedElsewhere(plugin))}
         <Row title={plugin.name} description={plugin.description ?? undefined} muted={plugin.enabled === false}>
           {#snippet meta()}
             <Chip mono>{plugin.marketplace || "no marketplace"}</Chip>

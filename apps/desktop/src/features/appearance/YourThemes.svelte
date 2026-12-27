@@ -105,7 +105,7 @@
 
 <Section title="Your themes" description="Themes you made or added, kept in the themes folder of the application data folder shown under About. Export one to share it.">
   {#each userThemes.all as theme (theme.id)}
-    {@const inUse = appearance.settings.theme === `${USER_PREFIX}${theme.id}`}
+    {const inUse = $derived(appearance.settings.theme === `${USER_PREFIX}${theme.id}`)}
     <Row title={theme.name} description={theme.problem ? undefined : theme.description || undefined}>
       {#snippet leading()}
         <Palette class="text-fg-subtle size-4" aria-hidden="true" />

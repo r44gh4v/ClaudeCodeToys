@@ -54,7 +54,7 @@
 
   <div class="relative flex h-44 items-end gap-0.5" role="group" aria-label="Tokens per day. Use the arrow keys to move between days.">
     {#each days as day, index (day.date)}
-      {@const value = total(day)}
+      {const value = $derived(total(day))}
       <!-- The whole column is the target, so thin bars are easy to hit. -->
       <button
         type="button"
@@ -79,7 +79,7 @@
     {/each}
 
     {#if shown && active !== null}
-      {@const leftPercent = ((active + 0.5) / days.length) * 100}
+      {const leftPercent = $derived(((active + 0.5) / days.length) * 100)}
       <div
         class="bg-raised text-fg shadow-floating rounded-control pointer-events-none absolute bottom-full z-10 mb-1 w-56 border-[length:var(--border-w)] p-3 text-xs"
         style:left={`clamp(0%, calc(${leftPercent}% - 7rem), calc(100% - 14rem))`}

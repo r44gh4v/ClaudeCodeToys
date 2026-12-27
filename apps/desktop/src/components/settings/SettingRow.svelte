@@ -162,7 +162,7 @@
         <DropdownMenuContent align="end" class="w-60">
           <DropdownMenuItem onSelect={() => void navigator.clipboard.writeText(item.key)}>Copy the key</DropdownMenuItem>
           {#if entry?.docUrl}
-            {@const url = entry.docUrl}
+            {const url = $derived(entry.docUrl)}
             <DropdownMenuItem onSelect={() => void backend.call("open_external", { url })}>
               Open the documentation <ExternalLink class="ml-auto" />
             </DropdownMenuItem>

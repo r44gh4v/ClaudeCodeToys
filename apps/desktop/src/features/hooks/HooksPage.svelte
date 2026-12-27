@@ -257,13 +257,13 @@
     {/if}
 
     {#each eventNames as event (event)}
-      {@const entry = events.find((candidate) => candidate.name === event)}
+      {const entry = $derived(events.find((candidate) => candidate.name === event))}
       <Section title={event} description={entry?.description || undefined}>
         {#snippet aside()}
           {#if !entry && !registry.error && !registry.isPending}<Chip tone="warning" title="Claude Code skips hooks for events it does not know. Check the spelling.">Unknown event</Chip>{/if}
         {/snippet}
         {#each shown.filter((hook) => hook.event === event) as hook (`${hook.scope}-${hook.groupIndex}-${hook.handlerIndex}`)}
-          {@const warning = warningFor(hook.handler)}
+          {const warning = $derived(warningFor(hook.handler))}
           <div class="flex items-start gap-3 px-4 py-3">
             <div class="min-w-0 flex-1">
               <code class="text-fg block text-xs break-all whitespace-pre-wrap">{summary(hook.handler)}</code>

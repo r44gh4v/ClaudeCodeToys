@@ -91,8 +91,8 @@
       <ol aria-label="Changes, newest first" class="bg-surface rounded-surface divide-line-subtle shadow-raised w-[22rem] shrink-0 divide-y border-[length:var(--border-w)]">
         {#each items as item (item.kind === "single" ? item.entry.id : `batch:${item.batch}`)}
           {#if item.kind === "single"}
-            {@const entry = item.entry}
-            {@const meta = kindMeta[entry.kind]}
+            {const entry = $derived(item.entry)}
+            {const meta = $derived(kindMeta[entry.kind])}
             <li>
               <a
                 href={router.href("history", { id: entry.id })}

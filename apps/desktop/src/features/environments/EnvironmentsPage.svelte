@@ -68,9 +68,9 @@
     <ErrorState message={environments.error.message} detail={environments.error.detail} onretry={() => environments.refetch()} />
   {:else}
     {#each environments.data ?? [] as env (env.id)}
-      {@const status = statuses[env.id]}
-      {@const failure = failures[env.id]}
-      {@const active = env.id === session.environment}
+      {const status = $derived(statuses[env.id])}
+      {const failure = $derived(failures[env.id])}
+      {const active = $derived(env.id === session.environment)}
       <Section title={env.label} description={env.wsl ? `WSL ${env.wsl.version} distribution${env.wsl.isDefault ? ", default" : ""} · ${env.wsl.state}` : "This computer"}>
         {#snippet aside()}
           {#if active}<Chip tone="brand">In use</Chip>{:else}
@@ -95,7 +95,7 @@
           />
         {:else}
           {#if status.installations.length === 0}
-            {@const hint = installHint(env)}
+            {const hint = $derived(installHint(env))}
             <div class="flex flex-col gap-3 p-4">
               <Notice tone="warning" title="Claude Code is not installed here">
                 Settings can still be viewed and edited. Options specific to your version appear once it is installed.
