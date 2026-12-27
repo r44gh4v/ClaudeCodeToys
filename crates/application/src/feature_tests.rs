@@ -827,6 +827,28 @@ async fn plugins_report_enablement_and_missing_files() {
     assert_eq!(overview.marketplaces[0].installed_plugins, 2);
 }
 
+#[tokio::test]
+async fn a_marketplace_that_cannot_be_read_says_what_to_do() {
+    let h = harness().await;
+    h.fs.put(
+        &h.env,
+        "/home/me/.claude/plugins/known_marketplaces.json",
+        r#"{"broken":{"source":{"source":"directory","path":"/work/broken"},"installLocation":"/work/broken"},
+            "gone":{"source":{"source":"directory","path":"/work/gone"},"installLocation":"/work/gone"}}"#,
+    );
+    h.fs.put(&h.env, "/work/broken/.claude-plugin/marketplace.json", "{ nope");
+
+    let notes = h.api.plugins_catalog(query()).await.expect("catalog").notes;
+    assert_eq!(
+        notes,
+        vec![
+            "The list of \"broken\" could not be read: it is not valid JSON (line 1, column 3). The file is /work/broken/.claude-plugin/marketplace.json."
+                .to_owned(),
+            "The folder of \"gone\", /work/gone, is no longer there. Put it back, or remove the marketplace.".to_owned(),
+        ]
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Usage
 // ---------------------------------------------------------------------------

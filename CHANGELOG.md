@@ -45,6 +45,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - A Status line page to set up, change or turn off the command that prints Claude Code's custom status line, with a warning and a required confirmation for commands that can destroy data.
 - Diagnostics warns when the status line in effect runs a command that can destroy data.
 - The Plugins page lets you search what your marketplaces offer, with what each plugin contains and needs, and install it for yourself or for a project. Every installed copy is listed with its level, and updating or removing acts on that copy.
+- A marketplace that cannot be read says what to do: its list file is not valid (with where it is), or its folder on this computer is gone.
 - A skill that keeps other files in its folder can be renamed and duplicated. Every file goes with it, and a renamed, copied or restored file keeps its permissions on macOS, Linux and WSL.
 - History shows the files changed by one operation as one change, with "Undo all" to take them back together.
 - History can be deleted, by age or entirely, and you can choose how long changes are kept (30 days, 90 days or a year; applied when the app starts). Until you choose, everything is kept. Deleted content is overwritten; your files are not touched. Deleting all of it also removes the copies of the app's database made before an upgrade; a database you set aside is kept.
