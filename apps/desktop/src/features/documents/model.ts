@@ -1,0 +1,57 @@
+import type { ConfigScope, JsonEdit, SettingsLayerInfo } from "@/lib/ipc";
+
+/** A name for an imported file: the one written inside it, else the file's own. */
+export function suggestName(fileName: string, text: string): string {
+  const header = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? "";
+  const declared = /^name:[ \t]*["']?([^"'\r\n#]+)/m.exec(header)?.[1];
+  const stem = fileName.replace(/\.md$/i, "");
+  return (declared ?? (stem === "SKILL" ? "" : stem))
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 64);
+}
+
+export interface Visibility {
+  value: string;
+  scope: ConfigScope;
+}
+
+const overrideIn = (layer: SettingsLayerInfo, skill: string): string | undefined => {
+  const map = (layer.value as { skillOverrides?: Record<string, unknown> } | null)?.skillOverrides;
+  const value = map && typeof map === "object" ? map[skill] : undefined;
+  return typeof value === "string" ? value : undefined;
+};
+
+/** The `skillOverrides` entry that counts for a skill. Layers are lowest precedence first. */
+export function visibilityOf(layers: readonly SettingsLayerInfo[], skill: string): Visibility | null {
+  let found: Visibility | null = null;
+  for (const layer of layers) {
+    const value = overrideIn(layer, skill);
+    if (value !== undefined) found = { value, scope: layer.scope };
+  }
+  return found;
+}
+
+export type VisibilityPlan = { layer: SettingsLayerInfo; edit: JsonEdit } | { blocked: string };
+
+/**
+ * The settings change that gives a skill this visibility. It goes into the
+ * file that decides now, so that it takes effect, and otherwise where the
+ * skill lives: yours in your settings, a project's in your local ones.
+ */
+export function planVisibility(layers: readonly SettingsLayerInfo[], skill: string, skillScope: ConfigScope, value: string): VisibilityPlan {
+  const deciding = visibilityOf(layers, skill);
+  if (deciding?.scope === "managed") return { blocked: "Your organisation decides this." };
+  const scope: ConfigScope = deciding?.scope ?? (skillScope === "user" ? "user" : "local");
+  const layer = layers.find((candidate) => candidate.scope === scope);
+  if (!layer) return { blocked: "Choose a project first." };
+  if (layer.parseProblem) return { blocked: "That settings file has a mistake in it. Fix it on the Settings page first." };
+  if (!layer.writable) return { blocked: layer.readOnlyReason ?? "That settings file cannot be changed here." };
+  const path = ["skillOverrides", skill];
+  // "On" is what a skill is without an entry, unless a file below says otherwise.
+  const below = visibilityOf(layers.slice(0, layers.indexOf(layer)), skill);
+  const edit: JsonEdit = value === "on" && (below?.value ?? "on") === "on" ? { op: "remove", path } : { op: "set", path, value };
+  return { layer, edit };
+}

@@ -20,6 +20,11 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - Four themes (Workshop, Toybox, Terminal, High contrast) with light and dark modes, density and reduced-motion settings.
 - A command palette.
 - Skills, commands, agents, output styles and rules can be duplicated, renamed and deleted. A copy opens for checking before anything is written; a rename and a delete are both kept in History. Deleting a skill removes its folder when nothing else is in it.
+- The Instructions, Skills and commands, and Agents lists can be searched, by name and by what is written in the files.
+- Instruction files in a project's subfolders are listed, and a file that an instruction file imports can be opened when it is one the app may read.
+- The skills, commands, agents and output styles that your plugins bring are listed, read-only.
+- A skill can be turned off, or limited, from its page without editing it, and the page lists the other files in its folder.
+- A skill, command, agent, output style, rule or instruction file can be exported to a file, with anything that looks like a credential masked, and imported again. An import opens for checking and is written only when you save it.
 - A hook can be changed and duplicated, not only added and removed. Changing one keeps everything about it that the form does not show.
 - A profile can be exported to a file and shared, and a profile file imported. An imported profile opens for checking first; credentials in it are left out (a hook or status line with one in its command is left out whole), and nothing is applied until you choose to. To share your current settings, start a profile from them and export it.
 - Deleting a profile can be undone from the message that confirms it.
