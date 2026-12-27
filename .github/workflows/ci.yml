@@ -196,6 +196,8 @@ jobs:
 
       # The whole history, so no commit is left out: not on a long pull request, not on a first
       # push, not after a cancelled run.
+      # Only of what is being checked: another branch that is pushed but not finished has its own
+      # pull request, and must not fail this one.
       - name: Scan every commit
         env:
           GITLEAKS_VERSION: 8.24.3
@@ -205,7 +207,7 @@ jobs:
           curl -fsSL --retry 3 -o gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
           echo "$GITLEAKS_SHA256  gitleaks.tar.gz" | sha256sum -c -
           tar -xzf gitleaks.tar.gz gitleaks
-          ./gitleaks git --redact --no-banner "$GITHUB_WORKSPACE"
+          ./gitleaks git --redact --no-banner --log-opts="--full-history HEAD" "$GITHUB_WORKSPACE"
 
   sign-off:
     name: Commits are signed off
