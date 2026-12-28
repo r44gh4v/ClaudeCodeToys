@@ -275,14 +275,7 @@ pub fn entries_from_doc_settings(settings: &[DocSetting], fetched_at: &str) -> V
             entry.doc_url = Some(format!("{SETTINGS_REFERENCE_URL}#{}", doc.anchor));
             entry.sources.push(source(SourceKind::OfficialDocs, "Settings reference", fetched_at, Confidence::High));
 
-            let lower = doc.summary.to_ascii_lowercase();
-            if lower.starts_with("deprecated") {
-                entry.deprecated = Some(doc.summary.clone());
-            }
-            if let Some(version) = version_after(&doc.summary, "Removed in v") {
-                entry.removed_in = Some(version);
-                entry.deprecated.get_or_insert_with(|| doc.summary.clone());
-            }
+            mark_notice(&mut entry, &doc.summary);
             entry.security_sensitive = overlay::is_security_sensitive_setting(&doc.key, &doc.topic);
             entry.advanced = !overlay::is_essential_setting(&doc.key) || entry.scopes == [ConfigScope::Managed];
             if let Some(overrides) = &doc.overrides {
@@ -298,6 +291,20 @@ pub fn entries_from_doc_settings(settings: &[DocSetting], fetched_at: &str) -> V
             entry
         })
         .collect()
+}
+
+/// Marks what a page says is on its way out, or already gone: a sentence that
+/// starts with its removal, dated or by version, or one that calls it
+/// deprecated.
+fn mark_notice(entry: &mut CapabilityEntry, text: &str) {
+    let lower = text.to_ascii_lowercase();
+    let removed = lower.starts_with("removed ");
+    if removed {
+        entry.removed_in = version_after(&lower, "removed in v");
+    }
+    if removed || lower.starts_with("deprecated") || lower.contains("is deprecated") || lower.contains("deprecated alias") {
+        entry.deprecated = Some(text.to_owned());
+    }
 }
 
 fn version_after(text: &str, marker: &str) -> Option<String> {
@@ -384,20 +391,27 @@ fn spec_from_doc_type(doc: &DocSetting) -> (ValueSpec, bool) {
     if let Some((min, max)) = range_from_text(&lower) {
         spec.minimum = Some(min);
         spec.maximum = Some(max);
-    } else if let Some(min) = number_after(&lower, "minimum ") {
+    } else if let Some(min) = number_after(&lower, "minimum ").or_else(|| number_after(&lower, ", at least ")) {
+        // The comma leaves out "otherwise at least", where one value below the
+        // limit is allowed too.
         spec.minimum = Some(min);
     }
     (spec, understood)
 }
 
-/// `string "a"/"b"` and `string, one of ...` list every allowed value;
-/// `string, any language name, such as ...` only gives examples.
+/// `string "a"/"b"`, `string, one of ...` and a bare `string` followed by a
+/// list of values list every allowed value; `string, any language name, such
+/// as ...` only gives examples.
 fn is_closed_choice(lower_type: &str) -> bool {
-    lower_type.starts_with("string \"") || lower_type.contains("one of") && !lower_type.contains("such as")
+    lower_type == "string" || lower_type.starts_with("string \"") || lower_type.contains("one of") && !lower_type.contains("such as")
 }
 
 fn default_from_doc_text(text: &str, value_type: &ValueType) -> Option<Json> {
     let text = text.trim();
+    // "`x` until something, and `y` after that": neither is the default.
+    if text.contains(" until ") {
+        return None;
+    }
     let first = text.split([',', ';', ' ']).next().unwrap_or("").trim_end_matches('.');
     match value_type {
         ValueType::Boolean => match first {
@@ -445,10 +459,7 @@ pub fn entries_from_doc_env_vars(vars: &[DocEnvVar], fetched_at: &str) -> Vec<Ca
             entry.advanced = !overlay::is_essential_env_var(&doc.name);
             entry.security_sensitive = crate::redaction::is_secret_key(&doc.name);
             entry.doc_url = Some(ENV_VARS_URL.to_owned());
-            let lower = doc.purpose.to_ascii_lowercase();
-            if lower.starts_with("deprecated") || lower.contains("is deprecated") {
-                entry.deprecated = Some(doc.purpose.clone());
-            }
+            mark_notice(&mut entry, &doc.purpose);
             entry.sources.push(source(SourceKind::OfficialDocs, "Environment variables reference", fetched_at, Confidence::High));
             entry
         })
@@ -471,13 +482,7 @@ pub fn entries_from_doc_flags(flags: &[DocFlag], fetched_at: &str) -> Vec<Capabi
             entry.value = Some(spec);
             entry.understood = false;
             entry.confidence = Confidence::Medium;
-            let lower = doc.description.to_ascii_lowercase();
-            if lower.starts_with("deprecated") || lower.contains("deprecated alias") {
-                entry.deprecated = Some(doc.description.clone());
-            }
-            if let Some(version) = version_after(&doc.description, "Removed in v") {
-                entry.removed_in = Some(version);
-            }
+            mark_notice(&mut entry, &doc.description);
             entry.security_sensitive = overlay::is_security_sensitive_flag(name);
             entry.sources.push(source(SourceKind::OfficialDocs, "CLI reference", fetched_at, Confidence::Medium));
             entry.raw = Some(json!({ "example": doc.example, "placeholder": doc.placeholder }));
@@ -623,6 +628,7 @@ mod tests {
     use super::*;
     use crate::cli_help::parse_help;
     use crate::docs_catalog::{parse_cli_reference, parse_env_vars, parse_settings_reference};
+    use crate::registry::{DEPRECATED_NOTE, REMOVED_NOTE, strip_wording};
 
     const NOW: &str = "2026-11-17T00:00:00Z";
 
@@ -752,6 +758,100 @@ mod tests {
         assert!(commands.iter().any(|c| c.id == "cmd:claude doctor"));
         assert!(commands.iter().any(|c| c.id == "cmd:claude mcp login"));
         assert!(commands.iter().all(|c| c.id != "cmd:claude"));
+    }
+
+    /// A settings page with one section for each `(key, summary, bullets)`,
+    /// in the layout of the reference and in this project's own words.
+    fn settings_page(sections: &[(&str, &str, &str)]) -> Vec<CapabilityEntry> {
+        let mut page = String::from("| Key | Description | Topic | Scope |\n| :- | :- | :- | :- |\n");
+        for (key, summary, _) in sections {
+            page.push_str(&format!("| [`{key}`](#{key}) | {summary} | Tools | Any file |\n"));
+        }
+        for (key, _, bullets) in sections {
+            page.push_str(&format!("\n### `{key}`\n\nMade up for a test.\n\n{bullets}\n"));
+        }
+        entries_from_doc_settings(&parse_settings_reference(&page), NOW)
+    }
+
+    #[test]
+    fn values_listed_under_a_plain_string_are_the_whole_choice() {
+        let entries = settings_page(&[
+            ("pick", "Pick one", "* **Type**: string\n  * `\"near\"`: close by\n  * `\"far\"`: a long way off\n* **Default**: `\"near\"`"),
+            ("say", "Say one", "* **Type**: string, any word, such as `\"yes\"` or `\"no\"`\n* **Default**: unset"),
+        ]);
+        let pick = by_name(&entries, "pick").value.as_ref().expect("value");
+        assert_eq!(pick.value_type, ValueType::Enum);
+        assert!(pick.accepted_is_exhaustive);
+        assert_eq!(pick.accepted.iter().map(|a| a.value.as_str()).collect::<Vec<_>>(), ["near", "far"]);
+        assert_eq!(pick.default, Some(json!("near")));
+        assert_eq!(by_name(&entries, "say").value.as_ref().expect("value").value_type, ValueType::String);
+    }
+
+    #[test]
+    fn a_limit_on_one_side_is_kept_unless_another_value_is_allowed_beside_it() {
+        let entries = settings_page(&[
+            ("window", "Size", "* **Type**: number of words, at least `100000`. Larger ones are cut down"),
+            ("refresh", "Pause", "* **Type**: integer, milliseconds: `0` to turn it off, otherwise at least `60000`"),
+        ]);
+        let limits = |name: &str| by_name(&entries, name).value.as_ref().map(|v| (v.minimum, v.maximum));
+        assert_eq!(limits("window"), Some((Some(100_000.0), None)));
+        assert_eq!(limits("refresh"), Some((None, None)), "0 must still be accepted");
+    }
+
+    #[test]
+    fn a_default_that_holds_only_for_a_while_is_not_given_as_the_default() {
+        let entries = settings_page(&[
+            (
+                "look",
+                "Colours",
+                "* **Type**: string, one of `\"auto\"` or `\"dark\"`\n* **Default**: `\"auto\"` until the first run is over, and `\"dark\"` after that",
+            ),
+            ("shell", "Shell", "* **Type**: string, one of `\"bash\"` or `\"other\"`\n* **Default**: `\"bash\"`, or `\"other\"` where there is no bash"),
+        ]);
+        let default = |name: &str| by_name(&entries, name).value.as_ref().and_then(|v| v.default.clone());
+        assert_eq!(default("look"), None);
+        assert_eq!(default("shell"), Some(json!("bash")));
+    }
+
+    #[test]
+    fn a_notice_of_removal_marks_the_entry_however_it_is_dated() {
+        let entries = settings_page(&[
+            ("dated", "Removed on March 1, 2027, together with the thing it controlled", ""),
+            ("versioned", "Removed in v2.1.9, together with its tool", ""),
+            ("leaving", "The helper is deprecated and turns off next year. Pick who answers", ""),
+            ("fine", "Keep what was removed in the last run", "* **Type**: Boolean"),
+        ]);
+        assert!(by_name(&entries, "dated").deprecated.is_some());
+        assert_eq!(by_name(&entries, "dated").removed_in, None);
+        assert_eq!(by_name(&entries, "versioned").removed_in.as_deref(), Some("2.1.9"));
+        assert!(by_name(&entries, "leaving").deprecated.is_some());
+        assert!(by_name(&entries, "fine").deprecated.is_none());
+
+        let vars = entries_from_doc_env_vars(
+            &parse_env_vars(
+                "## Variables\n\n| Variable | Purpose |\n| :- | :- |\n\
+                 | `OLD_WAIT_MS` | Removed in v2.1.7 and now does nothing |\n\
+                 | `OLD_SWITCH` | Removed on March 1, 2027, with what it controlled |\n\
+                 | `KEPT` | Set to `1` to keep the deprecated helper |\n",
+            ),
+            NOW,
+        );
+        assert_eq!(by_name(&vars, "OLD_WAIT_MS").removed_in.as_deref(), Some("2.1.7"));
+        assert!(by_name(&vars, "OLD_WAIT_MS").deprecated.is_some());
+        assert!(by_name(&vars, "OLD_SWITCH").deprecated.is_some());
+        assert!(by_name(&vars, "KEPT").deprecated.is_none());
+
+        let (_, flags) = parse_cli_reference("| Flag | What |\n| :- | :- |\n| `--helper <model>` | The helper is deprecated and turns off next year |\n");
+        assert!(by_name(&entries_from_doc_flags(&flags, NOW), "--helper").deprecated.is_some());
+
+        // What is kept once the page's wording is gone still says which it was.
+        let note = |name: &str| {
+            let mut entry = by_name(&entries, name).clone();
+            strip_wording(&mut entry);
+            entry.deprecated
+        };
+        assert_eq!(note("dated").as_deref(), Some(REMOVED_NOTE));
+        assert_eq!(note("leaving").as_deref(), Some(DEPRECATED_NOTE));
     }
 
     #[test]
