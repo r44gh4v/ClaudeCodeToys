@@ -238,6 +238,8 @@ pub struct EnvironmentStatus {
     /// `installMethod` recorded by Claude Code itself, when present.
     #[ts(optional = nullable)]
     pub recorded_install_method: Option<String>,
+    /// Usual install folders looked in besides those on PATH.
+    pub searched: Vec<String>,
     /// RFC 3339 time of the probe.
     pub checked_at: String,
 }

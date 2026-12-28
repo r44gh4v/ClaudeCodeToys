@@ -595,6 +595,10 @@ export type EnvironmentStatus = { environment: EnvironmentInfo, installations: A
  */
 recordedInstallMethod?: string | null, 
 /**
+ * Usual install folders looked in besides those on PATH.
+ */
+searched: Array<string>, 
+/**
  * RFC 3339 time of the probe.
  */
 checkedAt: string, };

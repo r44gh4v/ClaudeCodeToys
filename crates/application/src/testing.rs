@@ -588,6 +588,7 @@ impl EnvironmentProbe for FixedProbe {
             environment: env.clone(),
             executables: if self.without.contains(&env.id) { Vec::new() } else { self.executables.lock().expect("lock").clone() },
             search_path: self.search_path.lock().expect("lock").clone(),
+            searched: vec![cct_domain::pathutil::join(env.path_style, &env.home, &[".local", "bin"])],
         })
     }
 }

@@ -226,6 +226,8 @@ pub struct EnvironmentProbeResult {
     /// The PATH of the user's own shell, where it differs from the app's
     /// (macOS, Linux and WSL). Claude Code is run with it.
     pub search_path: Option<String>,
+    /// Usual install folders looked in besides those on PATH.
+    pub searched: Vec<String>,
 }
 
 #[async_trait]

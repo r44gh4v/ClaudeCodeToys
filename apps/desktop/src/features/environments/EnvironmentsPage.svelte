@@ -4,7 +4,9 @@
   import InstallSteps from "@/components/InstallSteps.svelte";
   import { Button, Chip, CopyButton, ErrorState, LoadingRows, Notice, Page, Row, Section } from "@/design-system";
   import AccountAndUpdates from "./AccountAndUpdates.svelte";
+  import { severalNote, typedCopy } from "./installations";
   import { BackendError, type EnvironmentInfo, type EnvironmentStatus, type InstallMethod, backend, toBackendError } from "@/lib/ipc";
+  import { dateTime, relativeTime } from "@/lib/format";
   import { refresh } from "@/lib/query";
   import { useEnvironmentStatus, useEnvironments } from "@/stores/context.svelte";
   import { drafts } from "@/stores/drafts.svelte";
@@ -133,16 +135,32 @@
               <Notice tone="warning" title="Claude Code is not installed here">
                 Settings can still be viewed and edited. Options specific to your version appear once it is installed.
               </Notice>
+              {#if status.searched.length > 0}
+                <div class="text-fg-muted text-xs">
+                  Looked for in the folders on your PATH, and in:
+                  <ul class="mt-1 flex flex-col gap-0.5" aria-label="Other folders searched">
+                    {#each status.searched as folder (folder)}<li><code class="break-all">{folder}</code></li>{/each}
+                  </ul>
+                </div>
+              {/if}
               <InstallSteps {env} checking={checking[env.id] ?? false} oncheck={() => check(env, true)} />
             </div>
           {:else}
+            {const typed = $derived(typedCopy(status.installations))}
+            {const several = $derived(severalNote(status.installations))}
             {#each status.installations as installation (installation.path)}
               <Row title={installation.version ? `Claude Code ${installation.version}` : "Claude Code (version unknown)"} muted={!installation.active}>
                 {#snippet meta()}
-                  {#if installation.active}<Chip tone="success">Runs when you type claude</Chip>{/if}
-                  <Chip>{methodLabel[installation.method]}</Chip>
+                  {#if installation === typed}<Chip tone="success">Runs when you type claude</Chip>{/if}
+                  {#if installation.active && installation !== typed}<Chip tone="info" title="The version and options shown in this app come from this one">Used by this app</Chip>{/if}
+                  <Chip title={installation.method === "unknown" ? undefined : "A guess from the folder it is in"}>
+                    {methodLabel[installation.method]}{installation.method === "unknown" ? "" : " (guess)"}
+                  </Chip>
                   {#if !installation.onPath}<Chip title="Found in a well-known folder, but not on your PATH">Not on PATH</Chip>{/if}
                   <code class="text-fg-muted text-xs break-all">{installation.path}</code>
+                  {#if installation.resolvedPath && installation.resolvedPath !== installation.path}
+                    <span class="text-fg-muted text-xs break-all">Points to <code>{installation.resolvedPath}</code></span>
+                  {/if}
                   {#if installation.problem}<span class="text-warning-fg text-xs">{installation.problem}</span>{/if}
                 {/snippet}
                 {#snippet control()}
@@ -150,11 +168,9 @@
                 {/snippet}
               </Row>
             {/each}
-            {#if status.installations.filter((installation) => installation.version).length > 1}
+            {#if several}
               <div class="p-4">
-                <Notice tone="info" title="More than one installation">
-                  Only the first one on your PATH runs. Keeping a single installation avoids confusion about which version and settings apply.
-                </Notice>
+                <Notice tone="info" title="More than one installation">{several}</Notice>
               </div>
             {/if}
           {/if}
@@ -169,6 +185,10 @@
               <CopyButton text={status.environment.configDir} ariaLabel="Copy the configuration folder path" />
             {/snippet}
           </Row>
+          <p class="text-fg-subtle px-4 py-2 text-xs">
+            Checked <time datetime={status.checkedAt} title={dateTime(status.checkedAt)}>{relativeTime(status.checkedAt)}</time>.
+            {#if status.recordedInstallMethod}Claude Code records its install method as "{status.recordedInstallMethod}".{/if}
+          </p>
         {/if}
       </Section>
     {/each}

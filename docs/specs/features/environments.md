@@ -26,7 +26,7 @@ An environment is one place Claude Code can be installed: the host operating sys
 7. Each executable found is asked for its version (`--version`, 20 second limit). Every run of `claude` gets the shell's `PATH` and the overridden configuration folder. An installation records its path, resolved path, version or the reason there is none, whether it is on `PATH`, and a guessed install method from its location: native installer, npm, Homebrew, WinGet, system package or unknown.
 8. The active installation is the first on `PATH` that reported a version, else the first that reported a version.
 9. The page lists each environment with its kind and, for WSL, version, default flag and state. It checks at once the host, the active environment and any WSL distribution that is already running; any other stopped one waits for the Check button and says that checking will start it.
-10. For a checked environment the page shows each installation (version, method, "Not on PATH", path, problem), a note when more than one works, and the configuration folder with a note when the variable overrides it. With no installation it shows the install steps of requirement 12.
+10. For a checked environment the page shows each installation (version, method marked as a guess, "Not on PATH", path, "Points to" where a link leads elsewhere, problem), the configuration folder with a note when the variable overrides it, when it was checked, and the install method Claude Code records about itself when there is one. "Runs when you type claude" marks the first installation on `PATH`, working or not; when the app uses another one, that one says "Used by this app". With more than one installation a note says which one runs and that the order of `PATH` decides; there is nothing to choose. With no installation it lists the folders looked in besides `PATH` and shows the install steps of requirement 12.
 11. "Use this" makes an environment the active one for the whole app.
 12. Where Claude Code is not installed, this page and the Overview say how to install it, for a person who has not used a terminal: how to open one on that system (inside the distribution for WSL); Anthropic's own installer as one command with a copy button; WinGet on Windows and Homebrew on macOS as another way; on Linux that there are apt, dnf and apk packages; on Windows that Git for Windows is recommended; then to run `claude` to sign in, which needs a paid Claude plan, a Console account or a cloud provider; a button that opens Anthropic's setup page in the browser; and **Check again**.
 
@@ -58,7 +58,7 @@ A failed write removes its temporary file. The folder removal that follows the d
 | Command | Arguments | Result |
 |---|---|---|
 | `environments_list` | `RefreshArgs` | `EnvironmentInfo[]` (`EnvKind`, `OsFamily`, `PathStyle`, `WslDistro`, `WslState`) |
-| `environment_status` | `EnvArgs` | `EnvironmentStatus` (`Installation[]`, `InstallMethod`, `activeVersion`, `recordedInstallMethod`, `checkedAt`) |
+| `environment_status` | `EnvArgs` | `EnvironmentStatus` (`Installation[]`, `InstallMethod`, `activeVersion`, `recordedInstallMethod`, `searched`, `checkedAt`) |
 
 Every other command takes an `EnvironmentId`, alone or inside a `FileRef`.
 
@@ -128,13 +128,14 @@ The page shows a failed check per environment with a retry.
 | 11 | No test. Writes into WSL are implemented and have not been tried for real |
 | 12 | Journey "each WSL distribution has its own settings, and a stopped one is left alone until asked" (`windows.spec.ts`) |
 
+Requirement 10: `features/environments/what-is-known.test.ts`, and `probe.rs::the_folders_reported_as_searched_are_the_ones_searched` for the WSL list.
+
 Requirement 12: `components/InstallSteps.test.ts` and the journey "a distribution without Claude Code is shown how to install it, on both pages" (`windows.spec.ts`). The install commands themselves have not been run by following these steps.
 
 The Unix-only tests run in CI. The app itself has not been opened on macOS or native Linux.
 
 ## Not built
 
-- Display of `recordedInstallMethod`, `resolvedPath` and `checkedAt`. The backend returns them; the page does not show them.
 - Remote environments (SSH, containers).
 - Installing, updating or removing Claude Code from the app.
 - Choosing which installation is active. The app reports what `PATH` decides.
