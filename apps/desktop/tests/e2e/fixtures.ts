@@ -117,6 +117,17 @@ export async function closeText(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Back to the list" }).click();
 }
 
+/** Claude settings: the default model, a list of the usual names that also takes another. */
+export function modelControl(page: Page) {
+  return page.getByRole("combobox", { name: "Default model", exact: true });
+}
+
+/** Chooses one of the usual models, by the name the list gives it. */
+export async function chooseModel(page: Page, name: string): Promise<void> {
+  await modelControl(page).click();
+  await page.getByRole("option", { name, exact: true }).click();
+}
+
 /** Claude settings: opens one of the categories folded under "More categories". */
 export async function openCategory(page: Page, name: string): Promise<void> {
   await page.getByRole("main").getByRole("button", { name: new RegExp(`^${name}`), expanded: false }).click();

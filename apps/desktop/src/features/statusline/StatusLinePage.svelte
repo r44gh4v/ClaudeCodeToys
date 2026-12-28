@@ -5,17 +5,18 @@
   import HiddenCredential from "@/components/HiddenCredential.svelte";
   import LevelSentence, { scopeFromQuery } from "@/components/LevelSentence.svelte";
   import { layerFor } from "@/components/settings/model";
+  import ReadError from "@/components/settings/ReadError.svelte";
+  import { fromWords, ownWords, winsWords } from "@/components/settings/words";
   import {
     Button,
-    Card,
     Chip,
+    CodeText,
     Dialog,
     DialogContent,
     DialogDescription,
     DialogFooter,
     DialogHeader,
     DialogTitle,
-    ErrorState,
     Input,
     Label,
     LoadingRows,
@@ -26,8 +27,6 @@
     Section,
     Switch,
     Textarea,
-    scopeMeta,
-    scopeSentence,
   } from "@/design-system";
   import DocLink from "@/components/settings/DocLink.svelte";
   import type { JsonValue } from "@/lib/ipc";
@@ -94,7 +93,7 @@
     if (!layer) return;
     await changes.apply(
       { file: layer.file, baseRevision: layer.revision ?? null, change: { kind: "jsonEdits", edits: [{ op: "remove", path: [SETTING] }] } },
-      { feature: "statusline", summary: `Turned off the status line at the ${scopeMeta[layer.scope].label.toLowerCase()} level` },
+      { feature: "statusline", summary: `Turned off the status line in ${ownWords(layer.scope, project?.name ?? null)}` },
     );
     // The row and its menu go with the setting: the focus goes to what replaced them.
     await tick();
@@ -174,7 +173,7 @@
     submitting = false;
   }
 
-  const levelName = $derived(scope === "effective" ? "" : scopeMeta[scope].label.toLowerCase());
+  const savedTo = $derived(scope === "effective" ? "" : ownWords(scope, project?.name ?? null));
 
   const levelNote = $derived.by(() => {
     // The sentence says what is true of the combined view itself.
@@ -189,7 +188,11 @@
       ? { title: "No custom status line", text: "Claude Code shows its own information under the prompt. Choose a level above to add a line of your own." }
       : scope === "managed"
         ? { title: "Your organisation sets no status line", text: "Claude Code uses what your own settings say." }
-        : { title: `No status line for ${scopeSentence(scope, project?.name ?? null)}`, text: "Add a command whose output Claude Code shows under the prompt while you work." },
+        : {
+            title: "No status line set here",
+            // Only where there is a button that does it.
+            text: editable ? "Add a command whose output Claude Code shows under the prompt while you work." : undefined,
+          },
   );
 </script>
 
@@ -201,7 +204,7 @@
   {#if overview.isPending || registry.isPending}
     <LoadingRows rows={1} label="Loading the status line" />
   {:else if overview.error}
-    <ErrorState message={overview.error.message} detail={overview.error.detail} onretry={() => overview.refetch()} />
+    <ReadError title="The status line could not be read" error={overview.error} onretry={() => overview.refetch()} />
   {:else}
     {#if registry.error}
       <Notice tone="warning" title="The setting's fields could not be loaded">
@@ -235,22 +238,19 @@
     {/if}
 
     {#if command}
-      <Section
-        title={scope === "effective" ? "The status line in effect" : "The status line"}
-        description={scope === "effective" ? "To change it, choose the level it comes from above." : undefined}
-      >
+      <Section>
         <Row title="Command">
           {#snippet meta()}
             <code class="text-fg-muted block basis-full text-xs break-all whitespace-pre-wrap" data-testid="statusline-command">{assessment?.shown ?? "…"}</code>
-            {#if scope === "effective" && winner}<Chip title={scopeMeta[winner].affects}>From {scopeMeta[winner].label.toLowerCase()} settings</Chip>{/if}
+            {#if scope === "effective" && winner}<span class="text-fg-muted text-xs">{fromWords(winner, project?.name ?? null)}</span>{/if}
             {#each extras as extra (extra)}<Chip>{extra}</Chip>{/each}
             {#if scope !== "effective" && winner && winner !== scope}
-              <Chip tone="warning" title="A status line set at a level that takes precedence is used instead">Replaced by the {scopeMeta[winner].label.toLowerCase()} level</Chip>
+              <Chip tone="warning" title="A status line in a file that takes precedence is used instead">{winsWords(winner, project?.name ?? null)}</Chip>
             {/if}
             {#if assessment?.warning}
               <p class="text-danger-fg flex basis-full items-start gap-1.5 text-xs">
                 <TriangleAlert class="size-icon-sm mt-0.5 shrink-0" aria-hidden="true" />
-                <span>{assessment.warning}</span>
+                <span><CodeText text={assessment.warning} /></span>
               </p>
             {/if}
           {/snippet}
@@ -275,37 +275,34 @@
       </Section>
     {/if}
 
-    <Section title="How it works" plain>
-      <Card class="text-fg-muted flex flex-col gap-3">
-        <p>
-          While a session is open, Claude Code runs the command and shows what it prints under the prompt. When a refresh interval is set, it also runs it again
-          every that many seconds. ClaudeCodeToys never runs it. The command gets a JSON text on its standard input with facts about the session, such as:
-        </p>
-        <ul class="flex flex-wrap gap-x-4 gap-y-1" aria-label="Examples of what the command receives">
-          {#each ["model.display_name", "workspace.current_dir", "cost.total_cost_usd", "context_window.used_percentage", "session_id", "version"] as name (name)}
-            <li><Chip mono>{name}</Chip></li>
-          {/each}
-        </ul>
-        <p>
-          Whatever the command prints on its standard output becomes the status line. It usually reads the JSON with a small script or a tool such as jq and prints
-          one short line. The command runs in a shell with your permissions, like a hook, so only use one you trust.
-        </p>
-        <p>
-          Turning hooks off turns the status line off too, except one set by your organisation, and an organisation can allow only its own. Claude Code started
-          in safe mode does the same. In a folder you have not trusted yet, Claude Code shows no custom status line at all.
-        </p>
-        {#if docUrl}<div><DocLink url={docUrl} /></div>{/if}
-      </Card>
-    </Section>
-
-    <Section title="Ready-made commands" plain>
-      <Card class="text-fg-muted">
-        <p>
-          None are offered here. A command that reads the JSON needs a shell and tools that differ between Windows, macOS, Linux and WSL, and a tool such as jq is
-          not installed everywhere. A ready-made command that works on one computer could fail silently on another, so ClaudeCodeToys does not suggest one. Write
-          your own, or ask Claude Code to write one for this computer.
-        </p>
-      </Card>
+    <!-- Closed until asked for: the page is about the one line that is set. -->
+    <Section>
+      <Row title="How it works">
+        {#snippet details()}
+          <div class="text-fg-muted flex max-w-[68ch] flex-col gap-3 text-xs">
+            <p>
+              While a session is open, Claude Code runs the command and shows what it prints under the prompt. When a refresh interval is set, it also runs it
+              again every that many seconds. ClaudeCodeToys never runs it. The command gets a JSON text on its standard input with facts about the session, such
+              as:
+            </p>
+            <ul class="flex flex-wrap gap-x-4 gap-y-1" aria-label="Examples of what the command receives">
+              {#each ["model.display_name", "workspace.current_dir", "cost.total_cost_usd", "context_window.used_percentage", "session_id", "version"] as name (name)}
+                <li><Chip mono>{name}</Chip></li>
+              {/each}
+            </ul>
+            <p>
+              Whatever the command prints on its standard output becomes the status line. It usually reads the JSON with a small script or a tool such as jq and
+              prints one short line. The command runs in a shell with your permissions, like a hook, so only use one you trust.
+            </p>
+            <p>
+              Turning hooks off turns the status line off too, except one set by your organisation, and an organisation can allow only its own. Claude Code
+              started in safe mode does the same. In a folder you have not trusted yet, Claude Code shows no custom status line at all.
+            </p>
+            <p>No ready-made commands are offered, because one that works on this computer could fail silently on another. You can ask Claude Code to write one.</p>
+            {#if docUrl}<div><DocLink url={docUrl} /></div>{/if}
+          </div>
+        {/snippet}
+      </Row>
     </Section>
   {/if}
 </Page>
@@ -321,11 +318,14 @@
     >
       <DialogHeader>
         <DialogTitle>{command ? "Change the status line" : "Set up a status line"}</DialogTitle>
-        <DialogDescription>It is saved to your {levelName} settings. You will see exactly what is written before it is saved.</DialogDescription>
+        <DialogDescription>It is saved to {savedTo}. You will see exactly what is written before it is saved.</DialogDescription>
       </DialogHeader>
 
-      <!-- The room on the right is for a switch, whose area to press reaches past what is drawn. -->
-      <div class="flex min-h-0 flex-col gap-4 overflow-y-auto pr-3">
+      <!--
+        The little room on both sides holds the focus ring. A switch's area to
+        press reaches further than that, and is cut off rather than scrolled to.
+      -->
+      <div class="-mx-1 flex min-h-0 flex-col gap-4 overflow-x-hidden overflow-y-auto px-1">
         {#each shape.fields as field (field.key)}
           {const id = $derived(`statusline-${field.key}`)}
           {#if field.kind === "boolean"}
@@ -355,7 +355,7 @@
               {#if draftWarning}
                 <p class="text-danger-fg flex items-start gap-1.5 text-xs" role="alert">
                   <TriangleAlert class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-                  <span>{draftWarning}</span>
+                  <span><CodeText text={draftWarning} /></span>
                 </p>
               {/if}
             </div>

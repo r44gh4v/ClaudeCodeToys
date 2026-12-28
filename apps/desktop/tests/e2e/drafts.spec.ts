@@ -4,7 +4,7 @@
  * not happen.
  */
 import { type Page } from "@playwright/test";
-import { USER_SETTINGS, chooseLevel, comeBack, expect, failing, openCategory, openPage, reviewDialog, test, writeOutside } from "./fixtures";
+import { USER_SETTINGS, chooseLevel, chooseModel, comeBack, expect, failing, openCategory, openPage, reviewDialog, test, writeOutside } from "./fixtures";
 
 const MEMORY = "/home/me/.claude/CLAUDE.md";
 
@@ -95,9 +95,7 @@ test("a value typed for one level stays there, and survives a cancelled save", a
 test("undo after a later change shows what else it would take back", async ({ app, backend }) => {
   const before = await backend.file(USER_SETTINGS);
   await openPage(app, "Claude settings");
-  const model = app.getByRole("textbox", { name: "Default model", exact: true });
-  await model.fill("sonnet");
-  await model.press("Enter");
+  await chooseModel(app, "Sonnet");
   await expect(app.getByRole("button", { name: "Undo" })).toBeVisible();
   await writeOutside(backend, USER_SETTINGS, (await backend.file(USER_SETTINGS)).replace("{", '{\n  "outputStyle": "Terse",'));
 

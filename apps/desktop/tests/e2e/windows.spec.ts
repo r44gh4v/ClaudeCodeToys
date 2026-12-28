@@ -4,7 +4,7 @@
  * Program Files and two WSL distributions, one of them stopped.
  */
 import { type Page } from "@playwright/test";
-import { type Backend, chooseLevel, expect, openPage, openRowMenu, test } from "./fixtures";
+import { type Backend, chooseLevel, expect, modelControl, openPage, openRowMenu, test } from "./fixtures";
 
 const SETTINGS = "C:\\home\\me\\.claude\\settings.json";
 
@@ -91,7 +91,7 @@ test("each WSL distribution has its own settings, and a stopped one is left alon
   await switchEnvironment(app, /Ubuntu/);
   await openPage(app, "Claude settings");
   await app.getByRole("searchbox", { name: "Filter settings" }).fill("model");
-  await expect(app.getByRole("textbox", { name: "Default model", exact: true })).toHaveValue("haiku");
+  await expect(modelControl(app)).toHaveText("Haiku");
 });
 
 test("Usage counts what was recorded in a Windows folder", async ({ app }) => {

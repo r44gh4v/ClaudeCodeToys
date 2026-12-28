@@ -1,21 +1,31 @@
 <!-- What each settings file says about the same setting, side by side. -->
 <script lang="ts">
-  import { Card, EmptyState, Section, Switch, scopeMeta, scopeOrder } from "@/design-system";
-  import { compareRows } from "@/components/settings/model";
-  import { summarise } from "@/components/value/describe";
+  import { compareRows, valueText } from "@/components/settings/model";
+  import { columnWords } from "@/components/settings/words";
+  import { Card, EmptyState, Section, Switch, scopeOrder } from "@/design-system";
+  import { titleFromKey } from "@/lib/format";
   import type { CapabilityEntry, SettingsOverview } from "@/lib/ipc";
 
-  let { overview, entries }: { overview: SettingsOverview; entries: readonly CapabilityEntry[] } = $props();
+  interface Props {
+    overview: SettingsOverview;
+    entries: readonly CapabilityEntry[];
+    project?: string | null;
+  }
+
+  let { overview, entries, project = null }: Props = $props();
 
   let onlyDifferent = $state(false);
   const scopes = $derived(scopeOrder.filter((scope) => overview.layers.some((layer) => layer.scope === scope && layer.exists)));
   const rows = $derived(compareRows(entries, overview).filter((row) => !onlyDifferent || row.differs));
+  const settings = $derived(new Map(entries.filter((entry) => entry.kind === "setting").map((entry) => [entry.name, entry])));
+  /** The plain title, where something describes the key; its own name is the only other. */
+  const title = (entry: CapabilityEntry | undefined) => (entry ? (entry.title ?? (entry.status === "undocumented" ? null : titleFromKey(entry.name))) : null);
 </script>
 
 <Section title="Compare files" count={rows.length} plain>
-  <label class="text-fg-muted px-row-x flex w-fit items-center gap-2">
-    <Switch checked={onlyDifferent} onCheckedChange={(checked) => (onlyDifferent = checked)} />
+  <label class="text-fg-muted px-row-x flex w-fit items-center gap-2 whitespace-nowrap">
     Only where files disagree
+    <Switch checked={onlyDifferent} onCheckedChange={(checked) => (onlyDifferent = checked)} />
   </label>
   {#if rows.length === 0}
     <Card><EmptyState title="Nothing to compare" description={onlyDifferent ? "No setting has different values in different files." : "No settings file holds anything yet."} /></Card>
@@ -25,16 +35,23 @@
         <thead>
           <tr class="text-fg-muted border-line-subtle border-b-[length:var(--border-w)]">
             <th scope="col" class="pl-row-x py-3 pr-4 font-medium">Setting</th>
-            {#each scopes as scope (scope)}<th scope="col" class="last:pr-row-x py-3 pr-4 font-medium">{scopeMeta[scope].label}</th>{/each}
+            {#each scopes as scope (scope)}<th scope="col" class="last:pr-row-x py-3 pr-4 font-medium">{columnWords(scope, project)}</th>{/each}
           </tr>
         </thead>
         <tbody>
           {#each rows as row (row.key)}
+            {const entry = $derived(settings.get(row.key))}
+            {const words = $derived(title(entry))}
             <tr class="border-line-subtle not-last:border-b-[length:var(--border-w)] align-top">
-              <th scope="row" class="text-fg pl-row-x min-w-40 py-3 pr-4 font-mono font-normal wrap-anywhere">{row.key}</th>
+              <th scope="row" class="text-fg pl-row-x min-w-40 py-3 pr-4 font-normal wrap-anywhere">
+                {#if words}<span class="block font-medium">{words}</span>{/if}
+                <code class={words ? "text-fg-subtle mt-0.75 block" : "block"}>{row.key}</code>
+              </th>
               {#each scopes as scope (scope)}
                 {const cell = $derived(row.cells[scope])}
-                <td class="text-fg-muted last:pr-row-x max-w-56 min-w-24 py-3 pr-4 wrap-anywhere">{cell === undefined ? "" : cell.hidden ? "••••••••" : summarise(cell.value)}</td>
+                <td class="text-fg-muted last:pr-row-x max-w-56 min-w-24 py-3 pr-4 wrap-anywhere">
+                  {cell === undefined ? "–" : cell.hidden ? "••••••••" : valueText(cell.value, entry, row.key)}
+                </td>
               {/each}
             </tr>
           {/each}

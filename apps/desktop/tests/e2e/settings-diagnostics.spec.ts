@@ -66,7 +66,7 @@ test("fix a finding: it leads to the setting, and is gone afterwards", async ({ 
   await expect(skip).toBeInViewport();
   await chooseLevel(app, "user");
   await skip.getByRole("button", { name: "Skip no-permissions warning", exact: true }).click();
-  await skip.getByRole("button", { name: "Remove from user settings", exact: true }).click();
+  await skip.getByRole("button", { name: "Remove from your settings", exact: true }).click();
   await expect(async () => expect(await backend.file(USER_SETTINGS)).not.toContain("skipDangerous")).toPass();
 
   await openPage(app, "Diagnostics");
@@ -78,9 +78,9 @@ test("fix a finding: it leads to the setting, and is gone afterwards", async ({ 
 test("reset one group of settings after seeing what goes", async ({ app, backend }) => {
   const original = await backend.file(USER_SETTINGS);
   await openPage(app, "Claude settings");
-  await openCategory(app, "Permission settings");
-  const group = await openRowMenu(app, "More for Permission settings");
-  await group.getByRole("menuitem", { name: "Reset Permission settings" }).click();
+  await openCategory(app, "Permissions");
+  const group = await openRowMenu(app, "More for Permissions");
+  await group.getByRole("menuitem", { name: "Reset Permissions" }).click();
   const review = reviewDialog(app);
   await expect(review).toContainText("defaultMode");
   await review.getByRole("button", { name: /^Reset|anyway/ }).click();
@@ -93,8 +93,8 @@ test("compare what each settings file says, without showing credentials", async 
   await openPage(app, "Claude settings");
   const file = await openRowMenu(app, "More for this file");
   await file.getByRole("menuitem", { name: "Compare files" }).click();
-  await expect(app.getByRole("row", { name: /^model/ })).toContainText("opus");
-  await expect(app.getByRole("row", { name: /^env / })).toContainText("••••");
+  await expect(app.getByRole("row", { name: /^Default model/ })).toContainText("Opus");
+  await expect(app.getByRole("row", { name: /^Environment variables env / })).toContainText("••••");
   await expect(app.getByRole("main")).not.toContainText("ghp_sample");
 });
 
@@ -106,7 +106,7 @@ test("find an environment variable by name and pick it", async ({ app }) => {
   await app.getByRole("searchbox", { name: "Filter settings" }).fill("ANTHROPIC_MODEL");
   // The filter waits for a pause, so the page is still moving until the list has narrowed.
   await expect.poll(() => rows.count()).toBeLessThan(all);
-  await app.getByRole("button", { name: "2 entries" }).click();
+  await app.getByRole("button", { name: "2 variables" }).click();
   await app.getByRole("searchbox", { name: "Find a variable" }).fill("ANTHROPIC_MODEL");
   await app.getByRole("list", { name: "Matching variables" }).getByRole("button", { name: /^ANTHROPIC_MODEL/ }).click();
   await expect(app.getByRole("combobox", { name: "New name" })).toHaveValue("ANTHROPIC_MODEL");

@@ -3,10 +3,9 @@
   import { untrack } from "svelte";
   import DocLink from "@/components/settings/DocLink.svelte";
   import KeyFact from "@/components/settings/KeyFact.svelte";
-  import { rowWords } from "@/components/settings/model";
-  import { summarise } from "@/components/value/describe";
+  import { rowWords, valueText } from "@/components/settings/model";
+  import Prose from "@/components/settings/Prose.svelte";
   import { DetailList, Row } from "@/design-system";
-  import { cn } from "@/lib/cn";
   import { titleFromKey } from "@/lib/format";
   import type { CapabilityEntry, JsonValue } from "@/lib/ipc";
   import { session } from "@/stores/session.svelte";
@@ -26,20 +25,24 @@
     if (!wanted) return;
     node.scrollIntoView({ block: "center" });
     untrack(() => node.querySelector<HTMLElement>("[data-row-title]")?.focus({ preventScroll: true }));
+    // The tint points the row out and then goes; the focus ring stays.
+    node.classList.add("bg-brand-subtle");
+    const timer = setTimeout(() => node.classList.remove("bg-brand-subtle"), 2000);
+    return () => clearTimeout(timer);
   };
 </script>
 
 {#each rows as entry (entry.name)}
   {const words = $derived(rowWords(entry))}
-  {const value = $derived(stored[entry.name] === undefined ? "Not set" : summarise(stored[entry.name]))}
-  <div {@attach reveal(entry.name === focusKey)} class={cn("transition-colors duration-700", entry.name === focusKey && "bg-brand-subtle")} data-setting={entry.name}>
+  {const value = $derived(valueText(stored[entry.name], entry, entry.name))}
+  <div {@attach reveal(entry.name === focusKey)} class="transition-colors duration-700" data-setting={entry.name}>
     <Row title={entry.title ?? titleFromKey(entry.name)} description={words.description || undefined} code={session.advanced ? entry.name : undefined}>
       {#snippet control()}
         <span class="text-fg-muted max-w-56 truncate tabular-nums" title={value}>{value}</span>
       {/snippet}
       {#snippet details()}
         <div class="flex flex-col gap-3">
-          {#if words.longDescription}<p class="max-w-[68ch] text-xs wrap-break-word">{words.longDescription}</p>{/if}
+          {#if words.longDescription}<Prose text={words.longDescription} />{/if}
           <DetailList compact>
             <KeyFact name={entry.name} />
             <dt>File</dt>

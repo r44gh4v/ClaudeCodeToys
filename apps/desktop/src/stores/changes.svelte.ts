@@ -27,6 +27,8 @@ export interface ApplyOptions {
    * stands for the summary there.
    */
   question?: string;
+  /** A line to keep under the question, such as which file it is about. */
+  under?: string;
   /**
    * The person already read and confirmed an earlier step of the same choice,
    * so what has to be confirmed is not asked a second time. A change that
@@ -152,7 +154,7 @@ class ChangeFlow {
       if (needsReview) {
         toast.dismiss(notice);
         // A caller's own question says what the summary would.
-        const line = preview.loosensProtection ? (options.question ? "" : (options.summary ?? "")) : (options.summary ?? "Review this change");
+        const line = preview.loosensProtection ? (options.question ? (options.under ?? "") : (options.summary ?? "")) : (options.summary ?? "Review this change");
         const confirmed = await this.review(preview, line, options.confirmLabel ?? "Save change", options.question);
         if (!confirmed || blocked) return false;
         notice = this.saving();

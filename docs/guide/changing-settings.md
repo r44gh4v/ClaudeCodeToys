@@ -29,6 +29,7 @@ What you type when you start Claude Code can change things for that one session.
 1. Open **Claude settings** and choose whom the change is for. **you, in every project** is a good first choice.
 2. Find the setting. The everyday ones are open. The others are under **More categories** at the end: press a category to open it. You can also type in the search box, or turn on **Only what is set** to see just what is already in that file.
 3. Each row has a plain title, one sentence and the control. **Changed** after the title means a settings file sets it. Press the title, or the arrow at the end of the row, for the longer explanation, the name Claude Code uses in the file, what each file says and which one wins.
+   A line such as **From your settings** says that the value you see comes from another file. **Default** means that no file sets it here, so Claude Code uses its own choice. For the model and the answer style you can pick from the list, or choose **Other value…** and type one.
 4. Change it. Most changes are saved straight away, and a small message offers **Undo**.
 5. To remove a value from a file, open the row and press **Remove from** that file's settings, or use the small button with the turning arrow beside the control. Claude Code then uses the value from elsewhere, or its own default.
 
@@ -44,7 +45,7 @@ The "..." button beside the search box holds what concerns the whole file:
 
 ## The look before saving
 
-Some changes can reduce your protection, for example allowing Claude to run any command, sending your work to another address, or turning a plugin on. The app then shows what would change before it saves: why this needs a look, what the file says now and what it will say. The window asks about it, for example **Save this with less protection?**, or is called **Review before saving**. For the more serious ones you also tick a box to say you understand. Press **Save change**, or **Cancel** to leave the file as it was.
+Some changes can reduce your protection, for example allowing Claude to run any command, sending your work to another address, or turning a plugin on. The app then shows what would change before it saves: why this needs a look, what the file says now and what it will say. The window asks about it, for example **Save this with less protection?** or **Reset this file and lower protection?**, or is called **Review before saving**. For the more serious ones you also tick a box to say you understand. Press **Save change**, or **Cancel** to leave the file as it was.
 
 ## Things the app does not understand
 

@@ -179,8 +179,10 @@ export function firstValue(entry: CapabilityEntry | null): JsonValue {
       return Math.min(Math.max(0, spec?.minimum ?? 0), spec?.maximum ?? Number.MAX_SAFE_INTEGER);
     }
     case "choice":
-    case "text":
       return typeof usual === "string" ? usual : (spec?.accepted[0]?.value ?? "");
+    case "text":
+      // The usual values of a box that takes any text are offers, not a choice anyone made.
+      return typeof usual === "string" ? usual : "";
     default:
       return usual ?? {};
   }

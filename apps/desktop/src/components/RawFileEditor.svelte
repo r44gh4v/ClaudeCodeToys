@@ -21,13 +21,15 @@
     /** Text offered when the file does not exist yet. */
     template?: string;
     rows?: number;
+    /** The page has already said that the file is read only. */
+    readOnlySaid?: boolean;
     /** The user has already agreed to see the credentials in this file. */
     revealed?: boolean;
     /** The user is about to save their text: whoever decides whether this editor is shown keeps it. */
     onsave?: () => void;
   }
 
-  let { file, feature, summary, template = "", rows = 22, revealed = false, onsave }: Props = $props();
+  let { file, feature, summary, template = "", rows = 22, readOnlySaid = false, revealed = false, onsave }: Props = $props();
 
   const loaded = useCommand("config_read", () => file);
 
@@ -99,12 +101,12 @@
       </p>
     {/if}
     <!-- Neither stops anything, so both are a quiet line. -->
-    {#if !loaded.data.writable}
+    {#if !loaded.data.writable && !readOnlySaid}
       <p class="text-fg-muted px-row-x flex items-start gap-2 text-xs" role="status">
         <Lock class="text-fg-subtle size-icon-sm mt-0.5 shrink-0" aria-hidden="true" />
         Read only. {loaded.data.readOnlyReason ?? "This file cannot be changed here."}
       </p>
-    {:else if !loaded.data.exists}
+    {:else if loaded.data.writable && !loaded.data.exists}
       <p class="text-fg-muted px-row-x text-xs" role="status">This file does not exist yet. It is created when you save.</p>
     {/if}
     {#if changed}

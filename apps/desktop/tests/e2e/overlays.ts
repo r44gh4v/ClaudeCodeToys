@@ -5,7 +5,7 @@
  * that reads the code fails when something that opens is missing from it.
  */
 import type { Locator, Page } from "@playwright/test";
-import { type Backend, createFile, expect, filterSettings, openCategory, openPage, removeFile, USER_SETTINGS, writeOutside } from "./fixtures";
+import { type Backend, USER_SETTINGS, createFile, expect, filterSettings, modelControl, openCategory, openPage, removeFile, writeOutside } from "./fixtures";
 
 export interface Overlay {
   name: string;
@@ -260,8 +260,8 @@ export const overlays: Overlay[] = [
     part: "menu",
     opener: async (app) => {
       await openPage(app, "Claude settings");
-      await openCategory(app, "Permission settings");
-      return button(app, "More for Permission settings");
+      await openCategory(app, "Permissions");
+      return button(app, "More for Permissions");
     },
   },
   {
@@ -272,6 +272,15 @@ export const overlays: Overlay[] = [
       await openPage(app, "Claude settings");
       await filterSettings(app, "effortLevel");
       return app.getByRole("main").locator('[data-slot="select-trigger"]').first();
+    },
+  },
+  {
+    name: "the list of usual values of a setting",
+    source: "components/value/SuggestSelect.svelte Select 1",
+    part: "listbox",
+    opener: async (app) => {
+      await openPage(app, "Claude settings");
+      return modelControl(app);
     },
   },
   {

@@ -3,14 +3,29 @@
  * interface and checked against what the backend actually holds afterwards.
  */
 import fs from "node:fs";
-import { type Backend, SAMPLE_SECRET, USER_SETTINGS, chooseLevel, closeText, expect, filterSettings, openAsText, openPage, openRowMenu, reviewDialog, test, writeOutside } from "./fixtures";
+import {
+  type Backend,
+  SAMPLE_SECRET,
+  USER_SETTINGS,
+  chooseLevel,
+  chooseModel,
+  closeText,
+  expect,
+  filterSettings,
+  modelControl,
+  openAsText,
+  openPage,
+  openRowMenu,
+  reviewDialog,
+  test,
+  writeOutside,
+} from "./fixtures";
 
 test("understand a setting: search, see its value, and find its documentation", async ({ app }) => {
   await openPage(app, "Claude settings");
   await filterSettings(app, "model");
 
-  const model = app.getByRole("textbox", { name: "Default model", exact: true });
-  await expect(model).toHaveValue("opus");
+  await expect(modelControl(app)).toHaveText("Opus");
 
   // One plain sentence on the row, with the longer description, the key and the documentation in its details.
   const row = app.locator('[data-setting="model"]');
@@ -21,6 +36,40 @@ test("understand a setting: search, see its value, and find its documentation", 
   await expect(row.getByRole("button", { name: "Documentation" })).toBeVisible();
   await expect(row.getByRole("button", { name: "Copy the key" })).toBeVisible();
   await expect(row.getByRole("paragraph")).toHaveCount(paragraphs + 1);
+});
+
+test("a model of your own can be typed, and another level says whose value it shows", async ({ app, backend }) => {
+  const before = await backend.file(USER_SETTINGS);
+  // "From App" needs the sample project to be the chosen one.
+  const projects = await backend.call<{ id: string }[]>("projects_list", { environment: "host" });
+  await backend.call("prefs_set", { key: "session", value: { environment: "host", projects: { host: projects[0]?.id }, advanced: false } });
+  await app.reload();
+  await openPage(app, "Claude settings");
+  const row = app.locator('[data-setting="model"]');
+
+  await chooseModel(app, "Other value…");
+  const box = row.getByRole("textbox", { name: "Default model", exact: true });
+  await expect(box).toBeFocused();
+  // Leaving with Escape changes nothing and gives the focus back to the list.
+  await box.fill("not-this-one");
+  await box.press("Escape");
+  await expect(modelControl(app)).toBeFocused();
+  expect(await backend.file(USER_SETTINGS)).toBe(before);
+
+  await chooseModel(app, "Other value…");
+  await box.fill("claude-opus-5-5");
+  await box.press("Enter");
+  await expect(modelControl(app)).toHaveText("claude-opus-5-5");
+  await expect.poll(() => backend.file(USER_SETTINGS)).toContain('"model": "claude-opus-5-5"');
+
+  // The organisation's view shows what the organisation sets, and nothing from other files.
+  await chooseLevel(app, "managed");
+  await expect(row).toContainText("Not set");
+  await expect(row).not.toContainText("claude-opus-5-5");
+  // A level that does not set the value says whose it shows.
+  await chooseLevel(app, "local");
+  await expect(row).toContainText("From App");
+  await writeOutside(backend, USER_SETTINGS, before);
 });
 
 test("change a setting, then undo it from History, leaving the file exactly as it was", async ({ app, backend }) => {
@@ -112,14 +161,14 @@ test("diagnose: findings are explained and lead to the page that fixes them", as
 test("work across environments: switching shows that environment's own settings", async ({ app }) => {
   await openPage(app, "Claude settings");
   await app.getByRole("searchbox", { name: "Filter settings" }).fill("model");
-  await expect(app.getByRole("textbox", { name: "Default model", exact: true })).toHaveValue("opus");
+  await expect(modelControl(app)).toHaveText("Opus");
 
   await app.getByRole("button", { name: /^Environment:/ }).click();
   await app.getByRole("menuitem", { name: /Ubuntu/ }).click();
 
   await expect(app.getByRole("button", { name: /^Environment:.*Ubuntu/ })).toBeVisible();
   await app.getByRole("searchbox", { name: "Filter settings" }).fill("model");
-  await expect(app.getByRole("textbox", { name: "Default model", exact: true })).toHaveValue("haiku");
+  await expect(modelControl(app)).toHaveText("Haiku");
 });
 
 test("apply a profile: only what it names changes, after a review", async ({ app, backend }) => {
@@ -535,8 +584,9 @@ test("set up a status line, see the warning for a risky command, and turn it off
 
   await openPage(app, "Status line");
   const main = app.getByRole("main");
-  await expect(main).toContainText("No status line for you, in every project");
-  await expect(main).toContainText("None are offered here");
+  await expect(main).toContainText("No status line set here");
+  await app.getByRole("button", { name: "How it works" }).click();
+  await expect(main).toContainText("No ready-made commands are offered");
 
   // Set one up: what is written is shown first.
   await app.getByRole("button", { name: "Set up a status line" }).first().click();
@@ -572,7 +622,7 @@ test("set up a status line, see the warning for a risky command, and turn it off
   const more = await openRowMenu(app, "More for the status line");
   await more.getByRole("menuitem", { name: "Turn off" }).click();
   await expect.poll(statusLine).toBeUndefined();
-  await expect(main).toContainText("No status line for you, in every project");
+  await expect(main).toContainText("No status line set here");
   expect(await backend.file(USER_SETTINGS)).toBe(original);
 });
 

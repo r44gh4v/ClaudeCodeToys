@@ -41,10 +41,9 @@ test("under the system's own colours, switch states, chosen entries and focus st
 
   // The mark of the levels is made of fills alone: a level that sets the value still looks different.
   await app.evaluate(() => {
-    window.location.hash = "#/settings";
+    window.location.hash = "#/";
   });
-  // The mark stands in a setting's details.
-  await app.locator('[data-setting="model"]').getByRole("button", { name: "Default model", exact: true }).click();
+  // The mark stands on the overview, beside each file settings come from.
   const stack = app
     .locator("[data-scope-stack]")
     .filter({ has: app.locator("[data-set]") })

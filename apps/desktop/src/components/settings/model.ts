@@ -2,7 +2,7 @@
  * Turns the registry and the settings layers into the rows the settings
  * page shows. Pure functions: everything here is derived from backend data.
  */
-import { isPlainObject, valueAt } from "@/components/value/describe";
+import { isPlainObject, summarise, valueAt, valueWords } from "@/components/value/describe";
 import { titleFromKey } from "@/lib/format";
 import { type CapabilityEntry, type ConfigScope, type JsonEdit, type JsonValue, REMOVED_NOTE, type Resolution, type SettingsLayerInfo, type SettingsOverview } from "@/lib/ipc";
 
@@ -15,6 +15,9 @@ export type RowState = "default" | "set-here" | "inherited" | "overridden" | "ig
  * documentation does describe it; the row's menu opens that page.
  */
 export const UNDESCRIBED = "Explained in Claude Code's documentation. The link is in this row's details.";
+
+/** The sentence for a key that nothing describes. */
+export const UNKNOWN_KEY = "Claude Code does not describe this setting. It is kept as it is.";
 
 export interface SettingItem {
   key: string;
@@ -88,6 +91,50 @@ const CATEGORY_ORDER = [
   "Remote, desktop, and notifications",
   "Updates and versioning",
 ];
+
+/** Category names as the sources write them, where plainer words exist. The address keeps the source's. */
+const CATEGORY_TITLES: Record<string, string> = {
+  "Sandbox settings": "Sandbox",
+  "Permission settings": "Permissions",
+  MCP: "MCP servers",
+  "Git and attribution": "Git and credit",
+  "Updates and versioning": "Updates",
+};
+
+export function categoryTitle(category: string): string {
+  return CATEGORY_TITLES[category] ?? category;
+}
+
+/** The settings a person is likeliest to look for, first in their group. */
+const FIRST_SETTINGS = ["model", "effortLevel", "alwaysThinkingEnabled", "fastMode", "language", "outputStyle"];
+
+/**
+ * The order of the rows in a group: the everyday ones first, the rest as they
+ * came, deprecated ones last. While searching, a match in the title comes
+ * before a match anywhere else.
+ */
+export function sortSettings(items: readonly SettingItem[], search: string): SettingItem[] {
+  const needle = search.trim().toLowerCase();
+  const rank = (item: SettingItem) => {
+    const first = FIRST_SETTINGS.indexOf(item.key);
+    return [item.entry?.deprecated ? 1 : 0, needle && !item.title.toLowerCase().includes(needle) ? 1 : 0, first === -1 ? FIRST_SETTINGS.length : first];
+  };
+  return items
+    .map((item) => ({ item, at: rank(item) }))
+    .sort((a, b) => a.at[0]! - b.at[0]! || a.at[1]! - b.at[1]! || a.at[2]! - b.at[2]!)
+    .map((ranked) => ranked.item);
+}
+
+/** A value as a person reads it: a listed one in plain words, a list or a map by its count. */
+export function valueText(value: JsonValue | undefined, entry: CapabilityEntry | null | undefined, key: string): string {
+  if (typeof value === "string" && entry?.value?.accepted.some((accepted) => accepted.value === value)) return valueWords(value);
+  return summarise(value, key);
+}
+
+/** Only an organisation's file can set it. */
+export function isOrganisationOnly(entry: CapabilityEntry | null): boolean {
+  return entry?.scopes.length === 1 && entry.scopes[0] === "managed";
+}
 
 export function compareCategories(a: string, b: string): number {
   const rank = (name: string) => {
@@ -223,12 +270,14 @@ export function buildItems(entries: readonly CapabilityEntry[], overview: Settin
     const resolution = resolutions.get(entry.name);
     const here = valueInScope(overview, scope, path, resolution);
     const effective = valueAt(overview.effective.merged, path);
+    const words = rowWords(entry);
     items.push({
       key: entry.name,
       path,
       entry,
       title: entry.title ?? titleFromKey(entry.name),
-      ...rowWords(entry),
+      ...words,
+      description: words.description || (entry.status === "undocumented" && !entry.title ? UNKNOWN_KEY : ""),
       category: entry.category ?? OTHER,
       resolution,
       here,
@@ -258,7 +307,7 @@ export function buildItems(entries: readonly CapabilityEntry[], overview: Settin
         path: [key],
         entry: null,
         title: titleFromKey(key),
-        description: "This key is in your file but is not described by Claude Code's help, documentation or schema. It is kept exactly as it is.",
+        description: UNKNOWN_KEY,
         longDescription: null,
         category: UNRECOGNISED,
         resolution,
@@ -368,7 +417,7 @@ function coAuthorUpdate(item: SettingItem, others: readonly SettingsLayerInfo[])
   if (here) return { key: item.key, why: `${item.key} only repeats the default, and "attribution" has replaced it`, edits: [remove] };
   return {
     key: item.key,
-    why: `${item.key} has been replaced by "attribution", which can say the same`,
+    why: `${item.key} has been replaced by "attribution", which does the same job`,
     edits: [{ op: "set", path: ["attribution", "commit"], value: "" }, { op: "set", path: ["attribution", "pr"], value: "" }, remove],
   };
 }

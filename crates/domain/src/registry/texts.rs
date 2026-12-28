@@ -1,4 +1,5 @@
-//! A plain title and one sentence for each setting, written for this project.
+//! A plain title and one sentence for each setting, written for this project,
+//! and the few small facts a row needs that the sources leave out.
 //!
 //! The sources say which settings exist and hold the long explanations. This
 //! provider only adds to what they found: it never adds a setting, and the
@@ -9,7 +10,7 @@ use std::collections::HashMap;
 
 use serde::Deserialize;
 
-use super::model::{CapabilityEntry, CapabilityKind};
+use super::model::{AcceptedValue, CapabilityEntry, CapabilityKind};
 
 /// What a row says about one setting.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -19,6 +20,15 @@ pub struct SettingText {
     pub title: String,
     /// One sentence on what changes for the person.
     pub summary: String,
+    /// What applies when nothing sets it, where no source says.
+    #[serde(default)]
+    pub default: Option<serde_json::Value>,
+    /// Usual values to choose from, where no source lists any. Others stay possible.
+    #[serde(default)]
+    pub suggestions: Vec<String>,
+    /// What an empty field says.
+    #[serde(default)]
+    pub placeholder: Option<String>,
 }
 
 /// The texts by setting key.
@@ -36,12 +46,20 @@ impl SettingTexts {
     }
 
     /// Gives every setting that has a text its title and summary. The long
-    /// description stays, and a setting without a text is left as it is.
+    /// description stays, and a setting without a text is left as it is. A
+    /// fact from a source always wins over the one written here.
     pub fn annotate(&self, entries: &mut [CapabilityEntry]) {
         for entry in entries.iter_mut().filter(|entry| entry.kind == CapabilityKind::Setting) {
             if let Some(text) = self.get(&entry.name) {
                 entry.title = Some(text.title.clone());
                 entry.summary = Some(text.summary.clone());
+                let Some(value) = entry.value.as_mut() else { continue };
+                value.default = value.default.take().or_else(|| text.default.clone());
+                value.placeholder = value.placeholder.take().or_else(|| text.placeholder.clone());
+                if value.accepted.is_empty() && !text.suggestions.is_empty() {
+                    value.accepted = text.suggestions.iter().map(AcceptedValue::plain).collect();
+                    value.accepted_is_exhaustive = false;
+                }
             }
         }
     }
@@ -50,6 +68,7 @@ impl SettingTexts {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::registry::model::{ValueSpec, ValueType};
 
     #[test]
     fn a_setting_with_a_text_gets_it_and_keeps_its_description() {
@@ -65,6 +84,32 @@ mod tests {
         assert_eq!(entries[0].summary.as_deref(), Some("The model used."));
         assert_eq!(entries[0].description, "The long explanation");
         assert_eq!(entries[1..], [without, variable]);
+    }
+
+    #[test]
+    fn a_fact_written_here_fills_a_gap_and_never_replaces_one() {
+        let texts: SettingTexts = serde_json::from_str(
+            r#"{ "model": { "title": "Default model", "summary": "The model used.", "default": "a", "suggestions": ["a", "b"], "placeholder": "Usual" } }"#,
+        )
+        .expect("texts");
+        let mut entry = CapabilityEntry::new(CapabilityKind::Setting, &[], "model");
+        entry.value = Some(ValueSpec::of(ValueType::String));
+        let mut entries = vec![entry.clone()];
+        texts.annotate(&mut entries);
+        let filled = entries[0].value.as_ref().expect("value");
+        assert_eq!(filled.default, Some("a".into()));
+        assert_eq!(filled.placeholder.as_deref(), Some("Usual"));
+        assert_eq!(filled.accepted, [AcceptedValue::plain("a"), AcceptedValue::plain("b")]);
+        assert!(!filled.accepted_is_exhaustive);
+
+        let mut known = ValueSpec::of(ValueType::String);
+        known.default = Some("b".into());
+        known.accepted = vec![AcceptedValue::plain("c")];
+        entry.value = Some(known.clone());
+        let mut entries = vec![entry];
+        texts.annotate(&mut entries);
+        let kept = entries[0].value.as_ref().expect("value");
+        assert_eq!((&kept.default, &kept.accepted), (&known.default, &known.accepted));
     }
 
     #[test]
