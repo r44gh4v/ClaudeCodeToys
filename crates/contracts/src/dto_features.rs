@@ -892,6 +892,28 @@ pub struct Profile {
     pub updated_at: Option<String>,
 }
 
+/// The settings of a profile being edited, to be checked.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileCheckArgs {
+    pub settings: Json,
+}
+
+/// Something to say beside one setting of a profile.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileFinding {
+    /// Where in the profile it is, as object keys from the top.
+    pub path: Vec<String>,
+    pub severity: Severity,
+    /// Stable identifier, such as `permissions.bypass-mode`.
+    pub code: String,
+    /// Plain-language explanation. The same words the review of a change uses.
+    pub message: String,
+    /// The profile cannot be saved while this stands.
+    pub blocks: bool,
+}
+
 /// A file the app hands to the user to keep or to share.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
