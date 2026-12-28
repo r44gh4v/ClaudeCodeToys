@@ -131,9 +131,9 @@ fn entry_from_help_option(command_path: &[String], option: &HelpOption, siblings
     entry.env_var = option.env.clone();
     entry.category = option.group.clone();
 
-    let (spec, understood) = spec_from_help_option(option);
-    entry.value = Some(spec);
-    entry.understood = understood && !option.from_usage_only;
+    entry.value = Some(spec_from_help_option(option));
+    // The help says nothing about a flag it only names in the usage line.
+    entry.understood = !option.from_usage_only;
     entry.confidence = if option.from_usage_only { Confidence::Medium } else { Confidence::High };
     entry.sources.push(source(SourceKind::CliHelp, detail, at, entry.confidence));
 
@@ -161,14 +161,13 @@ fn entry_from_help_option(command_path: &[String], option: &HelpOption, siblings
 }
 
 /// Infers the value shape of an option from what the help text states.
-fn spec_from_help_option(option: &HelpOption) -> (ValueSpec, bool) {
+fn spec_from_help_option(option: &HelpOption) -> ValueSpec {
     let Some(value) = &option.value else {
         let mut spec = ValueSpec::of(ValueType::Boolean);
         spec.default = option.default.as_deref().map(parse_default);
-        return (spec, true);
+        return spec;
     };
 
-    let mut understood = true;
     let scalar = if !option.choices.is_empty() {
         ValueType::Enum
     } else if is_numeric_placeholder(&value.name) {
@@ -193,18 +192,19 @@ fn spec_from_help_option(option: &HelpOption) -> (ValueSpec, bool) {
         spec.accepted_is_exhaustive = true;
     } else {
         // Values hinted at in the placeholder (`<on|off>`) or in prose
-        // (`(low, medium, high)`) are offered as suggestions only.
-        let suggestions =
-            if value.name.contains('|') { value.name.split('|').map(str::to_owned).collect() } else { suggestions_from_description(&option.description) };
+        // (`(low, medium, high)`) are offered as suggestions only. Alternatives
+        // such as `<note|task_id>` name kinds of value, so nothing to suggest.
+        let suggestions = match value.name.contains('|') {
+            true if value.name.split('|').any(|part| part.contains('_') || part.contains(' ')) => Vec::new(),
+            true => value.name.split('|').map(str::to_owned).collect(),
+            false => suggestions_from_description(&option.description),
+        };
         if !suggestions.is_empty() {
             spec.accepted = suggestions.into_iter().map(AcceptedValue::plain).collect();
             spec.accepted_is_exhaustive = false;
         }
-        if value.name.contains('|') && value.name.split('|').any(|part| part.contains('_') || part.contains(' ')) {
-            understood = false; // alternatives are kinds of value, not literals
-        }
     }
-    (spec, understood)
+    spec
 }
 
 fn is_numeric_placeholder(name: &str) -> bool {
@@ -666,6 +666,21 @@ mod tests {
 
         let command = entries.iter().find(|e| e.kind == CapabilityKind::CliCommand).expect("command entry");
         assert_eq!(command.id, "cmd:claude");
+    }
+
+    #[test]
+    fn alternatives_that_name_kinds_of_value_are_not_offered_as_values() {
+        let text = "Usage: tool [options]\n\nOptions:\n  --resume-from [note|task_id|link]  Where to start again\n  --switch <on|off>                  Turn it on or off\n";
+        let entries = entries_from_help(&[], &parse_help(text), NOW);
+
+        let from = by_name(&entries, "--resume-from");
+        let spec = from.value.as_ref().expect("value");
+        assert_eq!((&spec.value_type, spec.accepted.len()), (&ValueType::OptionalString, 0), "`task_id` is not something to type");
+        assert_eq!(spec.placeholder.as_deref(), Some("note|task_id|link"));
+        assert!(from.understood, "it takes text, and the placeholder says which");
+
+        let switch = by_name(&entries, "--switch").value.as_ref().expect("value");
+        assert_eq!(switch.accepted.iter().map(|a| a.value.as_str()).collect::<Vec<_>>(), vec!["on", "off"]);
     }
 
     #[test]

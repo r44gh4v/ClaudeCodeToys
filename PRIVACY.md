@@ -57,7 +57,7 @@ Some things you ask for use the network through other programs:
 - Check connections on the MCP servers page asks first, then runs `claude mcp list`, which starts your local MCP servers and contacts your remote ones.
 - On Windows, the window is shown by Microsoft's WebView2 component. If it crashes, Windows may send crash data to Microsoft according to your Windows diagnostic data setting, and that data can include what was in the window's memory. The app neither controls nor receives it.
 - If you got the app from the Microsoft Store, Microsoft records the installation under its own privacy terms and gives the publisher summary figures such as numbers of installs and crashes. The app itself sends nothing.
-- The Windows installer downloads Microsoft's WebView2 runtime only if it is missing from your computer, as it is needed to show the app's window. Windows 11 already has it.
+- The app's window needs Microsoft's WebView2 runtime, which Windows 11 already has. Only if it is missing does the Windows installer run Microsoft's small setup program, which it carries inside itself; that program downloads the runtime from Microsoft. The installer itself downloads nothing.
 
 ## Planned features that would use the network
 

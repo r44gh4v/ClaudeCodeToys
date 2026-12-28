@@ -30,7 +30,8 @@ Show how much Claude Code has been used in an environment: tokens per day, per m
 11. The bar chart labels a few days, shows a day's figures on hover or focus, and moves between days with the arrow keys.
 12. A period with no responses shows an empty state.
 13. The fullest context is the largest sum of input, cache read and cache write tokens of one response in the period, labelled as derived. It is absent when there are no responses.
-14. "Export figures" saves the days, models and folders as a CSV file where the user chooses. A text field that a spreadsheet would run as a formula is written with a leading apostrophe.
+14. "Export figures" saves the days, models and folders as a CSV file where the user chooses, with the cost estimate of each folder and, when there is one, a row for the period's total. A text field that a spreadsheet would run as a formula is written with a leading apostrophe.
+15. A session has one recorded cost, for all of it, so a session with any activity in the period adds its whole cost, earlier spending included. The page says so beside the figure, and the exported file says so in a row of its own.
 
 ## Non-functional requirements
 
@@ -109,6 +110,8 @@ Environments (the configuration folder; a stopped WSL distribution is started if
 | 9 | `lib/format.test.ts` ("count and compact") |
 | 10 | `feature_tests::a_transcript_too_large_or_unreadable_is_left_out_and_said_so` |
 
+The export and its sentence about the cost are covered by `features/usage/export.test.ts`; the sentence on the page by the journey named for criterion 8.
+
 `feature_tests::usage_is_read_from_transcripts_and_cached` also rewrites a transcript at the same size and checks it is read again; `infrastructure/src/fs.rs` tests check that a real file reports its modification time.
 
 ## Not built
@@ -117,5 +120,4 @@ Environments (the configuration folder; a stopped WSL distribution is started if
 - Limits, quotas or plan information.
 - Usage per session, per hour, or per tool.
 - Local-time days, and a custom date range.
-- Export of the figures.
 - The cache columns in the per-day table: it shows total, input and output only.

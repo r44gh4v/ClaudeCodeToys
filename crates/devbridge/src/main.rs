@@ -201,6 +201,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let address = SocketAddr::from(([127, 0, 0, 1], options.port));
     let listener = tokio::net::TcpListener::bind(address).await?;
+    // `--port 0` takes any free one, so the address is read back.
+    let address = listener.local_addr()?;
     // The Vite dev server reads this file to find the bridge and its token.
     write_private(&options.handoff, &serde_json::to_string_pretty(&json!({ "url": format!("http://{address}"), "token": &*token }))?)?;
     tracing::info!("dev bridge listening on http://{address} ({})", if options.fake { "sample data" } else { "this machine" });

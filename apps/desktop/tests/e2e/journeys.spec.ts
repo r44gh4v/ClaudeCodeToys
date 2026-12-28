@@ -597,6 +597,7 @@ test("check MCP connections: the servers are named first, then each shows its re
   await expect(card("user", "search")).toContainText("the sample server is switched off");
   await expect(card("user", "notion")).toContainText("Needs sign-in");
   await expect(card("user", "notion")).toContainText("claude mcp login notion");
+  await expect(card("user", "notion").getByRole("button", { name: "Copy the sign-in command for notion" })).toBeVisible();
   await expect(card("project", "github")).toContainText("Not checked");
   // The card already says it waits for approval, so the check's reason is not repeated.
   await expect(card("project", "github")).toContainText("Waiting for approval");
@@ -607,6 +608,15 @@ test("check MCP connections: the servers are named first, then each shows its re
   const log = check.getByRole("log", { name: "What Claude Code printed" });
   await expect(log).toContainText("$ claude mcp list");
   await expect(log).toContainText("search: https://search.example.com/mcp (HTTP)");
+
+  // Signing out says what is lost, and runs only once that is accepted.
+  await card("user", "notion").getByRole("button", { name: "Sign out of notion" }).click();
+  const signOut = app.getByRole("dialog", { name: 'Sign out of "notion"?' });
+  await expect(signOut).toContainText("deletes the sign-in it has stored");
+  await signOut.getByRole("button", { name: "Sign out" }).click();
+  const run = app.getByRole("dialog", { name: "Signing out of notion" });
+  await expect(run).toContainText("Signed out of the sample server.");
+  await run.getByRole("button", { name: "Close" }).first().click();
 
   // The result stays when the page is left and opened again.
   await openPage(app, "Settings");

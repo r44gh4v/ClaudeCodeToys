@@ -487,6 +487,7 @@ pub fn unknown_entry(id: &str) -> ApiError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cct_domain::registry::ValueType;
 
     #[test]
     fn notes_about_the_help_count_in_words_that_agree() {
@@ -512,6 +513,37 @@ mod tests {
             assert!(entry.value.iter().flat_map(|value| &value.accepted).all(|accepted| accepted.description.is_none()), "{}", entry.id);
         }
         assert!(knowledge.schema.properties.len() > 150);
+    }
+
+    /// The table of settings that need another one must not outlive either of them.
+    #[test]
+    fn every_setting_that_needs_another_exists_and_can_have_that_value() {
+        let knowledge = ReferenceData::bundled();
+        let entries = merge_entries(vec![knowledge.documented.entries.clone(), entries_from_schema(&knowledge.schema, "2026-11-17T00:00:00Z")]);
+        let settings: Vec<_> = entries.iter().filter(|entry| entry.kind == CapabilityKind::Setting && !entry.global_config).collect();
+        let setting = |name: &str| settings.iter().find(|entry| entry.name == name);
+        let under = |group: &str, name: &str| name.strip_prefix(group).is_some_and(|rest| rest.starts_with('.'));
+        // As the Settings page lists them: a group with members is shown through its members.
+        let has_row = |entry: &CapabilityEntry| {
+            !entry.value.as_ref().is_some_and(|value| value.value_type == ValueType::Object) || !settings.iter().any(|other| under(&entry.name, &other.name))
+        };
+        for (key, requires) in cct_domain::registry::overlay::requirements() {
+            assert!(setting(key).is_some(), "{key} is not a setting any more");
+            let rows: Vec<_> = settings.iter().filter(|entry| (entry.name == key || under(key, &entry.name)) && has_row(entry)).collect();
+            assert!(!rows.is_empty(), "{key} has no row on the Settings page");
+            for row in rows {
+                assert_eq!(row.requires.as_ref(), Some(&requires), "{} carries what {key} needs", row.name);
+            }
+            assert!(setting(&requires.setting).is_some_and(|entry| has_row(entry)), "{} has no row to link to", requires.setting);
+            let needed =
+                setting(&requires.setting).and_then(|entry| entry.value.as_ref()).unwrap_or_else(|| panic!("{} is not a setting any more", requires.setting));
+            match &requires.value {
+                serde_json::Value::Bool(_) => assert_eq!(needed.value_type, ValueType::Boolean, "{}", requires.setting),
+                other => {
+                    assert!(needed.accepted.iter().any(|accepted| other.as_str() == Some(&accepted.value)), "{} no longer accepts {other}", requires.setting);
+                }
+            }
+        }
     }
 
     #[test]

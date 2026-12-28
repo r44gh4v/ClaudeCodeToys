@@ -142,6 +142,21 @@ pub struct Positional {
     pub repeatable: bool,
 }
 
+/// Another setting one depends on: with any other value of it in effect, the
+/// dependent one does nothing.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct Requirement {
+    /// The key of the other setting.
+    pub setting: String,
+    /// The value it must have in effect. Unset counts as `false` for a switch.
+    pub value: Json,
+    /// Values from the organisation's files apply regardless, unless the
+    /// organisation itself sets the other setting.
+    pub spares_managed: bool,
+}
+
 /// Where a fact about a capability came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -232,6 +247,10 @@ pub struct CapabilityEntry {
     /// Equivalent settings key, when known.
     #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub setting_key: Option<String>,
+    /// Settings only: what else has to be set for this one to do anything.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
+    pub requires: Option<Requirement>,
     /// Deprecation notice, when deprecated.
     #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub deprecated: Option<String>,
@@ -275,6 +294,7 @@ impl CapabilityEntry {
             negates: None,
             env_var: None,
             setting_key: None,
+            requires: None,
             deprecated: None,
             status: SupportStatus::Official,
             introduced_in: None,

@@ -138,6 +138,10 @@ envVar?: string | null,
  */
 settingKey?: string | null, 
 /**
+ * Settings only: what else has to be set for this one to do anything.
+ */
+requires?: Requirement | null, 
+/**
  * Deprecation notice, when deprecated.
  */
 deprecated?: string | null, status: SupportStatus, introducedIn?: string | null, removedIn?: string | null, docUrl?: string | null, 
@@ -631,6 +635,10 @@ export type EnvironmentStatus = { environment: EnvironmentInfo, installations: A
  * `installMethod` recorded by Claude Code itself, when present.
  */
 recordedInstallMethod?: string | null, 
+/**
+ * Usual install folders looked in besides those on PATH.
+ */
+searched: Array<string>, 
 /**
  * RFC 3339 time of the probe.
  */
@@ -1561,6 +1569,25 @@ historyIds: Array<string>,
  * The history batch that holds those entries, for undoing them all.
  */
 batch: string, };
+
+/**
+ * Another setting one depends on: with any other value of it in effect, the
+ * dependent one does nothing.
+ */
+export type Requirement = { 
+/**
+ * The key of the other setting.
+ */
+setting: string, 
+/**
+ * The value it must have in effect. Unset counts as `false` for a switch.
+ */
+value: JsonValue, 
+/**
+ * Values from the organisation's files apply regardless, unless the
+ * organisation itself sets the other setting.
+ */
+sparesManaged: boolean, };
 
 /**
  * How one key resolves across the scopes.

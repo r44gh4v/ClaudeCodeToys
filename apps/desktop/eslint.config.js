@@ -49,7 +49,7 @@ export default ts.config(
     },
   },
   {
-    files: ["*.config.{js,ts}", "scripts/**/*.mjs", "tests/desktop/**/*.mjs"],
+    files: ["*.config.{js,ts}", "scripts/**/*.mjs", "tests/desktop/**/*.mjs", "tests/claude-code/**/*.mjs"],
     languageOptions: { globals: { ...globals.node } },
     // Build scripts report what they did on standard output.
     rules: { "no-console": "off" },

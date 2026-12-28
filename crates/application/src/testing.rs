@@ -576,6 +576,8 @@ pub struct FixedProbe {
     pub environments: Vec<EnvironmentInfo>,
     pub executables: Mutex<Vec<FoundExecutable>>,
     pub search_path: Mutex<Option<String>>,
+    /// Environments that have no Claude Code.
+    pub without: Vec<EnvironmentId>,
 }
 
 impl FixedProbe {
@@ -584,6 +586,7 @@ impl FixedProbe {
             environments,
             executables: Mutex::new(claude_paths.iter().map(|path| FoundExecutable { path: (*path).to_owned(), resolved_path: None, on_path: true }).collect()),
             search_path: Mutex::new(None),
+            without: Vec::new(),
         }
     }
 }
@@ -597,8 +600,9 @@ impl EnvironmentProbe for FixedProbe {
     async fn probe(&self, env: &EnvironmentInfo) -> PortResult<EnvironmentProbeResult> {
         Ok(EnvironmentProbeResult {
             environment: env.clone(),
-            executables: self.executables.lock().expect("lock").clone(),
+            executables: if self.without.contains(&env.id) { Vec::new() } else { self.executables.lock().expect("lock").clone() },
             search_path: self.search_path.lock().expect("lock").clone(),
+            searched: vec![cct_domain::pathutil::join(env.path_style, &env.home, &[".local", "bin"])],
         })
     }
 }
