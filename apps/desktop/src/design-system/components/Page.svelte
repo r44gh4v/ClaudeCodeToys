@@ -47,10 +47,13 @@
     aria-hidden="true"
     data-slim-bar={slim ? "shown" : "hidden"}
     class={cn(
-      "bg-sheet absolute top-0 left-0 z-20 flex h-(--page-bar) items-center border-b-[length:var(--border-w)] px-6 transition-[opacity,visibility]",
+      "bg-sheet absolute top-0 left-0 z-20 flex h-(--page-bar) items-center px-6 transition-[opacity,visibility]",
+      // The line runs on to the sheet's edge, over the room the scrollbar takes. A border, so that system colours keep it.
+      "after:absolute after:top-full after:right-[calc(-1*var(--gutter))] after:left-0 after:border-line after:border-t-[length:var(--border-w)] after:content-['']",
       !slim && "invisible opacity-0",
     )}
     style:right={`${gutter}px`}
+    style:--gutter={`${gutter}px`}
     style:padding-left={`calc(var(--spacing) * 6 + ${gutter}px)`}
   >
     <div class={cn(column, inset)}>

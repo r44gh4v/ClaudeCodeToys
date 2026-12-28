@@ -75,6 +75,7 @@
   --danger: rgb(220 10 10);
   --danger-subtle: rgb(221 10 10 / 0.3);
   --danger-fg: rgb(150 10 10);
+  --danger-solid: rgb(190 10 10);
   --info: rgb(10 10 220);
   --info-subtle: rgb(10 10 221 / 0.3);
   --info-fg: rgb(10 10 150);

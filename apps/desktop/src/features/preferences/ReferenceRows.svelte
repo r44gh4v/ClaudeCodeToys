@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import { toast } from "svelte-sonner";
   import { Button, Notice, Row, Switch } from "@/design-system";
   import { dateTime } from "@/lib/format";
@@ -52,8 +53,11 @@
     description={`Read on ${dateTime(status.data.readAt)}. Turning downloading off goes back to the app's own copy.`}
   >
     {#snippet meta()}
-      <details class="text-fg-muted text-xs">
-        <summary class="min-h-6 leading-6">Addresses it downloads from</summary>
+      <details class="group text-fg-muted text-xs">
+        <summary class="flex min-h-6 w-fit list-none items-center gap-1 leading-6 [&::-webkit-details-marker]:hidden">
+          <ChevronRight class="text-fg-subtle size-icon-sm transition-transform group-open:rotate-90" aria-hidden="true" />
+          Addresses it downloads from
+        </summary>
         <ul class="mt-1 flex flex-col gap-0.5 font-mono break-all">
           {#each status.data?.addresses ?? [] as address (address)}<li>{address}</li>{/each}
         </ul>

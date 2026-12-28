@@ -9,7 +9,7 @@ import { expect, test } from "./fixtures";
 const styleOf = (element: Locator, ...names: string[]) =>
   element.evaluate((element, names) => names.map((name) => getComputedStyle(element).getPropertyValue(name)), names);
 
-test("under the system's own colours, switch states, the open page and focus stay visible", async ({ app }) => {
+test("under the system's own colours, switch states, chosen entries and focus stay visible", async ({ app }) => {
   await app.emulateMedia({ forcedColors: "active" });
   await app.addStyleTag({ content: "*, *::before, *::after { transition: none !important; animation: none !important; }" });
   await app.evaluate(() => {
@@ -35,6 +35,15 @@ test("under the system's own colours, switch states, the open page and focus sta
   await app.keyboard.press("Tab");
   await expect(toggle).toBeFocused();
   expect(await styleOf(toggle, "outline-style", "outline-width")).toEqual(["solid", "2px"]);
+
+  // The chosen entry of a list, which only a fill set apart, has a ring and the others have none.
+  await app.evaluate(() => {
+    window.location.hash = "#/skills";
+  });
+  const list = app.getByRole("navigation", { name: "Skills and commands" });
+  await list.getByRole("button", { name: /review-pr/ }).click();
+  expect(await styleOf(list.locator('[aria-current="true"]'), "outline-style")).toEqual(["solid"]);
+  expect(await styleOf(list.getByRole("button").and(list.locator(":not([aria-current])")).first(), "outline-style")).toEqual(["none"]);
 
   // A floating layer, which only a shadow set apart, has an edge.
   await app.keyboard.press("Control+k");

@@ -257,6 +257,8 @@
 :where(:root) {
   --density: 1;
   --border-w: 1px;
+  /* The fill of a button that confirms something destructive. */
+  --danger-solid: var(--danger-fg);
   --shape-pill: 9999px;
 
   /* Type */
@@ -425,6 +427,9 @@
  */
 @media (forced-colors: active) {
   :root:root[data-theme] {
+    /* Quiet text and its icons would read as switched off. */
+    --fg-muted: CanvasText;
+    --fg-subtle: CanvasText;
     --line-subtle: CanvasText;
     --line: CanvasText;
     --line-strong: CanvasText;
@@ -433,9 +438,9 @@
     --nav-selected-line: Highlight;
     --focus: Highlight;
     --toggle-on: Highlight;
-    --toggle-off: CanvasText;
+    --toggle-off: Canvas;
     --toggle-locked: GrayText;
     --thumb-on: HighlightText;
-    --thumb-off: Canvas;
+    --thumb-off: CanvasText;
   }
 }

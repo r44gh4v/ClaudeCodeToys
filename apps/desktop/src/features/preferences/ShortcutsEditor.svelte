@@ -49,7 +49,7 @@
   </div>
   {#each groups as group (group.title)}
     <div class="-mx-row-x">
-      <h3 class="text-fg-subtle px-row-x pb-1 text-xs font-medium">{group.title}</h3>
+      <h3 class="text-fg-subtle px-row-x -mb-1.5 pt-2 text-xs font-medium">{group.title}</h3>
       <div data-rows>
         {#each group.bindings as binding (binding.action.id)}
           {const note = $derived(bindingNote(binding, platform.os))}

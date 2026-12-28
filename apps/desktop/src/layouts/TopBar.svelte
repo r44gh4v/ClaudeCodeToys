@@ -107,7 +107,7 @@
             {:else if status.data && !status.data.activeVersion}
               <span class="text-warning-fg text-xs font-medium">Claude Code not found</span>
             {/if}
-            <ChevronDown class="text-fg-subtle size-3.5" />
+            <ChevronDown class="text-fg-subtle size-3.5 opacity-70" />
           </Button>
         {/snippet}
       </DropdownMenuTrigger>
@@ -137,9 +137,9 @@
         {#snippet child({ props })}
           <Button {...props} variant="ghost" class="h-control max-w-64 min-w-0 shrink gap-2 px-2.5 font-normal">
             <span class="sr-only">Project:</span>
-            <Folder class={cn("size-4.25", project ? "text-scope-project" : "text-fg-subtle")} />
+            <Folder class="text-fg-subtle size-4.25" />
             <span class={cn("truncate", project ? "text-fg" : "text-fg-muted")}>{project?.name ?? "No project"}</span>
-            <ChevronDown class="text-fg-subtle size-3.5" />
+            <ChevronDown class="text-fg-subtle size-3.5 opacity-70" />
           </Button>
         {/snippet}
       </DropdownMenuTrigger>

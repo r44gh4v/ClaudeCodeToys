@@ -35,5 +35,6 @@
     </div>
     {#if control}<div class="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2 sm:max-w-[55%]" data-row-control>{@render control()}</div>{/if}
   </div>
-  {#if below}<div class="border-line-subtle mt-3 border-t-[length:var(--border-w)] pt-3">{@render below()}</div>{/if}
+  <!-- A snippet that draws nothing leaves no hairline and no room behind. -->
+  {#if below}<div class="border-line-subtle not-has-[*]:hidden mt-3 border-t-[length:var(--border-w)] pt-3">{@render below()}</div>{/if}
 </div>

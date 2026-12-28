@@ -70,17 +70,23 @@
   border-radius: calc(var(--shape-control) * 0.75);
 }
 
-.group\/button.h-8.px-2\.5:not([class*="pl-"], [class*="pr-"]) {
+/* A page's own "pl-" or "pr-" class wins. The vendored "has-data-[...]:pl-2" is not one. */
+.group\/button.h-8.px-2\.5:not([class^="pl-"], [class*=" pl-"], [class^="pr-"], [class*=" pr-"]) {
   padding-inline: calc(var(--spacing) * 3.5);
 }
 
-.group\/button.h-7.px-2\.5:not([class*="pl-"], [class*="pr-"]) {
+.group\/button.h-7.px-2\.5:not([class^="pl-"], [class*=" pl-"], [class^="pr-"], [class*=" pr-"]) {
   padding-inline: calc(var(--spacing) * 3);
 }
 
 .group\/button.bg-primary {
   border-color: var(--primary);
   box-shadow: var(--control-shadow);
+}
+
+/* A lone icon button at the end of a row has no box, so its glyph ends where the other controls do. */
+[data-row-control] > .group\/button.size-7:last-child {
+  margin-inline-end: calc((var(--size-control-sm) - var(--size-icon-sm)) / -2);
 }
 
 /* A destructive button is the plain control with the warning in its words. */
@@ -92,8 +98,8 @@
 
 /* The button that confirms something destructive is filled. */
 [data-slot="alert-dialog-footer"] .group\/button.text-destructive {
-  background-color: var(--danger-fg);
-  border-color: var(--danger-fg);
+  background-color: var(--danger-solid);
+  border-color: var(--danger-solid);
   color: var(--bg-surface);
 }
 
@@ -121,7 +127,7 @@
   }
 
   [data-slot="alert-dialog-footer"] .group\/button.text-destructive:hover {
-    background-color: color-mix(in srgb, var(--danger-fg) 88%, var(--fg));
+    background-color: color-mix(in srgb, var(--danger-solid) 88%, var(--fg));
   }
 }
 
@@ -172,7 +178,7 @@
   height: var(--size-control);
 }
 
-[data-slot="input"]:not([type="file"], [class*="pl-"], [class*="pr-"]).px-2\.5 {
+[data-slot="input"]:not([type="file"], [class^="pl-"], [class*=" pl-"], [class^="pr-"], [class*=" pr-"]).px-2\.5 {
   padding-inline: calc(var(--spacing) * 3);
 }
 
@@ -366,6 +372,17 @@
   padding: calc(var(--spacing) * 6);
 }
 
+/* Forms and questions share one width. Wider dialogs say so with their own class. */
+[data-slot="dialog-content"]:is(.sm\:max-w-sm, .sm\:max-w-md, .sm\:max-w-lg) {
+  max-width: min(calc(var(--layout-column) * 0.65), calc(100% - var(--spacing) * 8));
+}
+
+/* A form that scrolls keeps room on both sides, so that the focus glow of a field is not cut off. */
+[data-slot="dialog-content"] .overflow-y-auto.pr-1 {
+  margin-inline: calc(var(--spacing) * -1);
+  padding-inline: var(--spacing);
+}
+
 [data-slot="alert-dialog-content"][data-size="default"] {
   max-width: min(calc(var(--layout-column) * 0.65), calc(100% - var(--spacing) * 8));
 }
@@ -381,7 +398,7 @@
 
 /* The search opens high on the window, so that a long list has room below. */
 [data-slot="dialog-content"]:has(> [data-slot="command"]) {
-  top: calc(var(--spacing) * 24);
+  top: calc(11vh + var(--spacing) * 4);
   max-width: min(calc(var(--layout-column) * 0.75), calc(100% - var(--spacing) * 8));
 }
 
@@ -455,12 +472,29 @@
 
 /* --- Toasts ------------------------------------------------------------- */
 
-[data-sonner-toaster] {
-  font-family: var(--font-ui);
+/* A note sits low on the sheet, centred on it and not on the window. */
+:root [data-sonner-toaster][data-y-position="bottom"] {
+  bottom: calc(var(--spacing) * 7);
+}
+
+/* The sidebar shows from 1000px on, and is narrower up to 1180px (AppShell.svelte). */
+@media (min-width: 1000px) {
+  :root [data-sonner-toaster][data-x-position="center"] {
+    left: calc(50% + (var(--layout-sidebar-w) - var(--layout-frame-gap)) / 2);
+  }
+}
+
+@media (min-width: 1000px) and (max-width: 1180px) {
+  :root [data-sonner-toaster][data-x-position="center"] {
+    left: calc(50% + (var(--layout-sidebar-w-narrow) - var(--layout-frame-gap)) / 2);
+  }
 }
 
 /* An ink note: it is set apart from the page without a coloured tint. */
 [data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
+  min-height: calc(var(--spacing) * 11);
+  padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 2) calc(var(--spacing) * 1.5) calc(var(--spacing) * 4);
+  font-family: var(--font-ui);
   background: var(--primary);
   color: var(--on-primary);
   border: 0;
@@ -483,13 +517,6 @@
     &:hover {
       background: color-mix(in srgb, var(--on-primary) 16%, transparent);
     }
-  }
-
-  [data-close-button] {
-    background: var(--primary);
-    color: var(--on-primary);
-    border-color: color-mix(in srgb, var(--on-primary) 30%, transparent);
-    border-radius: var(--shape-pill);
   }
 }
 
@@ -546,6 +573,34 @@
   border-bottom-right-radius: calc(var(--shape-surface) - var(--border-w));
 }
 
+/* A card drawn by a page has its own line already: no second ring from the shadow. */
+.bg-surface.shadow-raised {
+  box-shadow: var(--control-shadow);
+}
+
+/*
+ * Its text starts where the hairlines and the section titles do. The chart of
+ * days keeps its own padding: its thirty bars need the width to stay big
+ * enough to point at.
+ */
+[data-rows] > .px-4,
+.rounded-surface:is(.px-4, .px-5, .p-4):not(:has([data-day])) {
+  padding-inline: var(--row-x);
+}
+
+/* The fill of a chosen first or last entry follows the corners of a list. */
+.rounded-surface.divide-y > li:first-child,
+.rounded-surface.divide-y > li:first-child > * {
+  border-top-left-radius: calc(var(--shape-surface) - var(--border-w));
+  border-top-right-radius: calc(var(--shape-surface) - var(--border-w));
+}
+
+.rounded-surface.divide-y > li:last-child,
+.rounded-surface.divide-y > li:last-child > * {
+  border-bottom-left-radius: calc(var(--shape-surface) - var(--border-w));
+  border-bottom-right-radius: calc(var(--shape-surface) - var(--border-w));
+}
+
 /* --- Words -------------------------------------------------------------- */
 
 /* Nothing is written in capitals, whatever an older heading asks for. */
@@ -575,7 +630,12 @@
     outline: 1px solid CanvasText;
   }
 
-  :is([aria-current="page"], [role="radio"][aria-checked="true"], [role="tab"][aria-selected="true"], [role="option"][aria-selected="true"], [data-highlighted]):not(:focus-visible) {
+  /* The list of a select draws a clear outline of its own, so its edge is a border. */
+  [data-slot="select-content"] {
+    border: var(--border-w) solid CanvasText;
+  }
+
+  :is([aria-current]:not([aria-current="false"]), [role="radio"][aria-checked="true"], [role="tab"][aria-selected="true"], [role="option"][aria-selected="true"], [data-highlighted]):not(:focus-visible) {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
@@ -602,6 +662,11 @@
   [data-slot="switch"],
   [data-slot="switch-thumb"] {
     forced-color-adjust: none;
+  }
+
+  /* Off is hollow and on is filled, so the two never look alike. */
+  [data-slot="switch"][data-state="unchecked"]:not([data-disabled]) {
+    border-color: CanvasText;
   }
 
   [data-slot="switch"][data-disabled] [data-slot="switch-thumb"] {

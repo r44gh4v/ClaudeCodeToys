@@ -59,7 +59,7 @@
     {const items = $derived(itemsOf(group))}
     {#if items.length > 0}
       <div class="-mx-row-x">
-        <h3 class="text-fg-subtle px-row-x pb-1 text-xs font-medium">{groupNames[group]}</h3>
+        <h3 class="text-fg-subtle px-row-x -mb-1.5 pt-2 text-xs font-medium">{groupNames[group]}</h3>
         <ArrangeList
           {items}
           label={listLabel(group)}

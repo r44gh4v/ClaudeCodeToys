@@ -39,7 +39,7 @@ Names describe role, not appearance. A theme must assign every token in this tab
 | Brand: links, focus, selection | `--brand`, `--brand-hover`, `--brand-active`, `--brand-subtle`, `--brand-fg` |
 | The filled button | `--primary`, `--primary-hover`, `--on-primary` |
 | Controls | `--control`, `--control-hover`, `--control-line`, `--control-shadow`, `--field-line`, `--toggle-on`, `--toggle-off`, `--thumb-on`, `--thumb-off`, `--toggle-locked` |
-| Status | `--success`, `--warning`, `--danger`, `--info`, each with `-fg` and `-subtle` |
+| Status | `--success`, `--warning`, `--danger`, `--info`, each with `-fg` and `-subtle`; `--danger-solid` fills the button that confirms a removal (it has a default) |
 | Changed lines | `--diff-add`, `--diff-add-fg`, `--diff-del`, `--diff-del-fg` |
 | Configuration scope | `--scope-managed`, `--scope-user`, `--scope-project`, `--scope-local` |
 | Shape | `--shape-control`, `--shape-surface`, `--shape-overlay`, `--shape-sheet`, `--shape-menu` |

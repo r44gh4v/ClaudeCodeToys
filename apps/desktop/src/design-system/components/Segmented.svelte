@@ -40,7 +40,7 @@
   aria-label={label}
   tabindex="-1"
   {onkeydown}
-  class={cn("bg-sunken rounded-control inline-flex gap-0.5 border-[length:var(--border-w)] p-0.5", className)}
+  class={cn("bg-sunken rounded-control inline-flex w-fit max-w-full gap-0.5 border-[length:var(--border-w)] p-0.5", className)}
 >
   {#each options as option (option.value)}
     {const selected = $derived(option.value === value)}

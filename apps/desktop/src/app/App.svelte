@@ -21,6 +21,6 @@
 <QueryClientProvider client={queryClient}>
   <TooltipProvider delayDuration={350}>
     <AppShell />
-    <Toaster position="bottom-center" closeButton />
+    <Toaster position="bottom-center" />
   </TooltipProvider>
 </QueryClientProvider>

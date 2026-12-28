@@ -203,7 +203,7 @@
     </ul>
     <AlertDialogFooter>
       <AlertDialogCancel>Keep my data</AlertDialogCancel>
-      <AlertDialogAction onclick={remove}>Remove and close</AlertDialogAction>
+      <AlertDialogAction variant="destructive" onclick={remove}>Remove and close</AlertDialogAction>
     </AlertDialogFooter>
   </AlertDialogContent>
 </AlertDialog>
