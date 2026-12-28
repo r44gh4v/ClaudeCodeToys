@@ -310,6 +310,8 @@ pub fn check_entry(name: &str, scope: McpScope, entry: &Json) -> Vec<String> {
     let mut problems = Vec::new();
     if !valid_name(name) {
         problems.push("The name may only contain letters, digits, hyphens and underscores.".to_owned());
+    } else if name.starts_with('-') {
+        problems.push("The name may not start with a hyphen: Claude Code would read it as an option.".to_owned());
     }
     if !entry.is_object() {
         problems.push("The server entry must be a JSON object.".to_owned());
@@ -1246,6 +1248,7 @@ mod tests {
 
         assert_eq!(check_entry("bad name!", McpScope::User, &json!({"command": "x"})).len(), 1);
         assert!(check_entry("a", McpScope::User, &json!({"args": ["x"]}))[0].contains("needs a command"));
+        assert!(check_entry("-s", McpScope::User, &json!({"command": "x"}))[0].contains("start with a hyphen"));
         assert!(check_entry("a", McpScope::User, &json!({"type": "http"}))[0].contains("https://"));
         assert!(check_entry("a", McpScope::User, &json!({"type": "http", "url": "http://example.com/mcp"}))[0].contains("not encrypted"));
         assert!(check_entry("a", McpScope::User, &json!({"type": "carrier-pigeon", "url": "x"}))[0].contains("not a transport"));

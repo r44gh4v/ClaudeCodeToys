@@ -36,6 +36,8 @@ Run one pass over what the other features already know and turn it into findings
    | Settings | `settings.unrecognised` | Info | A top-level key in a file is described by no source |
    | Settings | `settings.cleanup-zero` | Danger | `cleanupPeriodDays` is 0 in effect |
    | Permissions | `sandbox.unsupported-on-windows` | Warning | The sandbox is on in effect and the environment is Windows |
+   | Permissions | `sandbox.programs-missing` | Warning | The sandbox is on in effect on Linux or WSL and bubblewrap or socat is not found. Looked for, never run |
+   | Permissions | `sandbox.needs-wsl-2` | Warning | The sandbox is on in effect in a WSL 1 distribution |
    | Permissions | `permissions.bypass-mode` | Danger | The default mode in effect is `bypassPermissions` |
    | Permissions | `permissions.skip-bypass-prompt` | Warning | `skipDangerousModePermissionPrompt` is on |
    | Permissions | `permissions.invalid-rule`, `permissions.broad-allow`, `permissions.rule-pitfall` | Warning, warning, info | A rule in effect is malformed, is a risky allow rule, or has a known pitfall |

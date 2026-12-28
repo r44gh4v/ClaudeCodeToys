@@ -159,6 +159,9 @@ fn finalise(entry: &mut CapabilityEntry) {
         entry.confidence = Confidence::Low;
     }
     let kind = entry.kind;
+    if kind == CapabilityKind::Setting {
+        entry.requires = super::overlay::requirement(&entry.name);
+    }
     entry.sources.sort_by_key(|source| std::cmp::Reverse(priority(kind, source.kind)));
     // Last resort: the project's own words, only where every source was silent.
     if entry.description.is_empty()

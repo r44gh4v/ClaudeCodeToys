@@ -32,7 +32,13 @@ A block on reading a file is narrower than it sounds. It stops Claude's own file
 3. Type the rule. The app says in words what it covers, and warns you if it is very broad or would not work.
 4. Press **Add rule**.
 
-A block or an ask is saved straight away. So is a narrow allow. A broad allow, and taking a block or an ask away, are shown to you first.
+A block or an ask is saved straight away, and so is a narrow allow. These are shown to you first:
+
+- a broad allow;
+- an allow that also widens [the sandbox](#the-sandbox): a website, such as `WebFetch(domain:example.com)`, or editing files outside your project;
+- taking a block or an ask away, also with an exception (a rule whose path starts with `!`).
+
+To correct a rule or move it to another list, press **Change** on its row.
 
 A rule is not a lock. A blocked command is matched by how it is written, and another way of writing it can slip past. Anthropic describes [what each rule really stops](https://code.claude.com/docs/en/permissions).
 
@@ -46,7 +52,7 @@ Unless you change its settings, the fence has limits you should know:
 - A command that wants to reach a new web address usually needs permission first. A session that skips all permission checks lets it through.
 - It does not limit what commands can read. That includes files that hold keys and passwords, unless you block them.
 - When the fence stops a command, Claude can try it again outside. Your rules and how much the session asks decide whether you see a question.
-- If the sandbox cannot start, for example because a program it needs is missing, commands run without it.
+- If the sandbox cannot start, for example because a program it needs is missing, commands run without it. On Linux and WSL, the app tells you when such a program is missing.
 
 To tighten this, turn on **Show advanced**. The **Sandbox** part then lists the other settings, among them:
 

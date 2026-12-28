@@ -9,7 +9,7 @@ One file per built feature. Each was written from the code, not from a plan: it 
 | Overview | [overview.md](overview.md) | Say what is installed, what needs attention and what changed, and lead to the page that deals with it |
 | Settings | [settings.md](settings.md) | Show every Claude Code setting per settings file and in effect, and change one value at a time |
 | Launch options | [launch-options.md](launch-options.md) | Build a `claude` command line from the options the installed version reports |
-| Permissions | [permissions.md](permissions.md) | Read, explain, add and remove permission rules, and edit permission mode and sandbox settings |
+| Permissions | [permissions.md](permissions.md) | Read, explain, add, change and remove permission rules, and edit permission mode and sandbox settings |
 | Instructions, Skills and commands, Agents | [documents.md](documents.md) | List, search, create, edit, duplicate, rename, delete, export and import the Markdown files Claude Code reads |
 | Hooks | [hooks.md](hooks.md) | List hooks from every source; add, change, remove, export and import those in a settings file |
 | Status line | [status-line.md](status-line.md) | Set up, change and turn off the command that prints Claude Code's custom status line; also the MCP connection check |

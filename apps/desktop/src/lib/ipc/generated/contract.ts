@@ -138,6 +138,10 @@ envVar?: string | null,
  */
 settingKey?: string | null, 
 /**
+ * Settings only: what else has to be set for this one to do anything.
+ */
+requires?: Requirement | null, 
+/**
  * Deprecation notice, when deprecated.
  */
 deprecated?: string | null, status: SupportStatus, introducedIn?: string | null, removedIn?: string | null, docUrl?: string | null, 
@@ -597,6 +601,10 @@ export type EnvironmentStatus = { environment: EnvironmentInfo, installations: A
  * `installMethod` recorded by Claude Code itself, when present.
  */
 recordedInstallMethod?: string | null, 
+/**
+ * Usual install folders looked in besides those on PATH.
+ */
+searched: Array<string>, 
 /**
  * RFC 3339 time of the probe.
  */
@@ -1538,6 +1546,25 @@ historyIds: Array<string>,
 batch: string, };
 
 /**
+ * Another setting one depends on: with any other value of it in effect, the
+ * dependent one does nothing.
+ */
+export type Requirement = { 
+/**
+ * The key of the other setting.
+ */
+setting: string, 
+/**
+ * The value it must have in effect. Unset counts as `false` for a switch.
+ */
+value: JsonValue, 
+/**
+ * Values from the organisation's files apply regardless, unless the
+ * organisation itself sets the other setting.
+ */
+sparesManaged: boolean, };
+
+/**
  * How one key resolves across the scopes.
  */
 export type Resolution = { path: Array<PathSeg>, 
@@ -2100,6 +2127,9 @@ export interface Commands {
   plugins_catalog: { args: SettingsQuery; result: PluginCatalog };
   /** Runs every check and reports what needs attention. */
   diagnostics_run: { args: SettingsQuery; result: DiagnosticsReport };
+  /** Why a sandbox that is turned on cannot run, if that can be told. */
+  /** Programs are looked for, never run. */
+  sandbox_check: { args: SettingsQuery; result: Array<Finding> };
   /** Token usage from local session transcripts. */
   usage_summary: { args: UsageQuery; result: UsageSummary };
   /** Recent conversations with the folder, model, size and the command that */
@@ -2224,6 +2254,7 @@ export const COMMAND_NAMES = [
   "plugins_list",
   "plugins_catalog",
   "diagnostics_run",
+  "sandbox_check",
   "usage_summary",
   "conversations_list",
   "profiles_list",

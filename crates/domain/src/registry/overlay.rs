@@ -2,15 +2,17 @@
 //!
 //! Discovery sources say what exists. This module only adds presentation
 //! hints that no source provides: which entries are everyday essentials,
-//! which change the security posture, how to group flags and environment
-//! variables, and how to guess a variable's shape from its name. It never
-//! adds an option or setting of its own.
+//! which change the security posture, which do nothing until another setting
+//! is set, how to group flags and environment variables, and how to guess a
+//! variable's shape from its name. It never adds an option or setting of its
+//! own.
 //!
 //! It also holds a few descriptions written for this project, for
 //! important entries that no source the app may show describes. They are
 //! used only when an entry would otherwise have no description at all.
 
-use super::model::{CapabilityKind, ValueType};
+use super::model::{CapabilityKind, Requirement, ValueType};
+use crate::Json;
 
 /// Descriptions in this project's own words. The documentation's wording
 /// is not shipped, the settings schema does not cover these, and they are
@@ -153,6 +155,79 @@ pub fn is_security_sensitive_flag(name: &str) -> bool {
         || lower == "--plugin-url"
 }
 
+/// What the other setting has to be.
+#[derive(Clone, Copy)]
+enum Needs {
+    On,
+    Off,
+    Text(&'static str),
+}
+
+/// Settings that do nothing until another one has a certain value: the
+/// setting (with everything inside it), the one it needs, and the value. Only what the settings reference
+/// states plainly. A key that also acts without the other one is left out, and
+/// so is one where that is not certain, such as the organisation's locks on
+/// lists and the paths to the sandbox's helper programs.
+const REQUIREMENTS: &[(&str, &str, Needs)] = &[
+    ("sandbox.allowAppleEvents", "sandbox.enabled", Needs::On),
+    ("sandbox.allowNestedUserNamespaces", "sandbox.enabled", Needs::On),
+    ("sandbox.allowUnsandboxedCommands", "sandbox.enabled", Needs::On),
+    ("sandbox.autoAllowBashIfSandboxed", "sandbox.enabled", Needs::On),
+    ("sandbox.credentials.allowPlaintextInject", "sandbox.enabled", Needs::On),
+    ("sandbox.credentials.awsPairs", "sandbox.enabled", Needs::On),
+    ("sandbox.credentials.envVars", "sandbox.enabled", Needs::On),
+    ("sandbox.credentials.files", "sandbox.enabled", Needs::On),
+    ("sandbox.credentials.sigv4", "sandbox.enabled", Needs::On),
+    ("sandbox.enableWeakerNestedSandbox", "sandbox.enabled", Needs::On),
+    ("sandbox.enableWeakerNetworkIsolation", "sandbox.enabled", Needs::On),
+    ("sandbox.excludedCommands", "sandbox.enabled", Needs::On),
+    ("sandbox.failIfUnavailable", "sandbox.enabled", Needs::On),
+    ("sandbox.filesystem.allowRead", "sandbox.enabled", Needs::On),
+    ("sandbox.filesystem.allowWrite", "sandbox.enabled", Needs::On),
+    ("sandbox.filesystem.denyRead", "sandbox.enabled", Needs::On),
+    ("sandbox.filesystem.denyWrite", "sandbox.enabled", Needs::On),
+    ("sandbox.filesystem.disabled", "sandbox.enabled", Needs::On),
+    ("sandbox.ignoreViolations", "sandbox.enabled", Needs::On),
+    ("sandbox.network.allowAllUnixSockets", "sandbox.enabled", Needs::On),
+    ("sandbox.network.allowLocalBinding", "sandbox.enabled", Needs::On),
+    ("sandbox.network.allowMachLookup", "sandbox.enabled", Needs::On),
+    ("sandbox.network.allowUnixSockets", "sandbox.enabled", Needs::On),
+    ("sandbox.network.allowedDomains", "sandbox.enabled", Needs::On),
+    ("sandbox.network.deniedDomains", "sandbox.enabled", Needs::On),
+    ("sandbox.network.httpProxyPort", "sandbox.enabled", Needs::On),
+    ("sandbox.network.socksProxyPort", "sandbox.enabled", Needs::On),
+    ("sandbox.network.strictAllowlist", "sandbox.enabled", Needs::On),
+    ("sandbox.network.tlsTerminate", "sandbox.enabled", Needs::On),
+    ("sandbox.ripgrep", "sandbox.enabled", Needs::On),
+    ("vimInsertModeRemaps", "editorMode", Needs::Text("vim")),
+    ("fileSuggestion", "disableAllHooks", Needs::Off),
+    ("hooks", "disableAllHooks", Needs::Off),
+    ("statusLine", "disableAllHooks", Needs::Off),
+];
+
+fn requirement_from(needed: &str, needs: Needs) -> Requirement {
+    let value = match needs {
+        Needs::On => Json::Bool(true),
+        Needs::Off => Json::Bool(false),
+        Needs::Text(text) => Json::String(text.to_owned()),
+    };
+    // Turning hooks off in your own files does not stop the organisation's.
+    Requirement { setting: needed.to_owned(), value, spares_managed: needed == "disableAllHooks" }
+}
+
+/// What a setting needs before it does anything, when it needs something.
+/// What a group needs, its members need too: the Settings page lists the
+/// members and not the group.
+pub fn requirement(key: &str) -> Option<Requirement> {
+    let is_in = |group: &str| key.strip_prefix(group).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'));
+    REQUIREMENTS.iter().find(|(setting, _, _)| is_in(setting)).map(|(_, needed, needs)| requirement_from(needed, *needs))
+}
+
+/// The whole table, so that a test can hold it against what is discovered.
+pub fn requirements() -> impl Iterator<Item = (&'static str, Requirement)> {
+    REQUIREMENTS.iter().map(|(setting, needed, needs)| (*setting, requirement_from(needed, *needs)))
+}
+
 const ESSENTIAL_ENV_VARS: &[&str] = &[
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
@@ -235,6 +310,16 @@ mod tests {
         assert_eq!(env_var_family("OTEL_METRICS_EXPORTER"), "Telemetry");
         assert_eq!(env_var_family("HTTPS_PROXY"), "Network");
         assert_eq!(env_var_family("ANTHROPIC_MODEL"), "Anthropic API and models");
+    }
+
+    #[test]
+    fn what_a_group_needs_its_members_need() {
+        assert_eq!(requirement("sandbox.ripgrep.command"), requirement("sandbox.ripgrep"));
+        assert!(requirement("sandbox.ripgrep.command").is_some());
+        assert!(requirement("statusLine.padding").is_some());
+        assert_eq!(requirement("sandbox.ripgrepOther"), None);
+        assert_eq!(requirement("sandbox.enabled"), None);
+        assert_eq!(requirement("sandbox"), None);
     }
 
     #[test]

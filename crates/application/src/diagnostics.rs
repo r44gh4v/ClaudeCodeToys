@@ -64,6 +64,7 @@ impl Report {
             "Hooks" => Some("hooks"),
             "MCP servers" => Some("mcp"),
             "Plugins" => Some("plugins"),
+            "Permissions" => Some("permissions"),
             "Missing programs" => Some("environments"),
             _ => None,
         };
@@ -160,6 +161,7 @@ impl DiagnosticsService {
         let mut report = Report { findings: Vec::new(), checks: Vec::new() };
         self.installation(query, &mut report).await?;
         self.settings_checks(query, &mut report).await?;
+        self.sandbox_checks(query, &mut report).await;
         self.document_checks(query, &mut report).await;
         self.plugin_checks(query, &mut report).await;
         self.program_checks(query, &mut report).await;
@@ -241,7 +243,7 @@ impl DiagnosticsService {
                     Severity::Warning,
                     "Installation",
                     format!("{} runs on WSL 1", distro.name),
-                    "Claude Code's sandbox needs WSL 2. Convert the distribution with: wsl --set-version <name> 2",
+                    format!("Claude Code's sandbox needs WSL 2. Convert the distribution in PowerShell with: {}", sandbox::convert_to_wsl_2(&distro.name)),
                     route,
                     None,
                 );
@@ -654,6 +656,7 @@ impl DiagnosticsService {
 
 mod checks;
 mod programs;
+pub(crate) mod sandbox;
 
 #[cfg(test)]
 mod redaction_tests {

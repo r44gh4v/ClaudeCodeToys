@@ -203,6 +203,27 @@ pub fn windows_to_wsl_mount(path: &str) -> Option<String> {
     }
 }
 
+/// The distribution and the path inside it that a share path of WSL names,
+/// in either spelling of the share.
+pub fn unc_to_wsl(path: &str) -> Option<(String, String)> {
+    let path = path.replace('\\', "/");
+    let mut rest = path.strip_prefix("//")?;
+    // The long form, `\\?\UNC\server\share`, names the same place.
+    if let Some(long) = rest.strip_prefix("?/")
+        && long.get(..4).is_some_and(|prefix| prefix.eq_ignore_ascii_case("UNC/"))
+    {
+        rest = &long[4..];
+    }
+    let mut parts = rest.splitn(3, '/');
+    let server = parts.next()?;
+    if !server.eq_ignore_ascii_case("wsl.localhost") && !server.eq_ignore_ascii_case("wsl$") {
+        return None;
+    }
+    let distro = parts.next().filter(|distro| !distro.is_empty())?;
+    let inside = normalize(PathStyle::Posix, &format!("/{}", parts.next().unwrap_or("")));
+    Some((distro.to_owned(), inside))
+}
+
 /// The Windows UNC path that exposes a path inside a WSL distribution, or
 /// `None` when Windows would read it as another file: in a Linux name `\` is an
 /// ordinary character, `:` starts a stream on Windows, and a dot or space at
@@ -268,6 +289,25 @@ mod tests {
         assert!(!same_path(Posix, "/a/c/d", "/a/c"));
         assert!(same_path(Windows, "c:\\Users\\ME\\x", "C:/users/me/X"));
         assert!(!same_path(Windows, "C:\\a\\b", "C:\\a"));
+    }
+
+    #[test]
+    fn reads_a_share_path_of_wsl_in_every_spelling() {
+        let found = |path: &str| unc_to_wsl(path).map(|(distro, inside)| format!("{distro}:{inside}"));
+        for spelling in [
+            "\\\\wsl.localhost\\Ubuntu\\home\\me\\app",
+            "\\\\WSL.LocalHost\\Ubuntu\\home\\me\\app\\",
+            "\\\\wsl$\\Ubuntu\\home\\me\\app",
+            "//wsl$/Ubuntu/home/me/app",
+            "//wsl.localhost/Ubuntu\\home/me/x/../app",
+            "\\\\?\\UNC\\wsl.localhost\\Ubuntu\\home\\me\\app",
+        ] {
+            assert_eq!(found(spelling).as_deref(), Some("Ubuntu:/home/me/app"), "{spelling}");
+        }
+        assert_eq!(found("\\\\wsl.localhost\\Ubuntu-24.04").as_deref(), Some("Ubuntu-24.04:/"));
+        for other in ["\\\\server\\share\\x", "\\\\wsl.localhost\\", "\\\\wsl.localhost", "C:\\wsl$\\Ubuntu", "/home/me", "//wsl.localhost.evil/Ubuntu/x", ""] {
+            assert_eq!(found(other), None, "{other}");
+        }
     }
 
     #[test]

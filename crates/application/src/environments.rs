@@ -121,6 +121,7 @@ impl EnvironmentService {
             active_version: active_index.and_then(|i| installations[i].version.clone()),
             recorded_install_method: self.recorded_install_method(&environment).await,
             installations,
+            searched: probed.searched,
             checked_at: self.clock.now(),
             environment: environment.clone(),
         };

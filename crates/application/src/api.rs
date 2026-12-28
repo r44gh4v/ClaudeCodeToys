@@ -346,6 +346,7 @@ impl AppApi {
                 return Err(ApiError::unsupported("Only a server Claude Code keeps for you is changed this way."));
             }
         };
+        check_server_name(&args.name)?;
         self.require_database()?;
         let planned = self.mcp.planned(&args).await?;
         // The change removes the server first. A name Claude Code no longer
@@ -441,6 +442,7 @@ impl AppApi {
         let (Some(to), from) = (claude_scope(args.to_scope), claude_scope(args.scope)) else {
             return Err(ApiError::unsupported("A copy into a project's file is saved like any other change."));
         };
+        check_server_name(&args.name)?;
         self.require_database()?;
         let copy = self.mcp.copy(&args).await?;
         let (env, installation) = self.environments.active_claude(&args.environment).await?;
@@ -588,7 +590,29 @@ pub fn check_manage_args(args: &[String]) -> ApiResult<()> {
         }
         _ => false,
     };
-    if allowed { Ok(()) } else { Err(refuse()) }
+    if !allowed {
+        return Err(refuse());
+    }
+    if let ["mcp", action @ ("add-json" | "remove" | "get" | "logout"), ..] = words.as_slice() {
+        if let Some(name) = args.get(2) {
+            check_server_name(name)?;
+        }
+        if *action == "logout" && args.len() != 3 {
+            return Err(refuse());
+        }
+    }
+    Ok(())
+}
+
+/// A server's name goes to `claude` as a word of its own, so one that starts
+/// with a hyphen would be read as an option.
+fn check_server_name(name: &str) -> ApiResult<()> {
+    if name.starts_with('-') {
+        return Err(ApiError::blocked(
+            "Claude Code would read a server name that starts with a hyphen as an option, so ClaudeCodeToys does not run this. Rename the server in its file first.",
+        ));
+    }
+    Ok(())
 }
 
 /// True for the commands of [`check_manage_args`] that only look.
@@ -970,6 +994,10 @@ impl ApiHandler for AppApi {
         self.diagnostics.run(&args).await
     }
 
+    async fn sandbox_check(&self, args: SettingsQuery) -> ApiResult<Vec<Finding>> {
+        self.diagnostics.sandbox(&args).await
+    }
+
     async fn usage_summary(&self, args: UsageQuery) -> ApiResult<UsageSummary> {
         self.usage.summary(&args).await
     }
@@ -1102,6 +1130,7 @@ mod tests {
             &["plugin", "list", "--json"],
             &["mcp", "add-json", "srv", "{}", "-s", "user"],
             &["mcp", "remove", "srv"],
+            &["mcp", "logout", "srv"],
         ] {
             assert!(check_manage_args(&args(ok)).is_ok(), "{ok:?} should be allowed");
         }
@@ -1115,6 +1144,13 @@ mod tests {
             &["-p", "plugin", "install"],
             &["purge", "--all", "-y"],
             &["auth", "logout"],
+            // A name is never read as an option.
+            &["mcp", "logout", "-x"],
+            &["mcp", "remove", "--all", "-s", "user"],
+            &["mcp", "add-json", "-x", "{}"],
+            // Signing out takes one server and nothing else.
+            &["mcp", "logout"],
+            &["mcp", "logout", "srv", "--all"],
         ] {
             assert_eq!(check_manage_args(&args(bad)).map_err(|e| e.code), Err(ErrorCode::SecurityBlocked), "{bad:?} should be refused");
         }

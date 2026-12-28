@@ -327,6 +327,31 @@ async fn a_command_inside_a_list_or_an_object_is_confirmed_too() {
 }
 
 #[tokio::test]
+async fn what_a_value_means_depends_on_whose_settings_file_it_is_written_to() {
+    let h = harness();
+    h.fs.put(&h.env, "/work/app/README.md", "# App");
+    h.api.projects_add(AddProjectArgs { environment: EnvironmentId::host(), path: "/work/app".into(), name: None }).await.expect("add project");
+    let off = vec![set(&["sandbox", "enabled"], json!(false))];
+    // In your own file nothing is under it, so nothing changes.
+    h.fs.put(&h.env, USER_SETTINGS, "{}\n");
+    edit(&h, USER_SETTINGS, off.clone(), false).await.expect("saved at once");
+
+    // In a project's file it counts over your own `true`.
+    for name in ["settings.json", "settings.local.json"] {
+        let project = format!("/work/app/.claude/{name}");
+        h.fs.put(&h.env, &project, "{}\n");
+        let refused = edit(&h, &project, off.clone(), false).await;
+        assert_eq!(refused.map_err(|e| e.code), Err(ErrorCode::ConfirmationRequired), "{name}");
+        assert_eq!(h.fs.text(&h.env, &project).as_deref(), Some("{}\n"));
+
+        // A mode Claude Code ignores there was not set, so leaving it for a freer one is asked about.
+        h.fs.put(&h.env, &project, r#"{"permissions": {"defaultMode": "bypassPermissions"}}"#);
+        let freer = edit(&h, &project, vec![set(&["permissions", "defaultMode"], json!("acceptEdits"))], false).await;
+        assert_eq!(freer.map_err(|e| e.code), Err(ErrorCode::ConfirmationRequired), "{name}");
+    }
+}
+
+#[tokio::test]
 async fn nothing_is_written_when_the_backup_cannot_be_recorded() {
     let h = harness();
     h.fs.put(&h.env, USER_SETTINGS, "{\"model\": \"opus\"}\n");

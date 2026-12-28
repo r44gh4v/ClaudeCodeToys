@@ -23,7 +23,7 @@ export function explain(health: McpServerHealth): string | null {
     case "failed":
       return health.detail ? `Claude Code said: ${health.detail}` : "Claude Code gave no reason.";
     case "needsAuth":
-      return `Sign in from Claude Code: type /mcp in a session, or run "claude mcp login ${health.name}" in a terminal.`;
+      return "It needs you to sign in. Use the command below, or type /mcp in a Claude Code session.";
     case "notChecked":
       return health.detail ? `Claude Code did not try it: ${health.detail}` : "Claude Code did not try it.";
     case "unknown":
@@ -34,6 +34,22 @@ export function explain(health: McpServerHealth): string | null {
 /** A server another one replaces is not the one Claude Code checked. */
 function isActive(server: McpServer): boolean {
   return server.shadowedBy === null || server.shadowedBy === undefined;
+}
+
+/**
+ * Whether signing out has something to do: Claude Code stores a sign-in for
+ * servers reached over the web, unless they carry their own Authorization
+ * header. A name starting with a hyphen would be read as an option.
+ */
+export function canSignOut(server: McpServer): boolean {
+  if (!["http", "sse", "streamable-http"].includes(server.transport)) return false;
+  if (!isActive(server) || server.name.startsWith("-")) return false;
+  return !server.headerKeys.some((key) => key.toLowerCase() === "authorization");
+}
+
+/** The folder a sign-in has to be typed in: a project's server is only known there. */
+export function signInFolder(server: McpServer | undefined, projectRoot: string | null): string | null {
+  return server?.scope === "project" || server?.scope === "local" ? projectRoot : null;
 }
 
 /**
