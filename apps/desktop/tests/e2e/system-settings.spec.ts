@@ -41,6 +41,16 @@ test("under the system's own colours, switch states, the open page and focus sta
   const dialog = app.getByRole("dialog");
   await expect(dialog).toBeVisible();
   expect(await styleOf(dialog, "outline-style")).toEqual(["solid"]);
+
+  // Only the chosen result has a ring, and the letters that matched can still be read.
+  await app.keyboard.type("set");
+  const results = dialog.getByRole("option");
+  await expect(results.nth(1)).toBeVisible();
+  const [chosen] = await styleOf(dialog.locator('[role="option"][data-selected]'), "outline-color");
+  const [other] = await styleOf(dialog.locator('[role="option"]:not([data-selected])').first(), "outline-color");
+  expect(chosen).not.toBe(other);
+  const [behind] = await styleOf(dialog.locator("mark").first(), "background-color");
+  expect(behind).not.toBe("rgba(0, 0, 0, 0)");
 });
 
 test("more contrast, when the system asks for it, strengthens lines and quiet text", async ({ app }) => {

@@ -357,6 +357,15 @@
   }
 }
 
+/*
+ * A form that scrolls with the foot inside it would cut off what the foot pulls
+ * past its edges, so the form reaches the dialog's edges itself.
+ */
+:is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]):not(.p-0) > form.overflow-y-auto {
+  margin: calc(var(--spacing) * -6);
+  padding: calc(var(--spacing) * 6);
+}
+
 [data-slot="alert-dialog-content"][data-size="default"] {
   max-width: min(calc(var(--layout-column) * 0.65), calc(100% - var(--spacing) * 8));
 }
@@ -569,6 +578,25 @@
   :is([aria-current="page"], [role="radio"][aria-checked="true"], [role="tab"][aria-selected="true"], [role="option"][aria-selected="true"], [data-highlighted]):not(:focus-visible) {
     outline: 2px solid Highlight;
     outline-offset: -2px;
+  }
+
+  /*
+   * A row of search or of a menu hides its outline with a clear one, which the
+   * system paints on every row. Only the chosen row keeps one.
+   */
+  :is([data-slot="command-item"], [data-slot="dropdown-menu-item"], [data-slot="dropdown-menu-checkbox-item"], [data-slot="dropdown-menu-radio-item"], [data-slot="dropdown-menu-sub-trigger"], [data-slot="select-item"]) {
+    outline: 2px solid Canvas;
+    outline-offset: -2px;
+  }
+
+  :is([data-slot="command-item"][data-selected], [data-highlighted]) {
+    outline-color: Highlight;
+  }
+
+  /* Marked words would keep the system's mark colour on no background. */
+  mark {
+    background-color: Mark;
+    color: MarkText;
   }
 
   [data-slot="switch"],

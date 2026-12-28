@@ -64,16 +64,19 @@
   -->
   <div bind:this={body} {onscroll} class="h-full overflow-y-auto px-6 pb-6" data-page-body data-slim={slim || undefined}>
     <div class={cn(column, "gap-section flex flex-col pt-6 pb-12")}>
-      <header class={cn("grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4", inset)}>
-        <h1 bind:this={heading} class="text-fg text-2xl">{title}</h1>
-        {#if actions}
-          <div class="col-start-2 row-start-1 flex flex-wrap items-center justify-end gap-2">{@render actions()}</div>
-        {/if}
+      <header class={cn("flex flex-col", inset)}>
+        <!-- With too little room the actions go below the title, so that the title is never broken. -->
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <h1 bind:this={heading} class="text-fg mr-auto text-2xl">{title}</h1>
+          {#if actions}
+            <div class="ml-auto flex flex-wrap items-center justify-end gap-2">{@render actions()}</div>
+          {/if}
+        </div>
         {#if description}
-          <p class="text-fg-muted col-span-full mt-1 max-w-[60ch]">{description}</p>
+          <p class="text-fg-muted mt-1 max-w-[60ch]">{description}</p>
         {/if}
         {#if toolbar}
-          <div class="col-span-full mt-3 flex flex-wrap items-center gap-3">{@render toolbar()}</div>
+          <div class="mt-3 flex flex-wrap items-center gap-3">{@render toolbar()}</div>
         {/if}
       </header>
       {@render children()}

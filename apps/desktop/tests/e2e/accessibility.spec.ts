@@ -51,7 +51,7 @@ for (const theme of ["standard"]) {
         entry.violations.map((violation) => `${violation.id} on ${Object.keys(violation.pages).join(" ")} — ${violation.samples[0]?.target ?? ""} — ${violation.samples[0]?.why ?? ""}`),
       );
       expect(problems, problems.join("\n")).toEqual([]);
-      for (const entry of report) expect(entry.pages).toBeGreaterThanOrEqual(17);
+      for (const entry of report) expect(entry.pages).toBeGreaterThanOrEqual(19);
     });
   }
 }

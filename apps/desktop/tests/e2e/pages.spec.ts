@@ -102,6 +102,8 @@ test("a rule is changed where it stands, or moved to another list with the chang
   await app.getByRole("button", { name: "Change the rule Bash(git status)" }).click();
   await expect(box).toHaveValue("Bash(git status)");
   await expect(save).toBeDisabled();
+  // The whole button is on screen: nothing around it cuts it off.
+  await expect(save).toBeInViewport({ ratio: 1 });
   await box.fill("Bash(git diff)");
   await save.click();
   await expect(dialog).toHaveCount(0);
