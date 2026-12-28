@@ -52,7 +52,7 @@
         role="log"
         aria-live="polite"
         aria-label="Command output"
-        class="bg-sunken rounded-control min-h-24 flex-1 overflow-auto p-3 font-mono text-xs leading-5"
+        class="bg-sunken rounded-control min-h-24 flex-1 overflow-auto border p-3 font-mono text-xs leading-5"
       >
         {#if run.lines.length === 0}
           <span class="text-fg-subtle">{run.status === "running" ? "Waiting for output…" : "The command printed nothing."}</span>

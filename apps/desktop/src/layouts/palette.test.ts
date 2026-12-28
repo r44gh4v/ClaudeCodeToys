@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { searchPalette } from "./palette";
+import { markMatch, searchPalette } from "./palette";
 
 const entries = [
   { id: "page", group: "Go to", label: "Skills and commands", keywords: "slash" },
@@ -32,5 +32,18 @@ describe("searchPalette", () => {
     const [group] = searchPalette(many, "variable");
     expect([group!.entries.length, group!.more]).toEqual([30, 470]);
     expect(searchPalette(many, "variable_499")[0]!.entries.map((entry) => entry.id)).toEqual(["499"]);
+  });
+});
+
+describe("markMatch", () => {
+  it("finds what was typed, whatever the case", () => {
+    expect(markMatch("Default mode", "MOD")).toEqual(["Default ", "mod", "e"]);
+    expect(markMatch("Model", "mod")).toEqual(["", "Mod", "el"]);
+  });
+
+  it("falls back to one of the words, and marks nothing when none is in the label", () => {
+    expect(markMatch("Fast mode", "quick mode")).toEqual(["Fast ", "mode", ""]);
+    expect(markMatch("Fast mode", "claude")).toEqual(["Fast mode", "", ""]);
+    expect(markMatch("Fast mode", "  ")).toEqual(["Fast mode", "", ""]);
   });
 });

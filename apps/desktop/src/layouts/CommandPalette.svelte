@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Eye from "@lucide/svelte/icons/eye";
+  import EyeOff from "@lucide/svelte/icons/eye-off";
   import Moon from "@lucide/svelte/icons/moon";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import SlidersHorizontal from "@lucide/svelte/icons/sliders-horizontal";
@@ -8,7 +10,7 @@
   import { toast } from "svelte-sonner";
   import KeyCombo from "@/components/KeyCombo.svelte";
   import { listedSettings } from "@/components/settings/model";
-  import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "@/design-system";
+  import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut, Kbd } from "@/design-system";
   import { type DocKind, backend } from "@/lib/ipc";
   import { mergeOrder } from "@/lib/ordering";
   import { refreshAll, useCommand } from "@/lib/query";
@@ -19,7 +21,7 @@
   import { preferences } from "@/stores/preferences.svelte";
   import { session } from "@/stores/session.svelte";
   import { appearance } from "@/themes/appearance.svelte";
-  import { type PaletteEntry, searchPalette } from "./palette";
+  import { type PaletteEntry, markMatch, searchPalette } from "./palette";
 
   let { open = $bindable(false) }: { open: boolean } = $props();
 
@@ -133,6 +135,18 @@
         },
       },
       {
+        id: "action:advanced",
+        group: "Actions",
+        label: session.advanced ? "Hide advanced settings" : "Show advanced settings",
+        keywords: "show advanced expert rare technical names more",
+        icon: session.advanced ? EyeOff : Eye,
+        run: () => {
+          session.setAdvanced(!session.advanced);
+          open = false;
+          toast.success(session.advanced ? "Advanced settings are shown" : "Advanced settings are hidden");
+        },
+      },
+      {
         id: "action:rediscover",
         group: "Actions",
         label: "Rediscover options from the installed Claude Code",
@@ -234,9 +248,16 @@
 </script>
 
 <!-- Without vimBindings={false} the text box takes Ctrl+K for "up", so the shortcut could not close search, nor open it again while it fades out. -->
-<CommandDialog bind:open vimBindings={false} title="Search" description="Search pages, settings, your skills, servers and projects, and actions" class="sm:max-w-[40rem]" shouldFilter={false}>
-  <CommandInput bind:value={query} placeholder="Search settings, skills, servers, projects…" aria-controls="search-results" />
-  <CommandList id="search-results" class="max-h-[min(60vh,28rem)]">
+<CommandDialog
+  bind:open
+  vimBindings={false}
+  title="Search"
+  description="Search pages, settings, your skills, servers and projects, and actions"
+  class="rounded-2xl!"
+  shouldFilter={false}
+>
+  <CommandInput bind:value={query} placeholder="Search settings, pages and actions" aria-controls="search-results" />
+  <CommandList id="search-results" class="max-h-[min(56vh,28rem)]">
     {#if loading.length === 0}
       <CommandEmpty>Nothing matches. Try the setting's key, such as "defaultMode".</CommandEmpty>
     {/if}
@@ -244,15 +265,16 @@
     {#each groups as group (group.group)}
       <CommandGroup heading={group.group} value={group.group}>
         {#each group.entries as entry (entry.id)}
-          <CommandItem value={entry.id} onSelect={entry.run}>
+          {const [before, match, after] = $derived(markMatch(entry.label, query))}
+          <CommandItem value={entry.id} onSelect={entry.run} class="[&>svg:last-child]:hidden">
             {#if entry.icon}<entry.icon />{/if}
-            <span class={entry.code ? "font-mono text-xs" : "shrink-0"}>{entry.label}</span>
-            <span class="text-fg-muted truncate text-xs">{entry.detail}</span>
+            <span class={entry.code ? "font-mono text-xs" : "shrink-0"}>{before}<mark class="text-inherit bg-transparent font-semibold">{match}</mark>{after}</span>
+            <span class="text-fg-subtle min-w-0 truncate text-xs">{entry.detail}</span>
             {#if entry.combo}<CommandShortcut class="tracking-normal"><KeyCombo combo={entry.combo} /></CommandShortcut>{/if}
           </CommandItem>
         {/each}
         {#if group.more > 0}
-          <p class="text-fg-muted px-2 py-1.5 text-xs">{group.more} more. Type more of the name to find one.</p>
+          <p class="text-fg-muted px-3 py-1.5 text-xs">{group.more} more. Type more of the name to find one.</p>
         {/if}
       </CommandGroup>
     {/each}
@@ -262,11 +284,16 @@
     {/if}
     {#each failed as source (source.name)}
       <CommandGroup value={`failed ${source.name}`}>
-        <CommandItem value={`failed:${source.name}`} onSelect={() => void source.query.refetch()}>
+        <CommandItem value={`failed:${source.name}`} onSelect={() => void source.query.refetch()} class="[&>svg:last-child]:hidden">
           <RefreshCw />
           <span>{source.name} could not be read. Try again</span>
         </CommandItem>
       </CommandGroup>
     {/each}
   </CommandList>
+  <div class="bg-sunken text-fg-muted flex shrink-0 flex-wrap gap-x-5 gap-y-1 border-t px-5 py-2.5 text-xs">
+    <span class="flex items-center gap-1.5"><Kbd>Enter</Kbd> opens</span>
+    <span class="flex items-center gap-1.5"><Kbd>↑</Kbd><Kbd>↓</Kbd> choose</span>
+    <span class="flex items-center gap-1.5"><Kbd>Esc</Kbd> closes</span>
+  </div>
 </CommandDialog>

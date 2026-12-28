@@ -42,7 +42,7 @@
   }}
 >
   <DialogContent
-    class="flex max-h-[90vh] flex-col gap-5 sm:max-w-[34rem]"
+    class="flex max-h-[90vh] flex-col gap-5 sm:max-w-130"
     onOpenAutoFocus={(event) => {
       if (primary) {
         event.preventDefault();
@@ -51,7 +51,7 @@
     }}
   >
     <DialogHeader>
-      <DialogTitle class="text-xl">Welcome to ClaudeCodeToys</DialogTitle>
+      <DialogTitle>Welcome to ClaudeCodeToys</DialogTitle>
       <DialogDescription>A place to see and change how Claude Code is set up, without editing files by hand.</DialogDescription>
     </DialogHeader>
 

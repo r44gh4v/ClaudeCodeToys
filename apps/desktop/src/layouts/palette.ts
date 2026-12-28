@@ -53,3 +53,15 @@ export function searchPalette<E extends PaletteEntry>(entries: readonly E[], que
   if (words.length > 0) result.sort((a, b) => a.best - b.best);
   return result.map(({ group, entries, more }) => ({ group, entries, more }));
 }
+
+/** A label in three parts, the middle one being what was typed, so that it can be shown stronger. */
+export function markMatch(label: string, query: string): [before: string, match: string, after: string] {
+  const lower = label.toLowerCase();
+  const words = [query.trim().toLowerCase(), ...query.toLowerCase().split(/\s+/)].filter(Boolean);
+  for (const word of words) {
+    const at = lower.indexOf(word);
+    // A few letters change their length in lower case; then the positions would not line up.
+    if (at >= 0 && lower.length === label.length) return [label.slice(0, at), label.slice(at, at + word.length), label.slice(at + word.length)];
+  }
+  return [label, "", ""];
+}

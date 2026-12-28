@@ -29,12 +29,12 @@
   }}
 >
   {#if pending && preview}
-    <DialogContent class="flex max-h-[85vh] flex-col gap-4 sm:max-w-[44rem]">
+    <DialogContent class="flex max-h-[85vh] flex-col gap-4 sm:max-w-130">
       <DialogHeader>
         <DialogTitle>{blocked ? "This change cannot be saved" : "Review before saving"}</DialogTitle>
         <DialogDescription>
           {#if !blocked}<span class="text-fg block">{pending.title}</span>{/if}
-          <span class="font-mono text-xs break-all">{preview.file.path}</span>
+          <span class="text-fg-subtle font-mono text-caption break-all">{preview.file.path}</span>
           {#if preview.createsFile}<span> · this file will be created</span>{/if}
         </DialogDescription>
       </DialogHeader>
@@ -47,6 +47,9 @@
           <Notice tone={tone[warning.severity]}>{warning.message}</Notice>
         {/each}
         <DiffView diff={preview.diff} maxHeight="18rem" />
+        {#if !blocked && !preview.createsFile}
+          <p class="text-fg-muted text-xs">A copy of the file is kept, so you can undo this.</p>
+        {/if}
       </div>
 
       {#if hasDanger && !blocked}
