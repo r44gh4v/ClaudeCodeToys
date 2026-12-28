@@ -6,7 +6,7 @@
  * the time a test has.
  */
 import type { Page } from "@playwright/test";
-import { expect, openPage, test } from "./fixtures";
+import { comeBack, expect, openPage, test } from "./fixtures";
 import { focused, holdStill, type Look, read, unseen } from "./focus";
 import { declared, goTo, settled } from "./pages";
 
@@ -226,4 +226,34 @@ test("the first stop on a page skips the sidebar", async ({ app }) => {
   expect(await app.evaluate(() => document.querySelector("main")!.contains(document.activeElement))).toBe(true);
   // The page is still the one that was skipped into.
   await expect(app.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+});
+
+test("a check that starts by itself does not take the keyboard off Check again", async ({ app }) => {
+  await openPage(app, "Diagnostics");
+  await settled(app);
+  const button = app.getByRole("button", { name: "Check again" });
+  // The page's own check is over: coming back would otherwise join it and ask nothing new.
+  await expect(button.locator("svg")).not.toHaveClass(/animate-spin/);
+  let asked = false;
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await app.route("**/__cct/call", async (route) => {
+    if ((route.request().postDataJSON() as { cmd: string }).cmd !== "diagnostics_run") return route.fallback();
+    asked = true;
+    await released;
+    await route.fallback();
+  });
+  try {
+    await button.focus();
+    // Returning to the window reads the files again, while the keyboard is on the button.
+    await comeBack(app);
+    await expect.poll(() => asked).toBe(true);
+    // The spinner shows that the check is under way, and so that the button has seen it.
+    await expect(button.locator("svg")).toHaveClass(/animate-spin/);
+    await expect(button).toBeFocused();
+    await app.keyboard.press("Enter");
+    await expect(button).toBeFocused();
+  } finally {
+    release();
+  }
 });

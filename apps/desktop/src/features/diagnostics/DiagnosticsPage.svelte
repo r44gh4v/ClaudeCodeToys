@@ -55,7 +55,8 @@
 >
   {#snippet actions()}
     {#if report.data}<CopyButton text={asText} label="Copy report" variant="outline" size="default" />{/if}
-    <Button variant="outline" disabled={report.isFetching} onclick={() => report.refetch()}>
+    <!-- Never disabled: a check also starts on returning to the window, and that would take the keyboard off it. -->
+    <Button variant="outline" onclick={() => report.refetch()}>
       <RefreshCw class={report.isFetching ? "animate-spin" : ""} /> Check again
     </Button>
   {/snippet}
