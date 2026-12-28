@@ -8,7 +8,7 @@ These start the built application (real window, real backend, real files), not t
 |---|---|---|
 | Windows | The web view's DevTools port (`CCT_WEBVIEW_DEBUG_PORT`, debug builds only), with Playwright; windows and the system's dialogs by window messages | All of `trials/`, then `ci-only/` |
 | Linux | `WebKitWebDriver` on a virtual screen with the fluxbox window manager; `xdotool` for dialogs | All of `trials/`, then the two of `ci-only/` about removing the app's data |
-| macOS | No driver reaches this web view | `trials/smoke.test.mjs`: the app starts, shows a window (screenshot kept), quits and leaves nothing running, its web view's processes included |
+| macOS | No driver reaches this web view | `trials/smoke.test.mjs`: the app starts, shows a window (screenshot kept), quits and leaves nothing running, its web view's processes included. `trials/performance.test.mjs`, without the Overview figure |
 
 Every trial has its own `CLAUDE_CONFIG_DIR`, `CCT_DATA_DIR` and project folder, and a small stand-in (`stand-in/claude.mjs`) answers where `claude` would; the real Claude Code meets the app's backend in [trials of its own](claude-code.md). Screenshots are kept as artifacts of the run.
 
@@ -20,6 +20,7 @@ Every trial has its own `CLAUDE_CONFIG_DIR`, `CCT_DATA_DIR` and project folder, 
 | `trials/closing` | Unsaved text in an editor and a form, minimised window, dead page |
 | `trials/runs` | Escape and Cancel, closing while a command runs, 4000 lines of output |
 | `trials/files` | A change made outside, copying an MCP server without its credential, the save and folder dialogs |
+| `trials/performance` | Records start time, first Overview, memory and idle processor use, with generous limits ([figures](performance.md)) |
 | `ci-only/app-data` | Windows only, because no other system had an earlier place: moving an earlier data folder, and a half-finished move. Both systems: Remove app data, and its failure dialog |
 
 ## How to start it
@@ -34,7 +35,7 @@ cd apps/desktop/tests/desktop
 node --test --test-concurrency=1 trials/*.test.mjs
 ```
 
-The windows appear on your screen, and on Windows the app must not already be running, because a second start only brings the first forward. On macOS only `trials/smoke.test.mjs` runs. On Linux, install `webkit2gtk-driver`, `xdotool`, `fluxbox` and `xvfb`, and put `dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" sh ./on-virtual-screen.sh` in front of the last command: the trials press keys, so they refuse to run on a real screen. `CCT_TRIAL_DIR` says where the throwaway folders go (default `target/desktop-trials`).
+The windows appear on your screen, and on Windows the app must not already be running, because a second start only brings the first forward. On macOS only `trials/smoke.test.mjs` and `trials/performance.test.mjs` run. On Linux, install `webkit2gtk-driver`, `xdotool`, `fluxbox` and `xvfb`, and put `dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" sh ./on-virtual-screen.sh` in front of the last command: the trials press keys, so they refuse to run on a real screen. `CCT_TRIAL_DIR` says where the throwaway folders go (default `target/desktop-trials`).
 
 `ci-only/` works on the signed-in account's real data folders and removes them. It refuses to run unless `GITHUB_ACTIONS`, `RUNNER_ENVIRONMENT=github-hosted` and `CCT_DESTRUCTIVE_TRIALS=1` are all set. Do not set them on your own machine.
 

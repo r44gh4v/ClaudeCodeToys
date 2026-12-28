@@ -155,6 +155,22 @@ fn app_info(data_dir: &std::path::Path, fake: bool, windows: bool, channel: Inst
     }
 }
 
+/// Writes the handoff file, which holds the token, so that on macOS and Linux
+/// only its owner can read it. On Windows it has the folder's permissions.
+fn write_private(path: &std::path::Path, content: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    // One left behind would keep its own permissions.
+    match std::fs::remove_file(path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)?.write_all(content.as_bytes())
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt().with_target(false).init();
@@ -188,7 +204,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `--port 0` takes any free one, so the address is read back.
     let address = listener.local_addr()?;
     // The Vite dev server reads this file to find the bridge and its token.
-    std::fs::write(&options.handoff, serde_json::to_string_pretty(&json!({ "url": format!("http://{address}"), "token": &*token }))?)?;
+    write_private(&options.handoff, &serde_json::to_string_pretty(&json!({ "url": format!("http://{address}"), "token": &*token }))?)?;
     tracing::info!("dev bridge listening on http://{address} ({})", if options.fake { "sample data" } else { "this machine" });
     axum::serve(listener, router).await?;
     Ok(())

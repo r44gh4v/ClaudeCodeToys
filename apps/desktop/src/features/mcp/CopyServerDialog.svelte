@@ -22,6 +22,8 @@
   let working = $state(false);
   /** A plan that writes references, shown before anything is done. */
   let plan = $state<McpCopyPlan | null>(null);
+  /** What has to be read before the copy is made. */
+  let cautions = $state<string[]>([]);
 
   // A new server starts the form afresh.
   $effect.pre(() => {
@@ -31,12 +33,14 @@
     move = false;
     problem = null;
     plan = null;
+    cautions = [];
   });
   // Another choice makes another plan.
   const choose = (next: () => void) => {
     next();
     plan = null;
     problem = null;
+    cautions = [];
   };
 
   const targets = $derived(
@@ -67,6 +71,10 @@
       if (next.references.length > 0 && !plan) {
         plan = next;
         return;
+      }
+      if (cautions.length === 0) {
+        cautions = await backend.call("mcp_cautions", { kind: "copy", args });
+        if (cautions.length > 0) return;
       }
       const verb = args.removeSource ? "Moved" : "Copied";
       const summary = `${verb} the MCP server "${source.name}"`;
@@ -120,11 +128,12 @@
             The shared file gets references in place of the values, so set these variables before using it: <code>{plan.references.join(", ")}</code>
           </Notice>
         {/if}
+        {#each cautions as caution (caution)}<Notice tone="warning">{caution}</Notice>{/each}
         {#if problem}<Notice tone="warning">{problem}</Notice>{/if}
       </div>
       <DialogFooter>
         <Button variant="outline" onclick={onclose}>Cancel</Button>
-        <Button disabled={working || changes.busy || runner.busy || (toScope !== "user" && !toProject)} onclick={submit}>{plan ? "Review and continue" : move ? "Move server" : "Copy server"}</Button>
+        <Button disabled={working || changes.busy || runner.busy || (toScope !== "user" && !toProject)} onclick={submit}>{cautions.length > 0 ? "Continue anyway" : plan ? "Review and continue" : move ? "Move server" : "Copy server"}</Button>
       </DialogFooter>
     {/if}
   </DialogContent>
