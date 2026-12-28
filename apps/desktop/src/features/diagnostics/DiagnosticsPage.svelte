@@ -10,14 +10,16 @@
   import { cn } from "@/lib/cn";
   import type { Finding, Severity } from "@/lib/ipc";
   import { relativeTime } from "@/lib/format";
-  import { useCommand } from "@/lib/query";
+  import { queryClient, useCommand } from "@/lib/query";
   import { useProjects } from "@/stores/context.svelte";
   import { session } from "@/stores/session.svelte";
 
   const projects = useProjects();
   const project = $derived(projects.data?.find((item) => item.id === session.projectId));
   // Checked each time the page opens: the Overview runs the same checks, and
-  // what it found a moment ago may be fixed by now.
+  // what it found a moment ago may be fixed by now. A check it started that is
+  // still running is dropped, or its answer would be taken as this page's.
+  void queryClient.cancelQueries({ queryKey: ["diagnostics_run"] });
   const report = useCommand(
     "diagnostics_run",
     () => ({ environment: session.environment, projectRoot: project?.path ?? null }),
