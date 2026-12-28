@@ -15,6 +15,7 @@ pub mod frontmatter;
 pub mod hidden;
 pub mod history;
 pub mod jsondoc;
+pub mod loaded;
 pub mod mcp_health;
 mod outside;
 pub mod ownership;

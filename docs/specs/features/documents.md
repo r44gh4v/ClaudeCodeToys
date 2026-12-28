@@ -43,7 +43,7 @@ Three more places are listed:
 5. Instruction files report each `@path` import with its resolved location and whether it exists. References inside code spans and fenced blocks are skipped.
 6. New: the dialog asks for a level, except for instruction files a name, and which template to start from: the one that ships with the app ("Starter outline", built in) or one of the user's own for that kind, each marked with its owner. `docs_new_from_template` returns the target path and the template's text, with a `name` line in its frontmatter set to the new name, and writes nothing (`docs_new` still returns the built-in one). The editor opens it as "Not saved yet"; "Create" saves it.
 7. Edit: the whole file is a text box and is the source of truth. Known fields are also shown as a form (primary fields first, the rest on request). A field change calls `frontmatter_apply`, which rewrites only that field's lines in the text. Nested fields are edited in the text. The draft is checked by `docs_inspect` 250 ms after typing stops.
-8. Save and Create use the change flow without a forced review: Markdown files have no security assessment, so they save at once with Undo.
+8. Save and Create use the change flow without a forced review and save at once with Undo, unless the file is a skill, command or agent that would then let more happen than the file on disk does. Such a change is shown and confirmed first, by every way in (editor, import, duplicate, restore): a `permissionMode` of `bypassPermissions` or `auto`; an `allowed-tools` entry broad enough to be risky (the rules for allow rules, so a shell without a pattern or `*`); hooks in the front matter; an MCP server the file defines itself; and, for a skill or a command, a command that runs while the text is loaded (`` !`command` `` or a ```` ```! ```` block). Commands are shown masked. A rename, or a copy of a skill folder at its own level, asks nothing; a copy of a skill folder to another level asks before anything is written.
 9. Delete asks first, then commits a delete. History keeps the content. A skill's folder is removed too when nothing else is in it.
 10. Duplicate (not for instruction files): `docs_copy` takes a new name and a level and returns the target and the text with the `name` field changed, writing nothing. The copy opens unsaved. A copy at the same level stays beside the original, except that a skill always goes straight into the `skills` folder. When `docs_copy` reports other files in a skill's folder (`otherFiles`), `docs_copy_folder` copies every file at once through the change flow, as one batch, and the copy opens saved; the confirmation offers Undo for the whole copy.
 11. Rename (not for instruction files): `docs_rename` writes the content under the new name, then removes the old file, each through `ConfigService`, as steps of one batch. A skill moves with every file in its folder: all new files are written first, then the old ones removed, then the emptied old folders. The confirmation offers Undo for the whole rename. The rules for skill folders are in the [extensibility spec](../extensibility-and-customization.md), "Skill folders as built".
@@ -80,7 +80,7 @@ Three more places are listed:
 | `docs_list` | `DocsQuery` | `DocsOverview` (`DocItem`, `DocLocation`, `DocFieldSet`, `DocImport`, `DocProblem`) |
 | `docs_new` | `NewDocArgs` | `NewDoc` |
 | `docs_copy` | `CopyDocArgs` | `DocCopy` (`otherFiles`: other files and folders in a skill's folder) |
-| `docs_copy_folder` | `CopyDocArgs` | `CopiedDoc` (the copy's main file, the number of files, the history batch) |
+| `docs_copy_folder` | `CopyDocArgs` (`confirmed` after a copy was asked about) | `CopiedDoc` (the copy's main file, the number of files, the history batch) |
 | `docs_rename` | `RenameDocArgs` | `RenamedDoc` (with its history batch) |
 | `docs_inspect` | `DocInspectArgs` | `DocInspection` |
 | `frontmatter_apply` | `FrontmatterEditArgs` (`FieldEdit[]`; `null` removes a field) | `TextResult` |
@@ -162,6 +162,7 @@ Failures are shown as a toast; the dialog stays open.
 21. Search matches names, descriptions and text.
 22. A skill is turned off and on without editing it, and its other files are listed.
 23. An export holds no recognised credential; an import writes nothing until saved and refuses bad names, sizes and content.
+24. A skill, command or agent that would let more happen is saved only when confirmed; renaming it, or copying its folder at the same level, is not asked about.
 
 ## Testing
 
@@ -190,6 +191,7 @@ Failures are shown as a toast; the dialog stays open.
 | 21 | `tests_documents::search_looks_in_names_descriptions_and_text`; journey "search the skills, turn one off, and see what else is in its folder" |
 | 22 | `tests_documents::a_skills_other_files_are_listed_without_following_links`; `features/documents/model.test.ts`; the same journey |
 | 23 | `tests_documents::an_export_holds_the_file_with_credentials_masked`, `an_import_is_only_planned_under_the_chosen_name`; journey "export a command, then import it under another name" |
+| 24 | `domain/src/loaded.rs` tests; `batch_tests::a_skill_command_or_agent_that_loosens_protection_is_saved_only_when_confirmed`, `a_loose_skill_is_renamed_copied_at_its_level_and_put_back_without_a_question`, `copying_a_loose_skill_to_another_level_asks_before_anything_is_written`, `bringing_back_a_deleted_loose_skill_is_asked_about`; journey "copying a skill that may run any command into a project is asked about first" |
 
 ## Not built
 

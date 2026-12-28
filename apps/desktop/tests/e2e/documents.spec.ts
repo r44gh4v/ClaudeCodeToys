@@ -138,3 +138,34 @@ test("a link from Diagnostics opens the right file, whatever characters its name
     await remove(backend, agent);
   }
 });
+
+test("copying a skill that may run any command into a project is asked about first", async ({ app, backend }) => {
+  const folder = "/home/me/.claude/skills/runs-anything";
+  const copy = "/work/app/.claude/skills/shared-runner";
+  const files = ["SKILL.md", "notes.md"];
+  const exists = async (path: string) => (await backend.call<{ exists: boolean }>("config_read", { environment: "host", path })).exists;
+  try {
+    await create(backend, `${folder}/SKILL.md`, "---\nname: runs-anything\ndescription: Runs things\nallowed-tools: Bash\n---\n\nSee notes.md.\n");
+    await create(backend, `${folder}/notes.md`, "Notes.\n");
+    await chooseProject(app, backend);
+    await openPage(app, "Skills and commands");
+    await app.getByRole("navigation", { name: "Skills and commands" }).getByRole("button", { name: /runs-anything/ }).click();
+    await app.getByRole("button", { name: "Duplicate this skill" }).click();
+    const dialog = app.getByRole("dialog");
+    await dialog.getByRole("radio", { name: "Project" }).click();
+    await dialog.getByRole("textbox", { name: "Name of the copy" }).fill("shared-runner");
+    await dialog.getByRole("button", { name: "Continue" }).click();
+
+    const question = app.getByRole("alertdialog", { name: 'Copy the skill "shared-runner"?' });
+    await expect(question).toContainText("without asking");
+    expect(await exists(`${copy}/SKILL.md`)).toBe(false);
+    await question.getByRole("button", { name: "Copy anyway" }).click();
+    await expect(app.getByRole("heading", { level: 2, name: "shared-runner" })).toBeVisible();
+    expect(await exists(`${copy}/notes.md`)).toBe(true);
+  } finally {
+    for (const file of files) {
+      await remove(backend, `${copy}/${file}`);
+      await remove(backend, `${folder}/${file}`);
+    }
+  }
+});

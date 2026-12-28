@@ -377,7 +377,11 @@ source: string,
 /**
  * The level the copy is made at.
  */
-scope: ConfigScope, name: string, };
+scope: ConfigScope, name: string, 
+/**
+ * What copying a skill's folder asked about was read and accepted.
+ */
+confirmed?: boolean | null, };
 
 /**
  * Why the app's own database cannot be used.

@@ -254,6 +254,7 @@ printf '#!/bin/sh\n' > home/.claude/skills/review/scripts/go.sh; chmod 750 home/
         source: skill("review"),
         scope: ConfigScope::User,
         name: "second".into(),
+        confirmed: None,
     })
     .await
     .expect("copy");

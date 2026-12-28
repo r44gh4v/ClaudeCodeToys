@@ -20,7 +20,7 @@ use cct_domain::scope::{ClaudePaths, project_slug};
 use cct_domain::skill_files::{self, MAIN_FILE, MAX_DEPTH, MAX_FILES, MAX_TOTAL_BYTES, Obstacle};
 use serde_json::Value as Json;
 
-use crate::config::{ConfigService, MAX_FILE_BYTES};
+use crate::config::{ConfigService, MAX_FILE_BYTES, loaded_kind};
 use crate::environments::EnvironmentService;
 use crate::plugins::PluginService;
 use crate::policy::{Checked, check_access, read_checked};
@@ -673,7 +673,12 @@ impl DocumentService {
         self.keep_to_one_owner(env, &join(env.path_style, &new_folder, &[MAIN_FILE])).await?;
 
         let old_folder = parent(env.path_style, &located.path).ok_or_else(|| ApiError::not_found("The original is no longer there."))?;
-        let mut files = self.checked_folder(env, &old_folder, &new_folder, name, COPY).await?;
+        // At another level the skill loads where it did not before, so what it
+        // lets happen is asked about before anything is written.
+        let (mut files, asks) = self.checked_folder(env, &old_folder, &new_folder, name, COPY, args.scope == located.scope).await?;
+        if !asks.is_empty() && args.confirmed != Some(true) {
+            return Err(ApiError::new(ErrorCode::ConfirmationRequired, "This copy needs your confirmation before it is made.").with_detail(asks.join("\n")));
+        }
         // A copy is the user's to edit, also when the original is read-only.
         for file in &mut files {
             file.mode = file.mode.map(|mode| mode | 0o200);
@@ -739,9 +744,11 @@ impl DocumentService {
             feature: "documents".to_owned(),
             summary: Some(format!("Renamed the {what} \"{}\" to \"{name}\": {did}", located.name)),
         };
-        let created = self.config.commit_in(&step(&target, None, FileChange::ReplaceText { text }, "wrote the new file"), None, Some(&batch), mode).await?;
+        let moved_from = [original.text.clone()];
+        let write = step(&target, None, FileChange::ReplaceText { text }, "wrote the new file");
+        let created = self.config.commit_in(&write, None, Some(&batch), mode, &moved_from).await?;
         let remove = step(&source, original.revision, FileChange::Delete, "removed the old file");
-        let removed = self.config.commit_in(&remove, None, Some(&batch), None).await.map_err(|error| {
+        let removed = self.config.commit_in(&remove, None, Some(&batch), None, &[]).await.map_err(|error| {
             ApiError::new(error.code, format!("\"{name}\" was created, but \"{}\" could not be removed, so both exist now. {}", located.name, error.message))
         })?;
         Ok(RenamedDoc { file: target, history_ids: [created.history_id, removed.history_id].into_iter().flatten().collect(), batch })
@@ -767,7 +774,7 @@ impl DocumentService {
         self.ensure_folder_free(env, &new_folder, name).await?;
         self.keep_to_one_owner(env, &join(style, &new_folder, &[MAIN_FILE])).await?;
 
-        let files = self.checked_folder(env, &old_folder, &new_folder, name, RENAME).await?;
+        let (files, _) = self.checked_folder(env, &old_folder, &new_folder, name, RENAME, true).await?;
         if let Some(file) = files.iter().find(|file| !file.writable) {
             return Err(ApiError::new(ErrorCode::PermissionDenied, format!("\"{}\" in this skill's folder cannot be changed here.", file.relative)));
         }
@@ -796,7 +803,7 @@ impl DocumentService {
                 summary: Some(format!("{title}: removed {relative} from the old folder")),
             };
             let mode = paths.iter().position(|path| *path == file.source.path).and_then(|at| modes.get(at).copied().flatten());
-            match self.config.commit_in(&step, None, Some(&batch), mode).await {
+            match self.config.commit_in(&step, None, Some(&batch), mode, &[]).await {
                 Ok(result) => {
                     history_ids.extend(result.history_id);
                     removed.push(file.source.clone());
@@ -822,15 +829,26 @@ impl DocumentService {
     /// checked before anything is: every file must be text within the size
     /// limit, not a link, readable, and accepted at its new place the way
     /// the write path will check it. Anything in the way refuses the whole
-    /// operation, naming the files. The main file states the new name.
-    async fn checked_folder(&self, env: &EnvironmentInfo, folder: &str, new_folder: &str, name: &str, action: Action) -> ApiResult<Vec<FolderFile>> {
+    /// operation, naming the files. The main file states the new name. With
+    /// the files comes what has to be confirmed about their new place; nothing
+    /// has to where they stay at their level.
+    async fn checked_folder(
+        &self,
+        env: &EnvironmentInfo,
+        folder: &str,
+        new_folder: &str,
+        name: &str,
+        action: Action,
+        same_level: bool,
+    ) -> ApiResult<(Vec<FolderFile>, Vec<String>)> {
         let (mut files, mut obstacles) = self.read_skill_folder(env, folder, action).await?;
         for file in files.iter_mut().filter(|file| file.relative == MAIN_FILE) {
             file.text = with_name(&file.text, name).map_err(|error| ApiError::invalid(error.to_string()))?;
         }
-        obstacles.extend(self.target_obstacles(env, new_folder, &files).await?);
+        let (refused, asks) = self.target_obstacles(env, new_folder, &files, same_level).await?;
+        obstacles.extend(refused);
         if obstacles.is_empty() {
-            return Ok(files);
+            return Ok((files, asks));
         }
         obstacles.sort_by(|a, b| a.0.cmp(&b.0));
         obstacles.dedup_by(|a, b| a.0 == b.0);
@@ -929,19 +947,32 @@ impl DocumentService {
 
     /// The files that would not be accepted at their new place, checked the
     /// way the write path will check them.
-    async fn target_obstacles(&self, env: &EnvironmentInfo, new_folder: &str, files: &[FolderFile]) -> ApiResult<Vec<(String, Obstacle)>> {
+    async fn target_obstacles(
+        &self,
+        env: &EnvironmentInfo,
+        new_folder: &str,
+        files: &[FolderFile],
+        same_level: bool,
+    ) -> ApiResult<(Vec<(String, Obstacle)>, Vec<String>)> {
         let mut obstacles: Vec<(String, Obstacle)> = Vec::new();
+        let mut asks: Vec<String> = Vec::new();
         for file in files {
             let target = FileRef { environment: env.id.clone(), path: join(env.path_style, new_folder, &[&file.relative]) };
             let request = ChangeRequest { file: target, base_revision: None, change: FileChange::ReplaceText { text: file.text.clone() } };
-            match self.config.preview(&request).await {
+            let moved_from = if same_level { std::slice::from_ref(&file.text) } else { &[] };
+            let loaded = loaded_kind(env, [&request.file.path, &request.file.path]).is_some();
+            match self.config.preview_moved(&request, moved_from).await {
                 Ok(preview) if preview.problems.is_empty() && !preview.requires_confirmation => {}
+                // What a skill, command or agent file lets happen can be confirmed.
+                Ok(preview) if preview.problems.is_empty() && loaded => {
+                    asks.extend(preview.warnings.into_iter().map(|warning| warning.message));
+                }
                 Ok(_) => obstacles.push((file.relative.clone(), Obstacle::FailsChecks)),
                 Err(error) if error.code == ErrorCode::SecurityBlocked => obstacles.push((file.relative.clone(), Obstacle::Protected)),
                 Err(error) => return Err(error),
             }
         }
-        Ok(obstacles)
+        Ok((obstacles, asks))
     }
 
     /// Writes every file under the new folder, the main file last, as steps
@@ -967,7 +998,8 @@ impl DocumentService {
                 feature: "documents".to_owned(),
                 summary: Some(format!("{title}: added {relative}")),
             };
-            match self.config.commit_in(&step, None, Some(batch), file.mode).await {
+            // The text is on disk already, and what it asks was asked above.
+            match self.config.commit_in(&step, None, Some(batch), file.mode, std::slice::from_ref(&file.text)).await {
                 Ok(result) => written.push(Written { relative, file: target, revision: result.revision, history_id: result.history_id }),
                 Err(error) => return Err(self.take_back(env, new_folder, &written, batch, title, action, &relative, error).await),
             }
@@ -1001,7 +1033,7 @@ impl DocumentService {
                 feature: "documents".to_owned(),
                 summary: Some(format!("{title}: removed {} again, because the {} stopped", item.relative, action.verb)),
             };
-            if self.config.commit_in(&step, Some(HistoryKind::Restored), Some(batch), None).await.is_err() {
+            if self.config.commit_in(&step, Some(HistoryKind::Restored), Some(batch), None, &[]).await.is_err() {
                 left.push(&item.relative);
             }
         }
