@@ -35,7 +35,7 @@ Show how much Claude Code has been used in an environment: tokens per day, per m
 
 ## Non-functional requirements
 
-- Each file's digest is cached in memory by environment and path, together with the file's size and modification time (`FileStat.modified`, read the same way for the host and for WSL through its share). A second request reads only files whose size or modification time changed. Where the file system gives no modification time, size alone decides.
+- Each file's digest is cached in memory by environment and path, together with the file's size and modification time (`FileStat.modified`, read the same way for the host and for WSL through its share). Digests of transcripts that are gone are dropped. A second request reads only files whose size or modification time changed. Where the file system gives no modification time, size alone decides.
 - Up to four files are read at once. A file over 256 MiB is skipped.
 - Message content is never kept: a digest holds ids, dates, model names, folders and token counts.
 - The transcript format is internal to Claude Code and may change. Reading is defensive: unrecognised lines and records are skipped, not errors.
