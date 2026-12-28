@@ -1,7 +1,10 @@
 /** A document holding a credential is shown only when asked for, and saving it never writes the mask. */
 import { render, screen } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
+import { tick } from "svelte";
+import { SvelteMap } from "svelte/reactivity";
 import { beforeEach, expect, it, vi } from "vitest";
+import { drafts } from "@/stores/drafts.svelte";
 
 const SECRET = "made-up-value-123";
 const REAL = `---\nname: deploy\n---\ntoken=${SECRET}\n`;
@@ -12,13 +15,16 @@ const applied = vi.fn(async (_request: { change: { text: string } }) => true);
 
 const read = { file, exists: true, text: REAL, revision: "r1", writable: true, holdsCredentials: true, lenient: false };
 const inspected = { frontmatter: { name: "deploy" }, problems: [], approxTokens: 9, masked: MASKED };
-const replies: Record<string, unknown> = {};
+// Reactive, so that a test can change what a file holds while it is open.
+const replies = new SvelteMap<string, unknown>();
 // What the inspection of the text says about itself besides its answer.
 let pending: { error?: { message: string; detail: null }; isPlaceholderData?: boolean } = {};
 const refetch = vi.fn();
 vi.mock("@/lib/query", () => ({
   useCommand: (command: string) => ({
-    data: replies[command],
+    get data() {
+      return replies.get(command);
+    },
     isPending: false,
     error: null,
     refetch,
@@ -59,8 +65,9 @@ const item = {
 beforeEach(() => {
   applied.mockClear();
   refetch.mockClear();
-  replies.config_read = read;
-  replies.docs_inspect = inspected;
+  replies.set("config_read", read);
+  replies.set("docs_inspect", inspected);
+  drafts.discardAll();
   pending = {};
 });
 
@@ -106,7 +113,7 @@ it.each([
   ["has not answered", undefined, {}],
   ["still answers for an earlier text", { ...inspected, masked: null }, { isPlaceholderData: true }],
 ])("draws nothing of a new document while the check %s", (_, answer, state) => {
-  replies.docs_inspect = answer;
+  replies.set("docs_inspect", answer);
   pending = state;
   const { container } = render(DocumentEditor, { ...props, item: null, template: REAL });
   expect(container.textContent).toContain("Reading the file");
@@ -117,7 +124,7 @@ it.each([
 
 it("keeps a new document off the screen when the check fails, and offers to try again", async () => {
   const user = userEvent.setup();
-  replies.docs_inspect = undefined;
+  replies.delete("docs_inspect");
   pending = { error: { message: "The app did not answer.", detail: null } };
   const { container } = render(DocumentEditor, { ...props, item: null, template: REAL });
   expect(screen.getByRole("alert").textContent).toContain("could not be checked for passwords or keys");
@@ -128,9 +135,60 @@ it("keeps a new document off the screen when the check fails, and offers to try 
 });
 
 it("opens a document without a credential at once", () => {
-  replies.config_read = { ...read, holdsCredentials: false };
-  replies.docs_inspect = undefined;
+  replies.set("config_read", { ...read, holdsCredentials: false });
+  replies.delete("docs_inspect");
   render(DocumentEditor, { ...props, item });
   expect(editor()?.value).toBe(REAL);
+  expect(show()).toBeNull();
+});
+
+const CLEAN = "---\nname: deploy\n---\nBody.\n";
+function openClean() {
+  replies.set("config_read", { ...read, text: CLEAN, holdsCredentials: false });
+  replies.set("docs_inspect", { ...inspected, masked: null });
+  return render(DocumentEditor, { ...props, item });
+}
+/** Another program writes a credential into the open file. */
+function changeOnDisk() {
+  replies.set("docs_inspect", inspected);
+  replies.set("config_read", read);
+}
+
+it("asks before it shows a credential that another program wrote into the open file", async () => {
+  const user = userEvent.setup();
+  const { container } = openClean();
+  await user.type(editor()!, "x");
+  await user.click(screen.getByRole("button", { name: "Discard" }));
+  changeOnDisk();
+  await tick();
+  expect(show()).not.toBeNull();
+  expect(container.innerHTML).not.toContain(SECRET);
+});
+
+it("keeps that credential out of Compare while the user's own text stays", async () => {
+  const user = userEvent.setup();
+  const { container } = openClean();
+  await user.type(editor()!, "mine");
+  changeOnDisk();
+  await tick();
+  expect(editor()?.value).toContain("mine");
+  await user.click(screen.getByRole("button", { name: "Compare" }));
+  expect(screen.getByLabelText("The new version").textContent).toBe(MASKED);
+  expect(container.innerHTML).not.toContain(SECRET);
+  await user.click(screen.getByRole("button", { name: "Use the new version" }));
+  expect(show()).not.toBeNull();
+  expect(container.innerHTML).not.toContain(SECRET);
+});
+
+it("leaves a credential the user typed on screen after saving it", async () => {
+  const user = userEvent.setup();
+  openClean();
+  applied.mockImplementationOnce(async ({ change }) => {
+    replies.set("config_read", { ...read, text: change.text, revision: "r2" });
+    return true;
+  });
+  await user.type(editor()!, "token=typed-by-hand-456");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(editor()?.value).toContain("typed-by-hand-456");
   expect(show()).toBeNull();
 });

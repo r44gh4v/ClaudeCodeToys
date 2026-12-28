@@ -90,6 +90,10 @@
   // text behind stays the real one, so saving never writes the mask. Agreeing
   // counts for one file: the same path elsewhere is asked about again.
   let asked = $state<string | null>(null);
+  // What the user typed or saved here themselves stays on screen, whatever it
+  // holds. That is no agreement to see what another program writes into the file.
+  let typed = $state<string | null>(null);
+  let written = $state<string | null>(null);
   const revealed = $derived(asked === key);
   let textBox = $state<HTMLTextAreaElement | null>(null);
   async function reveal() {
@@ -99,8 +103,9 @@
     textBox?.focus();
   }
   function edit(next: string) {
-    // What is being typed is on screen already.
-    asked = key;
+    // A new document is not on disk, so only the user changes what it holds.
+    if (isNew) asked = key;
+    typed = key;
     drafts.set(key, next, savedText, `the ${noun} "${displayName}"`);
   }
   // Text that now matches the file, saved by another program perhaps, is not unsaved.
@@ -144,7 +149,12 @@
   // off the screen.
   const checked = $derived(inspected !== null && inspection.data !== undefined && !inspection.isPlaceholderData);
   const screening = $derived(isNew && !revealed && !checked);
-  const concealed = $derived(!revealed && (isNew ? typeof inspection.data?.masked === "string" : loaded.data?.holdsCredentials === true));
+  // The file holds a credential the user has not agreed to see.
+  const unseen = $derived(!revealed && loaded.data?.holdsCredentials === true);
+  const ownText = $derived(draft !== undefined ? typed === key : written !== null && sameText(savedText, written));
+  const concealed = $derived(isNew ? !revealed && typeof inspection.data?.masked === "string" : unseen && !ownText);
+  // "Compare" shows the file itself, so it is masked for as long as that is unseen.
+  const onDisk = useCommand("docs_inspect", () => ({ kind, text: savedText }), { enabled: () => changed && unseen });
 
   let showAll = $state(false);
   const primary = $derived(fields.filter((field) => field.primary));
@@ -202,6 +212,7 @@
     if (changed) return;
     const target = key;
     const sent = text;
+    written = sent;
     const saved = await changes.apply(
       { file, baseRevision: isNew ? null : (loaded.data?.revision ?? null), change: { kind: "replaceText", text: sent } },
       { feature: "documents", summary: isNew ? `Created the ${noun} "${displayName}"` : `Edited the ${noun} "${displayName}"` },
@@ -309,7 +320,7 @@
       </Notice>
     {/if}
     {#if changed && !concealed}
-      <ChangedOnDisk current={savedText} onkeep={() => drafts.rebase(key, savedText)} onreload={() => drafts.delete(key)} />
+      <ChangedOnDisk current={unseen ? (onDisk.data?.masked ?? "…") : savedText} onkeep={() => drafts.rebase(key, savedText)} onreload={() => drafts.delete(key)} />
     {/if}
     {#each problems as problem (problem.message)}
       <Notice tone={problem.level === "error" ? "danger" : problem.level === "warning" ? "warning" : "info"}>{problem.message}</Notice>
