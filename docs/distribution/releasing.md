@@ -60,9 +60,10 @@ Nothing is signed: there is no Windows code-signing certificate or Apple Develop
 Push the commit, then either push a tag `v<version>` or start **Actions, Release, Run workflow** on the commit. The workflow (`.github/workflows/release.yml`):
 
 1. checks that the versions agree (and match the tag), that the changelog has notes for the version, and that the repository address is this repository;
-2. runs `installers.yml`, which builds the Windows installer (x64 and ARM64 in one) and Store bundle, the universal macOS disk image and the Linux `.deb` and `.rpm` for x64 and ARM64, gathers them with `pnpm release:artifacts`, and installs, starts and removes each on a throwaway machine;
-3. records build provenance for the files, and
-4. creates a **draft** release `v<version>`. A draft is visible only to people who maintain the repository. The Store bundle is the run's `store-bundle` artifact, kept 30 days.
+2. runs `desktop.yml`, the [trials of the real app](../testing/desktop.md), and drafts nothing unless they pass;
+3. runs `installers.yml`, which builds the Windows installer (x64 and ARM64 in one) and Store bundle, the universal macOS disk image and the Linux `.deb` and `.rpm` for x64 and ARM64, gathers them with `pnpm release:artifacts`, and installs, starts and removes each on a throwaway machine;
+4. records build provenance for the files, and
+5. creates a **draft** release `v<version>`. A draft is visible only to people who maintain the repository. The Store bundle is the run's `store-bundle` artifact, kept 30 days.
 
 To try the installers without a draft, start **Actions, Installers, Run workflow**.
 

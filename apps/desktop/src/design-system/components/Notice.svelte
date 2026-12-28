@@ -11,13 +11,15 @@
   interface Props {
     tone?: Tone;
     title?: string;
+    /** Stands in for something that could not be shown. Marked in the page, whatever the words are. */
+    failed?: boolean;
     /** Buttons on the right. */
     actions?: Snippet;
     class?: string;
     children?: Snippet;
   }
 
-  let { tone = "info", title, actions, class: className, children }: Props = $props();
+  let { tone = "info", title, failed = false, actions, class: className, children }: Props = $props();
 
   const styles: Record<Tone, { box: string; icon: string }> = {
     info: { box: "bg-info-subtle", icon: "text-info" },
@@ -31,6 +33,7 @@
 
 <div
   role={tone === "danger" || tone === "warning" ? "alert" : "status"}
+  data-failed={failed || undefined}
   class={cn("rounded-control flex items-start gap-3 px-3.5 py-3", styles[tone].box, className)}
 >
   <IconComponent class={cn("mt-0.5 size-4 shrink-0", styles[tone].icon)} aria-hidden="true" />

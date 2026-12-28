@@ -1,5 +1,5 @@
-# Makes a DRAFT GitHub release: installers.yml builds and tries the installers and gathers the
-# files, with checksums, the SBOM, third-party notices and release notes, and this workflow drafts
+# Makes a DRAFT GitHub release once desktop.yml's trials of the app pass: installers.yml builds
+# and tries the installers and gathers the files, with checksums, the SBOM, third-party notices and release notes, and this workflow drafts
 # the release from them. It never publishes: a person reads the draft and publishes it by hand. The
 # maintainer's checklist is docs/distribution/releasing.md.
 #
@@ -27,10 +27,15 @@ jobs:
     name: Installers
     uses: ./.github/workflows/installers.yml
 
+  # The real app tried on every system before anything is drafted.
+  desktop:
+    name: Desktop trials
+    uses: ./.github/workflows/desktop.yml
+
   # The only job that can write. It runs GitHub's own actions and the commands below.
   draft:
     name: Draft release
-    needs: installers
+    needs: [installers, desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
