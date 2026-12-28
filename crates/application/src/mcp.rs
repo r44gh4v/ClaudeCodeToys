@@ -23,7 +23,7 @@ use cct_domain::jsondoc::{JsonEdit, PathSeg, parse_json};
 use cct_domain::mcp_health::{parse_mcp_list, strip_terminal_codes};
 use cct_domain::pathutil::PathStyle;
 use cct_domain::redaction::{
-    MASK, is_secret_key, is_variable_reference, looks_like_secret_value, mask_secrets_in_line, passwords_in_args, redact_args, redact_text, secret_strings,
+    MASK, is_secret_key, is_variable_reference, looks_like_secret_value, mask_secrets_in_output, passwords_in_args, redact_args, redact_text, secret_strings,
 };
 use cct_domain::scope::{ClaudePaths, global_config_project_key};
 use serde_json::Value as Json;
@@ -302,7 +302,7 @@ fn transport_of(entry: &Json) -> String {
 
 /// Whether Claude Code takes a server of this name.
 pub(crate) fn valid_name(name: &str) -> bool {
-    !name.is_empty() && name.len() <= 64 && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
 /// Problems with a server entry, in plain language.
@@ -1086,7 +1086,7 @@ pub fn connection_outcome(output: &CheckOutput, names: &[String], hidden: &[Stri
             let line = strip_terminal_codes(line);
             let name = names.iter().filter(|name| line.strip_prefix(name.as_str()).is_some_and(|rest| rest.starts_with(": "))).map(String::len).max();
             let (name, rest) = line.split_at(name.unwrap_or(0));
-            McpCheckLine { error: *error, text: redact_text(&format!("{name}{}", mask_secrets_in_line(rest, hidden))) }
+            McpCheckLine { error: *error, text: redact_text(&format!("{name}{}", mask_secrets_in_output(rest, hidden))) }
         })
         .collect();
     // Servers are listed on the normal stream; the error stream holds warnings.
@@ -1245,6 +1245,8 @@ mod tests {
         assert!(check_entry("github", McpScope::User, &json!({"type": "http", "url": "https://x.test/mcp"})).is_empty());
         assert!(check_entry("fs", McpScope::User, &json!({"command": "npx", "args": ["a"]})).is_empty());
         assert!(check_entry("local", McpScope::User, &json!({"type": "http", "url": "http://localhost:3000/mcp"})).is_empty());
+        // Claude Code takes a name of any length.
+        assert!(check_entry(&"n".repeat(70), McpScope::User, &json!({"command": "npx"})).is_empty());
 
         assert_eq!(check_entry("bad name!", McpScope::User, &json!({"command": "x"})).len(), 1);
         assert!(check_entry("a", McpScope::User, &json!({"args": ["x"]}))[0].contains("needs a command"));

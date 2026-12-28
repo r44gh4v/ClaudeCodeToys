@@ -60,6 +60,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - About shows where your data is, opens that folder, and can remove all of the app's data (never Claude Code's files). It also shows the licences and links to the privacy page.
 - Installers for x64 and ARM64: one Windows installer for both, a universal macOS disk image (macOS 13.3 or later), `.deb` and `.rpm` packages and an Arch `PKGBUILD`. All of the app's own data is in one folder per system.
 - "Remove app data" asks about unsaved text first, is not offered when a folder overlaps one of Claude Code's, and shows a message naming what is left if something cannot be deleted.
+- "Delete the application data" in the Windows uninstaller removes the data the same way: it closes the app first, removes a link and never what it points to, and says what is left if something cannot be deleted. A silent uninstall shows no message and never waits for an answer.
 - A permission rule can be changed: its text, its list, or both. A rule that stays in its list keeps its place, and a rule written twice is shown twice.
 - Diagnostics and the Permissions page say when the sandbox is turned on on Linux or WSL but cannot run, and how to put it right.
 - Ready-made hooks: a notification or sound when Claude Code is waiting for you, and formatting changed files with the project's Prettier. You see the command before adding it.
@@ -68,8 +69,8 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - A user guide in plain words, in `docs/guide/`.
 - Hooks that already exist and run commands able to destroy data are marked on the Hooks page and reported by Diagnostics.
 - The app records how it was installed and shows how updates reach that kind of installation. It will only ever update itself where it owns its own files.
-- A Windows installer that installs ClaudeCodeToys for your user account only, without administrator rights, and adds it to the Start menu and Apps and Features. It downloads Microsoft's WebView2 runtime only if none is registered.
-- Every installer includes the app's license and the licenses of the open-source software inside it, including the installer's own runtime on Windows.
+- A Windows installer that installs ClaudeCodeToys for your user account only, without administrator rights, and adds it to the Start menu and Apps and Features. It carries Microsoft's WebView2 setup program and runs it only if no WebView2 runtime is registered; that program then downloads the runtime from Microsoft. The installer itself downloads nothing.
+- Every installer includes the app's license and the licenses of the open-source software inside it, including the installer's own runtime on Windows. They are in a `licences` folder of their own, so installing into a folder with other files leaves its files of the same names alone.
 - Each release comes with SHA-256 checksums, a list of the open-source components (a CycloneDX SBOM), license notices and release notes that state the project's independence. A release is drafted only from a commit that passed the project's checks, and only with the files that were built and tried.
 - Document templates. Save an open skill, command, agent, output style, rule or instruction file as a template, start new ones from it, and delete it when you no longer need it.
 - One Settings page for the app itself: light or dark, spacing, typeface and movement, keyboard shortcuts, the sidebar, the Overview, your app data and about. You can export the shortcuts, sidebar and Overview to a file and import them on another computer, after seeing what would change, and restore the defaults.
@@ -99,8 +100,17 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - Search shows each page's keyboard shortcut and lists pages in the sidebar's order.
 - No shortcut runs while a dialog or menu is open. In a text box, only shortcuts that use Ctrl or Cmd run.
 - A setting of the wrong type, or a number outside its limits, is refused before a save, from the form, the JSON view and the launch command builder.
+- A plugin turned on with a list of versions, which the settings schema allows, is accepted and shown as on with its versions. A change that would drop the list says so and asks first, from whichever page or file it comes.
+- A save that would make Claude Code reject a whole settings file, such as a status line with a command and no type, is refused and says what is missing.
+- A permission rule that Claude Code would skip is marked as not valid before you add it, and the review says so for blocking and asking rules too. A rule about a parameter of an MCP tool says that it needs Claude Code 2.1.352 or later, and Diagnostics reports it when your version is older.
+- MCP server names of any length are accepted, as Claude Code accepts them.
+- A plugin that is part of Claude Code and was switched off and on again is no longer reported as not installed.
+- Options written without brackets in Claude Code's help are read with their value, and words that only name the kind of value are no longer suggested as values.
 - A running plugin or MCP command, and a running connection check, can be cancelled. Cancelling, running out of time and quitting the app also end the processes the command started, inside WSL too. A change to an existing MCP server is the exception: it is allowed to finish, and quitting waits for it.
 - A command that prints thousands of lines at once no longer stops the window while its output is shown.
+- The last line a command prints is shown even when it has no line ending: also when the command is cancelled or runs out of time, or leaves something running behind. A password or token you gave the command stays masked when such a line stops half way through it.
+- A link from Diagnostics opens the right file or setting when its name holds characters such as `&`, `+`, `%` or `#`.
+- A plugin list or marketplace file that is not valid JSON is reported in plain words, with the file, the line and what to do.
 - The app runs the `claude` your terminal runs, with your shell's `PATH` and configuration folder, on Linux and WSL, including installations made with a Node version manager. macOS is handled the same way but has not been run.
 - When the app's database cannot be used (damaged, written by a newer version, or not writable), a notice says so, and until it is solved no configuration file is saved and no Claude Code command that changes something is run. A database that is damaged, newer or cannot be upgraded can be set aside, kept, and a fresh one started.
 - The welcome stays closed while the database cannot be used, so it does not cover the notice that explains why.
@@ -122,9 +132,11 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - A save either happens completely or not at all. A change made by another program just before the save stops it, a save that fails leaves no entry in History, and a file set to read-only is shown as such and left alone.
 - A save keeps a text file's line endings. A file with the same key written twice in one object, or too large to open again, is not rewritten.
 - An earlier version with a problem (comments, invalid JSON, a value out of range) can be put back after a confirmation, and History can save a copy of the version from before a change wherever you choose. A copy that holds what looks like a password or token is written only after you confirm it, and on macOS and Linux every such copy is readable only by you.
+- On Windows, the app looks in the same home folder as Claude Code when `USERPROFILE` names another one than your account's.
 
 ### Security
 
+- Saving a new or changed setting that names a command Claude Code or Claude Desktop runs by itself (a status line, a credential helper, the host command of an SSH connection, a marketplace's sign-in or plugin command, a program put around other programs and the like) is confirmed first, as a new hook is. This holds for the pages, the JSON view, profiles, imports and History.
 - New settings files, temporary files written during a save and the app's database can be read only by their owner on macOS, Linux and WSL.
 - Changes to permission and sandbox settings that let more happen are shown and confirmed first, including new allowed domains, commands run outside the sandbox, weaker credential protection and a freer starting mode. So are allow rules that are very broad or that also open the sandbox; other allow rules are saved at once. A change that only holds more back is not questioned.
 - A permission rule that starts with `!` is explained as the exception it is, and adding one to the block or ask list is confirmed.

@@ -13,6 +13,9 @@ pub struct SchemaProperty {
     pub key: String,
     pub description: String,
     pub value: ValueSpec,
+    /// For a map whose entries may take more than one shape, each shape the
+    /// app can read. The value spec calls such an entry unknown.
+    pub entry_forms: Vec<ValueType>,
     pub deprecated: bool,
     /// False when the schema shape was too complex to map to a control.
     pub understood: bool,
@@ -98,13 +101,14 @@ fn collect(root: &Json, key: &str, fragment: &Json, depth: usize, room: &mut usi
     let description = description_of(fragment.get("description").or_else(|| resolved.get("description")));
     let deprecated = resolved.get("deprecated").and_then(Json::as_bool).unwrap_or(false) || description.to_ascii_lowercase().starts_with("deprecated");
     let is_plain_object = matches!(value.value_type, ValueType::Object);
+    let entry_forms = entry_forms(root, resolved);
     let kept = key.len() + description.len() + weight(fragment, *room);
     if catalog.properties.len() >= MAX_PROPERTIES || kept > *room {
         catalog.cut_off = true;
         return;
     }
     *room -= kept;
-    catalog.properties.push(SchemaProperty { key: key.to_owned(), description, value, deprecated, understood, raw: fragment.clone() });
+    catalog.properties.push(SchemaProperty { key: key.to_owned(), description, value, entry_forms, deprecated, understood, raw: fragment.clone() });
     // Hooks are a keyed list of handlers, edited by their own feature.
     if is_plain_object
         && depth < MAX_DEPTH
@@ -118,6 +122,22 @@ fn collect(root: &Json, key: &str, fragment: &Json, depth: usize, room: &mut usi
             collect(root, &format!("{key}.{child}"), child_fragment, depth + 1, room, catalog);
         }
     }
+}
+
+/// The shapes an entry of a map may take, when the schema gives a choice.
+fn entry_forms(root: &Json, fragment: &Json) -> Vec<ValueType> {
+    let Some(entries) = fragment.get("additionalProperties").map(|entries| resolve(root, entries)) else {
+        return Vec::new();
+    };
+    let branches = ["anyOf", "oneOf"].iter().find_map(|combinator| entries.get(*combinator).and_then(Json::as_array));
+    branches
+        .into_iter()
+        .flatten()
+        .filter_map(|branch| {
+            let (form, understood, _) = value_type(root, branch, 1);
+            (understood && form != ValueType::Unknown).then_some(form)
+        })
+        .collect()
 }
 
 /// The schema's authors mark what they did not find in the documentation with
@@ -280,6 +300,13 @@ mod tests {
             "{described:?}"
         );
         assert!(described.contains(&("strict".into(), "Refuses other hosts".into())), "{described:?}");
+    }
+
+    #[test]
+    fn a_map_whose_entries_take_more_than_one_shape_lists_them() {
+        let catalog = parse_settings_schema(&real_schema());
+        assert_eq!(prop(&catalog, "enabledPlugins").entry_forms, [ValueType::list_of(ValueType::String), ValueType::Boolean]);
+        assert_eq!(prop(&catalog, "env").entry_forms, []);
     }
 
     #[test]

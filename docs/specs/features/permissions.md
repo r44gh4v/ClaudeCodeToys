@@ -32,13 +32,14 @@ Show the permission rules in a settings file in plain language, let the user add
 
 ### What the analysis says about a rule
 
-A rule is a tool name, optionally followed by a specifier in parentheses. The analysis is in `domain/src/permissions.rs` and does not evaluate rules the way Claude Code does at run time.
+A rule is a tool name, optionally followed by a specifier in parentheses. The analysis is in `domain/src/permissions.rs` and does not evaluate rules the way Claude Code does at run time. Which rules Claude Code leaves out was observed from the program, which the [trials with the real Claude Code](../../testing/claude-code.md) ask again.
 
 A rule that matches a deny rule is refused, whatever else matches it; otherwise one that matches an ask rule is asked about, whatever allow rules match it. Where a rule stands in its list matters in one case only. In a deny or ask list, a `Read` or `Edit` rule whose path starts with `!` is an exception: files it matches are taken out of the rules above it, in the same list of the same file, that have a plain or `./` path. The public documentation does not say whether an exception for `Read` also reaches `Edit` rules, or the other way round: such a change is confirmed, and worded as a possibility. An exception does nothing as the first rule, does not reach rules whose path starts with `/`, `~/` or `//` (also when one of these follows the `!`), does not change the rules of another file, and cannot reopen a folder that is covered as a whole. In an allow list and on other tools the app claims nothing about a `!`.
 
 | Result | Meaning |
 |---|---|
-| `valid` false | Malformed: empty, unbalanced parentheses, no tool name, a tool name with other characters, or an MCP rule with parentheses |
+| `valid` false | Claude Code skips it or it matches nothing: empty, unbalanced parentheses or anything after them, no tool name, a tool name that starts with a small letter or has other characters, empty parentheses, `*` in the tool name of an allow rule (except after one MCP server), parentheses after an MCP name (ask and deny rules about one tool take `parameter:value`), `:*` on a file tool, wildcards in a web search rule, or a web fetch rule without `domain:` |
+| A rule needs a newer version | An ask or deny rule about a parameter of an MCP tool is read from 2.1.352 on. The analysis carries a note saying so, the change review mentions it, and Diagnostics reports the rule as skipped when the installed version is older |
 | `breadth` | `exact`, `pattern` (has a wildcard), `wholeTool`, `everything` |
 | `covers` | What the rule applies to, in words, per tool (shell commands, reading, editing, web fetches by domain, skills, subagents, MCP servers and tools) |
 | `notes` | Pitfalls: path rules on `Write`, `Glob`, `Grep` or `NotebookEdit` that never match; a shell wildcard with no space before it; shell deny rules matching text only; an exception whose path starts with `/`, `~/` or `//` |
@@ -53,7 +54,8 @@ Rules:
 | Change | Warning | Confirmation |
 |---|---|---|
 | Allow rule added, risky | Danger: `permissions.broad-allow` | Yes, with a tick box |
-| Allow rule added, not valid | Warning: `permissions.invalid-rule` | No |
+| Rule added to any list, not valid | Warning: `permissions.invalid-rule` | No |
+| Deny or ask rule added that only newer versions read | Info: `permissions.rule-needs-version` | No |
 | Allow rule added that also opens the sandbox, since Claude Code adds these to the sandbox's lists: `WebFetch(domain:...)`, or `Edit(...)` with a path that leaves the project (`//`, `~/`, a `..` step, and in your own settings a single `/`) | Warning: `permissions.sandbox-opened` | Yes |
 | Allow rule added, otherwise | Info: `permissions.allow-added` | No; saved at once |
 | Deny rule removed, also when it becomes an ask or allow rule | Warning: `permissions.protection-removed` | Yes |
@@ -61,7 +63,7 @@ Rules:
 | Ask rule that is a deny rule afterwards, with no exception taking from it | None | No: stricter |
 | Exception (`!`) in a deny or ask list that reaches a rule it did not reach before: added, moved below the rule, or the copy of the rule after it removed | Warning: `permissions.exception-added` | Yes |
 | Exception removed, or added where it reaches no rule that was there before | None | No |
-| Deny or ask rule added, allow rule removed | None | No; saved at once with Undo |
+| Deny or ask rule added that Claude Code reads, allow rule removed | None | No; saved at once with Undo |
 
 The starting mode, `permissions.defaultMode`. In a project's two files Claude Code ignores `auto` and `bypassPermissions`, so there they count as not set before a change, and removing one asks nothing. With none set, Claude Code chooses one, and which one differs between versions and ways of starting it (it can be auto mode). So "not set" is read as the manual mode before a change and as auto mode after it, unless `disableAutoMode` is set.
 

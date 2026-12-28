@@ -199,6 +199,30 @@ async fn a_version_outside_what_settings_require_is_reported() {
 }
 
 #[tokio::test]
+async fn a_rule_newer_than_the_installed_version_is_reported_as_skipped() {
+    let rules = r#"{"permissions":{"deny":["mcp__db__query(mode:write)"]}}"#;
+
+    // The harness has 2.1.322.
+    let h = harness().await;
+    h.fs.put(&h.env, USER, rules);
+    let old = report(&h).await;
+    assert_eq!(titles(&old, "permissions.invalid-rule"), vec!["The deny rule `mcp__db__query(mode:write)` needs a newer Claude Code"]);
+
+    let h = harness().await;
+    h.runner.respond(CLAUDE, &["--version"], "2.1.352 (Claude Code)\n");
+    h.fs.put(&h.env, USER, rules);
+    let new = report(&h).await;
+    assert!(found(&new, "permissions.invalid-rule").is_empty() && found(&new, "permissions.rule-pitfall").is_empty(), "{:?}", new.findings);
+
+    let h = harness().await;
+    h.runner.respond(CLAUDE, &["--version"], "");
+    h.fs.put(&h.env, USER, rules);
+    let unknown = report(&h).await;
+    assert!(found(&unknown, "permissions.invalid-rule").is_empty());
+    assert_eq!(found(&unknown, "permissions.rule-pitfall").len(), 1, "an unknown version is told what the rule needs");
+}
+
+#[tokio::test]
 async fn a_read_only_file_is_pointed_out() {
     let h = harness().await;
     h.fs.put(&h.env, USER, "{}");
@@ -602,4 +626,48 @@ async fn a_wsl_1_distribution_is_reported_and_wsl_2_is_not() {
         let report = report(&h).await;
         assert_eq!(found(&report, "wsl.version-1").len(), expected, "WSL {version}");
     }
+}
+
+/// What the interface reads from the query of a route: the same rules as
+/// `URLSearchParams`.
+fn opened(query: &str) -> Vec<(String, String)> {
+    fn decoded(text: &str) -> String {
+        let mut bytes = Vec::new();
+        let mut rest = text.bytes();
+        while let Some(byte) = rest.next() {
+            bytes.push(match byte {
+                b'+' => b' ',
+                b'%' => {
+                    let digits = [rest.next().expect("digit"), rest.next().expect("digit")];
+                    u8::from_str_radix(std::str::from_utf8(&digits).expect("ASCII"), 16).expect("hexadecimal")
+                }
+                other => other,
+            });
+        }
+        String::from_utf8(bytes).expect("UTF-8")
+    }
+    query.split('&').map(|pair| pair.split_once('=').expect("a value")).map(|(key, value)| (decoded(key), decoded(value))).collect()
+}
+
+/// A file name can hold characters that mean something in an address.
+#[tokio::test]
+async fn a_link_to_a_file_or_a_setting_carries_any_name() {
+    let h = harness().await;
+    let agent = "/home/me/.claude/agents/R&D +1 100% #2 café.md";
+    h.fs.put(&h.env, agent, "---\nname: odd\ndescription: Test\nskills: no-such-skill\n---\nBody\n");
+    let rule = "/home/me/.claude/rules/R&D +1 100% #2 café.md";
+    h.fs.put(&h.env, rule, "---\npaths: [\n---\nBody\n");
+    h.fs.put(&h.env, USER, r#"{"A&B +1 #2%":true}"#);
+
+    let report = report(&h).await;
+    let route = |id: &str| {
+        let route = found(&report, id).first().and_then(|finding| finding.route.clone()).unwrap_or_else(|| panic!("{id}: {:?}", report.findings));
+        let (page, query) = route.split_once('?').expect("a query");
+        (page.to_owned(), opened(query))
+    };
+    let file = |path: &str| vec![("file".to_owned(), path.to_owned())];
+    assert_eq!(route("skills.unknown-reference"), ("agents".to_owned(), file(agent)));
+    assert_eq!(route("documents.invalid"), ("instructions".to_owned(), file(rule)));
+    let setting = [("scope", "user"), ("key", "A&B +1 #2%")].map(|(key, value)| (key.to_owned(), value.to_owned()));
+    assert_eq!(route("settings.unrecognised"), ("settings".to_owned(), setting.to_vec()));
 }

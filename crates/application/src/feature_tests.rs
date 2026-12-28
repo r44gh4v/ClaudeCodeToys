@@ -809,7 +809,7 @@ async fn plugins_report_enablement_and_missing_files() {
         "/home/me/.claude/plugins/known_marketplaces.json",
         r#"{"official":{"source":{"source":"github","repo":"anthropics/claude-plugins-official"},"lastUpdated":"2026-11-02T00:00:00Z"}}"#,
     );
-    h.fs.put(&h.env, "/home/me/.claude/settings.json", r#"{"enabledPlugins":{"formatter@official":true,"not-installed@official":true}}"#);
+    h.fs.put(&h.env, "/home/me/.claude/settings.json", r#"{"enabledPlugins":{"formatter@official":true,"not-installed@official":true,"extra@builtin":true}}"#);
     h.fs.put(&h.env, "/work/app/.claude/settings.json", r#"{"enabledPlugins":{"formatter@official":false}}"#);
 
     let overview = h.api.plugins_list(query()).await.expect("plugins");
@@ -842,7 +842,7 @@ async fn a_marketplace_that_cannot_be_read_says_what_to_do() {
     assert_eq!(
         notes,
         vec![
-            "The list of \"broken\" could not be read: it is not valid JSON (line 1, column 3). The file is /work/broken/.claude-plugin/marketplace.json."
+            "The list of \"broken\" could not be read: it is not valid JSON (line 1). The file is /work/broken/.claude-plugin/marketplace.json. Correct the file, or remove the marketplace."
                 .to_owned(),
             "The folder of \"gone\", /work/gone, is no longer there. Put it back, or remove the marketplace.".to_owned(),
         ]

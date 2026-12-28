@@ -177,6 +177,7 @@ try {
   $bytes = [IO.File]::ReadAllBytes($exe)
   $result.bundleType = if ([Text.Encoding]::ASCII.GetString($bytes) -match '__TAURI_BUNDLE_TYPE_VAR_([A-Z]{3})') { $Matches[1] } else { $null }
   $result.afterInstall = Snapshot
+  $result.licenceFiles = @(Get-ChildItem -File (Join-Path $script:installDir 'licences') -ErrorAction SilentlyContinue | ForEach-Object { $_.Name } | Sort-Object)
 
   $processName = [IO.Path]::GetFileNameWithoutExtension($exe)
   $script:started = Get-Date
@@ -308,6 +309,7 @@ if (lines.length > 0) console.log(`log, first lines:\n  ${lines.join("\n  ")}`);
 const checks = [
   [result.ok === true, "every step finished"],
   [result.underLocalAppData === true, "installed under the user's own AppData, so no administrator rights were needed"],
+  [[].concat(result.licenceFiles ?? []).join() === "LICENSE.txt,NOTICE.txt,THIRD_PARTY_NOTICES.txt", "the license texts are in the licences folder"],
   [result.marker?.toLowerCase() === expected, `the installer recorded the channel "${expected}" (found "${result.marker}")`],
   [result.reportedChannel === expected, `the app reported the channel "${expected}" (found "${result.reportedChannel}")`],
   [result.windowTitle === tauri.productName && !result.appErrorOutput, `the app's window opened (title "${result.windowTitle}"${result.appErrorOutput ? `; error output: ${result.appErrorOutput.split("\n")[0]}` : ""})`],

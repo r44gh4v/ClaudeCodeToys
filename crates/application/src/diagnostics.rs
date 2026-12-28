@@ -12,7 +12,7 @@ use cct_contracts::dto::{
     SettingsQuery, Severity, SupportStatus,
 };
 use cct_contracts::error::ApiResult;
-use cct_domain::permissions::analyse_rule;
+use cct_domain::permissions::{analyse_rule, needs_version, version_note};
 use serde_json::Value as Json;
 
 use crate::documents::DocumentService;
@@ -107,6 +107,23 @@ impl Report {
 
 async fn status_version(environments: &EnvironmentService, id: &cct_contracts::dto::EnvironmentId) -> Option<String> {
     environments.status(id, false).await.ok().and_then(|status| status.active_version)
+}
+
+/// A page's address with what to open on it, such as `agents?file=…`. Names of
+/// files and settings can hold characters an address gives a meaning to, so
+/// every value is encoded; the interface reads them with `URLSearchParams`.
+fn route_to(page: &str, query: &[(&str, &str)]) -> Option<String> {
+    let encoded = |value: &str| -> String {
+        value
+            .bytes()
+            .map(|byte| match byte {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' | b':' => char::from(byte).to_string(),
+                _ => format!("%{byte:02X}"),
+            })
+            .collect()
+    };
+    let pairs: Vec<String> = query.iter().map(|(key, value)| format!("{key}={}", encoded(value))).collect();
+    Some(format!("{page}?{}", pairs.join("&")))
 }
 
 fn scope_name(scope: ConfigScope) -> &'static str {
@@ -238,7 +255,11 @@ impl DiagnosticsService {
     async fn settings_checks(&self, query: &SettingsQuery, report: &mut Report) -> ApiResult<()> {
         let overview = self.settings.overview(query).await?;
         let env = self.environments.ready(&query.environment).await?;
-        let settings_route = |scope: ConfigScope, raw: bool| Some(format!("settings?scope={}{}", scope_name(scope), if raw { "&view=raw" } else { "" }));
+        let settings_route = |scope: ConfigScope, raw: bool| {
+            let mut query = vec![("scope", scope_name(scope))];
+            query.extend(raw.then_some(("view", "raw")));
+            route_to("settings", &query)
+        };
 
         report.check("Settings files are valid JSON");
         for layer in &overview.layers {
@@ -277,7 +298,7 @@ impl DiagnosticsService {
                     "Settings",
                     format!("\"{}\" in {} settings has no effect", resolution.key, scope_name(ignored.scope)),
                     ignored.reason.clone(),
-                    Some(format!("settings?scope={}&key={}", scope_name(ignored.scope), resolution.key)),
+                    route_to("settings", &[("scope", scope_name(ignored.scope)), ("key", &resolution.key)]),
                     Some("Show the setting"),
                 );
             }
@@ -291,7 +312,7 @@ impl DiagnosticsService {
             if !in_use {
                 continue;
             }
-            let route = Some(format!("settings?scope=effective&key={}", entry.name));
+            let route = route_to("settings", &[("scope", "effective"), ("key", &entry.name)]);
             if let Some(version) = checks::gone_by(entry.removed_in.as_deref(), &installed) {
                 report.add(
                     "settings.removed",
@@ -335,7 +356,7 @@ impl DiagnosticsService {
                     "Settings",
                     format!("\"{key}\" is not a setting Claude Code documents"),
                     "It may be a typing mistake, or a setting newer than the documentation this app knows. Claude Code ignores keys it does not recognise. It is kept as it is.",
-                    Some(format!("settings?scope={}&key={key}", scope_name(layer.scope))),
+                    route_to("settings", &[("scope", scope_name(layer.scope)), ("key", key)]),
                     Some("Show the setting"),
                 );
             }
@@ -356,7 +377,7 @@ impl DiagnosticsService {
                 "Settings",
                 "The transcript retention period is 0 days",
                 "Zero is not a valid value for cleanupPeriodDays. The smallest allowed value is 1.",
-                Some("settings?scope=effective&key=cleanupPeriodDays".to_owned()),
+                route_to("settings", &[("scope", "effective"), ("key", "cleanupPeriodDays")]),
                 Some("Show the setting"),
             );
         }
@@ -394,15 +415,34 @@ impl DiagnosticsService {
                 "Permissions",
                 "The warning before bypass mode is turned off",
                 "Claude Code enters bypass mode without showing its confirmation dialog.",
-                Some("settings?scope=effective&key=skipDangerousModePermissionPrompt".to_owned()),
+                route_to("settings", &[("scope", "effective"), ("key", "skipDangerousModePermissionPrompt")]),
                 Some("Show the setting"),
             );
         }
         for (list, key) in [(RuleList::Allow, "allow"), (RuleList::Ask, "ask"), (RuleList::Deny, "deny")] {
             for rule in strings(permissions.and_then(|p| p.get(key))) {
-                let analysis = analyse_rule(rule, list);
+                let mut analysis = analyse_rule(rule, list);
                 let route = Some("permissions".to_owned());
-                if !analysis.valid {
+                // A form newer than some versions: the installed one decides.
+                let mut too_old = None;
+                if let Some(least) = needs_version(&analysis) {
+                    match checks::older_than(&installed, least) {
+                        Some(true) => too_old = Some(least),
+                        Some(false) => analysis.notes.retain(|note| *note != version_note(least)),
+                        None => {}
+                    }
+                }
+                if let Some(least) = too_old {
+                    report.add(
+                        "permissions.invalid-rule",
+                        Severity::Warning,
+                        "Permissions",
+                        format!("The {key} rule `{rule}` needs a newer Claude Code"),
+                        format!("Claude Code {} skips it, so it protects nothing. Update to {least} or later.", installed.as_deref().unwrap_or_default()),
+                        route,
+                        Some("Open permissions"),
+                    );
+                } else if !analysis.valid {
                     report.add(
                         "permissions.invalid-rule",
                         Severity::Warning,
@@ -501,7 +541,7 @@ impl DiagnosticsService {
                 DocKind::Agent => ("agents", "agent"),
                 DocKind::Rule | DocKind::Memory => ("instructions", "instruction file"),
             };
-            let route = Some(format!("{page}?file={}", item.file.path));
+            let route = route_to(page, &[("file", &item.file.path)]);
             for problem in item.problems.iter().filter(|p| p.level == ProblemLevel::Error) {
                 report.add(
                     "documents.invalid",

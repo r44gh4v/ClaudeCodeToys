@@ -121,8 +121,9 @@ async fn a_server_that_cannot_be_put_back_is_kept_in_the_apps_data_folder() {
 }
 
 #[tokio::test]
-async fn the_longest_allowed_name_still_gives_a_file_the_data_folder_accepts() {
-    let name = "n".repeat(64);
+async fn a_very_long_name_still_gives_a_file_the_data_folder_accepts() {
+    // Claude Code takes a name of any length, so it cannot be the file's.
+    let name = "n".repeat(300);
     let h = harness_on(linux_env(), &server(&name, ENTRY));
     h.runner.respond(CLAUDE, &["mcp", "remove", &name, "-s", "user"], "removed\n");
     for entry in [ENTRY, CHANGED] {
@@ -157,6 +158,24 @@ async fn a_colour_code_does_not_hide_a_token_from_the_masking() {
     let run = ClaudeManageArgs { environment: EnvironmentId::host(), args: vec!["plugin".into(), "list".into()], cwd: None, run_id: None };
     let shown = serde_json::to_string(&events(&h.api, StreamRequest::ClaudeManage(run)).await).expect("json");
     assert!(shown.contains("token ") && !shown.contains(&token) && !shown.contains("\\u001b"), "{shown}");
+}
+
+/// A time limit or a cancel can stop a printed line inside a credential.
+#[tokio::test]
+async fn a_hidden_value_printed_only_in_part_is_masked_too() {
+    let servers = r#"{"mcpServers": {"a": {"command": "npx", "env": {"TEAM": "9f8e7d6c5b4a39281706"}}}}"#;
+    let h = harness_on(linux_env(), servers);
+    let entry = r#"{"command":"npx","env":{"TEAM":"9f8e7d6c5b4a39281706"}}"#;
+    let add = ["mcp", "add-json", "b", entry, "-s", "user"];
+    h.runner.respond(CLAUDE, &add, "adding with team 9f8e7d6c5b4a");
+    let run = ClaudeManageArgs { environment: EnvironmentId::host(), args: add.map(str::to_owned).to_vec(), cwd: None, run_id: None };
+    let shown = serde_json::to_string(&events(&h.api, StreamRequest::ClaudeManage(run)).await).expect("json");
+    assert!(shown.contains("adding with team ") && !shown.contains("9f8e7d"), "{shown}");
+
+    h.runner.respond(CLAUDE, &["mcp", "list"], "a: npx - Connected\nstill asking with 9f8e7d6c5b4a");
+    let report = h.api.mcp_check_connections(McpConnectionArgs { environment: EnvironmentId::host(), project_root: None, run_id: None }).await.expect("check");
+    let shown = serde_json::to_string(&report).expect("json");
+    assert!(shown.contains("still asking with ") && !shown.contains("9f8e7d"), "{shown}");
 }
 
 #[tokio::test]

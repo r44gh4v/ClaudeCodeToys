@@ -1,0 +1,11 @@
+Microsoft Edge WebView2 Runtime bootstrapper (MicrosoftEdgeWebview2Setup.exe)
+Copyright Microsoft Corporation.
+
+This program is Microsoft's and is not open source. ClaudeCodeToys's license
+does not cover it. The Windows installer carries it unchanged, as Microsoft's
+page on distributing WebView2 apps allows, and runs it only on a computer that
+has no WebView2 runtime. It then downloads the runtime from Microsoft, under
+Microsoft's terms:
+
+https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution
+https://developer.microsoft.com/microsoft-edge/webview2/

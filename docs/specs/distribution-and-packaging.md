@@ -26,7 +26,7 @@ Until these are settled, builds are for testing only and are labelled as such.
 
 Formats come from the Tauri bundler unless noted. `bundle.targets` in `apps/desktop/src-tauri/tauri.conf.json` lists the formats of every platform (`nsis`, `app`, `dmg`, `deb`, `rpm`). The executable is named `ClaudeCodeToys` on every platform (`mainBinaryName`).
 
-`pnpm build` adds `apps/desktop/src-tauri/tauri.release.conf.json`: before the build it generates `THIRD_PARTY_NOTICES` for the target being built, and it puts `LICENSE.txt`, `NOTICE.txt` and `THIRD_PARTY_NOTICES.txt` into every installer and package.
+`pnpm build` adds `apps/desktop/src-tauri/tauri.release.conf.json`: before the build it generates `THIRD_PARTY_NOTICES` for the target being built, and it puts `LICENSE.txt`, `NOTICE.txt` and `THIRD_PARTY_NOTICES.txt` into every installer and package, in a `licences` folder under the app's resource folder (on Windows the installation folder). A folder of their own, so that installing into a folder that holds other files never overwrites one of the same name, and uninstalling never deletes it. The Store package is laid out the same way.
 
 | Supported | Floor |
 |---|---|
@@ -39,13 +39,15 @@ Not served: 32-bit systems, musl, NixOS, immutable distributions.
 
 | Platform | File | Notes |
 |---|---|---|
-| Windows | `..._windows-setup.exe` | Per-user NSIS installer holding both programs; the ARM64 one replaces the x64 one on an ARM64 PC (`windows/installer-hooks.nsh`). Writes the `install-channel` marker. Refuses to downgrade silently. No licence page |
+| Windows | `..._windows-setup.exe` | Per-user NSIS installer holding both programs; the ARM64 one replaces the x64 one on an ARM64 PC (`windows/installer-hooks.nsh`). Writes the `install-channel` marker. Carries Microsoft's WebView2 setup program (see below). Refuses to downgrade silently. No licence page |
 | Windows | `..._windows.msixbundle` | For the Microsoft Store, built by `scripts/package-msix.mjs --bundle`; a workflow artifact, never a release file. Needs `packaging/msix/identity.json`, which does not exist until a Store account does |
 | macOS | `..._macos_universal.dmg` | Ad-hoc signed, hardened runtime, not notarised |
 | Linux | `..._linux_amd64.deb`, `..._linux_arm64.deb`, `..._linux_x86_64.rpm`, `..._linux_aarch64.rpm` | Built in an `ubuntu:22.04` container on x64 and ARM64 runners |
 | Arch | `PKGBUILD` | Attached to the release by `pnpm release:artifacts`; repackages the `.deb` |
 | Homebrew | the project's tap, `r44gh4v/homebrew-tap` | Writes its own cask from the published release |
 | winget | the Store listing | `packaging/winget/` is kept unused until the listing is live |
+
+**The WebView2 runtime on Windows.** The app's window needs it; Windows 11 and updated Windows 10 have it. The installer carries Microsoft's setup program for it (about 2 MB; `webviewInstallMode` is `embedBootstrapper`) and, only when no runtime is registered, unpacks it into the temporary folder and runs it silently. That program downloads the runtime from Microsoft, so such a computer needs a network connection; the installer itself downloads nothing. The bundler fetches the setup program while the installer is being built, from Microsoft over HTTPS with the certificate checked (it keeps a copy in the build folder), and `installers.yml` fails unless the installer carries it and Microsoft signed it.
 
 MSI, a portable zip, AppImage, Snap and Flatpak are not made. Flatpak waits until Tauri moves to GTK4, or is looked at again in mid-2027.
 
@@ -55,10 +57,12 @@ Every release also carries `SHA256SUMS`, one CycloneDX SBOM and `THIRD_PARTY_NOT
 
 | Platform | Data folder | "Remove app data" also deletes | Uninstall |
 |---|---|---|---|
-| Windows installer | `%LOCALAPPDATA%\io.github.r44gh4v.claudecodetoys` | The `%APPDATA%` folder of earlier builds | Removes the program, shortcuts and registry keys; "Delete the application data" removes the folder |
+| Windows installer | `%LOCALAPPDATA%\io.github.r44gh4v.claudecodetoys` | The `%APPDATA%` folder of earlier builds | Removes the program, shortcuts and registry keys; "Delete the application data" does what "Remove app data" does (below) |
 | Microsoft Store | the package's `LocalState` | Not offered | Windows removes everything |
 | Linux | `~/.local/share/io.github.r44gh4v.claudecodetoys` | `~/.cache/...` of the same name | `apt remove` or `dnf remove` removes the program |
 | macOS | `~/Library/Application Support/io.github.r44gh4v.claudecodetoys` | The web view's and system's folders under `~/Library` (Logs, Caches, WebKit, HTTPStorages, Preferences, Saved Application State) | Drag to the Bin; `brew uninstall --zap` |
+
+**The box in the Windows uninstaller.** The installer's template would delete the two data folders with a removal that goes through folder links and deletes what they lead to. So when the box is ticked (or `/DELETEAPPDATA` is given) and this is not an update, `windows/installer-hooks.nsh` first makes sure the app is not running, asking before it closes it unless the uninstall is silent, then runs the installed program with `--purge-data` and waits for it, and turns the template's own removal off. The same rules as for "Remove app data" then apply. If something cannot be removed, the program says what is left and the uninstall still finishes; a silent or passive uninstall adds `--quiet`, shows nothing and never waits.
 
 A Windows folder from an earlier build (`%APPDATA%`) is copied into the data folder at start, and removed only once all of it is there; a link in it, or a failed copy, leaves the old folder in use. The removal deletes only places named after the app, never follows a link, and refuses any place that overlaps `~/.claude`, `~/.claude.json`, `CLAUDE_CONFIG_DIR`, `~/.local/bin/claude`, `~/.local/share` or `state/claude`, `~/.cache/claude` or `/usr/bin/claude`. A copy running with `CCT_DATA_DIR` offers no removal. The app closes its database on exit and deletes the copy taken before an upgrade after the next successful start.
 
@@ -97,7 +101,7 @@ Package-manager and store submissions are never automated. `pnpm release:manifes
 | Check | Result |
 |---|---|
 | Silent install (`/S`) | Exit code 0, into `%LOCALAPPDATA%\ClaudeCodeToys`; the entry is under `HKCU`, so it belongs to this user only. The sandbox's user is an administrator, so the absence of an elevation request was not itself tested; the installer asks for none (`RequestExecutionLevel user`) |
-| Files installed | `ClaudeCodeToys.exe`, `install-channel`, `LICENSE.txt`, `NOTICE.txt`, `THIRD_PARTY_NOTICES.txt`, `uninstall.exe` |
+| Files installed | `ClaudeCodeToys.exe`, `install-channel`, `LICENSE.txt`, `NOTICE.txt`, `THIRD_PARTY_NOTICES.txt` (since then in `licences\`), `uninstall.exe` |
 | Apps and Features | ClaudeCodeToys 0.1.0, publisher r44gh4v, with the repository as its support link |
 | Shortcuts | Start menu and desktop. A silent install always makes the desktop one; an interactive install offers it on its last page |
 | Marker | `direct`; with `/CHANNEL=winget`, `winget` |
@@ -109,7 +113,7 @@ Package-manager and store submissions are never automated. `pnpm release:manifes
 | Silent uninstall | Removed the program folder, the Apps and Features entry and both shortcuts |
 | Left behind | The app's data: `%APPDATA%\io.github.r44gh4v.claudecodetoys` (the database) and `%LOCALAPPDATA%\io.github.r44gh4v.claudecodetoys` (logs and the web view's storage), and the registry key `HKCU\Software\r44gh4v\ClaudeCodeToys`, where the installer remembers the folder for the next install. Ticking "Delete the application data" in an interactive uninstall removes the data folders and that key; this was not tried |
 
-**WebView2 in the sandbox.** The sandbox registered one WebView2 version while holding the files of a newer one, so no web view could start. In that state the web view shows its own message that the runtime could not be found, and the app then quits; Tauri would end the process when the window cannot be created, so the app handles that. The trial script corrects the registration before installing and records that it did; `--leave-webview2` keeps the broken state. The installer's own WebView2 step (download the bootstrapper when no runtime is registered) did not run in any trial, since a runtime was always registered.
+**WebView2 in the sandbox.** The sandbox registered one WebView2 version while holding the files of a newer one, so no web view could start. In that state the web view shows its own message that the runtime could not be found, and the app then quits; Tauri would end the process when the window cannot be created, so the app handles that. The trial script corrects the registration before installing and records that it did; `--leave-webview2` keeps the broken state. The installer's own WebView2 step (run Microsoft's setup program when no runtime is registered) has not run in any trial, since a runtime was always registered.
 
 Not covered: installing a newer version over an older one (there is only one version), an interactive install, Windows 10, ARM64, and a computer that has no WebView2 at all.
 

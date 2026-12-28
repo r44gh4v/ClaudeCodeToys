@@ -561,6 +561,25 @@ mod tests {
         assert!(places.data_folder().join("claude").join("settings.json").exists());
     }
 
+    /// The uninstaller's box asks for no list first, so an overlap is met here.
+    #[test]
+    fn an_overlapping_place_is_left_and_named_while_the_others_go() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let mut places = places(Os::Windows, root.path());
+        let theirs = places.data_folder().join("claude");
+        write(&theirs.join("settings.json"), "{}");
+        places.claude_config_dir = Some(theirs.clone());
+        let old = places.previous_folder().expect("windows");
+        write(&old.join("file"), "ours");
+
+        let error = places.remove_app_data_patiently(|| {}).expect_err("refused");
+        let message = removal_failure_message(&error.to_string(), &places.removal_list());
+        assert!(message.contains(&places.data_folder().display().to_string()), "{message}");
+        assert!(message.contains("Claude Code"), "{message}");
+        assert!(theirs.join("settings.json").exists());
+        assert!(!old.exists());
+    }
+
     fn earlier(root: &Path) -> (Places, PathBuf) {
         let places = places(Os::Windows, root);
         let old = places.previous_folder().expect("windows");

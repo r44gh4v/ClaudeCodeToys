@@ -327,9 +327,17 @@ fn parse_option_term(term: &str) -> Option<HelpOption> {
     Some(option)
 }
 
+/// A value written without brackets, as in `--bind 0.0.0.0` or `--out FILE`:
+/// one word that does not read as the start of a sentence.
+fn is_bare_value(text: &str) -> bool {
+    let starts = |first: char| first.is_ascii_alphanumeric() || matches!(first, '.' | '/' | '~');
+    let sentence = text.starts_with(|c: char| c.is_ascii_uppercase()) && text.contains(|c: char| c.is_ascii_lowercase());
+    text.starts_with(starts) && !text.contains(char::is_whitespace) && !sentence
+}
+
 fn parse_placeholder(text: &str) -> Option<HelpValue> {
     let text = text.trim_start_matches('=').trim();
-    let (required, inner) = if text.starts_with('<') {
+    let (required, inner) = if text.starts_with('<') || is_bare_value(text) {
         (true, text)
     } else if text.starts_with('[') {
         (false, text)
@@ -624,6 +632,18 @@ Options:
         assert_eq!(option(&doc, "--level").default.as_deref(), Some("3"));
         assert_eq!(option(&doc, "--name").default.as_deref(), Some("my sample project name"));
         assert_eq!(option(&doc, "--mode").default.as_deref(), Some("read only"));
+    }
+
+    #[test]
+    fn a_value_written_without_brackets_is_still_a_value() {
+        let text = "Usage: tool serve [options]\n\nOptions:\n  --bind-address 0.0.0.0  Where to listen\n  --out FILE              Where to write\n  --quiet Verbose no more\n";
+        let doc = parse_help(text);
+        let bind = option(&doc, "--bind-address");
+        assert_eq!(bind.value.as_ref().map(|v| (v.name.as_str(), v.required, v.variadic)), Some(("0.0.0.0", true, false)));
+        assert_eq!(bind.description, "Where to listen");
+        assert_eq!(option(&doc, "--out").value.as_ref().map(|v| v.name.as_str()), Some("FILE"));
+        // Words of a description that one space put beside the flag are not a value.
+        assert_eq!(doc.unparsed.len(), 1, "{:?}", doc.unparsed);
     }
 
     #[test]
