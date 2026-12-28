@@ -5,7 +5,7 @@
 //! time, so a second request reads only what changed. Size alone is not
 //! enough: a transcript can be rewritten in place at the same length.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -100,6 +100,12 @@ impl UsageService {
         Some(digest)
     }
 
+    /// Claude Code removes old transcripts, and their digests go with them.
+    async fn forget_deleted(&self, env: &EnvironmentInfo, files: &[(String, Version)]) {
+        let present: HashSet<&str> = files.iter().map(|(path, _)| path.as_str()).collect();
+        self.cache.lock().await.retain(|(id, path), _| *id != env.id.as_str() || present.contains(path.as_str()));
+    }
+
     async fn retention_days(&self, env: &EnvironmentInfo) -> u64 {
         let Some(path) = ClaudePaths::new(env).settings_file(ConfigScope::User, None) else {
             return DEFAULT_RETENTION_DAYS;
@@ -121,6 +127,7 @@ impl UsageService {
 
         let files = self.transcript_files(&env).await;
         let total_files = files.len() as u32;
+        self.forget_deleted(&env, &files).await;
         let digests: Vec<Option<Arc<TranscriptDigest>>> = stream::iter(files)
             .map(|(path, version)| {
                 let env = &env;
@@ -129,7 +136,7 @@ impl UsageService {
             .buffer_unordered(READ_CONCURRENCY)
             .collect()
             .await;
-        let read: Vec<TranscriptDigest> = digests.iter().flatten().map(|digest| (**digest).clone()).collect();
+        let read: Vec<Arc<TranscriptDigest>> = digests.into_iter().flatten().collect();
 
         let mut summary = summarise(&read, &from, &today);
         summary.files_read = read.len() as u32;
@@ -157,5 +164,34 @@ impl UsageService {
             summary.notes.push(format!("{} transcript files could not be read and are not counted.", summary.files_skipped));
         }
         Ok(summary)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use cct_contracts::dto::EnvironmentId;
+
+    use super::*;
+    use crate::testing::{FixedProbe, MemoryFs, ScriptedRunner, StepClock, linux_env};
+
+    #[tokio::test]
+    async fn a_deleted_transcript_is_not_kept_in_memory() {
+        let env = linux_env();
+        let fs = Arc::new(MemoryFs::new());
+        let dir = ClaudePaths::new(&env).transcripts_dir();
+        let (kept, gone) = (format!("{dir}/app/kept.jsonl"), format!("{dir}/app/gone.jsonl"));
+        fs.put(&linux_env(), &kept, "{}");
+        fs.put(&linux_env(), &gone, "{}");
+        let probe = Arc::new(FixedProbe::new(vec![env], &[]));
+        let clock = Arc::new(StepClock::default());
+        let environments = Arc::new(EnvironmentService::new(probe, Arc::new(ScriptedRunner::new()), fs.clone(), clock.clone()));
+        let service = UsageService::new(environments, fs.clone(), clock);
+        let query = UsageQuery { environment: EnvironmentId::host(), days: 7 };
+
+        service.summary(&query).await.expect("usage");
+        assert_eq!(service.cache.lock().await.len(), 2);
+        fs.remove_file(&linux_env(), &gone).await.expect("removed");
+        service.summary(&query).await.expect("usage");
+        assert_eq!(service.cache.lock().await.keys().map(|(_, path)| path.clone()).collect::<Vec<_>>(), [kept]);
     }
 }
