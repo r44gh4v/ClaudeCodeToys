@@ -98,6 +98,7 @@ describe("the app's Settings page", () => {
     const confirm = [...dialog.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Restore defaults")!;
     await user.click(confirm);
 
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
     expect(appearance.settings).toMatchObject({ mode: "system", density: "comfortable" });
     expect(stored.shortcuts).toBeUndefined();

@@ -98,6 +98,7 @@
   }
 
   function restoreDefaults() {
+    restoring = false;
     // A part that could not be read already shows its defaults, and what is stored is left alone.
     const keys = SHARED.filter((key) => !preferences.unreadable.includes(key));
     const before = preferences.snapshot(keys);

@@ -149,7 +149,7 @@ test("hide a page from the sidebar, reach it through search, move another, and p
 });
 
 test("arrange the Overview: move a section up, hide one, and reset", async ({ app, backend }) => {
-  const sections = () => app.getByRole("main").getByRole("heading", { level: 2 }).allTextContents();
+  const sections = async () => (await app.getByRole("main").getByRole("heading", { level: 2 }).allTextContents()).map((title) => title.trim());
   await expect.poll(sections).toEqual(expect.arrayContaining(["Where your settings come from", "Recent changes"]));
 
   // The Overview links to its own arrangement.
@@ -277,6 +277,7 @@ test("restore the defaults after being asked, and undo it", async ({ app, backen
   await app.getByRole("button", { name: "Restore defaults" }).click();
   const dialog = app.getByRole("alertdialog", { name: "Restore defaults?" });
   await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
   await expect.poll(async () => (await stored(backend)).sidebar).toMatchObject({ hidden: ["usage"] });
 
   await app.getByRole("button", { name: "Restore defaults" }).click();
