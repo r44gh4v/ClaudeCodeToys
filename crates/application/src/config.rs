@@ -59,6 +59,11 @@ pub fn revision_of(content: &[u8]) -> String {
     hex::encode(&Sha256::digest(content)[..12])
 }
 
+/// The whole SHA-256 of `content`, as `sha256sum` prints it.
+pub fn sha256_hex(content: &[u8]) -> String {
+    hex::encode(Sha256::digest(content))
+}
+
 /// A file as it is on disk right now.
 struct Current {
     env: EnvironmentInfo,
@@ -70,6 +75,9 @@ struct Current {
     access: Access,
     text: Option<String>,
     revision: Option<String>,
+    /// The permissions, where they were asked for: kept, because asking
+    /// costs a process in WSL.
+    mode: Option<u32>,
 }
 
 /// The outcome of planning a change, before anything is written.
@@ -125,7 +133,9 @@ impl ConfigService {
         Ok(())
     }
 
-    async fn load(&self, file: &FileRef) -> ApiResult<Current> {
+    /// `known` is the file's permissions, where the caller has just asked for
+    /// them, so that they are not asked for again.
+    async fn load(&self, file: &FileRef, known: Option<u32>) -> ApiResult<Current> {
         let env = self.environments.ready(&file.environment).await?;
         if file.path.contains('\0') || file.path.trim().is_empty() {
             return Err(ApiError::invalid("The file path is not valid."));
@@ -149,7 +159,12 @@ impl ConfigService {
         }
         // The share a WSL file is read through does not carry Linux
         // permissions, so those are asked for as well.
-        let locked = access.writable() && stat.exists && (stat.read_only || self.fs.mode(&env, &resolved).await?.is_some_and(|mode| mode & 0o222 == 0));
+        let mode = match known {
+            _ if !(access.writable() && stat.exists) => None,
+            Some(mode) => Some(mode),
+            None => self.fs.mode(&env, &resolved).await?,
+        };
+        let locked = access.writable() && stat.exists && (stat.read_only || mode.is_some_and(|mode| mode & 0o222 == 0));
         let access = match access {
             Access::ReadWrite if locked => Access::ReadOnly(
                 "This file is set to read-only on disk, so it is not changed here. Clear the read-only setting first if you want to edit it.".to_owned(),
@@ -171,12 +186,28 @@ impl ConfigService {
                 (Some(text), Some(revision))
             }
         };
-        Ok(Current { env, path: resolved, shown, access, text, revision })
+        Ok(Current { env, path: resolved, shown, access, text, revision, mode })
     }
 
     /// Reads a file for display or editing.
     pub async fn read(&self, file: &FileRef) -> ApiResult<FileState> {
-        let current = self.load(file).await?;
+        let current = self.load(file, None).await?;
+        Ok(self.state(file, current))
+    }
+
+    /// [`read`](Self::read), with the file's permissions, for what writes the
+    /// content somewhere else.
+    pub(crate) async fn read_with_mode(&self, file: &FileRef, known: Option<u32>) -> ApiResult<(FileState, Option<u32>)> {
+        let current = self.load(file, known).await?;
+        let mode = match current.mode.or(known.filter(|_| current.text.is_some())) {
+            Some(mode) => Some(mode),
+            None if current.text.is_some() => self.fs.mode(&current.env, &current.path).await?,
+            None => None,
+        };
+        Ok((self.state(file, current), mode))
+    }
+
+    fn state(&self, file: &FileRef, current: Current) -> FileState {
         let text = current.text.clone().unwrap_or_default();
         // The text is checked too: a comment or a repeated key is in no parsed value.
         let mut holds_credentials = redact_text(&text) != text;
@@ -191,7 +222,7 @@ impl ConfigService {
                 Err(error) => (Some(parse_problem(&error)), false),
             }
         };
-        Ok(FileState {
+        FileState {
             file: FileRef { environment: file.environment.clone(), path: current.shown },
             exists: current.text.is_some(),
             text,
@@ -201,17 +232,28 @@ impl ConfigService {
             holds_credentials,
             writable: current.access.writable(),
             read_only_reason: current.access.read_only_reason(),
-        })
+        }
     }
 
     /// `restoring` marks a change that puts back earlier content of a file.
-    async fn plan(&self, request: &ChangeRequest, restoring: bool) -> ApiResult<Plan> {
-        let current = self.load(&request.file).await?;
+    async fn plan(&self, request: &ChangeRequest, restoring: bool, known: Option<u32>) -> ApiResult<Plan> {
+        let current = self.load(&request.file, known).await?;
         if let Access::ReadOnly(reason) = &current.access {
             return Err(ApiError::new(ErrorCode::PermissionDenied, reason.clone()));
         }
         if request.base_revision != current.revision {
             return Err(ApiError::new(ErrorCode::Conflict, CHANGED_ON_DISK));
+        }
+        // Deleting follows the link and removes what it leads to, which is
+        // not what was asked for.
+        if matches!(request.change, FileChange::Delete) {
+            let asked = normalize(current.env.path_style, &request.file.path);
+            if self.fs.stat(&current.env, &asked).await?.is_link {
+                return Err(ApiError::unsupported(format!(
+                    "\"{asked}\" is a link to \"{}\". Deleting it here would remove that file and leave the link behind, so nothing was changed. Delete the link in your file manager instead.",
+                    current.path
+                )));
+            }
         }
 
         // A settings file stays one when the link it is leads to another name.
@@ -359,12 +401,12 @@ impl ConfigService {
 
     /// Shows what a change would do. Nothing is written.
     pub async fn preview(&self, request: &ChangeRequest) -> ApiResult<ChangePreview> {
-        Ok(self.plan(request, false).await?.preview)
+        Ok(self.plan(request, false, None).await?.preview)
     }
 
     /// As [`preview`], for a change that restores earlier content.
     pub(crate) async fn preview_restore(&self, request: &ChangeRequest) -> ApiResult<ChangePreview> {
-        Ok(self.plan(request, true).await?.preview)
+        Ok(self.plan(request, true, None).await?.preview)
     }
 
     /// The same file however its path is written: links followed, and on
@@ -399,7 +441,8 @@ impl ConfigService {
     /// As [`commit_as`], recording the change as one step of `batch`.
     /// `mode` is the permission bits a file this change creates should have,
     /// when it is the continuation of one that had them: a renamed, copied or
-    /// restored file. It does not alter a file that is already there.
+    /// restored file. It does not alter a file that is already there. For a
+    /// removal it is what the file has now, where the caller has just asked.
     pub(crate) async fn commit_in(
         &self,
         commit: &CommitRequest,
@@ -423,7 +466,8 @@ impl ConfigService {
 
         self.project_still_there(&commit.request.file).await?;
 
-        let plan = self.plan(&commit.request, kind_override == Some(HistoryKind::Restored)).await?;
+        let known = mode.filter(|_| matches!(commit.request.change, FileChange::Delete));
+        let plan = self.plan(&commit.request, kind_override == Some(HistoryKind::Restored), known).await?;
         if !plan.preview.problems.is_empty() {
             return Err(ApiError::invalid("The change was not saved because the result would be invalid.").with_detail(plan.preview.problems.join("\n")));
         }
@@ -447,7 +491,7 @@ impl ConfigService {
         // What brings the file back has to know its permissions: read them
         // while it is still there.
         let mode = match (&before, &plan.after) {
-            (Some(_), None) => self.fs.mode(env, path).await?,
+            (Some(_), None) => plan.current.mode,
             // A settings file can hold tokens, so a new one is private.
             (None, Some(_)) => mode.or_else(|| (file_kind == FileKind::Settings).then_some(0o600)),
             _ => None,

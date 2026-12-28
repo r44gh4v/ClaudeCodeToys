@@ -104,7 +104,16 @@ class ChangeFlow {
     return base === (request.baseRevision ?? null) ? request : { ...request, baseRevision: base };
   }
 
+  /**
+   * Says that something is being saved, which in WSL can take seconds. The
+   * same message is then replaced by the outcome.
+   */
+  private saving(text = "Saving…"): string | number {
+    return toast.loading(text);
+  }
+
   private async write(file: string, asked: ChangeRequest, options: ApplyOptions): Promise<boolean> {
+    let notice: string | number | undefined = this.saving();
     try {
       const request = this.moveOn(file, asked);
       const preview = await backend.call("config_preview", request);
@@ -116,8 +125,10 @@ class ChangeFlow {
       const blocked = preview.problems.length > 0;
       const needsReview = options.review === true || preview.requiresConfirmation || blocked || preview.reformatted;
       if (needsReview) {
+        toast.dismiss(notice);
         const confirmed = await this.review(preview, options.summary ?? "Review this change", options.confirmLabel ?? "Save change");
         if (!confirmed || blocked) return false;
+        notice = this.saving();
       }
 
       const result = await backend.call("config_commit", {
@@ -130,16 +141,21 @@ class ChangeFlow {
         const earlier = this.written.get(file) ?? [];
         this.written.set(file, [...earlier, { from: request.baseRevision ?? null, to: result.revision ?? null, edits: request.change.edits }]);
       }
-      await refreshAll();
       const historyId = result.historyId;
+      // Said as soon as it is written; the views catch up right after.
       toast.success(options.summary ?? "Saved", {
+        id: notice,
         description: preview.createsFile ? "The file was created." : undefined,
         action: historyId ? { label: "Undo", onClick: () => void this.undo(historyId) } : undefined,
       });
+      notice = undefined;
+      await refreshAll();
       return true;
     } catch (error) {
       this.report(error);
       return false;
+    } finally {
+      if (notice !== undefined) toast.dismiss(notice);
     }
   }
 
@@ -165,9 +181,15 @@ class ChangeFlow {
         const confirmed = await this.review(preview, title, "Restore");
         if (!confirmed || preview.problems.length > 0) return false;
       }
-      await backend.call("history_restore", { id: historyId, baseRevision: detail.currentRevision ?? null, confirmed: true });
+      const notice = this.saving("Restoring…");
+      try {
+        await backend.call("history_restore", { id: historyId, baseRevision: detail.currentRevision ?? null, confirmed: true });
+        toast.success("Restored the earlier version", { id: notice });
+      } catch (error) {
+        toast.dismiss(notice);
+        throw error;
+      }
       await refreshAll();
-      toast.success("Restored the earlier version");
       return true;
     } catch (error) {
       this.report(error);
@@ -213,11 +235,18 @@ class ChangeFlow {
         });
         return false;
       }
-      const result = await backend.call("history_restore_batch", { batch, state: shownState ?? detail.state, confirmed: false });
+      const notice = this.saving("Restoring…");
+      try {
+        const result = await backend.call("history_restore_batch", { batch, state: shownState ?? detail.state, confirmed: false });
+        toast.success(result.restored === 1 ? "Undid the change" : `Undid all ${result.restored} steps of the change`, {
+          id: notice,
+          description: "Every file is back as it was. History keeps the undo too.",
+        });
+      } catch (error) {
+        toast.dismiss(notice);
+        throw error;
+      }
       await refreshAll();
-      toast.success(result.restored === 1 ? "Undid the change" : `Undid all ${result.restored} steps of the change`, {
-        description: "Every file is back as it was. History keeps the undo too.",
-      });
       return true;
     } catch (error) {
       if (error instanceof BackendError && error.code === "CONFLICT") {

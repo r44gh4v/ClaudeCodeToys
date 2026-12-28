@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use cct_contracts::dto::{EnvironmentId, EnvironmentInfo, EnvironmentStatus, InstallMethod, Installation};
 use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
+use cct_domain::environment::WslState;
 use cct_domain::pathutil::normalize;
 use cct_domain::scope::ClaudePaths;
 use tokio::sync::RwLock;
@@ -81,7 +82,11 @@ impl EnvironmentService {
             ));
         }
         let probed = self.probe.probe(&listed).await?;
-        let environment = probed.environment;
+        let mut environment = probed.environment;
+        // It answered, so it runs, whatever the list said before.
+        if let Some(wsl) = &mut environment.wsl {
+            wsl.state = WslState::Running;
+        }
         match probed.search_path {
             Some(path) => self.search_paths.write().await.insert(id.clone(), path),
             None => self.search_paths.write().await.remove(id),

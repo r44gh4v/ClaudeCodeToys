@@ -61,5 +61,7 @@ mod tests_reference;
 mod tests_secrets;
 #[cfg(test)]
 mod tests_write_safety;
+#[cfg(test)]
+mod tests_wsl_files;
 
 pub use api::{AppApi, Ports};

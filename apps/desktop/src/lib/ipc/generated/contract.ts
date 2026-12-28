@@ -1968,6 +1968,9 @@ export interface Commands {
   registry_changes: { args: EnvArgs; result: Array<RegistryChangeNotice> };
   /** Marks a change notice as read. */
   registry_acknowledge: { args: IdArgs; result: null };
+  /** What can be listed without asking the installed program, for showing a */
+  /** page while the first look is still running. */
+  registry_bundled: { args: RegistryQuery; result: RegistryView };
   /** Which reference information is in use, and whether a newer copy may be */
   /** downloaded. */
   reference_status: { args: null; result: ReferenceStatus };
@@ -2131,6 +2134,7 @@ export const COMMAND_NAMES = [
   "registry_refresh",
   "registry_changes",
   "registry_acknowledge",
+  "registry_bundled",
   "reference_status",
   "reference_update",
   "projects_list",
