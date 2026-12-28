@@ -174,7 +174,7 @@
     {:else if scope === "managed"}
       <Notice tone="info" title="Managed rules are read-only">{layer?.exists ? "These are set by your organisation." : "No managed settings are installed on this computer."}</Notice>
     {:else if layer?.parseProblem}
-      <Notice tone="danger" title="This settings file is not valid JSON">Fix it on the Settings page (JSON view) before changing permissions here.</Notice>
+      <Notice tone="danger" title="This settings file is not valid JSON">Fix it on the Claude settings page (JSON view) before changing permissions here.</Notice>
     {:else if layer && !layer.writable}
       <Notice tone="info" title="Read-only">{layer.readOnlyReason ?? "This file cannot be changed here."}</Notice>
     {/if}
