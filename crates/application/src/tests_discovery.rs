@@ -127,6 +127,20 @@ async fn one_listed_command_that_does_not_answer_keeps_the_last_good_list() {
     assert!(f.api.registry_changes(host_args()).await.expect("changes").is_empty(), "false removals were recorded");
 }
 
+/// Some commands have no help of their own and print that of the command above
+/// them. That is an answer, not a command that failed to give one.
+#[tokio::test]
+async fn a_command_that_shows_its_parents_help_is_not_reported_as_silent() {
+    let f = fixture();
+    let skipped = |view: &RegistryView| view.notes.iter().find(|note| note.message.contains("did not answer")).map(|note| note.message.clone());
+    let before = f.api.registry_get(query()).await.expect("first");
+    let parent = std::fs::read_to_string(format!("{}/../../tests/fixtures/cli-help/2.1.322/mcp.txt", env!("CARGO_MANIFEST_DIR"))).expect("page");
+    f.runner.respond(CLAUDE, &["mcp", "add", "--help"], &parent);
+
+    let after = f.api.registry_refresh(host_args()).await.expect("refresh");
+    assert_eq!(skipped(&after), skipped(&before));
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_version_that_did_not_answer_is_asked_again_after_a_while() {
     let f = fixture();

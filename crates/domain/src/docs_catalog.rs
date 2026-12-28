@@ -27,6 +27,9 @@ pub struct DocSetting {
     pub scope: String,
     /// First paragraph of the key's own section.
     pub description: String,
+    /// The warning that opens the section, when it says the key is deprecated
+    /// or removed. The index table does not always say so.
+    pub notice: String,
     /// The `Type` bullet as written.
     pub type_text: String,
     /// The `Default` bullet as written.
@@ -341,6 +344,20 @@ fn fill_from_section(setting: &mut DocSetting, section: &[&str]) {
         }
     }
     setting.description = plain_text(&description.join(" "));
+    setting.notice = opening_notice(section);
+}
+
+/// The text of a `[!WARNING]` block at the start of a section, if it is a
+/// notice of deprecation or removal. Other warnings are about using the key.
+fn opening_notice(section: &[&str]) -> String {
+    let mut lines = section.iter().map(|line| line.trim()).skip_while(|line| line.is_empty());
+    if lines.next() != Some("> [!WARNING]") {
+        return String::new();
+    }
+    let quoted: Vec<&str> = lines.map_while(|line| line.strip_prefix('>')).map(str::trim).collect();
+    let text = plain_text(&quoted.join(" "));
+    let lower = text.to_ascii_lowercase();
+    if lower.starts_with("deprecated") || lower.starts_with("removed ") { text } else { String::new() }
 }
 
 // ---------------------------------------------------------------------------
