@@ -87,13 +87,20 @@ const HOOK_TITLES: &[(&str, &str)] = &[
     ("SessionEnd", "When a session ends"),
 ];
 
-/// Gives every hook event this app knows its plain title. One it does not know
-/// keeps none, and is shown by its own name.
+/// Gives every hook event this app knows its plain title, and puts the events
+/// in the order a session reaches them, so that a list of the titles reads in
+/// order. One the app does not know keeps no title and stands after the others.
+/// Entries of other kinds stay where they are.
 pub fn annotate_hook_events(entries: &mut [CapabilityEntry]) {
-    for entry in entries.iter_mut().filter(|entry| entry.kind == CapabilityKind::HookEvent) {
-        if let Some((_, title)) = HOOK_TITLES.iter().find(|(name, _)| *name == entry.name) {
-            entry.title = Some((*title).to_owned());
+    let places: Vec<usize> = (0..entries.len()).filter(|&at| entries[at].kind == CapabilityKind::HookEvent).collect();
+    let mut events: Vec<CapabilityEntry> = places.iter().map(|&at| entries[at].clone()).collect();
+    let step = |name: &str| HOOK_TITLES.iter().position(|(known, _)| *known == name).unwrap_or(HOOK_TITLES.len());
+    events.sort_by_key(|event| step(&event.name));
+    for (at, mut event) in places.into_iter().zip(events) {
+        if let Some((_, title)) = HOOK_TITLES.get(step(&event.name)) {
+            event.title = Some((*title).to_owned());
         }
+        entries[at] = event;
     }
 }
 
@@ -129,6 +136,17 @@ mod tests {
         assert_eq!(entries[0].title.as_deref(), Some("After Claude used a tool"));
         assert_eq!(entries[1].title, None);
         assert_eq!(entries[2].title, None);
+    }
+
+    #[test]
+    fn hook_events_stand_in_the_order_of_a_session() {
+        let entry = |kind, name: &str| CapabilityEntry::new(kind, &[], name);
+        let event = |name: &str| entry(CapabilityKind::HookEvent, name);
+        let mut entries =
+            vec![event("SessionEnd"), event("Zed"), entry(CapabilityKind::Setting, "model"), event("PreToolUse"), event("Another"), event("SessionStart")];
+        annotate_hook_events(&mut entries);
+        let names: Vec<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
+        assert_eq!(names, ["SessionStart", "PreToolUse", "model", "SessionEnd", "Zed", "Another"]);
     }
 
     #[test]

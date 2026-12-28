@@ -12,7 +12,7 @@ use cct_contracts::dto::{
     SettingsQuery, Severity, SupportStatus,
 };
 use cct_contracts::error::ApiResult;
-use cct_domain::permissions::{analyse_rule, needs_version, version_note};
+use cct_domain::permissions::{analyse_rule, bare_verb, needs_version, version_note};
 use serde_json::Value as Json;
 
 use crate::documents::DocumentService;
@@ -458,7 +458,7 @@ impl DiagnosticsService {
                         Severity::Warning,
                         "Permissions",
                         format!("The allow rule `{rule}` is very broad"),
-                        format!("It lets Claude use {} without asking, which is enough to delete files or send data elsewhere.", analysis.covers),
+                        format!("It lets Claude {} without asking, which is enough to delete files or send data elsewhere.", bare_verb(&analysis.covers)),
                         route,
                         Some("Open permissions"),
                     );

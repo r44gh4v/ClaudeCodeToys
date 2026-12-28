@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::Json;
 use crate::jsondoc::{dotted_path, get_path};
-use crate::permissions::{RuleList, analyse_rule, can_be_excepted, exception_path, needs_version, parse_rule};
+use crate::permissions::{RuleAnalysis, RuleBreadth, RuleList, analyse_rule, bare_verb, can_be_excepted, exception_path, needs_version, parse_rule};
 use crate::redaction::{redact_args, redact_text};
 use crate::registry::overlay::COMMAND_SETTINGS;
 use crate::scope::ConfigScope;
@@ -396,6 +396,24 @@ fn starting_mode(before: &Json, after: &Json, scope: ConfigScope) -> Option<Asse
     Some(finding(level, code, message.to_owned(), looser))
 }
 
+/// What a very broad allow rule lets happen, short enough to be read before
+/// saying yes. The rule itself is in the change shown below the warning.
+fn broad_allow_warning(analysis: &RuleAnalysis, covers: &str) -> String {
+    let anything = analysis.breadth == RuleBreadth::WholeTool;
+    let (could, then) = match analysis.tool.as_str() {
+        "Bash" if anything => ("run any command".to_owned(), DELETE_OR_SEND),
+        "PowerShell" if anything => ("run any PowerShell command".to_owned(), DELETE_OR_SEND),
+        "Bash" | "PowerShell" => (format!("run {covers}"), DELETE_OR_SEND),
+        "Edit" | "Write" if anything => ("change any file".to_owned(), "It could overwrite or delete your work."),
+        "WebFetch" if anything => ("open any web page".to_owned(), "It could send data away."),
+        "Agent" | "Task" if anything => ("start any subagent".to_owned(), DELETE_OR_SEND),
+        _ => (bare_verb(covers), DELETE_OR_SEND),
+    };
+    format!("Claude could {could} without asking. {then}")
+}
+
+const DELETE_OR_SEND: &str = "It could delete files or send data away.";
+
 /// Reports how `after` is less protective than `before`, in the settings file
 /// of the level `scope`.
 pub fn assess_settings_change(before: &Json, after: &Json, scope: ConfigScope) -> Vec<Assessment> {
@@ -420,21 +438,20 @@ pub fn assess_settings_change(before: &Json, after: &Json, scope: ConfigScope) -
                 false,
             ));
         } else if analysis.risky_to_allow {
-            findings.push(finding(
-                Level::Danger,
-                "permissions.broad-allow",
-                format!("The allow rule `{shown}` lets Claude use {covers} without asking. That is broad enough to delete files or send data elsewhere."),
-                true,
-            ));
+            let warning = finding(Level::Danger, "permissions.broad-allow", broad_allow_warning(&analysis, &covers), true);
+            // Two ways of writing one rule, such as `Bash` and `Bash(*)`, are one warning.
+            if !findings.contains(&warning) {
+                findings.push(warning);
+            }
         } else if let Some(also) = opened_in_sandbox(rule, scope) {
             findings.push(finding(
                 Level::Warning,
                 "permissions.sandbox-opened",
-                format!("Claude will no longer ask before using {covers}. With the sandbox on, sandboxed shell commands can {also} too."),
+                format!("Claude can {} without asking. With the sandbox on, sandboxed shell commands can {also} too.", bare_verb(&covers)),
                 true,
             ));
         } else {
-            findings.push(finding(Level::Info, "permissions.allow-added", format!("Claude will no longer ask before using {covers}."), false));
+            findings.push(finding(Level::Info, "permissions.allow-added", format!("Claude can {} without asking.", bare_verb(&covers)), false));
         }
     }
 
@@ -475,7 +492,7 @@ pub fn assess_settings_change(before: &Json, after: &Json, scope: ConfigScope) -
             let shown = redact_text(rule);
             let message = match list {
                 RuleList::Deny => format!("Removing the deny rule `{shown}` lifts the block on {covers}."),
-                _ => format!("Removing the ask rule `{shown}` means Claude may no longer stop to ask before using {covers}."),
+                _ => format!("Removing the ask rule `{shown}` means Claude may {} without asking.", bare_verb(&covers)),
             };
             findings.push(finding(Level::Warning, "permissions.protection-removed", message, true));
         }

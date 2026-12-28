@@ -238,8 +238,8 @@ pub fn analyse_rule(text: &str, list: RuleList) -> RuleAnalysis {
             }
         }
         None if tool.contains('*') => (RuleBreadth::Pattern, format!("every tool whose name matches {tool}")),
-        None => (RuleBreadth::WholeTool, format!("every use of the {tool} tool")),
-        Some(spec) if is_wild(spec) => (RuleBreadth::WholeTool, format!("every use of the {tool} tool")),
+        None => (RuleBreadth::WholeTool, format!("the {tool} tool for anything")),
+        Some(spec) if is_wild(spec) => (RuleBreadth::WholeTool, format!("the {tool} tool for anything")),
         // `*` stays a plain character in front of `:*`.
         Some(spec) if shell_tool(tool) && spec.strip_suffix(":*").is_some_and(|prefix| prefix.contains('*')) => {
             notes.push(format!("`*` does not stand for anything in front of `:*`. To cover every command, write `{tool}(*)`."));
@@ -330,7 +330,7 @@ pub fn explain_rule(analysis: &RuleAnalysis, list: RuleList) -> String {
         );
     }
     match list {
-        RuleList::Allow => format!("Claude can use {} without asking.", analysis.covers),
+        RuleList::Allow => format!("Claude can {} without asking.", bare_verb(&analysis.covers)),
         RuleList::Ask => format!("Claude always asks before {}.", gerund(&analysis.covers)),
         RuleList::Deny => format!("Claude is blocked from {}.", gerund(&analysis.covers)),
     }
@@ -418,11 +418,19 @@ fn files(path: &str) -> String {
     }
 }
 
-/// Turns "every use of the Bash tool" into "using ..." style phrasing where
-/// the cover text is a noun phrase.
+/// The verbs a cover text can start with, as they read after "before" and after "can".
+const COVER_VERBS: [(&str, &str); 3] = [("reading", "read"), ("editing", "edit"), ("fetching", "fetch")];
+
+/// What a rule covers as it reads after "before" or "from": a cover text that
+/// names a thing, such as "the Bash tool for anything", gets "using" in front.
 fn gerund(covers: &str) -> String {
-    let starts_with_verb = ["reading", "editing", "fetching"].iter().any(|verb| covers.starts_with(verb));
+    let starts_with_verb = COVER_VERBS.iter().any(|(verb, _)| covers.starts_with(verb));
     if starts_with_verb { covers.to_owned() } else { format!("using {covers}") }
+}
+
+/// What a rule covers as it reads after "can" or "lets Claude".
+pub fn bare_verb(covers: &str) -> String {
+    COVER_VERBS.iter().find_map(|(verb, bare)| covers.strip_prefix(verb).map(|rest| format!("{bare}{rest}"))).unwrap_or_else(|| format!("use {covers}"))
 }
 
 #[cfg(test)]
@@ -442,6 +450,21 @@ mod tests {
         assert!(parse_rule("Bash(npm").is_err());
         assert!(parse_rule("(x)").is_err());
         assert!(parse_rule("  ").is_err());
+    }
+
+    #[test]
+    fn a_rule_is_said_in_one_plain_sentence() {
+        for (rule, list, sentence) in [
+            ("Bash", RuleList::Allow, "Claude can use the Bash tool for anything without asking."),
+            ("Bash(*)", RuleList::Ask, "Claude always asks before using the Bash tool for anything."),
+            ("Edit", RuleList::Deny, "Claude is blocked from using the Edit tool for anything."),
+            ("Read(./.env)", RuleList::Allow, "Claude can read files matching `./.env` without asking."),
+            ("Edit(src/**)", RuleList::Allow, "Claude can edit files matching `src/**` without asking."),
+            ("WebFetch(domain:example.com)", RuleList::Allow, "Claude can fetch web pages from example.com without asking."),
+            ("WebFetch(domain:example.com)", RuleList::Deny, "Claude is blocked from fetching web pages from example.com."),
+        ] {
+            assert_eq!(explain_rule(&analyse_rule(rule, list), list), sentence, "{rule}");
+        }
     }
 
     #[test]
@@ -567,7 +590,7 @@ mod tests {
 
         // Nothing new is said about an allow list or another tool.
         let allow = analyse_rule("Read(!sample.env)", RuleList::Allow);
-        assert_eq!(explain_rule(&allow, RuleList::Allow), "Claude can use reading files matching `!sample.env` without asking.");
+        assert_eq!(explain_rule(&allow, RuleList::Allow), "Claude can read files matching `!sample.env` without asking.");
         let shell = analyse_rule("Bash(!make)", RuleList::Deny);
         assert_eq!(explain_rule(&shell, RuleList::Deny), "Claude is blocked from using the exact shell command `!make`.");
     }

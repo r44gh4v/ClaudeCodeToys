@@ -146,7 +146,7 @@
   "permissions.ask": {"title": "Actions that always ask", "summary": "Rules for what Claude must ask about every time."},
   "permissions.blockReadsOutsideWorkingDirectories": {"title": "Block reading outside project", "summary": "Blocks Claude from reading outside your working folders; for shell commands, use the sandbox."},
   "permissions.blockWritesOutsideWorkingDirectories": {"title": "Block editing outside project", "summary": "Claude's editing tools cannot change files outside your working folders; commands still can."},
-  "permissions.defaultMode": {"title": "How much Claude asks", "summary": "The permission mode new sessions start in; some modes skip the questions that protect you."},
+  "permissions.defaultMode": {"title": "Default mode", "summary": "What Claude may do before it asks."},
   "permissions.deny": {"title": "Blocked actions", "summary": "Rules for what Claude may never do."},
   "permissions.denyInsteadOfPrompting": {"title": "Refuse instead of asking", "summary": "Anything that would need your approval is refused, so unattended work carries on."},
   "permissions.disableAutoMode": {"title": "Remove auto permission mode", "summary": "Set to \"disable\" to take auto mode out of the permission choices."},
