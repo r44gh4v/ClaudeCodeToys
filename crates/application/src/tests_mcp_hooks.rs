@@ -286,6 +286,54 @@ async fn a_name_that_reads_as_an_option_is_never_passed_to_claude() {
     assert!(runner.calls.lock().expect("lock").iter().all(|(_, args)| args.first().is_none_or(|word| word != "mcp")), "nothing was run");
 }
 
+/// Stands in for a system that cannot start a command holding `what`.
+fn cannot_start(runner: &ScriptedRunner, what: &'static str) {
+    runner.refuse_to_start(move |spec| spec.args.iter().any(|arg| arg.contains(what)).then(|| "Nothing was started: too long.".to_owned()));
+}
+
+fn ran_mcp(runner: &ScriptedRunner) -> bool {
+    runner.calls.lock().expect("lock").iter().any(|(_, args)| args.first().is_some_and(|word| word == "mcp"))
+}
+
+#[tokio::test]
+async fn a_server_is_not_removed_when_it_could_not_be_added_again() {
+    let entry = json!({ "command": "srv", "env": { "LONG": "%".repeat(50), "MODE": "old" } });
+    // Neither the changed entry nor the one that is there may be impossible to add.
+    for unstartable in ["\"fast\"", "\"old\""] {
+        let (api, runner, _) = harness(&[(GLOBAL, json!({ "mcpServers": { "db": entry } }).to_string())]).await;
+        cannot_start(&runner, unstartable);
+        let edit = McpEditArgs {
+            environment: EnvironmentId::host(),
+            project_root: None,
+            name: "db".into(),
+            scope: McpScope::User,
+            command: None,
+            url: None,
+            args: None,
+            set: [("MODE".to_owned(), "fast".to_owned())].into(),
+            remove: Vec::new(),
+        };
+        let events = Mutex::new(Vec::new());
+        api.run_stream(StreamRequest::McpEdit(edit), &|event| events.lock().expect("lock").push(event)).await;
+        let events = events.into_inner().expect("lock");
+        assert!(matches!(&events[..], [StreamEvent::Failed { error }] if error.message.starts_with("Nothing was started")), "{events:?}");
+        assert!(!ran_mcp(&runner), "{unstartable}: {:?}", runner.calls);
+    }
+}
+
+#[tokio::test]
+async fn a_move_is_not_started_when_either_half_could_not_run() {
+    for unstartable in ["add-json", "remove"] {
+        let (api, runner, _) = harness(&[(GLOBAL, json!({ "mcpServers": { "db": { "command": "srv" } } }).to_string())]).await;
+        cannot_start(&runner, unstartable);
+        let events = Mutex::new(Vec::new());
+        api.run_stream(StreamRequest::McpCopy(copy(McpScope::Local, true)), &|event| events.lock().expect("lock").push(event)).await;
+        let events = events.into_inner().expect("lock");
+        assert!(matches!(&events[..], [StreamEvent::Failed { .. }]), "{events:?}");
+        assert!(!ran_mcp(&runner), "{unstartable}: {:?}", runner.calls);
+    }
+}
+
 #[tokio::test]
 async fn copying_refuses_what_it_should() {
     let (api, _, _) = harness(&[

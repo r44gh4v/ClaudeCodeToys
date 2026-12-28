@@ -21,6 +21,7 @@ const session = vi.hoisted(() => ({
 }));
 const open = vi.hoisted(() => vi.fn());
 const listed = vi.hoisted(() => ({ home: "/home/dev" }));
+const registered = vi.hoisted(() => ({ projects: [] as { id: string; environment: string; name: string; path: string; exists: boolean; favorite: boolean }[] }));
 const probe = vi.hoisted(() => vi.fn(async () => ({ data: { environment: { home: "/home/probed" } } })));
 
 vi.mock("@/lib/ipc", async () => ({ ...(await import("@/lib/ipc/transport")), backend: { call } }));
@@ -28,7 +29,7 @@ vi.mock("@/lib/native", () => ({ inDesktopApp: () => true, pickFolder }));
 vi.mock("@/lib/query", () => ({ refresh: () => Promise.resolve(), useCommand: () => ({ data: [], isPending: false, error: null }) }));
 vi.mock("@/stores/session.svelte", () => ({ session }));
 vi.mock("@/stores/context.svelte", () => ({
-  useProjects: () => ({ data: [], isPending: false, error: null }),
+  useProjects: () => ({ data: registered.projects, isPending: false, error: null }),
   useEnvironments: () => ({ data: [windows, { ...ubuntu, home: listed.home }] }),
   useEnvironmentStatus: () => ({ data: undefined, refetch: probe }),
   openProject: open,
@@ -42,6 +43,7 @@ afterEach(() => {
   cleanup();
   session.environment = "host";
   listed.home = "/home/dev";
+  registered.projects = [];
   probe.mockClear();
   call.mockClear();
   pickFolder.mockClear();
@@ -80,5 +82,15 @@ describe("a project inside WSL", () => {
     await waitFor(() => expect(added()).toEqual([{ environment: "wsl:Ubuntu", path: "//WSL$/ubuntu/home/dev/app", name: null }]));
     expect(session.environment).toBe("wsl:Ubuntu");
     expect(open).toHaveBeenCalledWith("p");
+  });
+});
+
+describe("a project on a network share", () => {
+  const project = (name: string, path: string) => ({ id: name, environment: "host", name, path, exists: true, favorite: false });
+
+  it("says that commands of an npm install cannot run there", () => {
+    registered.projects = [project("shared", "\\\\server\\share\\app"), project("here", "D:\\work\\app")];
+    render(ProjectsPage);
+    expect(screen.getAllByText(/On a network share/)).toHaveLength(1);
   });
 });

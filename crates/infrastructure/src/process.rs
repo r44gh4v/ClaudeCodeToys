@@ -31,6 +31,8 @@ use process_wrap::tokio::{ChildWrapper, CommandWrap, KillOnDrop};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 
+use crate::command_line::cannot_start;
+
 /// Captured output larger than this is truncated.
 const MAX_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
 /// Streamed output is shown line by line, so it has tighter limits: what one
@@ -132,6 +134,18 @@ pub(crate) fn command_for(env: &EnvironmentInfo, spec: &ProcessSpec) -> Command 
     command
 }
 
+/// Why `command`, made from `spec`, cannot be started, if it cannot.
+fn startable(env: &EnvironmentInfo, spec: &ProcessSpec, command: &Command) -> PortResult<()> {
+    let command = command.as_std();
+    let args: Vec<String> = command.get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
+    // Inside WSL the folder is a Linux one, which the script enters.
+    let cwd = spec.cwd.as_deref().filter(|_| env.id.wsl_distro().is_none());
+    match cannot_start(cfg!(windows), &command.get_program().to_string_lossy(), &args, cwd) {
+        Some(why) => Err(PortError::CannotStart(why)),
+        None => Ok(()),
+    }
+}
+
 /// A started program together with everything it starts.
 struct Tree {
     child: Box<dyn ChildWrapper>,
@@ -150,6 +164,7 @@ impl Tree {
             spec.env_vars.push((WSL_MARK.to_owned(), mark.clone()));
         }
         let mut command = command_for(env, &spec);
+        startable(env, &spec, &command)?;
         if pipe_input {
             command.stdin(Stdio::piped());
         }
@@ -428,6 +443,15 @@ impl SystemRunner {
 
 #[async_trait]
 impl ProcessRunner for SystemRunner {
+    async fn check_start(&self, env: &EnvironmentInfo, spec: &ProcessSpec) -> PortResult<()> {
+        let mut spec = spec.clone();
+        // The mark a run gets takes room on the line too.
+        if env.id.wsl_distro().is_some() {
+            spec.env_vars.push((WSL_MARK.to_owned(), uuid::Uuid::nil().simple().to_string()));
+        }
+        startable(env, &spec, &command_for(env, &spec))
+    }
+
     async fn run(&self, env: &EnvironmentInfo, spec: ProcessSpec) -> PortResult<ProcessOutput> {
         self.run_with_input(env, spec, None).await
     }

@@ -54,6 +54,8 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - Anything you cannot change (built in, from a plugin, set by your organisation, kept by Claude Code) is marked as such and says why.
 - A project inside WSL can be chosen with the folder dialog, including a folder on a Windows drive. A WSL folder typed or chosen while Windows is in use is offered to its distribution instead of being added as a Windows folder.
 - Fixed: in a WSL project, a folder with an unusual name could make the app run something other than the command it meant to, and a folder that had been renamed or deleted let the command run somewhere else instead. Now nothing runs unless the folder can be opened.
+- Fixed: with Claude Code installed through npm on Windows, a command for a project on a network share ran in the Windows folder instead. Such a command is now refused with the reason, and the Projects page says so beside the project.
+- Fixed: changing an MCP server whose entry was too long to add again removed it. A change or move is now refused before anything is removed when one of its commands could not be started.
 - Projects can be renamed in the app; the folder is not touched.
 - All hooks can be switched off and on from the Hooks page.
 - The Hooks page lists the hooks of every organisation settings file. Two files with a hook in the same place used to leave the list empty.

@@ -37,7 +37,7 @@ Copying a server follows the same rule: the backend reads it and writes it, to C
 
 Claude Code takes a server's entry only as an argument of `mcp add-json`, so for a server it keeps itself the real values are on a command line while it runs. On macOS, Linux and inside WSL other accounts can read that (on Windows they cannot). Before an add, change or copy that does this with a credential written out, the app says so and offers a `${NAME}` reference.
 
-A change removes the server first. It is refused when the stored name is one Claude Code would not take again. If the changed server cannot be added and the old one cannot be put back, the old entry is written, values included, to `recovered/` in the app's data folder, and the message names the file.
+A change removes the server first. It is refused when the stored name is one Claude Code would not take again, and when the command that adds the changed entry, or the one that would put the old entry back, could not be started (see process execution rule 7); a move is likewise refused before the copy when either of its two commands could not be. If the changed server cannot be added and the old one cannot be put back, the old entry is written, values included, to `recovered/` in the app's data folder, and the message names the file.
 
 ## The app's own files
 
@@ -58,6 +58,7 @@ An export is the one file the app writes outside the files it manages. The deskt
    On Windows every program is started with `NoDefaultCurrentDirectoryInExePath`, so that a program it names is not taken from the working folder, which may be a cloned project.
 5. Every execution has a timeout. When it is reached, or the user cancels, or the app quits, what the program started ends with it: on the host each program has a session of its own (macOS and Linux) or a kill-on-close job (Windows), and inside WSL the processes of a run are found by a mark in their environment and killed. Captured output is capped in size; output shown live is capped per line and per run; the MCP connection check keeps at most 2000 lines. The change of an existing MCP server removes and adds it again, so it cannot be cancelled, and quitting waits for it (at most a little over four minutes). A program that starts its own session and drops the mark can survive; macOS has not been tried.
 6. Environment passed to children is the inherited environment plus explicit additions: `claude` also gets the `PATH` of the user's login shell and, when it is set, `CLAUDE_CONFIG_DIR`. Secrets are not logged.
+7. What cannot be started as asked is refused before it starts (`ProcessRunner::check_start`): a command line longer than Windows takes (32,767 characters, or 8,191 for a `.cmd` or `.bat` after its escaping, with room for the line an npm shim writes again), an argument longer than Linux takes, and a `.cmd` or `.bat` whose folder begins with two separators, which `cmd.exe` would replace with the Windows folder.
 
 ## File access policy
 

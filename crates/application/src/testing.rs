@@ -439,7 +439,11 @@ pub struct ScriptedRunner {
     effects: Mutex<HashMap<(String, Vec<String>), Effect>>,
     /// How many runs that never end have been abandoned.
     pub abandoned: Arc<AtomicUsize>,
+    /// Which commands the system would not start, and why.
+    refusal: Mutex<Option<Refusal>>,
 }
+
+type Refusal = Arc<dyn Fn(&ProcessSpec) -> Option<String> + Send + Sync>;
 
 impl ScriptedRunner {
     pub fn new() -> Self {
@@ -508,11 +512,26 @@ impl ScriptedRunner {
     pub fn call_count(&self) -> usize {
         self.calls.lock().expect("lock").len()
     }
+
+    /// Cannot start what `why` gives a reason for, as the process adapter
+    /// cannot start a command line that is too long.
+    pub fn refuse_to_start(&self, why: impl Fn(&ProcessSpec) -> Option<String> + Send + Sync + 'static) {
+        *self.refusal.lock().expect("lock") = Some(Arc::new(why));
+    }
 }
 
 #[async_trait]
 impl ProcessRunner for ScriptedRunner {
-    async fn run(&self, _env: &EnvironmentInfo, spec: ProcessSpec) -> PortResult<ProcessOutput> {
+    async fn check_start(&self, _env: &EnvironmentInfo, spec: &ProcessSpec) -> PortResult<()> {
+        let refusal = self.refusal.lock().expect("lock").clone();
+        match refusal.and_then(|why| why(spec)) {
+            Some(why) => Err(PortError::CannotStart(why)),
+            None => Ok(()),
+        }
+    }
+
+    async fn run(&self, env: &EnvironmentInfo, spec: ProcessSpec) -> PortResult<ProcessOutput> {
+        self.check_start(env, &spec).await?;
         self.calls.lock().expect("lock").push((spec.program.clone(), spec.args.clone()));
         self.cwds.lock().expect("lock").push(spec.cwd.clone());
         self.envs.lock().expect("lock").push(spec.env_vars.clone());
