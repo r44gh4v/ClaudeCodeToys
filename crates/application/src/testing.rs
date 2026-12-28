@@ -58,6 +58,8 @@ pub struct MemoryFs {
     failing_reads: Mutex<Vec<String>>,
     /// Paths whose removal fails, likewise.
     failing_removals: Mutex<Vec<String>>,
+    /// Folders on another computer, which is never asked.
+    elsewhere: Mutex<Vec<String>>,
     /// Folders that cannot be listed.
     failing_lists: Mutex<Vec<String>>,
     /// Symbolic links: path -> target.
@@ -166,6 +168,12 @@ impl MemoryFs {
 
     pub fn fail_removals_of(&self, path: &str) {
         self.failing_removals.lock().expect("lock").push(path.to_owned());
+    }
+
+    /// Refuses to look at anything below `folder`, as the real file system
+    /// does where a path leads to another computer.
+    pub fn on_another_computer(&self, folder: &str) {
+        self.elsewhere.lock().expect("lock").push(folder.to_owned());
     }
 
     /// Lets writes and removals succeed again.
@@ -349,6 +357,9 @@ impl EnvFs for MemoryFs {
     }
 
     async fn stat(&self, env: &EnvironmentInfo, path: &str) -> PortResult<FileStat> {
+        if self.elsewhere.lock().expect("lock").iter().any(|folder| path.starts_with(folder.as_str())) {
+            return Err(PortError::Elsewhere(path.to_owned()));
+        }
         // Like the real file system, ask about what a link leads to.
         let key = Self::key(env, &self.target(env, path).0);
         let files = self.files.lock().expect("lock");

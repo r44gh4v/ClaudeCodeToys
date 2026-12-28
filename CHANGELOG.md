@@ -165,6 +165,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - Adding an MCP server is refused when one of that name is already there, instead of replacing it.
 - The Permissions page says what the sandbox does by default: it limits where commands can write, not what they can read, and they can still run outside it.
 - On Windows, a network path that a project's files, hooks, MCP servers or plugin records name is not looked at, so reading a project never signs you in to another computer. Such an import, plugin or marketplace says it was not checked. A folder you add as a project may still be on a share.
+- On Windows, a network folder early in the search path no longer stops Diagnostics from looking for a program in the folders after it.
 - Claude Code's state file and its backup copies are never opened as files, also when `CLAUDE_CONFIG_DIR` moves them into the configuration folder.
 - Values named like `DB_PASS`, `OPENAI_KEY` or `X-Auth-Key` are hidden, and left out of profiles and exports.
 - What is removed from History, an entry taken back after a failed save included, is overwritten in the app's database.
