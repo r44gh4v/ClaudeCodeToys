@@ -31,8 +31,16 @@ trap 'exit 130' HUP INT TERM PIPE
 mkdir -p -- "$dir" || exit 1
 if [ -d "$target" ]; then echo "there is a folder where the file should be" >&2; exit 1; fi
 # Copying keeps the owner; an empty new file shows what a new file gets here.
-if [ -e "$target" ]; then cp -p -- "$target" "$temp" || exit 1; else : > "$temp" || exit 1; fi
-usual=$(stat -c %a -- "$temp") || exit 1
+if [ -e "$target" ]; then
+  cp -p -- "$target" "$temp" || exit 1
+  usual=$(stat -c %a -- "$temp") || exit 1
+else
+  : > "$temp" || exit 1
+  usual=$(stat -c %a -- "$temp") || exit 1
+  # Made again closed to others, so nobody can open it before it is closed.
+  rm -f -- "$temp" || exit 1
+  (umask 077 && : > "$temp") || exit 1
+fi
 chmod 600 -- "$temp" || echo "the temporary file could not be closed to others" >&2
 dd of="$temp" conv=fsync status=none || exit 1
 got=$(stat -c %s -- "$temp") || exit 1
@@ -202,6 +210,8 @@ pub(crate) async fn resolve(distro: &dyn Distro, env: &EnvironmentInfo, paths: &
         .into_iter()
         .map(|answer| {
             let real = answer.strip_prefix("real=")?;
+            // A backslash would be a folder boundary to Windows, which reads the
+            // file, so such an answer is not a path either.
             (real.starts_with('/') && !real.contains(['\n', '\\'])).then(|| normalize(PathStyle::Posix, real))
         })
         .collect())

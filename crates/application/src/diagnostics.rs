@@ -511,7 +511,7 @@ impl DiagnosticsService {
                     Some("Open it"),
                 );
             }
-            for import in item.imports.iter().filter(|import| !import.exists) {
+            for import in item.imports.iter().filter(|import| !import.exists && !import.elsewhere) {
                 report.add(
                     "instructions.missing-import",
                     Severity::Warning,
@@ -617,7 +617,7 @@ impl DiagnosticsService {
                 Some("Open plugins"),
             );
         }
-        for plugin in plugins.plugins.iter().filter(|plugin| !plugin.present) {
+        for plugin in plugins.plugins.iter().filter(|plugin| !plugin.present && !plugin.elsewhere) {
             report.add(
                 "plugins.files-missing",
                 Severity::Warning,

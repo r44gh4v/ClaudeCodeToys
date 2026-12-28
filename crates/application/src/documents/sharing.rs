@@ -15,7 +15,7 @@ use cct_domain::redaction::redact_text;
 use cct_domain::scope::ClaudePaths;
 use cct_domain::skill_files::{self, MAIN_FILE, MAX_DEPTH, MAX_FILES};
 
-use super::{DocumentService, MAX_DOC_BYTES, NOT_OPENED, subfolder};
+use super::{DocumentService, MAX_DOC_BYTES, subfolder};
 use crate::policy::check_file;
 
 /// How far below a project instruction files are looked for.
@@ -285,8 +285,8 @@ impl DocumentService {
         let mut found = Vec::new();
         for item in self.overview(&args.query).await?.items {
             let mut matches = holds(&item.name) || holds(&item.description);
-            if !matches && item.note.as_deref() != Some(NOT_OPENED) && u64::from(item.size_bytes) <= MAX_DOC_BYTES {
-                matches = self.fs.read(&env, &item.file.path).await.ok().flatten().is_some_and(|bytes| holds(&String::from_utf8_lossy(&bytes)));
+            if !matches {
+                matches = self.text_of(&env, &item.file.path).await.is_some_and(|text| holds(&text));
             }
             if matches {
                 found.push(item.file.path);
