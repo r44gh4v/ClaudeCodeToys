@@ -111,6 +111,7 @@ const RUNNER_FILES = {
 
 const forDeleting = changedSettings();
 const forCopying = changedSettings();
+const forMenu = changedSettings();
 let comparedProfile: string | null = null;
 
 export const overlays: Overlay[] = [
@@ -607,9 +608,17 @@ export const overlays: Overlay[] = [
     opener: async (app, backend) => {
       await forDeleting.make(backend);
       await openPage(app, "History");
-      return button(app, "Delete history…");
+      await button(app, "More for History").click();
+      return app.getByRole("menuitem", { name: "Delete history…" });
     },
+    returnsTo: (app) => button(app, "More for History"),
     restore: forDeleting.restore,
+  },
+  {
+    name: "the menu of History",
+    source: "features/history/HistoryPage.svelte RowMenu 1",
+    part: "menu",
+    opener: async (app) => (await openPage(app, "History"), button(app, "More for History")),
   },
   {
     name: "saving a copy of a version that holds a secret",
@@ -620,9 +629,23 @@ export const overlays: Overlay[] = [
       await forCopying.make(backend);
       await openPage(app, "History");
       await app.getByRole("list", { name: "Changes, newest first" }).getByRole("link").first().click();
-      return button(app, "Save a copy of the earlier version");
+      await button(app, "More for this change").click();
+      return app.getByRole("menuitem", { name: "Save a copy of the earlier version" });
     },
+    returnsTo: (app) => button(app, "More for this change"),
     restore: forCopying.restore,
+  },
+  {
+    name: "the menu of a recorded change",
+    source: "features/history/EntryView.svelte RowMenu 1",
+    part: "menu",
+    opener: async (app, backend) => {
+      await forMenu.make(backend);
+      await openPage(app, "History");
+      await app.getByRole("list", { name: "Changes, newest first" }).getByRole("link").first().click();
+      return button(app, "More for this change");
+    },
+    restore: forMenu.restore,
   },
   {
     name: "recording a shortcut",

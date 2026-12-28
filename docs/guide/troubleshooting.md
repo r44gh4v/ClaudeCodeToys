@@ -5,7 +5,7 @@
 Open **Diagnostics**. It reads your setup and lists what it found:
 
 - **Fix these**: something is broken or risky.
-- **Worth a look**: probably not what you meant.
+- **Needs a look**: probably not what you meant.
 - **Good to know**: nothing to fix.
 
 Most findings have a button that takes you to the right place. **Check again** runs the checks once more.
@@ -25,7 +25,7 @@ Most findings have a button that takes you to the right place. **Check again** r
 
 First try **History**: **Restore the version before this** puts a file back as it was.
 
-If you would rather do it yourself, use **Save a copy of the earlier version**. First keep a copy of the current file too: changes made outside the app are not in History, and replacing the file throws them away. Then copy the earlier version over the current file. Claude Code's files are ordinary text files, and any text editor can open them. Claude Code does not need this app to read them.
+If you would rather do it yourself, open the change in History and use **Save a copy of the earlier version** in its "..." menu. First keep a copy of the current file too: changes made outside the app are not in History, and replacing the file throws them away. Then copy the earlier version over the current file. Claude Code's files are ordinary text files, and any text editor can open them. Claude Code does not need this app to read them.
 
 ## Where the app keeps its own files
 

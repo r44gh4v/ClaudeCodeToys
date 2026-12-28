@@ -40,8 +40,7 @@
           <div class="text-fg-muted mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
             <Chip>{stepCount(steps.length)}</Chip>
             {#if newest}
-              <span>{dateTime(newest.at)}</span>
-              <Chip title="The part of the app that made the change">{newest.feature}</Chip>
+              <span title={`Made by the ${newest.feature} part of the app`}>{dateTime(newest.at)}</span>
             {/if}
           </div>
         </div>
@@ -71,12 +70,12 @@
 
     <div class="flex flex-col gap-3">
       <div class="px-row-x">
-        <h3 class="text-fg text-lg">Steps</h3>
+        <h3 class="text-fg text-lg">Steps <span class="text-fg-subtle ml-1 text-base font-normal tabular-nums">{steps.length}</span></h3>
         <p class="text-fg-muted mt-0.5 text-xs">Undo all takes them back newest first, as one change you can undo too. Open a step to see exactly what it changed.</p>
       </div>
       <ol aria-label="Steps of this change, oldest first" class="bg-surface rounded-surface shadow-control border-[length:var(--border-w)]" data-rows>
         {#each steps as step (step.entry.id)}
-          <li class="overflow-hidden">
+          <li class="overflow-hidden *:rounded-[inherit]">
             <Row title={stepLabel(step.entry.summary, title)} code={step.entry.file.path} href={router.href("history", { id: step.entry.id })}>
               {#snippet control()}
                 {#if step.changedSince}<Chip tone="warning">Changed since</Chip>{/if}

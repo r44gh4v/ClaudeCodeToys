@@ -3,13 +3,15 @@
   import LayoutList from "@lucide/svelte/icons/layout-list";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import { toast } from "svelte-sonner";
+  import FailedRow from "@/components/FailedRow.svelte";
   import InstallSteps from "@/components/InstallSteps.svelte";
-  import { Button, Chip, EmptyState, ErrorState, LoadingRows, Page, Row, RowMenu, type RowMenuItem, Section, scopeMeta, scopeSentence } from "@/design-system";
-  import { type CapabilityKind, type ConfigScope, backend } from "@/lib/ipc";
+  import { Button, Chip, EmptyState, LoadingRows, Page, Row, RowMenu, type RowMenuItem, Section, scopeMeta, scopeSentence } from "@/design-system";
+  import { type CapabilityKind, type ConfigScope, backend, toBackendError } from "@/lib/ipc";
   import { relativeTime } from "@/lib/format";
   import { groupHistory, stepCount } from "@/lib/history";
   import { mergeOrder } from "@/lib/ordering";
   import { refreshAll, useCommand } from "@/lib/query";
+  import { fileName, shortPath } from "@/lib/short-path";
   import { overviewSections } from "@/navigation/overview";
   import { router } from "@/navigation/router.svelte";
   import { changes } from "@/stores/changes.svelte";
@@ -18,7 +20,7 @@
   import { session } from "@/stores/session.svelte";
   import { signIns } from "@/stores/sign-in.svelte";
   import ChangesDialog from "./ChangesDialog.svelte";
-  import { changeTitle } from "./changes";
+  import { changeCounts, changeTitle } from "./changes";
   import { furtherFindings, wasUndone } from "./attention";
 
   // The sections in the order chosen on the Preferences page, without the
@@ -78,6 +80,20 @@
   // One is active as soon as any reports a version, so without one this is a program that did not.
   const found = $derived(status.data?.installations[0]);
   const signIn = $derived(signIns.of(session.environment));
+  const home = $derived(status.data?.environment.home ?? env?.home ?? null);
+
+  let checkingSignIn = $state(false);
+  async function checkSignIn() {
+    if (checkingSignIn) return;
+    checkingSignIn = true;
+    try {
+      await signIns.check(session.environment);
+    } catch (error) {
+      toast.error(toBackendError(error).message);
+    } finally {
+      checkingSignIn = false;
+    }
+  }
   const unread = $derived((notices.data ?? []).filter((notice) => !notice.acknowledged));
 
   // Reading the settings or the options can be what notices a change, so the
@@ -121,6 +137,12 @@
   }
 
   const notInstalled = $derived(status.data?.installations.length === 0);
+  let howOpen = $state(false);
+  const howId = $props.id();
+
+  /** What Diagnostics says about a setting that is ignored where it stands, once it has looked. */
+  const ignoredFinding = (key: string) =>
+    (diagnostics.data?.findings ?? []).find((finding) => finding.id === "settings.ignored-here" && new URLSearchParams(finding.route?.split("?")[1]).get("key") === key);
 
   // What is wrong with the setup, most serious first.
   const problems = $derived.by(() => {
@@ -138,11 +160,14 @@
     }
     const ignored = (settings.data?.effective.resolutions ?? []).filter((resolution) => resolution.ignored.length > 0);
     for (const resolution of ignored) {
+      // In the words of the Diagnostics page, which also knows the setting's plain name.
+      const said = ignoredFinding(resolution.key);
       items.push({
         id: `ignored ${resolution.key}`,
         mark: "warning",
-        title: `"${resolution.key}" is set where Claude Code ignores it`,
-        body: resolution.ignored[0]!.reason,
+        title: said?.title ?? "A setting has no effect",
+        body: said?.detail ?? `\`${resolution.key}\`: ${resolution.ignored[0]!.reason}`,
+        backquoted: true,
         action: { label: "Show the setting", run: () => router.navigate("settings", { key: resolution.key }) },
       });
     }
@@ -185,13 +210,6 @@
 
   const attentionCount = $derived((notInstalled ? 1 : 0) + problems.total + failed.length + (news ? 1 : 0));
 
-  const newsCounts = $derived.by(() => {
-    const changes = news?.diff.changes ?? [];
-    const added = changes.filter((change) => change.change === "added").length;
-    const removed = changes.filter((change) => change.change === "removed").length;
-    return `${added} new, ${removed} removed and ${changes.length - added - removed} changed options and settings were found.`;
-  });
-
   const kindLabels: Partial<Record<CapabilityKind, string>> = {
     "cli-option": "launch options",
     setting: "settings",
@@ -224,6 +242,8 @@
     const words = scopeSentence(scope, project?.name ?? null);
     return words.charAt(0).toUpperCase() + words.slice(1);
   }
+
+  const notes = $derived(registry.data?.notes ?? []);
 
   const counted = <Item,>(items: readonly Item[] | undefined, of: (item: Item) => boolean) => (items ?? []).filter(of).length;
 
@@ -269,7 +289,7 @@
     {#if preferences.loaded}
       <EmptyState icon={LayoutList} title="Every section is hidden" description="Choose what the Overview shows, and in which order, on the Settings page.">
         {#snippet actions()}
-          <Button variant="outline" size="sm" onclick={() => router.navigate("preferences", { section: "overview" })}>Arrange the Overview</Button>
+          <Button variant="outline" onclick={() => router.navigate("preferences", { section: "overview" })}>Arrange the Overview</Button>
         {/snippet}
       </EmptyState>
     {/if}
@@ -278,44 +298,58 @@
 
 <!-- What you are working with: the version, the sign-in and the project. -->
 {#snippet statusSection()}
-  <div role="group" aria-label={`Claude Code in ${env?.label ?? "this environment"}`}>
+  <!-- A first card stands a step closer to the page's head than a section title does. -->
+  <div role="group" aria-label={`Claude Code in ${env?.label ?? "this environment"}`} class={shown[0] === "status" ? "-mt-2" : ""}>
     <Section>
       {#if status.isPending}
         <Row title="Claude Code" description="Looking for it.">
           {#snippet control()}<span aria-busy="true"><Chip busy>Checking</Chip></span>{/snippet}
         </Row>
       {:else if status.error}
-        <div class="px-row-x py-row-y"><ErrorState message={status.error.message} detail={status.error.detail} onretry={() => status.refetch()} /></div>
+        <FailedRow title={status.error.message} detail={status.error.detail} onretry={() => status.refetch()} />
       {:else if active}
-        <Row title={`Claude Code ${active.version}`} code={active.path}>
-          {#snippet control()}<Chip tone="success">Installed and working</Chip>{/snippet}
-        </Row>
+        <div title={active.path} class="*:rounded-[inherit]">
+          <Row title={`Claude Code ${active.version}`} code={shortPath(active.path, { home })}>
+            {#snippet control()}<Chip tone="success">Installed and working</Chip>{/snippet}
+          </Row>
+        </div>
       {:else if found}
-        <Row title="Found, but it did not report a version" code={found.path}>
-          {#snippet control()}<Button variant="outline" size="sm" onclick={() => router.navigate("environments")}>See why</Button>{/snippet}
-        </Row>
+        <div title={found.path} class="*:rounded-[inherit]">
+          <Row title="Found, but it did not report a version" code={shortPath(found.path, { home })}>
+            {#snippet control()}<Button variant="outline" onclick={() => router.navigate("environments")}>See why</Button>{/snippet}
+          </Row>
+        </div>
       {:else}
-        <Row title="Claude Code" description="It was not found here.">
+        <Row title="Claude Code">
           {#snippet control()}<Chip tone="warning">Not installed</Chip>{/snippet}
         </Row>
       {/if}
       {#if status.isPending || active}
-        {#if signIn}
-          <Row
-            title={signIn.signedIn === true ? "Signed in" : signIn.signedIn === false ? "Not signed in" : "Sign-in could not be read"}
-            description={`Checked ${relativeTime(signIn.checkedAt)}`}
-          />
-        {:else}
-          <Row title="Sign-in" description="Checked only when you ask, on the Environments page.">
-            {#snippet control()}<Button variant="outline" size="sm" href={router.href("environments")}>Open Environments</Button>{/snippet}
-          </Row>
-        {/if}
+        <div role="status" class="*:rounded-[inherit]">
+          {#if signIn?.signedIn === true}
+            <Row title="Signed in" description={`Checked ${relativeTime(signIn.checkedAt)}`} />
+          {:else}
+            <!-- Signed out or unreadable is something to act on, so it is marked and can be asked again. -->
+            <Row
+              title={!signIn ? "Sign-in not checked" : signIn.signedIn === false ? "Not signed in" : "Sign-in could not be read"}
+              description={signIn ? `${signIn.signedIn === false ? "Run `claude` in a terminal to sign in. " : ""}Checked ${relativeTime(signIn.checkedAt)}` : undefined}
+              mark={signIn ? "warning" : undefined}
+              backquoted
+            >
+              {#snippet control()}
+                <Button variant="outline" aria-disabled={checkingSignIn} onclick={checkSignIn}>{checkingSignIn ? "Checking…" : "Check sign-in"}</Button>
+              {/snippet}
+            </Row>
+          {/if}
+        </div>
       {/if}
       {#if project}
-        <Row title={`Working on ${project.name}`} code={project.path} />
+        <div title={project.path} class="*:rounded-[inherit]">
+          <Row title={`Working on ${project.name}`} code={shortPath(project.path, { home })} />
+        </div>
       {:else}
         <Row title="No project selected" description="Choose one to see its own settings.">
-          {#snippet control()}<Button variant="outline" size="sm" onclick={() => router.navigate("projects")}>Choose a project</Button>{/snippet}
+          {#snippet control()}<Button variant="outline" onclick={() => router.navigate("projects")}>Choose a project</Button>{/snippet}
         </Row>
       {/if}
     </Section>
@@ -326,47 +360,47 @@
   {#if attentionCount > 0}
     <Section title="Needs a look" count={attentionCount}>
       {#each failed as source (source.what)}
-        <div role="alert">
-          <Row title={`${source.what} could not be checked.`} description={source.query.error?.message ?? ""} mark="danger">
-            {#snippet control()}<Button variant="outline" size="sm" onclick={() => source.query.refetch()}>Try again</Button>{/snippet}
-          </Row>
-        </div>
+        <FailedRow
+          title={`${source.what} could not be checked`}
+          message={source.query.error?.message}
+          detail={source.query.error?.detail}
+          onretry={() => source.query.refetch()}
+        />
       {/each}
       {#if notInstalled}
-        <div role="alert">
-          <Row title="Claude Code is not installed in this environment" description="You can still view and edit settings. To install it, follow the steps below." mark="warning" />
+        <div role="alert" class="*:rounded-[inherit]">
+          <Row title="Claude Code is not installed in this environment" description="You can still view and edit settings." mark="warning">
+            {#snippet control()}
+              <Button variant="outline" aria-expanded={howOpen} aria-controls={howOpen ? howId : undefined} onclick={() => (howOpen = !howOpen)}>How to install</Button>
+            {/snippet}
+          </Row>
         </div>
         <!-- Below the warning, not in it: a warning is read out whole when it appears. -->
-        {#if env}
-          <div class="px-row-x py-row-y">
+        {#if howOpen && env}
+          <div id={howId} class="px-row-x py-row-y">
             <InstallSteps {env} checking={checkingInstall} oncheck={checkInstall} />
           </div>
         {/if}
       {/if}
       <!-- Not keyed by position in the whole list: a finding that arrives later would replace the buttons below it, and focus with them. -->
       {#each problems.listed as item (item.id)}
-        <div role="alert">
+        <div role="alert" class="*:rounded-[inherit]">
           <Row title={item.title} description={item.body} mark={item.mark} backquoted={item.backquoted}>
             {#snippet control()}
-              {#if item.action}<Button variant="outline" size="sm" onclick={item.action.run}>{item.action.label}</Button>{/if}
+              {#if item.action}<Button variant="outline" onclick={item.action.run}>{item.action.label}</Button>{/if}
             {/snippet}
           </Row>
         </div>
       {/each}
       {#if unlisted > 0}
-        <div role="status">
-          <Row
-            title={`${unlisted} ${problems.listed.length > 0 || notInstalled ? "more " : ""}${unlisted === 1 ? "problem" : "problems"}`}
-            description="Each is explained on the Diagnostics page."
-          >
-            {#snippet control()}<Button variant="outline" size="sm" onclick={() => router.navigate("diagnostics")}>Show all in Diagnostics</Button>{/snippet}
-          </Row>
+        <div role="status" class="*:rounded-[inherit]">
+          <Row title={problems.total === 1 ? "Show 1 problem in Diagnostics" : `Show all ${problems.total} in Diagnostics`} href={router.href("diagnostics")} />
         </div>
       {/if}
       {#if news}
-        <div role="status">
-          <Row title={changeTitle(news.diff)} description={newsCounts} mark="info">
-            {#snippet control()}<Button variant="outline" size="sm" onclick={() => (reading = news.id)}>See what changed</Button>{/snippet}
+        <div role="status" class="*:rounded-[inherit]">
+          <Row title={changeTitle(news.diff)} description={changeCounts(news.diff)} mark="info">
+            {#snippet control()}<Button variant="outline" onclick={() => (reading = news.id)}>See what changed</Button>{/snippet}
           </Row>
         </div>
       {/if}
@@ -375,42 +409,41 @@
 {/snippet}
 
 {#snippet settingsSection()}
-  <Section title="Where your settings come from" description="Claude Code combines these files. Later ones win." plain={settings.isPending || settings.error !== null}>
+  <Section title="Where your settings come from" description="Claude Code combines these files. Later ones win." plain={settings.isPending}>
     {#if settings.isPending}
       <LoadingRows rows={4} label="Reading settings files" />
     {:else if settings.error}
-      <ErrorState message={settings.error.message} detail={settings.error.detail} onretry={() => settings.refetch()} />
+      <FailedRow title={settings.error.message} detail={settings.error.detail} onretry={() => settings.refetch()} />
     {:else}
       {#each (["user", "project", "local", "managed"] as const) as scope (scope)}
         {const layers = $derived((settings.data?.layers ?? []).filter((layer) => layer.scope === scope))}
         {const present = $derived(layers.filter((layer) => layer.exists))}
         {const count = $derived(layerKeys(scope))}
         {#if layers.length === 0}
-          <Row title={levelTitle(scope)} description="Choose a project to see these settings." muted />
+          <!-- Without a project its two levels have no file: one row says so for both. -->
+          {#if scope === "project"}<Row title="Project settings" description="Choose a project to see them." muted />{/if}
         {:else}
-          <Row
-            title={levelTitle(scope)}
-            description={present.length > 0
-              ? scope === "managed"
-                ? "Always wins."
-                : undefined
-              : scope === "managed"
-                ? "No organisation policy on this computer. Only an administrator can add one."
-                : "No file yet. It is created when you change a setting at this level."}
-            muted={present.length === 0}
-            href={router.href("settings", { scope })}
-          >
-            {#snippet meta()}
-              {#each present as layer (layer.file.path)}
-                <code class="text-fg-subtle w-full text-xs wrap-anywhere">{layer.file.path}</code>
-              {/each}
-            {/snippet}
-            {#snippet control()}
-              {#if present.length > 0}
-                <span class="text-fg-muted text-xs tabular-nums">{count} {count === 1 ? "setting" : "settings"}</span>
-              {/if}
-            {/snippet}
-          </Row>
+          <div title={present.map((layer) => layer.file.path).join("\n") || undefined} class="*:rounded-[inherit]">
+            <Row
+              title={levelTitle(scope)}
+              description={present.length > 0
+                ? scope === "managed"
+                  ? "Always wins"
+                  : undefined
+                : scope === "managed"
+                  ? "No organisation policy on this computer. Only an administrator can add one."
+                  : "No file yet. It is created when you change a setting at this level."}
+              code={scope !== "managed" && present[0] ? shortPath(present[0].file.path, { home, project: scope === "user" ? null : project?.path }) : undefined}
+              muted={present.length === 0}
+              href={router.href("settings", { scope })}
+            >
+              {#snippet control()}
+                {#if present.length > 0}
+                  <span class="text-fg-muted text-xs tabular-nums">{count} {count === 1 ? "setting" : "settings"}</span>
+                {/if}
+              {/snippet}
+            </Row>
+          </div>
         {/if}
       {/each}
     {/if}
@@ -441,11 +474,12 @@
       {/each}
     </ul>
     {#each unreadable as source (source.what)}
-      <div role="alert">
-        <Row title={`${source.what} could not be read.`} description={source.query.error?.message ?? ""} mark="danger">
-          {#snippet control()}<Button variant="outline" size="sm" onclick={() => source.query.refetch()}>Try again</Button>{/snippet}
-        </Row>
-      </div>
+      <FailedRow
+        title={`${source.what} could not be read`}
+        message={source.query.error?.message}
+        detail={source.query.error?.detail}
+        onretry={() => source.query.refetch()}
+      />
     {/each}
     <Row
       title="Last profile applied"
@@ -460,24 +494,26 @@
 {/snippet}
 
 {#snippet historySection()}
-  <Section title="Recent changes" plain={history.isPending || history.error !== null}>
+  <Section title="Recent changes" plain={history.isPending}>
     {#snippet aside()}
-      <Button variant="ghost" size="sm" href={router.href("history")}>All history</Button>
+      <Button variant="outline" href={router.href("history")}>All history</Button>
     {/snippet}
     {#if history.isPending}
       <LoadingRows rows={3} label="Loading the recent changes" />
     {:else if history.error}
-      <ErrorState message={history.error.message} detail={history.error.detail} onretry={() => history.refetch()} />
+      <FailedRow title={history.error.message} detail={history.error.detail} onretry={() => history.refetch()} />
     {:else if recent.length === 0}
-      <EmptyState title="No changes yet" description="When you change a setting here, it appears in this list with an Undo button." />
+      <Row title="No changes yet" description="When you change a setting here, it appears in this list with an Undo button." />
     {:else}
       {#each recent as item (item.kind === "single" ? item.entry.id : item.batch)}
         {#if item.kind === "single"}
           {const entry = $derived(item.entry)}
           <Row title={entry.summary}>
             {#snippet meta()}
-              <span class="text-fg-muted text-xs">{relativeTime(entry.at)}</span>
-              <code class="text-fg-subtle min-w-0 text-xs wrap-anywhere">{entry.file.path}</code>
+              <!-- The row's second line, drawn up to where a description stands. -->
+              <span class="text-fg-muted -mt-0.75 min-w-0 text-xs wrap-anywhere" title={entry.file.path}>
+                {relativeTime(entry.at)} · <code class="text-fg-subtle">{fileName(entry.file.path)}</code>
+              </span>
             {/snippet}
             {#snippet control()}
               <Button variant="outline" size="sm" aria-label={`Undo: ${entry.summary}`} disabled={changes.busy} onclick={() => changes.undo(entry.id)}>Undo</Button>
@@ -485,11 +521,7 @@
           </Row>
         {:else}
           <!-- One change of several files. Undoing one of its steps would leave it half done, so all of it is undone in History. -->
-          <Row title={item.title}>
-            {#snippet meta()}
-              <span class="text-fg-muted text-xs">{relativeTime(item.at)}</span>
-              <span class="text-fg-muted text-xs">{stepCount(item.steps.length)}</span>
-            {/snippet}
+          <Row title={item.title} description={`${relativeTime(item.at)} · ${stepCount(item.steps.length)}`}>
             {#snippet control()}
               <Button variant="outline" size="sm" onclick={() => router.navigate("history", { batch: item.batch })}>Open in History</Button>
             {/snippet}
@@ -500,17 +532,26 @@
   </Section>
 {/snippet}
 
+{#snippet sources()}
+  <!-- Warnings first: they are what the mark on the row is about. -->
+  <div class="flex flex-col gap-2">
+    {#each notes.toSorted((a, b) => Number(b.level === "warning") - Number(a.level === "warning")) as note (note.message)}
+      <p class="text-fg-muted text-xs wrap-anywhere">{note.message}</p>
+    {/each}
+  </div>
+{/snippet}
+
 {#snippet registrySection()}
-  <Section title="What ClaudeCodeToys knows about your version" description="Read from the installed Claude Code itself and from Anthropic's documentation, not from a fixed list." plain={registry.isPending || registry.error !== null}>
+  <Section title="What ClaudeCodeToys knows about your version" description="Read from your Claude Code and Anthropic's documentation." plain={registry.isPending}>
     {#snippet aside()}
-      <Button variant="outline" size="sm" aria-disabled={rediscovering} onclick={() => !rediscovering && rediscover()}>
+      <Button variant="outline" aria-disabled={rediscovering} onclick={() => !rediscovering && rediscover()}>
         <RefreshCw class={rediscovering ? "animate-spin" : ""} /> Rediscover
       </Button>
     {/snippet}
     {#if registry.isPending}
       <LoadingRows rows={1} label="Discovering options" />
     {:else if registry.error}
-      <ErrorState message={registry.error.message} detail={registry.error.detail} onretry={() => registry.refetch()} />
+      <FailedRow title={registry.error.message} detail={registry.error.detail} onretry={() => registry.refetch()} />
     {:else}
       <dl class="grid grid-cols-2 p-1.5 sm:grid-cols-5">
         {#each totals as total (total.kind)}
@@ -520,12 +561,9 @@
           </div>
         {/each}
       </dl>
-      {#each registry.data?.notes ?? [] as note (note.message)}
-        <div class="px-row-x py-row-y flex items-start gap-3">
-          <Chip tone={note.level === "warning" ? "warning" : "neutral"}>{note.level === "warning" ? "Note" : "Source"}</Chip>
-          <span class="text-fg-muted min-w-0 flex-1 text-xs wrap-anywhere">{note.message}</span>
-        </div>
-      {/each}
+      {#if notes.length > 0}
+        <Row title="Where this comes from" mark={notes.some((note) => note.level === "warning") ? "warning" : undefined} details={sources} />
+      {/if}
     {/if}
   </Section>
 {/snippet}

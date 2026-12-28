@@ -1,6 +1,7 @@
 <script lang="ts">
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
-  import { Button, Card, Chip, CopyButton, ErrorState, LoadingRows, Page, Row, Section } from "@/design-system";
+  import FailedRow from "@/components/FailedRow.svelte";
+  import { Button, Card, CopyButton, LoadingRows, Page, Row, Section } from "@/design-system";
   import type { Finding, Severity } from "@/lib/ipc";
   import { relativeTime } from "@/lib/format";
   import { queryClient, useCommand } from "@/lib/query";
@@ -26,12 +27,13 @@
 
   const groups: { severity: Severity; title: string }[] = [
     { severity: "danger", title: "Fix these" },
-    { severity: "warning", title: "Worth a look" },
+    { severity: "warning", title: "Needs a look" },
     { severity: "info", title: "Good to know" },
   ];
   const findings = $derived(report.data?.findings ?? []);
   const serious = $derived(findings.filter((finding) => finding.severity !== "info").length);
   const notes = $derived(findings.length - serious);
+  const ran = $derived(report.data ? `${report.data.checks.length} checks, ${relativeTime(report.data.ranAt)}` : "");
 
   /** A route such as `settings?scope=user&key=model` as a link. */
   function href(finding: Finding): string | null {
@@ -43,7 +45,14 @@
   );
 </script>
 
-<Page title="Diagnostics" description="Checks your setup for common problems, without starting a session, connecting to anything or changing anything.">
+<!-- With problems to list, their groups are the verdict: only when the checks ran stands above them. -->
+{#snippet when()}<p class="text-fg-muted text-xs">{ran}</p>{/snippet}
+
+<Page
+  title="Diagnostics"
+  description="Checks your setup for common problems, without starting a session, connecting to anything or changing anything."
+  toolbar={serious > 0 ? when : undefined}
+>
   {#snippet actions()}
     {#if report.data}<CopyButton text={asText} label="Copy report" variant="outline" size="default" />{/if}
     <!-- Never disabled: a check also starts on returning to the window, and that would take the keyboard off it. -->
@@ -55,32 +64,21 @@
   {#if report.isPending}
     <LoadingRows rows={4} label="Running checks" />
   {:else if report.error}
-    <ErrorState message={report.error.message} detail={report.error.detail} onretry={() => report.refetch()} />
+    <Section><FailedRow title={report.error.message} detail={report.error.detail} onretry={() => report.refetch()} /></Section>
   {:else if report.data}
-    <!-- The verdict first. -->
-    <Card class="flex flex-wrap items-center gap-x-8 gap-y-2">
-      <div class="min-w-0 flex-1 basis-60">
-        <h2 class="text-fg text-sm font-medium">
-          {#if findings.length === 0}
-            Everything looks right
-          {:else}
-            {serious > 0 ? `${serious} ${serious === 1 ? "thing needs" : "things need"} attention` : "Nothing is wrong"}
-          {/if}
-        </h2>
+    {#if serious === 0}
+      <!-- A step closer to the page's head than a section title stands. -->
+      <Card class="-mt-2">
+        <h2 class="text-fg text-sm font-medium">{findings.length === 0 ? "Everything looks right" : "Nothing is wrong"}</h2>
         <p class="text-fg-muted mt-0.75 text-xs">
           {#if findings.length === 0}
             All {report.data.checks.length} checks passed, {relativeTime(report.data.ranAt)}.
           {:else}
-            {report.data.checks.length} checks ran {relativeTime(report.data.ranAt)}{notes > 0 ? `, with ${notes} ${notes === 1 ? "note" : "notes"}` : ""}.
+            {report.data.checks.length} checks ran {relativeTime(report.data.ranAt)}, with {notes} {notes === 1 ? "note" : "notes"}.
           {/if}
         </p>
-      </div>
-      {#if serious === 0}
-        <Chip tone="success">All good</Chip>
-      {:else}
-        <Chip tone={findings.some((finding) => finding.severity === "danger") ? "danger" : "warning"}>Needs a look</Chip>
-      {/if}
-    </Card>
+      </Card>
+    {/if}
 
     {#each groups as group (group.severity)}
       {const members = $derived(findings.filter((finding) => finding.severity === group.severity))}
@@ -88,16 +86,15 @@
         <Section title={group.title} count={members.length}>
           {#each members as finding, index (`${finding.id}-${index}`)}
             {const link = $derived(href(finding))}
-            <Row title={finding.title} description={finding.detail} mark={group.severity} backquoted>
-              {#snippet meta()}
-                <span class="text-fg-subtle text-caption">{finding.area}</span>
-              {/snippet}
+            <!-- The button names the place. Without one, the area does. -->
+            <Row title={finding.title} description={finding.detail} mark={group.severity} titleAside={link ? undefined : area} backquoted>
               {#snippet control()}
                 {#if link}
-                  <Button variant="outline" size="sm" href={link}>{finding.actionLabel ?? "Open"}</Button>
+                  <Button variant="outline" href={link}>{finding.actionLabel ?? "Open"}</Button>
                 {/if}
               {/snippet}
             </Row>
+            {#snippet area()}{finding.area}{/snippet}
           {/each}
         </Section>
       {/if}

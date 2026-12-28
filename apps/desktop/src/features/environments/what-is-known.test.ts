@@ -3,7 +3,7 @@
  * that the way it was installed is a guess, which copy a terminal runs and
  * when this was last looked at.
  */
-import { cleanup, render, screen, within } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EnvironmentStatus, Installation } from "@/lib/ipc";
 
@@ -28,27 +28,38 @@ afterEach(cleanup);
 
 const copy = (path: string, over: Partial<Installation> = {}): Installation => ({ path, resolvedPath: null, version: "2.1.0", method: "unknown", onPath: true, active: false, problem: null, ...over });
 
+const words = () => document.body.textContent!.replace(/\s+/g, " ");
+
 function page(installations: Installation[], over: Partial<EnvironmentStatus> = {}) {
   shown.status = { environment: env, installations, activeVersion: null, recordedInstallMethod: null, searched: [], checkedAt: new Date().toISOString(), ...over };
   render(EnvironmentsPage);
-  return document.body.textContent!.replace(/\s+/g, " ");
+  return words();
+}
+
+/** Opens the details of the first installation. */
+async function details() {
+  await fireEvent.click(screen.getByRole("button", { name: /^Claude Code / }));
+  return words();
 }
 
 /** The words on the row that shows this path. */
 const row = (path: string) => screen.getByText(path, { selector: "code" }).closest("div")!.parentElement!.textContent!.replace(/\s+/g, " ");
 
 describe("an installation", () => {
-  it("shows where a link leads, that the install method is a guess, and when it was looked at", () => {
-    const said = page([copy("/home/me/.local/bin/claude", { resolvedPath: "/home/me/.local/share/claude/2.1.0", method: "native", active: true })], { recordedInstallMethod: "native" });
-    expect(said).toContain("Points to /home/me/.local/share/claude/2.1.0");
+  it("shows where a link leads, that the install method is a guess, and when it was looked at", async () => {
+    const closed = page([copy("/home/me/.local/bin/claude", { resolvedPath: "/home/me/.local/share/claude/2.1.0", method: "native", active: true })], { recordedInstallMethod: "native" });
+    expect(closed).toContain("checked just now");
+    expect(closed).not.toContain("Native installer");
+    const said = await details();
+    expect(said).toMatch(/Points to ?\/home\/me\/\.local\/share\/claude\/2\.1\.0/);
     expect(said).toContain("Native installer (guess)");
     expect(said).toContain('Claude Code records its install method as "native".');
-    expect(said).toContain("Checked just now");
     expect(said).not.toContain("More than one installation");
   });
 
-  it("does not repeat a path or call an unknown source a guess", () => {
-    const said = page([copy("/opt/claude", { resolvedPath: "/opt/claude", active: true })]);
+  it("does not repeat a path or call an unknown source a guess", async () => {
+    page([copy("/opt/claude", { resolvedPath: "/opt/claude", active: true })]);
+    const said = await details();
     expect(said).not.toContain("Points to");
     expect(said).toContain("Unknown source");
     expect(said).not.toContain("(guess)");
@@ -84,9 +95,11 @@ describe("several installations", () => {
 });
 
 describe("no installation", () => {
-  it("lists where Claude Code was looked for", () => {
-    const said = page([], { searched: ["/home/me/.local/bin", "/usr/local/bin"] });
-    expect(said).toContain("Looked for in the folders on your PATH, and in:");
+  it("lists where Claude Code was looked for, with the steps to install it", async () => {
+    const closed = page([], { searched: ["/home/me/.local/bin", "/usr/local/bin"] });
+    expect(closed).not.toContain("Looked for in the folders");
+    await fireEvent.click(screen.getByRole("button", { name: "How to install" }));
+    expect(words()).toContain("Looked for in the folders on your PATH, and in:");
     const list = screen.getByRole("list", { name: "Other folders searched" });
     expect(within(list).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["/home/me/.local/bin", "/usr/local/bin"]);
   });

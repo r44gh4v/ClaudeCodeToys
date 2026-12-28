@@ -3,7 +3,7 @@
  * interface and checked against what the backend actually holds afterwards.
  */
 import fs from "node:fs";
-import { type Backend, SAMPLE_SECRET, USER_SETTINGS, allChanges, chooseLevel, closeText, expect, filterSettings, openAsText, openNewestChange, openPage, reviewDialog, test, writeOutside, openRowMenu } from "./fixtures";
+import { type Backend, SAMPLE_SECRET, USER_SETTINGS, allChanges, chooseLevel, closeText, deleteHistory, expect, filterSettings, openAsText, openNewestChange, openPage, reviewDialog, test, writeOutside, openRowMenu } from "./fixtures";
 
 test("understand a setting: search, see its value, and find its documentation", async ({ app }) => {
   await openPage(app, "Claude settings");
@@ -104,7 +104,7 @@ test("build a launch command from the options the installed version offers", asy
 test("diagnose: findings are explained and lead to the page that fixes them", async ({ app }) => {
   await openPage(app, "Diagnostics");
   await expect(app.getByRole("heading", { name: "What was checked" })).toBeVisible();
-  await expect(app.getByRole("heading", { level: 2 }).first()).toContainText(/attention|looks right|Nothing is wrong/);
+  await expect(app.getByRole("heading", { level: 2 }).first()).toContainText(/Fix these|Needs a look|looks right|Nothing is wrong/);
 
   const action = app.getByRole("main").getByRole("link").first();
   await expect(action).toBeVisible();
@@ -248,9 +248,9 @@ test("rename a skill with the files in its folder, then undo all of it from Hist
   await expect(app.getByRole("heading", { level: 2, name: 'Renamed the skill "release-notes" to "changelog"' })).toBeVisible();
   const steps = app.getByRole("list", { name: "Steps of this change, oldest first" });
   await expect(steps.getByRole("link")).toHaveCount(6);
-  await expect(steps.getByRole("link").first()).toContainText("added scripts/collect.sh");
-  await expect(steps.getByRole("link").nth(3)).toContainText("removed SKILL.md from the old folder");
-  await expect(steps.getByRole("link").last()).toContainText("removed template.md from the old folder");
+  await expect(steps.getByRole("link").first()).toContainText("Added scripts/collect.sh");
+  await expect(steps.getByRole("link").nth(3)).toContainText("Removed SKILL.md from the old folder");
+  await expect(steps.getByRole("link").last()).toContainText("Removed template.md from the old folder");
 
   // Undo all brings every file back, byte for byte, and takes the new folder away.
   await app.getByRole("button", { name: "Undo all" }).click();
@@ -801,7 +801,7 @@ test("choose how long history is kept, and delete it after being told it cannot 
   await expect.poll(retention).toBeUndefined();
 
   // Nothing is old enough yet; then everything, after saying it cannot be undone.
-  await app.getByRole("button", { name: "Delete history…" }).click();
+  await deleteHistory(app);
   const dialog = app.getByRole("dialog");
   await expect(dialog).toContainText("No recorded change is that old.");
   await expect(dialog.getByRole("button", { name: "Delete", exact: true })).toBeDisabled();
@@ -812,7 +812,7 @@ test("choose how long history is kept, and delete it after being told it cannot 
   await expect(dialog).toContainText("can no longer be undone");
   await dialog.getByRole("button", { name: count === 1 ? "Delete 1 step" : `Delete ${count} steps` }).click();
 
-  await expect(app.getByRole("heading", { name: "No changes yet" })).toBeVisible();
+  await expect(app.getByRole("main").getByText("No changes yet")).toBeVisible();
   expect(await backend.call<unknown[]>("history_list", { limit: 10 })).toEqual([]);
   expect(await backend.file(USER_SETTINGS), "the files themselves are not touched").toBe(settings);
   expect(await backend.file(instructions)).toBe(`${text}- Keep history tidy.\n`);

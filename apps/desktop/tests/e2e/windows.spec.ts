@@ -104,6 +104,7 @@ test("a distribution without Claude Code is shown how to install it, on both pag
   const debian = app.locator("section").filter({ has: app.getByRole("heading", { name: "Debian (WSL)" }) });
   await debian.getByRole("button", { name: "Check", exact: true }).click();
   await expect(debian).toContainText("Claude Code is not installed here");
+  await debian.getByRole("button", { name: "How to install" }).click();
   await expect(debian).toContainText("type Debian and press Enter");
   await expect(debian).toContainText("curl -fsSL https://claude.ai/install.sh | bash");
 
@@ -111,6 +112,7 @@ test("a distribution without Claude Code is shown how to install it, on both pag
   await openPage(app, "Overview");
   const main = app.getByRole("main");
   await expect(main).toContainText("Claude Code is not installed in this environment");
+  await main.getByRole("button", { name: "How to install" }).click();
   await expect(main).toContainText("curl -fsSL https://claude.ai/install.sh | bash");
   await main.getByRole("button", { name: "Check again" }).click();
   await expect(app.getByText("Claude Code was not found yet.")).toBeVisible();

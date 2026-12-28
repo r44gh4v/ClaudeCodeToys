@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RegistryChange } from "@/lib/ipc";
-import { changeLink, changeTitle, grouped } from "./changes";
+import { changeCounts, changeLink, changeTitle, grouped } from "./changes";
 
 const change = (id: string, kind: RegistryChange["kind"], name: string, what: RegistryChange["change"] = "added"): RegistryChange => ({
   id,
@@ -28,5 +28,17 @@ describe("the list of changes", () => {
   it("groups by what happened", () => {
     const groups = grouped([change("a", "setting", "a", "removed"), change("b", "setting", "b")]);
     expect(groups.map((group) => group.heading)).toEqual(["New", "Removed"]);
+  });
+});
+
+describe("how much changed", () => {
+  const counted = (...kinds: RegistryChange["change"][]) => changeCounts({ fromVersion: null, toVersion: null, changes: kinds.map((kind) => change(kind, "setting", kind, kind)) });
+
+  it("names only what there is something of", () => {
+    expect(counted("added")).toBe("1 new option or setting.");
+    expect(counted("removed", "removed")).toBe("2 removed options and settings.");
+    expect(counted("added", "changed", "changed")).toBe("1 new and 2 changed options and settings.");
+    expect(counted("added", "removed", "changed")).toBe("1 new, 1 removed and 1 changed options and settings.");
+    expect(counted()).toBeUndefined();
   });
 });

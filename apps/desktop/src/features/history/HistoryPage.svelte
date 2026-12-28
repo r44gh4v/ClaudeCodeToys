@@ -1,14 +1,15 @@
 <script lang="ts">
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
-  import Eraser from "@lucide/svelte/icons/eraser";
-  import History from "@lucide/svelte/icons/history";
+  import Search from "@lucide/svelte/icons/search";
   import { tick, untrack } from "svelte";
   import { toast } from "svelte-sonner";
-  import { Button, EmptyState, ErrorState, Input, Label, LoadingRows, Page, Row, Select, SelectContent, SelectItem, SelectTrigger } from "@/design-system";
+  import FailedRow from "@/components/FailedRow.svelte";
+  import { Button, Input, LoadingRows, Page, Row, RowMenu, Section, Select, SelectContent, SelectItem, SelectTrigger } from "@/design-system";
   import { groupHistory, itemOf, stepCount } from "@/lib/history";
   import { BackendError, backend } from "@/lib/ipc";
   import { dateTime, relativeTime } from "@/lib/format";
   import { refresh, useCommand } from "@/lib/query";
+  import { fileName } from "@/lib/short-path";
   import { router } from "@/navigation/router.svelte";
   import { session } from "@/stores/session.svelte";
   import BatchView from "./BatchView.svelte";
@@ -76,10 +77,6 @@
     });
   });
 
-  function fileName(path: string): string {
-    return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
-  }
-
   // How long history is kept: an app preference, applied when the app starts.
   const prefs = useCommand("prefs_all", () => null);
   const keepDays = $derived(keepDaysOf(prefs.data));
@@ -102,21 +99,17 @@
   }
 
   let deleting = $state(false);
+
+  // Nothing to search in an empty history. Kept while an answer is on the way,
+  // so that the box does not leave from under the keyboard.
+  const searchable = $derived(entries.isPending || entries.isFetching || items.length > 0 || search !== "" || typed !== "");
 </script>
 
-<Page
-  title="History"
-  description="Every change ClaudeCodeToys made to a configuration file, with a way to put the file back."
-  toolbar={open === null ? filters : undefined}
->
-  {#snippet actions()}
-    <!-- Always offered: it covers every environment, not only the one listed here. -->
-    <Button variant="outline" onclick={() => (deleting = true)}><Eraser /> Delete history…</Button>
-  {/snippet}
-
+<Page title="History" description="Changes made here, and a way to undo them." actions={open === null ? more : undefined} toolbar={open === null && searchable ? filters : undefined}>
   {#if open !== null}
     <div class="flex flex-col gap-4">
-      <Button bind:ref={back} variant="ghost" class="self-start" href={router.href("history")}><ArrowLeft /> All changes</Button>
+      <!-- The arrow stands where the words below start. -->
+      <Button bind:ref={back} variant="ghost" class="ms-1.75 self-start" href={router.href("history")}><ArrowLeft /> All changes</Button>
       {#if selectedBatch}
         {#key selectedBatch}
           <BatchView batch={selectedBatch} />
@@ -130,69 +123,83 @@
   {/if}
 
   <!-- Kept while a change is open, so that coming back finds the list as it was. -->
-  <div class="flex flex-col gap-3" bind:this={list} hidden={open !== null}>
-    {#if entries.isPending}
-      <LoadingRows rows={5} label="Loading history" />
-    {:else if entries.error}
-      <ErrorState message={entries.error.message} detail={entries.error.detail} onretry={() => entries.refetch()} />
-    {:else if items.length === 0 && search}
-      <EmptyState icon={History} title="No change matches" description="Try part of a file name, or a word from the change. Only changes in this environment are searched." />
-    {:else if items.length === 0}
-      <EmptyState icon={History} title="No changes yet" description="Change a setting and it appears here, with the exact difference and a way to undo it." />
-    {:else}
-      <ol aria-label="Changes, newest first" class="bg-surface rounded-surface shadow-control border-[length:var(--border-w)]" data-rows>
-        {#each items as item (item.kind === "single" ? item.entry.id : `batch:${item.batch}`)}
-          <li class="overflow-hidden">
-            {#if item.kind === "single"}
-              {const entry = $derived(item.entry)}
-              <Row title={entry.summary} href={router.href("history", { id: entry.id })}>
-                {#snippet meta()}
-                  <span class="text-fg-muted text-xs" title={dateTime(entry.at)}>{relativeTime(entry.at)}</span>
-                  <span class="text-fg-muted text-xs">{kindMeta[entry.kind].label}</span>
-                  <code class="text-fg-subtle min-w-0 text-xs wrap-anywhere" title={entry.file.path}>{fileName(entry.file.path)}</code>
-                {/snippet}
-                {#snippet control()}{@render lines(entry.linesAdded, entry.linesRemoved)}{/snippet}
-              </Row>
-            {:else}
-              <Row title={item.title} href={router.href("history", { batch: item.batch })}>
-                {#snippet meta()}
-                  <span class="text-fg-muted text-xs" title={dateTime(item.at)}>{relativeTime(item.at)}</span>
-                  <span class="text-fg-muted text-xs">{stepCount(item.steps.length)}</span>
-                {/snippet}
-                {#snippet control()}{@render lines(item.linesAdded, item.linesRemoved)}{/snippet}
-              </Row>
-            {/if}
-          </li>
-        {/each}
-      </ol>
-      {#if mayHaveOlder}
-        <p class="text-fg-muted px-row-x text-xs" role="status">The newest {entries.data?.length} steps are listed. Older ones are kept.</p>
-        <!-- Not disabled while it reads: that would take the keyboard off it. -->
-        <Button variant="outline" size="sm" class="mx-row-x self-start" aria-disabled={entries.isFetching} onclick={() => !entries.isFetching && (limit += PAGE)}>
-          Show older changes
-        </Button>
+  <div class="gap-section flex flex-col" bind:this={list} hidden={open !== null}>
+    <div class="flex flex-col gap-3">
+      {#if entries.isPending}
+        <LoadingRows rows={5} label="Loading history" />
+      {:else if entries.error}
+        <Section><FailedRow title={entries.error.message} detail={entries.error.detail} onretry={() => entries.refetch()} /></Section>
+      {:else if items.length === 0 && search}
+        <Section>
+          <Row title="No change matches" description="Try part of a file name, or a word from the change. Only changes in this environment are searched." />
+        </Section>
+      {:else if items.length === 0}
+        <Section>
+          <Row title="No changes yet">
+            {#snippet control()}<Button variant="outline" onclick={() => router.navigate("settings")}>Open Claude settings</Button>{/snippet}
+          </Row>
+        </Section>
+      {:else}
+        <ol aria-label="Changes, newest first" class="bg-surface rounded-surface shadow-control border-[length:var(--border-w)]" data-rows>
+          {#each items as item (item.kind === "single" ? item.entry.id : `batch:${item.batch}`)}
+            <!-- The link takes the corners of the card, so that the focus ring of the first and last row follows them. -->
+            <li class="overflow-hidden *:rounded-[inherit]" title={item.kind === "single" ? `${dateTime(item.entry.at)} · ${item.entry.file.path}` : dateTime(item.at)}>
+              {#if item.kind === "single"}
+                {const entry = $derived(item.entry)}
+                <Row title={entry.summary} href={router.href("history", { id: entry.id })}>
+                  {#snippet meta()}
+                    <!-- The row's second line, drawn up to where a description stands. -->
+                    <span class="text-fg-muted -mt-0.75 min-w-0 text-xs wrap-anywhere">
+                      {relativeTime(entry.at)} · {kindMeta[entry.kind].label} · <code class="text-fg-subtle">{fileName(entry.file.path)}</code>
+                    </span>
+                  {/snippet}
+                  {#snippet control()}{@render lines(entry.linesAdded, entry.linesRemoved)}{/snippet}
+                </Row>
+              {:else}
+                <Row title={item.title} description={`${relativeTime(item.at)} · ${stepCount(item.steps.length)}`} href={router.href("history", { batch: item.batch })}>
+                  {#snippet control()}{@render lines(item.linesAdded, item.linesRemoved)}{/snippet}
+                </Row>
+              {/if}
+            </li>
+          {/each}
+        </ol>
+        {#if mayHaveOlder}
+          <p class="text-fg-muted px-row-x text-xs" role="status">The newest {entries.data?.length} steps are listed. Older ones are kept.</p>
+          <!-- Not disabled while it reads: that would take the keyboard off it. -->
+          <Button variant="outline" class="mx-row-x self-start" aria-disabled={entries.isFetching} onclick={() => !entries.isFetching && (limit += PAGE)}>
+            Show older changes
+          </Button>
+        {/if}
       {/if}
-    {/if}
-    <p class="text-fg-muted px-row-x text-xs">Changes made by running the claude command, or outside the app, are not recorded.</p>
+      <p class="text-fg-muted px-row-x text-xs">Changes made by running the claude command, or outside the app, are not recorded.</p>
+    </div>
+
+    <Section>
+      <Row title="Keep changes" description={keepDays === null ? "The default: nothing is deleted unless you delete it." : "Older changes are deleted each time ClaudeCodeToys starts."}>
+        {#snippet control()}
+          <Select type="single" value={keepValue} onValueChange={setKeep}>
+            <SelectTrigger aria-label="Keep changes" class="w-52">{choices.find((choice) => choice.value === keepValue)?.label}</SelectTrigger>
+            <SelectContent>
+              {#each choices as choice (choice.value)}
+                <SelectItem value={choice.value} label={choice.label}>{choice.label}</SelectItem>
+              {/each}
+            </SelectContent>
+          </Select>
+        {/snippet}
+      </Row>
+    </Section>
   </div>
 </Page>
 
+{#snippet more()}
+  <!-- Always offered with the list: it covers every environment, not only the one listed here. -->
+  <RowMenu label="More for History" items={[{ label: "Delete history…", danger: true, onselect: () => (deleting = true) }]} boxed />
+{/snippet}
+
 {#snippet filters()}
-  <Input type="search" bind:value={typed} aria-label="Search history by file or description" placeholder="Search by file or description" class="min-w-48 flex-1" />
-  <!-- One item, so the name never wraps away from its choice. -->
-  <span class="flex items-center gap-2">
-    <Label for="history-keep" class="text-fg-muted">Keep changes</Label>
-    <Select type="single" value={keepValue} onValueChange={setKeep}>
-      <SelectTrigger id="history-keep" class="w-52">{choices.find((choice) => choice.value === keepValue)?.label}</SelectTrigger>
-      <SelectContent>
-        {#each choices as choice (choice.value)}
-          <SelectItem value={choice.value} label={choice.label}>{choice.label}</SelectItem>
-        {/each}
-      </SelectContent>
-    </Select>
-  </span>
-  <span class="text-fg-muted basis-full text-xs">
-    {keepDays === null ? "The default: nothing is deleted unless you delete it." : "Older changes are deleted each time ClaudeCodeToys starts."}
+  <span class="relative flex min-w-48 flex-1">
+    <Search class="text-fg-subtle pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
+    <Input type="search" bind:value={typed} aria-label="Search history by file or description" placeholder="Search by file or description" class="w-full pl-9" />
   </span>
 {/snippet}
 

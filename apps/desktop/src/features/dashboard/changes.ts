@@ -37,3 +37,14 @@ export function grouped(changes: RegistryChange[]): { heading: string; changes: 
     .map((kind) => ({ heading: changeHeadings[kind], changes: changes.filter((change) => change.change === kind) }))
     .filter((group) => group.changes.length > 0);
 }
+
+/** How much changed, naming only what there is something of: "1 new option or setting." */
+export function changeCounts(diff: RegistryDiff): string | undefined {
+  const parts = (["added", "removed", "changed"] as const)
+    .map((kind) => ({ count: diff.changes.filter((change) => change.change === kind).length, word: kind === "added" ? "new" : kind }))
+    .filter((part) => part.count > 0);
+  if (parts.length === 0) return undefined;
+  const said = parts.map((part) => `${part.count} ${part.word}`);
+  const listed = said.length === 1 ? said[0]! : `${said.slice(0, -1).join(", ")} and ${said.at(-1)}`;
+  return `${listed} ${diff.changes.length === 1 ? "option or setting" : "options and settings"}.`;
+}

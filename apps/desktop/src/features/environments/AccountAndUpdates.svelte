@@ -1,6 +1,6 @@
 <!--
   Sign-in status and updates. Both run Claude Code, and only when a button is
-  pressed. Nothing about the account is kept: the Overview is told whether the
+  pressed. Nothing about the account is kept: the Overview repeats whether the
   last check found you signed in, until the app is closed.
 -->
 <script lang="ts">
@@ -16,7 +16,7 @@
     Button,
     Row,
   } from "@/design-system";
-  import { type AuthStatus, type EnvironmentInfo, backend, toBackendError } from "@/lib/ipc";
+  import { type AuthStatus, type EnvironmentInfo, toBackendError } from "@/lib/ipc";
   import { runner } from "@/stores/runner.svelte";
   import { signIns } from "@/stores/sign-in.svelte";
 
@@ -32,10 +32,8 @@
     checking = true;
     failure = null;
     try {
-      status = await backend.call("claude_auth_status", { environment: environment.id, refresh: false });
-      signIns.note(environment.id, status.signedIn ?? null);
+      status = await signIns.check(environment.id);
     } catch (error) {
-      signIns.forget(environment.id);
       status = null;
       failure = toBackendError(error).message;
     } finally {
@@ -50,7 +48,7 @@
 
   const summary = $derived.by(() => {
     if (failure) return failure;
-    if (!status) return "Asks Claude Code whether you are signed in. Your sign-in file is not read.";
+    if (!status) return "Not checked. Your sign-in file is not read.";
     if (status.signedIn === true) return status.method ? `Signed in (${status.method}).` : "Signed in.";
     if (status.signedIn === false) return "Not signed in. Run claude in a terminal to sign in.";
     return "Claude Code's answer could not be read. Run claude auth status in a terminal to see it.";
@@ -59,16 +57,17 @@
 
 <Row title="Sign-in">
   {#snippet meta()}
-    <span class="text-fg-muted text-xs" role="status">{summary}</span>
+    <!-- The row's second line, as its own live region: drawn up to where a description stands. -->
+    <span class="text-fg-muted -mt-0.75 text-xs" role="status">{summary}</span>
   {/snippet}
   {#snippet control()}
     <!-- Not disabled while it reads: that would take the keyboard off it. -->
-    <Button variant="outline" size="sm" aria-disabled={checking} onclick={check}>{checking ? "Checking…" : "Check sign-in"}</Button>
+    <Button variant="outline" aria-disabled={checking} onclick={check}>{checking ? "Checking…" : "Check sign-in"}</Button>
   {/snippet}
 </Row>
 <Row title="Updates" description="Runs claude update, which uses the network.">
   {#snippet control()}
-    <Button variant="outline" size="sm" disabled={runner.busy} onclick={() => (confirming = true)}>Update Claude Code…</Button>
+    <Button variant="outline" disabled={runner.busy} onclick={() => (confirming = true)}>Update Claude Code…</Button>
   {/snippet}
 </Row>
 

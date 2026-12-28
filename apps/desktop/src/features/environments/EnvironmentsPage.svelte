@@ -1,8 +1,9 @@
 <script lang="ts">
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import { toast } from "svelte-sonner";
+  import FailedRow from "@/components/FailedRow.svelte";
   import InstallSteps from "@/components/InstallSteps.svelte";
-  import { Button, Chip, CopyButton, ErrorState, LoadingRows, Page, Row, Section } from "@/design-system";
+  import { Button, Chip, CopyButton, DetailList, ErrorState, LoadingRows, Page, Row, Section } from "@/design-system";
   import AccountAndUpdates from "./AccountAndUpdates.svelte";
   import { severalNote, typedCopy } from "./installations";
   import { BackendError, type EnvironmentInfo, type EnvironmentStatus, type InstallMethod, backend, toBackendError } from "@/lib/ipc";
@@ -48,6 +49,12 @@
   let checking = $state<Record<string, boolean>>({});
   let failures = $state<Record<string, BackendError>>({});
 
+  /** Where the install steps are open. */
+  let howOpen = $state<Record<string, boolean>>({});
+  const howId = $props.id();
+
+  const kind = (env: EnvironmentInfo) => (env.wsl ? `WSL ${env.wsl.version} distribution${env.wsl.isDefault ? ", default" : ""} · ${env.wsl.state}` : "This computer");
+
   async function check(env: EnvironmentInfo, force: boolean) {
     if (checking[env.id]) return;
     checking = { ...checking, [env.id]: true };
@@ -83,7 +90,7 @@
   };
 </script>
 
-<Page title="Environments" description="Each place Claude Code can be installed, such as Windows or a WSL distribution, has its own version and configuration.">
+<Page title="Environments" description="Each place Claude Code is installed has its own settings.">
   {#snippet actions()}
     <Button variant="outline" aria-disabled={looking} onclick={lookEverywhere}>
       <RefreshCw class={looking ? "animate-spin" : ""} />
@@ -91,7 +98,7 @@
     </Button>
   {/snippet}
   {#if environments.isPending}
-    <LoadingRows rows={3} label="Looking for environments" />
+    <LoadingRows rows={4} label="Looking for environments" />
   {:else if environments.error}
     <ErrorState message={environments.error.message} detail={environments.error.detail} onretry={() => environments.refetch()} />
   {:else}
@@ -99,33 +106,39 @@
       {const status = $derived((env.id === session.environment && current.data?.environment.id === env.id ? current.data : undefined) ?? statuses[env.id])}
       {const failure = $derived(failures[env.id])}
       {const active = $derived(env.id === session.environment)}
-      <Section title={env.label} description={env.wsl ? `WSL ${env.wsl.version} distribution${env.wsl.isDefault ? ", default" : ""} · ${env.wsl.state}` : "This computer"}>
+      {const missing = $derived(status?.installations.length === 0)}
+      <!-- A check is running, or about to: only a stopped distribution that is not in use waits for the button. -->
+      {const waiting = $derived(env.available && !status && !failure && (checking[env.id] || !env.wsl || env.wsl.state === "running" || active))}
+      <Section title={env.label} description={status ? `${kind(env)} · checked ${relativeTime(status.checkedAt)}` : kind(env)} plain={waiting}>
         {#snippet aside()}
-          {#if active}<Chip tone="brand">In use</Chip>{:else}
-            <Button variant="outline" size="sm" disabled={!env.available} onclick={() => void drafts.confirmLeave().then((go) => go && session.setEnvironment(env.id))}>Use this</Button>
+          {#if active}<Chip tone="success">In use</Chip>{:else}
+            <Button variant="outline" disabled={!env.available} onclick={() => void drafts.confirmLeave().then((go) => go && session.setEnvironment(env.id))}>Use this</Button>
           {/if}
-          <Button variant="ghost" size="sm" disabled={!env.available} aria-disabled={checking[env.id] ?? false} onclick={() => check(env, true)}>
-            <RefreshCw class={checking[env.id] ? "animate-spin" : ""} />
-            {status ? "Check again" : "Check"}
-          </Button>
+          <!-- Not while the install steps are open, nor beside a failed check: both have this button themselves. -->
+          {#if !(failure || (missing && howOpen[env.id]))}
+            <Button variant="outline" disabled={!env.available} aria-disabled={checking[env.id] ?? false} onclick={() => check(env, true)}>
+              <RefreshCw class={checking[env.id] ? "animate-spin" : ""} />
+              {status ? "Check again" : "Check"}
+            </Button>
+          {/if}
         {/snippet}
 
         {#if !env.available}
-          <div role="alert">
+          <div role="alert" class="*:rounded-[inherit]">
             <Row title="Not available" description={env.unavailableReason ?? "This environment cannot be used."} mark="warning" />
           </div>
         {:else if failure}
-          <div class="px-row-x py-row-y"><ErrorState message={failure.message} detail={failure.detail} onretry={() => check(env, true)} /></div>
+          <FailedRow title={failure.message} detail={failure.detail} onretry={() => check(env, true)} />
         {:else if !status}
-          <Row
-            title={checking[env.id] ? "Checking…" : "Not checked yet"}
-            description={env.wsl && env.wsl.state !== "running"
-              ? "This distribution is stopped. Checking it will start it, which takes a few seconds."
-              : "Looking for Claude Code."}
-          />
+          {#if waiting}
+            <!-- One row for each that follows, so that the next environment does not jump down. -->
+            <LoadingRows rows={4} label={`Loading what is installed in ${env.label}`} />
+          {:else}
+            <Row title="Not checked yet" description="This distribution is stopped. Checking it will start it, which takes a few seconds." />
+          {/if}
         {:else}
           {#if env.wsl && env.wsl.state !== "running"}
-            <div role="alert">
+            <div role="alert" class="*:rounded-[inherit]">
               <Row
                 title={`${env.wsl.name} is stopped`}
                 description={`This is what was found last time. Check again starts it${active ? ", and so does opening another page while it is in use" : ""}.`}
@@ -133,49 +146,82 @@
               />
             </div>
           {/if}
-          {#if status.installations.length === 0}
-            <div role="alert">
+          {#if missing}
+            <div role="alert" class="*:rounded-[inherit]">
               <Row
                 title="Claude Code is not installed here"
                 description="Settings can still be viewed and edited. Options specific to your version appear once it is installed."
                 mark="warning"
-              />
+              >
+                {#snippet control()}
+                  <Button
+                    variant="outline"
+                    aria-expanded={howOpen[env.id] ?? false}
+                    aria-controls={howOpen[env.id] ? `${howId}-${env.id}` : undefined}
+                    onclick={() => (howOpen = { ...howOpen, [env.id]: !howOpen[env.id] })}
+                  >
+                    How to install
+                  </Button>
+                {/snippet}
+              </Row>
             </div>
-            <div class="px-row-x py-row-y flex flex-col gap-3">
-              {#if status.searched.length > 0}
-                <div class="text-fg-muted text-xs">
-                  Looked for in the folders on your PATH, and in:
-                  <ul class="mt-1 flex flex-col gap-0.5" aria-label="Other folders searched">
-                    {#each status.searched as folder (folder)}<li><code class="wrap-anywhere">{folder}</code></li>{/each}
-                  </ul>
-                </div>
-              {/if}
-              <InstallSteps {env} checking={checking[env.id] ?? false} oncheck={() => check(env, true)} />
-            </div>
+            {#if howOpen[env.id]}
+              <div id={`${howId}-${env.id}`} class="px-row-x py-row-y flex flex-col gap-3">
+                {#if status.searched.length > 0}
+                  <div class="text-fg-muted text-xs">
+                    Looked for in the folders on your PATH, and in:
+                    <ul class="mt-1 flex flex-col gap-0.5" aria-label="Other folders searched">
+                      {#each status.searched as folder (folder)}<li><code class="wrap-anywhere">{folder}</code></li>{/each}
+                    </ul>
+                  </div>
+                {/if}
+                <InstallSteps {env} checking={checking[env.id] ?? false} oncheck={() => check(env, true)} />
+                {#if status.recordedInstallMethod}
+                  <p class="text-fg-muted text-xs">Claude Code records its install method as "{status.recordedInstallMethod}".</p>
+                {/if}
+              </div>
+            {/if}
           {:else}
             {const typed = $derived(typedCopy(status.installations))}
             {const several = $derived(severalNote(status.installations))}
             {#each status.installations as installation (installation.path)}
-              <Row title={installation.version ? `Claude Code ${installation.version}` : "Claude Code (version unknown)"} code={installation.path} muted={!installation.active}>
-                {#snippet meta()}
+              {#snippet facts()}
+                <DetailList compact>
+                  <dt>Installed with</dt>
+                  <dd title={installation.method === "unknown" ? undefined : "A guess from the folder it is in"}>
+                    {methodLabel[installation.method]}{installation.method === "unknown" ? "" : " (guess)"}
+                  </dd>
+                  {#if installation.resolvedPath && installation.resolvedPath !== installation.path}
+                    <dt>Points to</dt>
+                    <dd><code class="wrap-anywhere">{installation.resolvedPath}</code></dd>
+                  {/if}
+                  {#if status.recordedInstallMethod}
+                    <dt>Its own record</dt>
+                    <dd>Claude Code records its install method as "{status.recordedInstallMethod}".</dd>
+                  {/if}
+                  <dt>Checked</dt>
+                  <dd><time datetime={status.checkedAt}>{dateTime(status.checkedAt)}</time></dd>
+                </DetailList>
+              {/snippet}
+              {#snippet problem()}<span class="text-warning-fg -mt-0.75 text-xs">{installation.problem}</span>{/snippet}
+              <Row
+                title={installation.version ? `Claude Code ${installation.version}` : "Claude Code (version unknown)"}
+                code={installation.path}
+                muted={!installation.active}
+                mark={installation.problem ? "warning" : undefined}
+                meta={installation.problem ? problem : undefined}
+                details={facts}
+              >
+                {#snippet control()}
                   {#if installation === typed}<Chip tone="success">Runs when you type claude</Chip>{/if}
                   {#if installation.active && installation !== typed}<Chip tone="info" title="The version and options shown in this app come from this one">Used by this app</Chip>{/if}
-                  <Chip title={installation.method === "unknown" ? undefined : "A guess from the folder it is in"}>
-                    {methodLabel[installation.method]}{installation.method === "unknown" ? "" : " (guess)"}
-                  </Chip>
                   {#if !installation.onPath}<Chip title="Found in a well-known folder, but not on your PATH">Not on PATH</Chip>{/if}
-                  {#if installation.resolvedPath && installation.resolvedPath !== installation.path}
-                    <span class="text-fg-muted w-full text-xs wrap-anywhere">Points to <code>{installation.resolvedPath}</code></span>
-                  {/if}
-                  {#if installation.problem}<span class="text-warning-fg w-full text-xs">{installation.problem}</span>{/if}
-                {/snippet}
-                {#snippet control()}
                   <CopyButton text={installation.path} ariaLabel="Copy the executable path" />
                 {/snippet}
               </Row>
             {/each}
             {#if several}
-              <div role="status">
+              <div role="status" class="*:rounded-[inherit]">
                 <Row title="More than one installation" description={several} />
               </div>
             {/if}
@@ -192,10 +238,6 @@
               <CopyButton text={status.environment.configDir} ariaLabel="Copy the configuration folder path" />
             {/snippet}
           </Row>
-          <p class="text-fg-subtle px-row-x py-3 text-xs">
-            Checked <time datetime={status.checkedAt} title={dateTime(status.checkedAt)}>{relativeTime(status.checkedAt)}</time>.
-            {#if status.recordedInstallMethod}Claude Code records its install method as "{status.recordedInstallMethod}".{/if}
-          </p>
         {/if}
       </Section>
     {/each}

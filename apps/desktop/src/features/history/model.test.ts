@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { keepDaysOf, parseDays, retentionChoices } from "./model";
+import type { TextDiffResult } from "@/lib/ipc";
+import { isReverse, keepDaysOf, parseDays, retentionChoices } from "./model";
 
 describe("keeping history", () => {
   it("keeps everything unless a usable number of days is stored", () => {
@@ -24,5 +25,23 @@ describe("keeping history", () => {
     expect(parseDays("30")).toBe(30);
     expect(parseDays(" 7 ")).toBe(7);
     for (const text of ["", "0", "-1", "1.5", "3651", "ten", "1e3"]) expect(parseDays(text)).toBeNull();
+  });
+});
+
+describe("what restoring would do", () => {
+  const diff = (removed: string[], added: string[]): TextDiffResult => ({
+    hunks: [{ lines: [{ kind: "context", text: "{" }, ...removed.map((text) => ({ kind: "removed" as const, text })), ...added.map((text) => ({ kind: "added" as const, text }))] }],
+    added: added.length,
+    removed: removed.length,
+    identical: false,
+  });
+
+  it("is the reverse of the change while nothing else has touched those lines", () => {
+    expect(isReverse(diff(["a"], ["b"]), diff(["b"], ["a"]))).toBe(true);
+  });
+
+  it("is not once the file has moved on", () => {
+    expect(isReverse(diff(["a"], ["b"]), diff(["c"], ["a"]))).toBe(false);
+    expect(isReverse(diff(["a"], ["b"]), diff(["b", "d"], ["a"]))).toBe(false);
   });
 });
