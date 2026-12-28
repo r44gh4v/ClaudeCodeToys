@@ -70,7 +70,7 @@ async fn adding_a_server_never_shows_its_credentials() {
         environment: EnvironmentId::host(),
         args: args.iter().map(|arg| (*arg).to_owned()).collect(),
         cwd: None,
-        run_id: None,
+        run_id: None, confirmed: false,
     });
     api.run_stream(request, &|event| sent.lock().expect("lock").push(event)).await;
     let sent = sent.into_inner().expect("lock");
@@ -114,7 +114,7 @@ async fn claude_code_is_not_asked_to_change_anything_while_the_database_cannot_b
             environment: EnvironmentId::host(),
             args: args.iter().map(|arg| (*arg).to_owned()).collect(),
             cwd: None,
-            run_id: None,
+            run_id: None, confirmed: false,
         })
     };
     let edit = StreamRequest::McpEdit(McpEditArgs {

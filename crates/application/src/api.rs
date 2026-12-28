@@ -259,6 +259,9 @@ impl AppApi {
             self.require_database()?;
         }
         check_plugin_scope(&args.args, args.cwd.as_deref())?;
+        if installs_a_plugin(&args.args) && !args.confirmed {
+            return Err(ApiError::new(ErrorCode::ConfirmationRequired, "A plugin can run code on this computer, so installing one needs your agreement first."));
+        }
         let (env, installation) = self.environments.active_claude(&args.environment).await?;
         if let Some(cwd) = &args.cwd {
             let registered = self.ports.projects.list(Some(&env.id)).await?;
@@ -637,6 +640,13 @@ fn check_server_name(name: &str) -> ApiResult<()> {
         ));
     }
     Ok(())
+}
+
+/// True for the commands of [`check_manage_args`] that bring a plugin's code
+/// onto the computer for the first time.
+fn installs_a_plugin(args: &[String]) -> bool {
+    let words: Vec<&str> = args.iter().map(String::as_str).take_while(|a| !a.starts_with('-')).collect();
+    matches!(words.as_slice(), ["plugin" | "plugins", "install" | "i", ..])
 }
 
 /// True for the commands of [`check_manage_args`] that only look.

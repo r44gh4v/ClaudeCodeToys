@@ -239,7 +239,12 @@ cwd?: string | null,
 /**
  * The caller's name for this run, to cancel it with `run_cancel`.
  */
-runId?: string | null, };
+runId?: string | null, 
+/**
+ * The user was told that a plugin can run code on this computer, and
+ * agreed. Only installing one asks for it.
+ */
+confirmed: boolean, };
 
 export type ClaudeUpdateArgs = { environment: EnvironmentId, };
 

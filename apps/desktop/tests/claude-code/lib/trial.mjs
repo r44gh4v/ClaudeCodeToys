@@ -212,8 +212,8 @@ export async function startApp(name, env) {
     return events;
   }
 
-  /** `claude` with a management command, as the MCP and Plugins pages run it. */
-  const manage = (args, cwd = null) => streamed("claude_manage", { environment: ENV, args, cwd });
+  /** `claude` with a management command, as the MCP and Plugins pages run it once the user has agreed. */
+  const manage = (args, cwd = null) => streamed("claude_manage", { environment: ENV, args, cwd, confirmed: true });
 
   /** A configuration change the way every page makes one: preview, then commit. */
   async function save(request, feature = "trial") {

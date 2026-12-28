@@ -1,8 +1,8 @@
 # Plugins
 
-Status: describes the feature as built on 2026-12-27.
+Status: describes the feature as built on 2026-12-28.
 
-Code: `apps/desktop/src/features/plugins/PluginsPage.svelte`, `stores/runner.svelte.ts`, `layouts/RunDialog.svelte`; `crates/application/src/plugins.rs`; `crates/domain/src/plugins.rs`; `claude_manage` and `check_manage_args` in `crates/application/src/api.rs`; `crates/contracts/src/stream.rs`; `crates/infrastructure/src/process.rs`.
+Code: `apps/desktop/src/features/plugins/PluginsPage.svelte`, `InstallQuestion.svelte`, `stores/runner.svelte.ts`, `layouts/RunDialog.svelte`; `crates/application/src/plugins.rs`; `crates/domain/src/plugins.rs`; `claude_manage` and `check_manage_args` in `crates/application/src/api.rs`; `crates/contracts/src/stream.rs`; `crates/infrastructure/src/process.rs`.
 
 ## Purpose
 
@@ -14,6 +14,7 @@ Show which Claude Code plugins and marketplaces are installed, whether each plug
 - As a user I can switch a plugin off for myself without uninstalling it.
 - As a user I can search what my marketplaces offer and see what a plugin contains and needs.
 - As a user I can install a plugin for myself or for a project, and watch the command's output.
+- As a user I am asked before a plugin is installed, and told that it can run code on my computer.
 - As a user I am told when settings switch on a plugin that is not installed.
 
 ## Functional requirements
@@ -29,12 +30,14 @@ Show which Claude Code plugins and marketplaces are installed, whether each plug
 
    | Action | Arguments after `claude` |
    |---|---|
-   | Install (catalogue, form, or "Install it") | `plugin install <id> -s <level>` |
+   | Install (catalogue, form, or "Install it"), after a question | `plugin install <id> -s <level>` |
    | Update | `plugin update <id> -s <level of that copy>` |
    | Uninstall, after a confirmation dialog | `plugin uninstall <id> -s <level of that copy>` |
    | Add marketplace | `plugin marketplace add <source>` |
    | Refresh marketplace | `plugin marketplace update <name>` |
    | Remove marketplace, after a confirmation dialog | `plugin marketplace remove <name>` |
+
+   Every way of installing asks first, with "Install" and "Cancel": the plugin's name, the marketplace (or that none is named), who it is installed for, that it can run code on this computer with your permissions, and what the catalogue already tells about it (skills, agents, commands, hooks, MCP servers, what else it needs, and that the rest is unknown until it is downloaded). Nothing is downloaded to find out. Cancelling puts the focus back where it was. The request says that you agreed, and the backend refuses an install that does not. Adding a marketplace is not asked about; the form says what a marketplace decides.
 
 9. A run opens a dialog with the command line, output lines as they arrive (standard error marked), and the outcome. It cannot be closed while the command runs; **Cancel command** stops it and what it started, and the outcome says so. One run at a time. Lines are added to the dialog in batches, so a command that prints thousands at once leaves the window usable. Afterwards every query is refreshed.
 10. The stream sends `started` (the command line), `stdout` and `stderr` lines, then exactly one of `exit` (code, success when zero) or `failed` (an `ApiError`). The command line and every output line are redacted before they leave the backend.
@@ -53,7 +56,7 @@ Show which Claude Code plugins and marketplaces are installed, whether each plug
 | `plugin` or `plugins` | `install`, `i`, `uninstall`, `remove`, `enable`, `disable`, `update`, `list`, `details`, `validate`, `prune`, `autoremove` |
 | `mcp` | `add`, `add-json`, `remove`, `get`, `list`, `logout`, `reset-project-choices`, `add-from-claude-desktop` |
 
-A plugin command naming the `managed` level is refused, and one for the `project` or `local` level without a working folder is invalid. Anything else is refused with `SECURITY_BLOCKED`. More than 64 arguments, an argument over 8,192 bytes, or a NUL character is `INVALID_INPUT`.
+`plugin install` (and `i`) is refused with `CONFIRMATION_REQUIRED` unless the request has `confirmed`. A plugin command naming the `managed` level is refused, and one for the `project` or `local` level without a working folder is invalid. Anything else is refused with `SECURITY_BLOCKED`. More than 64 arguments, an argument over 8,192 bytes, or a NUL character is `INVALID_INPUT`.
 
 ## Non-functional requirements
 
@@ -67,7 +70,7 @@ A plugin command naming the `managed` level is refused, and one for the `project
 |---|---|
 | Environment, optional project | Plugins, marketplaces, missing plugins, notes |
 | Plugin id and on/off | User settings file changed, history entry |
-| Management arguments, optional working folder | Stream of events ending in `exit` or `failed` |
+| Management arguments, optional working folder, whether you agreed | Stream of events ending in `exit` or `failed` |
 
 ## Data contracts
 
@@ -77,7 +80,7 @@ A plugin command naming the `managed` level is refused, and one for the `project
 | `plugins_catalog` | `SettingsQuery` | `PluginCatalog` (`CatalogPlugin`, `notes`) |
 | `settings_overview` | `SettingsQuery` | The chosen level's file for the switch |
 | `config_preview`, `config_commit` | `ChangeRequest` with a `set` edit | `ChangePreview`, `CommitResult` |
-| Stream `claude_manage` | `ClaudeManageArgs` (`environment`, `args`, `cwd`, `runId`) | `StreamEvent` (`started`, `stdout`, `stderr`, `exit`, `failed`) |
+| Stream `claude_manage` | `ClaudeManageArgs` (`environment`, `args`, `cwd`, `runId`, `confirmed`) | `StreamEvent` (`started`, `stdout`, `stderr`, `exit`, `failed`) |
 
 ## Dependencies
 
@@ -99,6 +102,7 @@ Environments (the active installation), Settings (enablement), the change flow. 
 |---|---|
 | Claude Code not installed in the environment | `failed` with `CLI_NOT_FOUND` |
 | Command not on the allow-list | `failed` with `SECURITY_BLOCKED`, before anything runs |
+| An install without your agreement | `failed` with `CONFIRMATION_REQUIRED`, before anything runs |
 | Non-zero exit | `exit` with `success` false; the dialog points to the output |
 | Timeout | `failed` with `TIMEOUT` |
 | Cancelled | `failed` with `CANCELLED`; anything already changed stays changed |
@@ -108,7 +112,7 @@ Environments (the active installation), Settings (enablement), the change flow. 
 
 - The app runs `claude` only for plugin, marketplace and MCP management. Commands that start a session, serve, evaluate, update the CLI or change authentication are refused.
 - A leading option does not hide a command: with a hyphen first there are no words to match, so the request is refused.
-- Installing a plugin lets its author's hooks and servers run. The page says so beside the install form; the CLI does the install.
+- Installing a plugin lets its author's hooks and servers run. The page asks first and the backend refuses an install nobody agreed to; the CLI does the install.
 - The command line and the output shown are redacted, so a credential the CLI echoes is masked, also when a time limit or a cancel stops the line half way through a value the command was given.
 - The network is used by the CLI, not by the app.
 - Marketplace manifests are untrusted: size and count are capped, names that could be read as an option or a path are left out, and folders or links leading outside the marketplace are not followed.
@@ -128,6 +132,7 @@ Environments (the active installation), Settings (enablement), the change flow. 
 11. Install, update and uninstall name the level, and run in the project's folder for project and local.
 12. The catalogue lists what downloaded marketplaces offer and reads nothing outside them.
 13. A plugin turned on with a list of versions is accepted, shown as on with its versions, and no change drops the list without saying so and being confirmed.
+14. Nothing is installed until the question is answered with "Install", whichever way it was started, and the backend refuses an install without that answer.
 
 ## Testing
 
@@ -144,6 +149,7 @@ Environments (the active installation), Settings (enablement), the change flow. 
 | 11 | `features/plugins/model.test.ts`; `application/src/tests_plugins.rs`; `tests/e2e/plugins.spec.ts` |
 | 12 | `application/src/tests_plugins.rs`; `domain/src/plugins.rs` tests |
 | 13 | `tests_plugins::a_plugin_turned_on_with_a_list_of_versions_is_on_and_keeps_its_list`, `a_profile_replaces_a_plugins_entry_with_its_list_of_versions`; `values.rs`, `schema.rs`; `PluginsPage.test.ts`, `ComplexValue.test.ts` |
+| 14 | `tests_plugins::a_plugin_is_installed_only_when_the_user_agreed`; `PluginsPage.test.ts`; `tests/e2e/plugins.spec.ts` |
 
 Cancelling is covered by `application/src/tests_processes.rs`, `stores/runner.test.ts`, `infrastructure/tests/processes.rs` and the journey in `tests/e2e/processes.spec.ts`.
 
