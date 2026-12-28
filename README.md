@@ -11,7 +11,7 @@ A desktop toolbox for Claude Code: see what is installed, change settings safely
 - **Shows your setup.** Which Claude Code is installed where (including inside WSL distributions), its version, and what your settings add up to once user, project, local and organisation files are combined, with the source of every value.
 - **Edits settings without breaking them.** Changes keep your formatting, the order of keys and any keys the app does not know, show a diff where there is something to check, are recorded, and can be undone from History. A file that does not parse is never overwritten, and a settings file with comments is left alone until you remove them, because Claude Code requires strict JSON there.
 - **Follows your installed version.** Command-line options are read from the help of the Claude Code you have installed. Settings, environment variables and hook events come from reference facts shipped with the app, which can lag behind a new release; a setting the app does not know is still shown and kept. After a Claude Code update it tells you which options were added, removed or changed.
-- **Warns before weakening protection.** Changes that loosen permissions or turn off safeguards say so in plain words and need a second confirmation.
+- **Warns before weakening protection.** A change to your files that turns off a safeguard or allows something broad says so in plain words and needs a second confirmation. Other allow rules are saved at once.
 - **Manages the extras.** Skills, commands, agents, output styles, rules and instruction files, with templates of your own; hooks; the status line; MCP servers, with a connection check; plugins and marketplaces; permission rules; reusable profiles.
 - **Puts changes back.** The files changed by one operation are one entry in History with "Undo all". History can be deleted, and you can choose how long it is kept.
 - **Fits the way you work.** Keyboard shortcuts you can change, a sidebar and Overview you can arrange, your own project order, and themes of your own.
@@ -39,10 +39,10 @@ All four are meant to be supported equally. A platform will be called supported 
 
 ## Known issues
 
-- The MCP connection check reads what `claude mcp list` prints. It has been tested only against made-up output, not compared with a real run, so a result may show as unclear.
+- The MCP connection check reads what `claude mcp list` prints. It has been compared with a real run for servers that connect or fail, not for ones that need a sign-in, so such a result may show as unclear.
 - Setting values are checked against the facts built into the app. A setting known only from your installed version is not checked, and text is not checked against a pattern.
 - Cancelling a command does not undo what it had already changed. Ending processes it started has been tried on Windows, Linux and WSL, not on macOS. A program that deliberately detaches itself can still survive.
-- A credential inside a hook or status line command is masked in lists and reviews, and the form for changing it shows it only when you ask. The text editor of a project's `.mcp.json` and the document editor show the stored text without asking.
+- A credential inside a hook or status line command is masked in lists and reviews, and the form for changing it shows it only when you ask. The text editors ask before they show a file that holds one.
 - The set of themes, including themes of your own, is expected to be reduced before the first release.
 
 ## Install
