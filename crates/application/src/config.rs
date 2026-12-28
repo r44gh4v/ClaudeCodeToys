@@ -364,7 +364,11 @@ impl ConfigService {
                 problems.extend(findings.problems);
             }
             warnings.extend(findings.warnings);
-            warnings.extend(dropped_versions(before_json, after_json).into_iter().map(|(id, versions)| ChangeWarning {
+            // Turning the plugin on again would not bring its list back, so
+            // the loss is confirmed, whichever page or file makes it.
+            let dropped = dropped_versions(before_json, after_json);
+            requires_confirmation |= !dropped.is_empty();
+            warnings.extend(dropped.into_iter().map(|(id, versions)| ChangeWarning {
                 severity: Severity::Warning,
                 code: "plugins.versions-dropped".to_owned(),
                 message: format!(

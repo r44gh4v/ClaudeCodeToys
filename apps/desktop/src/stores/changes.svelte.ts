@@ -2,7 +2,7 @@
  * The one way features save configuration changes.
  *
  * `changes.apply` asks the backend for a preview, shows the review dialog
- * when the change deserves a look (it weakens protection, it would be
+ * when the change deserves a look (it has to be confirmed, it would be
  * invalid, or the caller asked), then commits. Low-risk changes save at
  * once with an Undo in the confirmation toast. The backend enforces the
  * same rules, so this flow is about clarity, not about safety.

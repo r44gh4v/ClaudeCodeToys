@@ -187,7 +187,9 @@ diff: TextDiffResult, warnings: Array<ChangeWarning>,
  */
 problems: Array<string>, 
 /**
- * True when the change loosens protection: commit needs `confirmed`.
+ * True when the change loosens protection, or drops a list of plugin
+ * versions that switching the plugin on again would not bring back:
+ * commit needs `confirmed`.
  */
 requiresConfirmation: boolean, unchanged: boolean, 
 /**
@@ -716,7 +718,7 @@ steps: Array<HistoryBatchStep>,
  */
 undone: boolean, 
 /**
- * Undoing the change loosens protection and needs confirmation.
+ * Undoing the change needs confirmation, for the same reasons as a single one.
  */
 requiresConfirmation: boolean, 
 /**

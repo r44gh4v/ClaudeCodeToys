@@ -77,11 +77,9 @@
 
   async function setEnabled(plugin: PluginInfo, enabled: boolean) {
     if (!levelLayer) return;
-    // Plain on or off replaces a list of versions, so that change is shown first.
-    const dropsVersions = plugin.enablement.some((item) => item.scope === level && item.versions);
     await changes.apply(
       { file: levelLayer.file, baseRevision: levelLayer.revision ?? null, change: { kind: "jsonEdits", edits: [{ op: "set", path: ["enabledPlugins", plugin.id], value: enabled }] } },
-      { feature: "plugins", summary: `Turned ${enabled ? "on" : "off"} the plugin "${plugin.name}" for ${levelLabels[level]}`, review: dropsVersions },
+      { feature: "plugins", summary: `Turned ${enabled ? "on" : "off"} the plugin "${plugin.name}" for ${levelLabels[level]}` },
     );
   }
 

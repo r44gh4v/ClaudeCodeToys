@@ -1,4 +1,4 @@
-/** What the page says before a plugin is removed or a list of versions is dropped. */
+/** What the page says before a plugin is removed, and about a list of versions. */
 import { render, screen } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
@@ -46,13 +46,7 @@ it("names the folder of the copy it is about to remove", async () => {
   expect(dialog.textContent).not.toContain("/work/a");
 });
 
-it("shows the versions a plugin is on for, and reviews the change that would drop them", async () => {
-  const user = userEvent.setup();
+it("shows the versions a plugin is on for", () => {
   render(PluginsPage);
   expect(screen.getByText("On, for these versions: ^1.2.0, 2.0.0")).toBeTruthy();
-
-  await user.click(screen.getByRole("switch", { name: "Turn pinned on or off" }));
-  expect(apply).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ review: true }));
-  await user.click(screen.getByRole("switch", { name: "Turn tools on or off" }));
-  expect(apply).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ review: false }));
 });

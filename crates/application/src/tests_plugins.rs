@@ -259,6 +259,20 @@ async fn a_plugin_turned_on_with_a_list_of_versions_is_on_and_keeps_its_list() {
     let dropped: Vec<_> = off.warnings.iter().filter(|warning| warning.code == "plugins.versions-dropped").collect();
     assert_eq!(dropped.len(), 1, "{:?}", off.warnings);
     assert!(dropped[0].message.contains("a@m") && dropped[0].message.contains("^1.2.0"), "{}", dropped[0].message);
+    assert!(off.requires_confirmation, "the page shows the change before saving it");
+    // Removing the entry, or the whole map, is held the same way, whatever
+    // the page asks for.
+    let file = FileRef { environment: EnvironmentId::host(), path: USER.to_owned() };
+    for path in [&["enabledPlugins", "a@m"][..], &["enabledPlugins"]] {
+        let base_revision = h.api.config_read(file.clone()).await.expect("read").revision;
+        let edits = vec![JsonEdit::Remove { path: key_path(path) }];
+        let request = ChangeRequest { file: file.clone(), base_revision, change: FileChange::JsonEdits { edits } };
+        assert!(h.api.config_preview(request.clone()).await.expect("preview").requires_confirmation, "{path:?}");
+        let commit = CommitRequest { request, confirmed: false, feature: "settings".into(), summary: None };
+        let refused = h.api.config_commit(commit).await.map_err(|error| error.code);
+        assert_eq!(refused.map(|_| ()), Err(ErrorCode::ConfirmationRequired), "{path:?}");
+        assert!(h.fs.text(&h.env, USER).expect("file").contains(listed), "{path:?}");
+    }
     // Anything else is still refused.
     for wrong in [json!("yes"), json!([1]), json!({ "version": "1" })] {
         assert!(!change(&h, &["enabledPlugins", "a@m"], wrong.clone()).await.problems.is_empty(), "{wrong}");
