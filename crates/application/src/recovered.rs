@@ -25,6 +25,8 @@ pub struct RecoveredServers {
 pub struct LeftServer {
     /// Unknown when the file cannot be read.
     pub name: Option<String>,
+    /// The one project it was for; none for a server of every project.
+    pub project_root: Option<String>,
     /// The full path, as shown to the user.
     pub file: String,
 }
@@ -36,6 +38,7 @@ impl RecoveredServers {
     }
 
     /// Writes the entry, values and all, and returns the file's name.
+    /// `project_root` is given for a server kept for one project only.
     pub async fn keep(&self, id: &str, name: &str, project_root: Option<&str>, entry: &Json) -> PortResult<String> {
         // Without the server's name, which can be too long for a file name and
         // is inside the file anyway.
@@ -57,12 +60,15 @@ impl RecoveredServers {
     pub async fn left(&self) -> PortResult<Vec<LeftServer>> {
         let mut left = Vec::new();
         for entry in self.files.list(FOLDER).await? {
-            if entry.is_dir || !entry.name.starts_with("server-") || !entry.name.ends_with(".json") {
+            // A leading dot: writing the file itself was cut off.
+            if entry.is_dir || !entry.name.trim_start_matches('.').starts_with("server-") {
                 continue;
             }
             let bytes = self.files.read(&format!("{FOLDER}/{}", entry.name)).await.ok().flatten().unwrap_or_default();
-            let name = serde_json::from_slice::<Json>(&bytes).ok().and_then(|document| document["mcpServers"].as_object()?.keys().next().cloned());
-            left.push(LeftServer { name, file: self.shown(&entry.name) });
+            let document: Json = serde_json::from_slice(&bytes).unwrap_or_default();
+            let name = document["mcpServers"].as_object().and_then(|servers| servers.keys().next().cloned());
+            let project_root = document["projectFolder"].as_str().map(str::to_owned);
+            left.push(LeftServer { name, project_root, file: self.shown(&entry.name) });
         }
         Ok(left)
     }

@@ -12,7 +12,7 @@ use crate::api::{AppApi, Ports};
 use crate::documents::DocumentService;
 use crate::hooks::HookService;
 use crate::mcp::{McpService, check_entry};
-use crate::ports::PortError;
+use crate::ports::{PortError, ProcessOutput};
 use crate::testing::*;
 
 const CLAUDE: &str = "/home/me/.local/bin/claude";
@@ -23,6 +23,11 @@ struct Harness {
     runner: Arc<ScriptedRunner>,
     files: Arc<MemoryAppFiles>,
     fs: Arc<MemoryFs>,
+}
+
+/// The environment the harness uses, with its configuration folder.
+fn changed_env() -> EnvironmentInfo {
+    EnvironmentInfo { config_dir: "/home/me/cfg".into(), config_dir_overridden: true, ..linux_env() }
 }
 
 fn harness_on(mut env: EnvironmentInfo, servers: &str) -> Harness {
@@ -142,6 +147,37 @@ async fn a_server_is_kept_in_a_file_only_while_it_is_being_changed() {
     assert_eq!(h.files.paths(), Vec::<String>::new());
 }
 
+/// An error, or a program that was killed, can come after the removal.
+#[tokio::test]
+async fn a_removal_that_ends_with_an_error_loses_nothing() {
+    let remove = ["mcp", "remove", "db", "-s", "user"];
+    let killed = || ProcessOutput { exit_code: None, stdout: String::new(), stderr: String::new() };
+
+    // Still there: left alone, and nothing is added.
+    let h = harness_on(linux_env(), &server("db", ENTRY));
+    h.runner.respond_with(CLAUDE, &remove, killed());
+    let shown = serde_json::to_string(&events(&h.api, StreamRequest::McpEdit(change("db"))).await).expect("json");
+    assert!(shown.contains("left as it was"), "{shown}");
+    assert_eq!(h.files.paths(), Vec::<String>::new());
+
+    // Gone: put back, and the file stays when that fails.
+    for back in [true, false] {
+        let h = harness_on(linux_env(), &server("db", ENTRY));
+        let fs = h.fs.clone();
+        h.runner.respond_and(CLAUDE, &remove, "", move || fs.put(&changed_env(), "/home/me/cfg/.claude.json", "{}"));
+        h.runner.respond_with(CLAUDE, &remove, killed());
+        if back {
+            h.runner.respond(CLAUDE, &["mcp", "add-json", "db", ENTRY, "-s", "user"], "added\n");
+        } else {
+            h.runner.fail(CLAUDE, &["mcp", "add-json", "db", ENTRY, "-s", "user"], PortError::Io("could not start".into()));
+        }
+        let shown = serde_json::to_string(&events(&h.api, StreamRequest::McpEdit(change("db"))).await).expect("json");
+        assert!(!shown.contains("left as it was"), "{shown}");
+        assert_eq!(h.files.paths().len(), usize::from(!back), "{shown}");
+        assert_eq!(shown.contains("/data/recovered/server-"), !back, "{shown}");
+    }
+}
+
 #[tokio::test]
 async fn diagnostics_name_a_server_whose_change_did_not_finish() {
     let h = harness_on(linux_env(), "{}");
@@ -155,6 +191,7 @@ async fn diagnostics_name_a_server_whose_change_did_not_finish() {
     let titles: Vec<&str> = found.iter().map(|finding| finding.title.as_str()).collect();
     assert_eq!(titles, ["A change to the MCP server \"db\" did not finish", "A change to an MCP server did not finish"]);
     assert!(found[0].detail.contains("/data/recovered/server-1.json") && !found[0].detail.contains("k-secret-1"), "{found:?}");
+    assert!(found[0].detail.contains("in all your projects"), "{found:?}");
 }
 
 #[tokio::test]

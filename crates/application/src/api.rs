@@ -396,7 +396,7 @@ impl AppApi {
 
         // Kept before anything is removed: the app or the computer can stop
         // between the two commands.
-        let kept = match self.recovered.keep(&self.ports.ids.new_id(), &name, planned.root.as_deref(), &planned.original).await {
+        let kept = match self.recovered.keep(&self.ports.ids.new_id(), &name, cwd.as_deref(), &planned.original).await {
             Ok(file) => file,
             Err(error) => {
                 let error = ApiError::from(error);
@@ -416,13 +416,15 @@ impl AppApi {
         emit(StreamEvent::Started { command_line: format!("claude mcp remove {name} -s {scope}") });
         match run(remove.clone()).await {
             Ok(Some(0)) => {}
-            Ok(code) => {
-                back().await;
-                say("The server was left as it was.");
-                return Ok(code);
-            }
-            // No answer: it may have been removed all the same.
-            Err(error) => {
+            ended => {
+                // An error can come after the removal, so the records are read
+                // again. With no answer at all, it may still be happening.
+                let untouched = ended.is_ok() && self.mcp.planned(&args).await.is_ok_and(|now| now.original == planned.original);
+                if untouched {
+                    back().await;
+                    say("The server was left as it was.");
+                    return ended;
+                }
                 say("Claude Code did not finish removing the server, so it is being added again in case it is gone.");
                 show_add(&planned.original);
                 if run(add(&planned.original)).await.is_ok_and(|code| code == Some(0)) {
@@ -431,7 +433,7 @@ impl AppApi {
                 } else {
                     say(&format!("Check that \"{name}\" is still listed. If it is not, add it again with \"Add server\". {kept_note}"));
                 }
-                return Err(error);
+                return ended;
             }
         }
 

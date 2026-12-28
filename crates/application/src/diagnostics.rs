@@ -646,6 +646,8 @@ impl DiagnosticsService {
             Err(error) => return report.could_not_run("MCP servers", &[CHECK], &error.into()),
         };
         for server in left {
+            let (named, place) = (server.name.is_some(), server.project_root.map(|root| format!(" in the project {root}")));
+            let level = place.unwrap_or_else(|| if named { " in all your projects".to_owned() } else { String::new() });
             let which = server.name.map_or_else(|| "an MCP server".to_owned(), |name| format!("the MCP server \"{name}\""));
             report.add(
                 "mcp.unfinished-change",
@@ -653,7 +655,7 @@ impl DiagnosticsService {
                 "MCP servers",
                 format!("A change to {which} did not finish"),
                 format!(
-                    "The app keeps a server's entry while it changes it, and this one is still there. If the server is no longer listed, add it again from {}. Then delete that file: it holds the server's values.",
+                    "The app keeps a server's entry while it changes it, and this one is still there. If the server is no longer listed{level}, add it again from {}. Then delete that file: it can hold the server's values.",
                     server.file
                 ),
                 Some("mcp".to_owned()),
