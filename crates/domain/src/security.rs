@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::Json;
 use crate::jsondoc::{dotted_path, get_path};
-use crate::permissions::{RuleList, analyse_rule, can_be_excepted, exception_path, parse_rule};
+use crate::permissions::{RuleList, analyse_rule, can_be_excepted, exception_path, needs_version, parse_rule};
 use crate::scope::ConfigScope;
 use crate::settings::USER_ONLY_MODES;
 
@@ -284,6 +284,26 @@ pub fn assess_settings_change(before: &Json, after: &Json, scope: ConfigScope) -
         }
     }
 
+    // Deny and ask rules that were added and will be left out: the person
+    // would believe something is guarded that is not.
+    for (list, key) in [(RuleList::Deny, "permissions.deny"), (RuleList::Ask, "permissions.ask")] {
+        let before_rules = strings(at(before, key));
+        for rule in strings(at(after, key)) {
+            if before_rules.contains(&rule) {
+                continue;
+            }
+            let analysis = analyse_rule(rule, list);
+            let shown = crate::redaction::redact_text(rule);
+            if !analysis.valid {
+                let message = format!("The {} rule `{shown}` is not valid and Claude Code will skip it: {}", list.key(), analysis.notes.join(" "));
+                findings.push(finding(Level::Warning, "permissions.invalid-rule", message, false));
+            } else if let Some(version) = needs_version(&analysis) {
+                let message = format!("The {} rule `{shown}` needs Claude Code {version} or later. An older version skips it.", list.key());
+                findings.push(finding(Level::Info, "permissions.rule-needs-version", message, false));
+            }
+        }
+    }
+
     // Deny and ask rules: ones taken away, and exceptions added to them.
     let deny_after = strings(at(after, "permissions.deny"));
     let excepted_from_deny = exceptions(&deny_after);
@@ -542,6 +562,27 @@ mod tests {
         assert_eq!(codes(&findings), vec!["permissions.broad-allow", "permissions.invalid-rule", "permissions.allow-added"]);
         assert!(findings[0].needs_confirmation);
         assert!(!findings[2].needs_confirmation);
+    }
+
+    #[test]
+    fn a_block_that_claude_code_will_skip_is_said() {
+        let before = json!({"permissions": {"deny": ["rm"]}});
+        let after = json!({"permissions": {"deny": ["rm", "Read(./.env)", "curl"], "ask": ["Bash()"]}});
+        let findings = assess(&before, &after);
+        assert_eq!(codes(&findings), vec!["permissions.invalid-rule", "permissions.invalid-rule"]);
+        assert!(findings[0].message.starts_with("The deny rule `curl` is not valid"), "{}", findings[0].message);
+        assert!(findings.iter().all(|finding| !finding.needs_confirmation));
+    }
+
+    #[test]
+    fn a_skipped_rule_is_named_without_its_credential() {
+        let made_up = "x9".repeat(12);
+        for rule in [format!("Bash(curl -H 'Authorization: Bearer {made_up}'"), format!("mcp__one__call(key:sk-ant-{made_up})")] {
+            let after = json!({"permissions": {"deny": [rule]}});
+            let findings = assess(&json!({}), &after);
+            assert_eq!(findings.len(), 1, "{findings:?}");
+            assert!(!findings[0].message.contains(&made_up), "{}", findings[0].message);
+        }
     }
 
     #[test]

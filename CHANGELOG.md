@@ -101,6 +101,11 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - Search shows each page's keyboard shortcut and lists pages in the sidebar's order.
 - No shortcut runs while a dialog or menu is open. In a text box, only shortcuts that use Ctrl or Cmd run.
 - A setting of the wrong type, or a number outside its limits, is refused before a save, from the form, the JSON view and the launch command builder.
+- A save that would make Claude Code reject a whole settings file, such as a status line with a command and no type, is refused and says what is missing.
+- A permission rule that Claude Code would skip is marked as not valid before you add it, and the review says so for blocking and asking rules too. A rule about a parameter of an MCP tool says that it needs Claude Code 2.1.352 or later, and Diagnostics reports it when your version is older.
+- MCP server names of any length are accepted, as Claude Code accepts them.
+- A plugin that is part of Claude Code and was switched off and on again is no longer reported as not installed.
+- Options written without brackets in Claude Code's help are read with their value, and words that only name the kind of value are no longer suggested as values.
 - A running plugin or MCP command, and a running connection check, can be cancelled. Cancelling, running out of time and quitting the app also end the processes the command started, inside WSL too. A change to an existing MCP server is the exception: it is allowed to finish, and quitting waits for it.
 - A command that prints thousands of lines at once no longer stops the window while its output is shown.
 - The app runs the `claude` your terminal runs, with your shell's `PATH` and configuration folder, on Linux and WSL, including installations made with a Node version manager. macOS is handled the same way but has not been run.
@@ -124,6 +129,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - A save either happens completely or not at all. A change made by another program just before the save stops it, a save that fails leaves no entry in History, and a file set to read-only is shown as such and left alone.
 - A save keeps a text file's line endings. A file with the same key written twice in one object, or too large to open again, is not rewritten.
 - An earlier version with a problem (comments, invalid JSON, a value out of range) can be put back after a confirmation, and History can save a copy of the version from before a change wherever you choose. A copy that holds what looks like a password or token is written only after you confirm it, and on macOS and Linux every such copy is readable only by you.
+- On Windows, the app looks in the same home folder as Claude Code when `USERPROFILE` names another one than your account's.
 
 ### Security
 

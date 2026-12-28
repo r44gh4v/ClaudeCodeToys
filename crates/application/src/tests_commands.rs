@@ -121,8 +121,9 @@ async fn a_server_that_cannot_be_put_back_is_kept_in_the_apps_data_folder() {
 }
 
 #[tokio::test]
-async fn the_longest_allowed_name_still_gives_a_file_the_data_folder_accepts() {
-    let name = "n".repeat(64);
+async fn a_very_long_name_still_gives_a_file_the_data_folder_accepts() {
+    // Claude Code takes a name of any length, so it cannot be the file's.
+    let name = "n".repeat(300);
     let h = harness_on(linux_env(), &server(&name, ENTRY));
     h.runner.respond(CLAUDE, &["mcp", "remove", &name, "-s", "user"], "removed\n");
     for entry in [ENTRY, CHANGED] {

@@ -23,7 +23,7 @@ Show which Claude Code plugins and marketplaces are installed, whether each plug
 3. A plugin whose install folder is missing is marked "Files missing". A folder on another computer that is not looked at is marked as not checked instead.
 4. Enablement: `enabled` is the effective value of `enabledPlugins.<id>`; `enablement` lists every settings file that sets it. The switch shows on unless the effective value is `false`.
 5. With a project chosen, a control picks the level that installing and the switch act on: only you (user), this project, or only you in this project (local). The switch writes `enabledPlugins.<id>` in that level's settings file through the change flow. When a higher level also sets the plugin, a chip says which, because the switch may not change the result.
-6. Plugins switched on in the effective settings but not installed (for you, or for the chosen project) are listed as notices. "Install it" installs at the level that turns it on; a managed level gets no button.
+6. Plugins switched on in the effective settings but not installed (for you, or for the chosen project) are listed as notices. "Install it" installs at the level that turns it on; a managed level gets no button. Plugins that are part of Claude Code (named `…@builtin`) are never installed and are not reported.
 7. Marketplaces show name, a short source description, last refresh and the number of installed plugins from each.
 8. Actions run the CLI through the `claude_manage` stream:
 

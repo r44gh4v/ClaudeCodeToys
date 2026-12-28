@@ -302,7 +302,7 @@ fn transport_of(entry: &Json) -> String {
 
 /// Whether Claude Code takes a server of this name.
 pub(crate) fn valid_name(name: &str) -> bool {
-    !name.is_empty() && name.len() <= 64 && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
 /// Problems with a server entry, in plain language.
@@ -1245,6 +1245,8 @@ mod tests {
         assert!(check_entry("github", McpScope::User, &json!({"type": "http", "url": "https://x.test/mcp"})).is_empty());
         assert!(check_entry("fs", McpScope::User, &json!({"command": "npx", "args": ["a"]})).is_empty());
         assert!(check_entry("local", McpScope::User, &json!({"type": "http", "url": "http://localhost:3000/mcp"})).is_empty());
+        // Claude Code takes a name of any length.
+        assert!(check_entry(&"n".repeat(70), McpScope::User, &json!({"command": "npx"})).is_empty());
 
         assert_eq!(check_entry("bad name!", McpScope::User, &json!({"command": "x"})).len(), 1);
         assert!(check_entry("a", McpScope::User, &json!({"args": ["x"]}))[0].contains("needs a command"));

@@ -15,6 +15,13 @@ use cct_domain::registry::{CapabilityKind, DocumentedCapabilities, ValueProblem,
 use cct_domain::schema::SchemaCatalog;
 use serde_json::Value as Json;
 
+/// Objects that Claude Code rejects a settings file over when a member is
+/// missing, and a form saves one member at a time. The published schema says
+/// this differently in places, so the list is what the program itself was seen
+/// to reject; `apps/desktop/tests/claude-code` tries every such field again.
+const NEEDED_TOGETHER: &[(&str, &[&str])] =
+    &[("fileSuggestion", &["type", "command"]), ("sandbox.ripgrep", &["command"]), ("spinnerVerbs", &["mode", "verbs"]), ("statusLine", &["type", "command"])];
+
 /// What a change to a settings file does wrong, by the registry's rules.
 #[derive(Debug, Default, PartialEq)]
 pub struct ValueFindings {
@@ -53,6 +60,7 @@ impl SettingValues {
                 findings.warnings.push(ChangeWarning { severity: Severity::Warning, code: format!("settings.{}", problem.code()), message });
             }
         }
+        findings.problems.extend(incomplete_objects(before, after));
         findings
     }
 
@@ -93,6 +101,23 @@ fn touched_part(value_type: &ValueType, before: Option<&Json>, after: &Json) -> 
         }
         _ => Some(after.clone()),
     }
+}
+
+/// The objects a change leaves without something they need. A member that was
+/// already missing is left alone, like any other old mistake in the file.
+fn incomplete_objects(before: &Json, after: &Json) -> impl Iterator<Item = String> {
+    NEEDED_TOGETHER.iter().filter_map(|(name, members)| {
+        let object = value_at(after, name)?.as_object()?;
+        let old = value_at(before, name).and_then(Json::as_object);
+        let missing: Vec<&str> =
+            members.iter().copied().filter(|member| !object.contains_key(*member) && old.is_none_or(|old| old.contains_key(*member))).collect();
+        (!missing.is_empty()).then(|| {
+            format!(
+                "{name} also needs {}, or Claude Code rejects the settings file. Set {name} as a whole, so that everything is saved together.",
+                missing.join(" and ")
+            )
+        })
+    })
 }
 
 /// The value at a dotted settings name such as `permissions.defaultMode`.
@@ -144,6 +169,37 @@ mod tests {
         // A new bad entry is still refused, and so is an old one that is changed.
         let worse = json!({ "permissions": { "allow": ["Read", 7, 8] }, "env": { "MAX_THINKING_TOKENS": 5 } });
         assert_eq!(values.check_change(&before, &worse).problems, vec!["Each value in env must be text.", "Each entry of permissions.allow must be text."]);
+    }
+
+    #[test]
+    fn an_object_is_refused_without_what_claude_code_needs_in_it() {
+        let values = values();
+        let refused = |before: serde_json::Value, after: serde_json::Value| values.check_change(&before, &after).problems;
+        let none = json!({});
+
+        // One field of an object, as the settings form saves it.
+        for (after, needs) in [
+            (json!({ "statusLine": { "command": "line" } }), "statusLine also needs type,"),
+            (json!({ "statusLine": { "padding": 1 } }), "statusLine also needs type and command,"),
+            (json!({ "fileSuggestion": { "type": "command" } }), "fileSuggestion also needs command,"),
+            (json!({ "spinnerVerbs": { "mode": "append" } }), "spinnerVerbs also needs verbs,"),
+            (json!({ "spinnerVerbs": { "verbs": ["Testing"] } }), "spinnerVerbs also needs mode,"),
+            (json!({ "sandbox": { "ripgrep": { "args": [] } } }), "sandbox.ripgrep also needs command,"),
+        ] {
+            let problems = refused(none.clone(), after.clone());
+            assert!(problems.len() == 1 && problems[0].starts_with(needs), "{after}: {problems:?}");
+        }
+
+        // All of it together is fine, and so is taking the whole object away.
+        let complete = json!({ "statusLine": { "type": "command", "command": "line" }, "spinnerVerbs": { "mode": "replace", "verbs": ["Testing"] } });
+        assert_eq!(refused(none.clone(), complete.clone()), Vec::<String>::new());
+        assert_eq!(refused(complete.clone(), none), Vec::<String>::new());
+        // A change may not take away what is needed.
+        let without = json!({ "statusLine": { "type": "command" }, "spinnerVerbs": { "mode": "replace", "verbs": ["Testing"] } });
+        assert!(refused(complete, without)[0].starts_with("statusLine also needs command,"));
+        // What was already missing does not block another change to the file or the object.
+        let old = json!({ "statusLine": { "command": "line" } });
+        assert_eq!(refused(old.clone(), json!({ "statusLine": { "command": "other" }, "model": "opus" })), Vec::<String>::new());
     }
 
     #[test]
