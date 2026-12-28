@@ -4,7 +4,7 @@
  */
 import type { Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { type Backend, USER_SETTINGS, expect, openPage, test, writeOutside } from "./fixtures";
+import { type Backend, SAMPLE_SECRET, USER_SETTINGS, expect, openPage, test, writeOutside } from "./fixtures";
 
 async function create(backend: Backend, path: string, text: string) {
   await backend.call("config_commit", {
@@ -141,5 +141,30 @@ test("say which of two skills of one name is used, and warn before making anothe
     await expect(dialog.getByText(/^Claude Code would not use it\./)).toBeVisible();
   } finally {
     await remove(backend, theirs);
+  }
+});
+
+test("a credential in a document is shown only when asked for, and a copy keeps it", async ({ app, backend }) => {
+  const source = "/home/me/.claude/commands/publish.md";
+  const copy = "/home/me/.claude/commands/publish-copy.md";
+  const text = `---\ndescription: Publish\n---\n\nexport GITHUB_TOKEN=${SAMPLE_SECRET}0123456789abcdefghij\n`;
+  try {
+    await create(backend, source, text);
+    await openPage(app, "Skills and commands");
+    const list = app.getByRole("navigation", { name: "Skills and commands" });
+    await list.getByRole("button", { name: /publish Publish$/ }).click();
+    await expect(app.getByTestId("hidden-credential")).toBeVisible();
+    await expect(app.locator("body")).not.toContainText(SAMPLE_SECRET);
+
+    await app.getByRole("button", { name: "Duplicate this command" }).click();
+    await app.getByRole("dialog").getByRole("button", { name: "Continue" }).click();
+    await expect(app.getByRole("heading", { name: "New command" })).toBeVisible();
+    await expect(app.getByTestId("hidden-credential")).toBeVisible();
+    await expect(app.locator("body")).not.toContainText(SAMPLE_SECRET);
+    await app.getByRole("button", { name: "Create command" }).click();
+    await expect.poll(() => backend.file(copy).catch(() => "")).toBe(text);
+  } finally {
+    await remove(backend, source);
+    await remove(backend, copy);
   }
 });
