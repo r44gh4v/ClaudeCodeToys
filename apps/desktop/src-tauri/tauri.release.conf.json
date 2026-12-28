@@ -8,6 +8,11 @@
       "../../../LICENSE": "licences/LICENSE.txt",
       "../../../NOTICE": "licences/NOTICE.txt",
       "../../../THIRD_PARTY_NOTICES": "licences/THIRD_PARTY_NOTICES.txt"
+    },
+    "linux": {
+      "rpm": {
+        "postRemoveScript": "linux/rpm-post-remove.sh"
+      }
     }
   }
 }
