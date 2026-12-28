@@ -991,6 +991,11 @@ source: string, lastUpdated?: string | null, installedPlugins: number, };
 
 export type McpApproval = "not-needed" | "approved" | "rejected" | "pending";
 
+/**
+ * The server that is about to be added, changed or copied.
+ */
+export type McpCautionArgs = { "kind": "add", "args": McpCheckArgs } | { "kind": "edit", "args": McpEditArgs } | { "kind": "copy", "args": McpCopyArgs };
+
 export type McpCheckArgs = { name: string, scope: McpScope, config: JsonValue, 
 /**
  * Where it would be added, to refuse a name that is taken there.
@@ -2040,6 +2045,9 @@ export interface Commands {
   mcp_export: { args: McpExportArgs; result: ExportedFile };
   /** Reads a file of servers. Nothing is saved. */
   mcp_import: { args: ImportTextArgs; result: McpImport };
+  /** What to tell the user before a server is added, changed or copied. */
+  /** Writes nothing. */
+  mcp_cautions: { args: McpCautionArgs; result: Array<string> };
   /** Installed plugins, their enablement and the known marketplaces. */
   plugins_list: { args: SettingsQuery; result: PluginsOverview };
   /** What the downloaded marketplaces offer. */
@@ -2161,6 +2169,7 @@ export const COMMAND_NAMES = [
   "mcp_plan_copy",
   "mcp_export",
   "mcp_import",
+  "mcp_cautions",
   "plugins_list",
   "plugins_catalog",
   "diagnostics_run",

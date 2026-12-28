@@ -3,6 +3,7 @@
   import Upload from "@lucide/svelte/icons/upload";
   import { toast } from "svelte-sonner";
   import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Label, Notice, Segmented } from "@/design-system";
+  import { showHidden } from "@/lib/hidden";
   import { BackendError, type JsonValue, type McpImport, type McpScope, backend } from "@/lib/ipc";
   import { saveTextFile } from "@/lib/native";
   import { session } from "@/stores/session.svelte";
@@ -104,10 +105,10 @@
       {#each imported?.servers ?? [] as server (server.name)}
         <div class="flex flex-col gap-1.5">
           <div class="flex items-center gap-3">
-            <span class="text-fg min-w-0 flex-1 text-sm font-medium">{server.name}</span>
+            <span class="text-fg min-w-0 flex-1 text-sm font-medium">{showHidden(server.name)}</span>
             <Button variant="outline" size="sm" disabled={outcome[server.name] === "Added"} aria-label={`Add ${server.name}`} onclick={() => addOne(server.name, server.config)}>Add</Button>
           </div>
-          <code class="bg-sunken rounded-control text-fg block px-3 py-2 text-xs break-all whitespace-pre-wrap">{JSON.stringify(server.config)}</code>
+          <code class="bg-sunken rounded-control text-fg block px-3 py-2 text-xs break-all whitespace-pre-wrap">{showHidden(JSON.stringify(server.config))}</code>
           {#if outcome[server.name]}<p class="text-fg-muted text-xs" role="status">{outcome[server.name]}</p>{/if}
         </div>
       {/each}

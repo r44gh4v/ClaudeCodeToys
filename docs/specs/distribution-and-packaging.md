@@ -76,7 +76,7 @@ A Windows folder from an earlier build (`%APPDATA%`) is copied into the data fol
 | Updates | Per channel, see [update-management.md](update-management.md) |
 | Uninstall | See "Data and leftovers" |
 | Downgrade | Not supported across a database migration; see the rollback section of the update spec |
-| Single instance | Enforced by the app on every channel |
+| Single instance | Enforced by the app on Windows and Linux. On macOS the system brings the open app forward; starting the program file inside the bundle directly can open a second copy |
 
 ## Release pipeline
 

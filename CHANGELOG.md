@@ -40,6 +40,8 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - An MCP server can be changed after it is added. Credentials it already has stay hidden and are kept; you name only what to add, replace or remove.
 - An MCP server can be copied or moved between your own entries and projects. A shared project file only ever receives references such as `${API_KEY}` in place of credentials.
 - Values given to an MCP server with `-H`, `--header`, `-e` or `--env` are hidden like its variables and headers, and are never written into a shared or exported file.
+- Before one of your own MCP servers is added, changed or copied on macOS, Linux or WSL with a password or key written out, the app says that other accounts on the computer could read it while Claude Code saves it, and how a `${NAME}` reference avoids that.
+- Characters that cannot be seen, or that show a line in another order, are pointed out on MCP servers, hooks and documents, and written out as codes such as `\u{202E}` where you review an import or a change.
 - MCP servers and hooks can be exported to a file without credentials, and imported after you have seen them.
 - Anything you cannot change (built in, from a plugin, set by your organisation, kept by Claude Code) is marked as such and says why.
 - Projects can be renamed in the app; the folder is not touched.
@@ -116,6 +118,12 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - New settings files, temporary files written during a save and the app's database can be read only by their owner on macOS, Linux and WSL.
 - The command line copied for Command Prompt or PowerShell can no longer run a second command or lose quotes when an argument holds special characters.
 - If changing an MCP server fails or gets no answer, the server is added back as it was; when even that fails, you are shown what it was, with credentials masked.
+- A change to an MCP server whose name Claude Code would not take again is refused before anything is removed. If a server cannot be put back after a failed change, its entry is kept in a file in the app's data folder and the message names it.
+- On Windows, a program lying in a project folder is no longer run in place of one Claude Code starts by name, such as `node`.
+- The result of Check connections hides the same values as the server list, and coloured command output no longer lets a token through unmasked.
+- The window no longer keeps what you type into forms as suggestions.
+- An address that only begins with `localhost` or `127.0.0.1` is warned about as unencrypted, like any other.
+- On macOS another account on the computer can no longer keep the app from opening.
 - Approving a project server now works when another settings file had turned it off, and says why when it cannot be approved here.
 - Adding an MCP server is refused when one of that name is already there, instead of replacing it.
 - A credential that follows its name, as in `--api-key VALUE` or `x-api-key: VALUE`, is masked wherever commands and settings are shown, also when nothing about the value gives it away. Adding an MCP server shows its command line with the credentials masked, and masks them in what Claude Code prints.
