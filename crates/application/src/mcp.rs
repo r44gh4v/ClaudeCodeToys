@@ -13,15 +13,18 @@
 use std::sync::Arc;
 
 use cct_contracts::dto::{
-    ChangeRequest, ConfigScope, EnvironmentInfo, ExportedFile, FileChange, FileHandle, FileRef, McpApproval, McpCheckArgs, McpCheckLine, McpCopyArgs,
-    McpCopyPlan, McpEditArgs, McpExportArgs, McpImport, McpImportedServer, McpOverview, McpRejection, McpScope, McpServer, McpServerHealth, Owner,
-    SettingsQuery,
+    ChangeRequest, ConfigScope, EnvironmentInfo, ExportedFile, FileChange, FileHandle, FileRef, McpApproval, McpCautionArgs, McpCheckArgs, McpCheckLine,
+    McpCopyArgs, McpCopyPlan, McpEditArgs, McpExportArgs, McpImport, McpImportedServer, McpOverview, McpRejection, McpScope, McpServer, McpServerHealth,
+    OsFamily, Owner, SettingsQuery,
 };
 use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
+use cct_domain::hidden::hidden_note;
 use cct_domain::jsondoc::{JsonEdit, PathSeg, parse_json};
 use cct_domain::mcp_health::{parse_mcp_list, strip_terminal_codes};
 use cct_domain::pathutil::PathStyle;
-use cct_domain::redaction::{MASK, is_secret_key, is_variable_reference, looks_like_secret_value, passwords_in_args, redact_args, redact_text, secret_strings};
+use cct_domain::redaction::{
+    MASK, is_secret_key, is_variable_reference, looks_like_secret_value, mask_secrets_in_line, passwords_in_args, redact_args, redact_text, secret_strings,
+};
 use cct_domain::scope::{ClaudePaths, global_config_project_key};
 use serde_json::Value as Json;
 
@@ -297,11 +300,15 @@ fn transport_of(entry: &Json) -> String {
     }
 }
 
+/// Whether Claude Code takes a server of this name.
+pub(crate) fn valid_name(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 64 && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
 /// Problems with a server entry, in plain language.
 pub fn check_entry(name: &str, scope: McpScope, entry: &Json) -> Vec<String> {
     let mut problems = Vec::new();
-    let valid_name = !name.is_empty() && name.len() <= 64 && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-    if !valid_name {
+    if !valid_name(name) {
         problems.push("The name may only contain letters, digits, hyphens and underscores.".to_owned());
     }
     if !entry.is_object() {
@@ -321,8 +328,7 @@ pub fn check_entry(name: &str, scope: McpScope, entry: &Json) -> Vec<String> {
         "http" | "sse" | "ws" => match entry.get("url").and_then(Json::as_str) {
             Some(url) if url.starts_with("https://") || url.starts_with("wss://") || is_reference(url) => {}
             Some(url) if url.starts_with("http://") || url.starts_with("ws://") => {
-                let local = ["localhost", "127.0.0.1", "[::1]"].iter().any(|host| url.split("//").nth(1).is_some_and(|rest| rest.starts_with(host)));
-                if !local {
+                if !on_this_computer(url) {
                     problems.push("The address is not encrypted. Anything sent to it, including credentials, can be read on the network.".to_owned());
                 }
             }
@@ -352,6 +358,35 @@ pub fn check_entry(name: &str, scope: McpScope, entry: &Json) -> Vec<String> {
     }
     problems
 }
+
+/// Whether the address names this computer: the host is compared whole, past
+/// any user name and without the port.
+fn on_this_computer(url: &str) -> bool {
+    let authority = url.split_once("//").map_or("", |(_, rest)| rest).split(['/', '?', '#', '\\']).next().unwrap_or_default();
+    let host = authority.rsplit('@').next().unwrap_or_default();
+    let host = match host.split_once(']') {
+        Some((address, port)) if address.starts_with('[') && (port.is_empty() || port.starts_with(':')) => format!("{address}]"),
+        _ => host.split(':').next().unwrap_or_default().to_owned(),
+    };
+    ["localhost", "127.0.0.1", "[::1]"].iter().any(|local| host.eq_ignore_ascii_case(local))
+}
+
+/// Whether an entry holds a credential as written, not as a `${NAME}`.
+fn holds_credential(name: &str, entry: &Json) -> bool {
+    let member = |field: &str, key: &str, value: &Json| {
+        value.as_str().is_some_and(|text| {
+            !text.is_empty()
+                && !is_variable_reference(text)
+                && (field == "headers" || is_secret_key(key) || looks_like_secret_value(text) || redact_text(text) != text)
+        })
+    };
+    ["env", "headers"].iter().any(|field| entry.get(*field).and_then(Json::as_object).into_iter().flatten().any(|(key, value)| member(field, key, value)))
+        || ["command", "url", "args"].iter().any(|field| entry.get(*field) != references_in(name, entry, false).0.get(*field))
+        || !secret_strings(entry).is_empty()
+}
+
+/// Said before a credential is handed to `claude` as an argument.
+const READABLE_BY_OTHERS: &str = "Other accounts on this computer can read this server's values for a moment while Claude Code saves it. To keep a value private, write it as ${NAME} and set NAME in your environment.";
 
 /// Values that say nothing: switches and small numbers.
 fn is_harmless(text: &str) -> bool {
@@ -614,7 +649,8 @@ fn server(name: &str, scope: McpScope, entry: &Json, source: &str) -> McpServer 
         approval: McpApproval::NotNeeded,
         rejected_in: Vec::new(),
         shadowed_by: None,
-        problems: check_entry(name, scope, entry),
+        // Pointed out in the list, but no reason to refuse a change.
+        problems: check_entry(name, scope, entry).into_iter().chain(hidden_note(&format!("{name} {entry}"))).collect(),
     }
 }
 
@@ -934,9 +970,59 @@ impl McpService {
             if &config != entry {
                 notes.push(format!("\"{name}\" reads these from your environment, so set them: {}.", references.join(", ")));
             }
+            if let Some(note) = hidden_note(&format!("{name} {config}")) {
+                notes.push(format!("\"{name}\": {note}"));
+            }
             servers.push(McpImportedServer { name: name.clone(), config });
         }
         Ok(McpImport { servers, notes })
+    }
+
+    /// What to say before a server is added, changed or copied: that its text
+    /// hides something, or that a credential handed to Claude Code could be
+    /// read by others. Writes nothing.
+    pub async fn cautions(&self, run: &McpCautionArgs) -> ApiResult<Vec<String>> {
+        let (environment, name, scope, entry) = match run {
+            McpCautionArgs::Add(add) => (&add.environment, &add.name, add.scope, add.config.clone()),
+            McpCautionArgs::Edit(edit) => (&edit.environment, &edit.name, edit.scope, self.planned(edit).await?.next),
+            McpCautionArgs::Copy(copy) => (&copy.environment, &copy.name, copy.to_scope, self.copy(copy).await?.entry),
+        };
+        let env = self.environments.ready(environment).await?;
+        let mut cautions: Vec<String> = hidden_note(&format!("{name} {entry}")).into_iter().collect();
+        // On Windows another account cannot read a program's arguments.
+        let as_argument = matches!(scope, McpScope::User | McpScope::Local) && env.os != OsFamily::Windows;
+        if as_argument && holds_credential(name, &entry) {
+            cautions.push(READABLE_BY_OTHERS.to_owned());
+        }
+        Ok(cautions)
+    }
+
+    /// The names of the servers, and the values the server list shows as a
+    /// mask, from every level a command run in this environment and project
+    /// reads.
+    pub async fn hidden(&self, env: &EnvironmentInfo, root: Option<&str>) -> ApiResult<(Vec<String>, Vec<String>)> {
+        let paths = ClaudePaths::new(env);
+        // A file that cannot be read gives nothing to hide: Claude Code
+        // cannot read it either.
+        let global = self.read_json(env, &paths.global_config_file()).await.ok().flatten();
+        let mut containers: Vec<Json> = Vec::new();
+        if let Some(global) = &global {
+            containers.push(global.clone());
+            containers.extend(root.and_then(|root| project_entry(global, env, root)).cloned());
+        }
+        if let Some(root) = root {
+            let state = self.config.read(&FileRef { environment: env.id.clone(), path: paths.project_mcp_file(root) }).await?;
+            containers.extend(parse_json(&state.text).ok().map(|parsed| parsed.value));
+        }
+        containers.extend(self.read_json(env, &paths.managed_mcp_file()).await.ok().flatten());
+        let (mut names, mut hidden) = (Vec::new(), Vec::new());
+        for (name, entry) in containers.iter().filter_map(|container| container.get("mcpServers").and_then(Json::as_object)).flatten() {
+            names.push(name.clone());
+            hidden_values(entry, &mask_entry(entry), &mut hidden);
+            let texts: Vec<&str> = entry.get("args").and_then(Json::as_array).into_iter().flatten().filter_map(Json::as_str).collect();
+            hidden.extend(shown_args(&texts, entry).1);
+        }
+        Ok((names, hidden))
     }
 
     /// Finds a server as it is stored and works out what an edit makes of
@@ -988,9 +1074,19 @@ pub type CheckOutput = Vec<(bool, String)>;
 /// Reads the output of `claude mcp list` into a status per server. Every
 /// line is cleared of terminal codes and masked first, so nothing that is
 /// read from it, or shown of it, can carry a credential: Claude Code
-/// repeats each server's command line and address.
-pub fn connection_outcome(output: &CheckOutput) -> (Vec<McpServerHealth>, Vec<McpCheckLine>) {
-    let lines: Vec<McpCheckLine> = output.iter().map(|(error, line)| McpCheckLine { error: *error, text: redact_text(&strip_terminal_codes(line)) }).collect();
+/// repeats each server's command line and address. The name a line begins
+/// with is kept even when it equals a hidden value, since the outcome is told
+/// apart by it.
+pub fn connection_outcome(output: &CheckOutput, names: &[String], hidden: &[String]) -> (Vec<McpServerHealth>, Vec<McpCheckLine>) {
+    let lines: Vec<McpCheckLine> = output
+        .iter()
+        .map(|(error, line)| {
+            let line = strip_terminal_codes(line);
+            let name = names.iter().filter(|name| line.strip_prefix(name.as_str()).is_some_and(|rest| rest.starts_with(": "))).map(String::len).max();
+            let (name, rest) = line.split_at(name.unwrap_or(0));
+            McpCheckLine { error: *error, text: redact_text(&format!("{name}{}", mask_secrets_in_line(rest, hidden))) }
+        })
+        .collect();
     // Servers are listed on the normal stream; the error stream holds warnings.
     let listed: String = lines.iter().filter(|line| !line.error).map(|line| format!("{}\n", line.text)).collect();
     let servers = parse_mcp_list(&listed)

@@ -147,7 +147,7 @@
   {/if}
 {:else}
   <div class="flex flex-col gap-2">
-    <Textarea
+    <Textarea autocomplete="off"
       aria-label={`${label} as JSON`}
       class="min-h-28 font-mono text-xs"
       spellcheck={false}
