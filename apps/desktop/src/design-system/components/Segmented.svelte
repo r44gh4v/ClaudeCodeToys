@@ -40,7 +40,7 @@
   aria-label={label}
   tabindex="-1"
   {onkeydown}
-  class={cn("bg-sunken rounded-control inline-flex gap-0.5 p-0.5", className)}
+  class={cn("bg-sunken rounded-control inline-flex gap-0.5 border-[length:var(--border-w)] p-0.5", className)}
 >
   {#each options as option (option.value)}
     {const selected = $derived(option.value === value)}
@@ -53,9 +53,11 @@
       title={option.title}
       onclick={() => onchange(option.value)}
       class={cn(
-        "rounded-sm px-2.5 font-medium whitespace-nowrap transition-colors select-none disabled:opacity-45",
-        size === "sm" ? "h-6 text-xs" : "h-7",
-        selected ? "bg-raised text-fg shadow-raised" : "text-fg-muted hover:text-fg",
+        "rounded-sm whitespace-nowrap transition-colors select-none disabled:opacity-45",
+        size === "sm" ? "h-6 px-2.5 text-xs" : "h-[calc(var(--size-control)-var(--spacing)*1.5)] px-3",
+        selected
+          ? "bg-raised text-fg font-medium shadow-[0_0_0_var(--border-w)_var(--line-strong),var(--control-shadow)]"
+          : "text-fg-muted hover:bg-hover hover:text-fg",
       )}
     >
       {option.label}

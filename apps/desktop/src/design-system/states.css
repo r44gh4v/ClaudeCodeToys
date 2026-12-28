@@ -39,6 +39,64 @@
   background-color: var(--bg-sunken);
 }
 
+/*
+ * The vendored sizes and radii, put on the theme's control sizes. Each rule
+ * names the vendored size class, so that a page which asks for another height
+ * still gets it.
+ */
+.group\/button.h-8 {
+  height: var(--size-control);
+}
+
+.group\/button.size-8 {
+  width: var(--size-control);
+  height: var(--size-control);
+}
+
+.group\/button.h-7 {
+  height: var(--size-control-sm);
+  font-size: var(--type-xs);
+  line-height: var(--type-xs-line);
+  border-radius: calc(var(--shape-control) * 0.75);
+}
+
+.group\/button.size-7 {
+  width: var(--size-control-sm);
+  height: var(--size-control-sm);
+  border-radius: calc(var(--shape-control) * 0.75);
+}
+
+.group\/button:is(.h-6, .size-6) {
+  border-radius: calc(var(--shape-control) * 0.75);
+}
+
+.group\/button.h-8.px-2\.5:not([class*="pl-"], [class*="pr-"]) {
+  padding-inline: calc(var(--spacing) * 3.5);
+}
+
+.group\/button.h-7.px-2\.5:not([class*="pl-"], [class*="pr-"]) {
+  padding-inline: calc(var(--spacing) * 3);
+}
+
+.group\/button.bg-primary {
+  border-color: var(--primary);
+  box-shadow: var(--control-shadow);
+}
+
+/* A destructive button is the plain control with the warning in its words. */
+.group\/button.text-destructive {
+  background-color: var(--control);
+  border-color: var(--control-line);
+  box-shadow: var(--control-shadow);
+}
+
+/* The button that confirms something destructive is filled. */
+[data-slot="alert-dialog-footer"] .group\/button.text-destructive {
+  background-color: var(--danger-fg);
+  border-color: var(--danger-fg);
+  color: var(--bg-surface);
+}
+
 /* A link is coloured as links are, not as the filled button. */
 .group\/button.text-primary {
   color: var(--brand-fg);
@@ -56,6 +114,33 @@
 
   .group\/button.border-border:hover {
     background-color: var(--control-hover);
+  }
+
+  .group\/button.text-destructive:hover {
+    background-color: var(--danger-subtle);
+  }
+
+  [data-slot="alert-dialog-footer"] .group\/button.text-destructive:hover {
+    background-color: color-mix(in srgb, var(--danger-fg) 88%, var(--fg));
+  }
+}
+
+/*
+ * A plain (ghost) button is quiet until it is pointed at. In the components
+ * layer, so that a page's own text colour still wins.
+ */
+@layer components {
+  .group\/button.dark\:hover\:bg-muted\/50 {
+    color: var(--fg-muted);
+  }
+
+  .group\/button.dark\:hover\:bg-muted\/50:is(.size-6, .size-7, .size-8, .size-9) {
+    color: var(--fg-subtle);
+  }
+
+  /* Fields and selects in a row share one width, so their right edges and their left ones line up. */
+  [data-row-control] [data-slot="select-trigger"] {
+    min-width: var(--size-field);
   }
 }
 
@@ -75,6 +160,20 @@
   background-color: var(--control);
   border-color: var(--control-line);
   box-shadow: var(--control-shadow);
+  padding-inline: calc(var(--spacing) * 3.25) calc(var(--spacing) * 2.5);
+}
+
+[data-slot="select-trigger"] > svg:last-child {
+  color: var(--fg-subtle);
+}
+
+[data-slot="select-trigger"][data-size="default"],
+:is([data-slot="input"], [data-slot="input-group"]).h-8 {
+  height: var(--size-control);
+}
+
+[data-slot="input"]:not([type="file"], [class*="pl-"], [class*="pr-"]).px-2\.5 {
+  padding-inline: calc(var(--spacing) * 3);
 }
 
 [data-slot="select-trigger"][data-state="open"] {
@@ -119,7 +218,10 @@
 
 /* --- Switch ------------------------------------------------------------- */
 
+/* One size for every switch. The thumb sits the same distance from each edge. */
 [data-slot="switch"] {
+  width: var(--size-switch-w);
+  height: var(--size-switch-h);
   background-color: var(--toggle-off);
 }
 
@@ -133,11 +235,92 @@
 }
 
 [data-slot="switch-thumb"] {
+  width: var(--size-thumb);
+  height: var(--size-thumb);
+  margin-inline-start: calc((var(--size-switch-h) - var(--size-thumb)) / 2 - var(--border-w));
   background-color: var(--thumb-off);
+  box-shadow: var(--control-shadow);
+  translate: 0 0;
 }
 
 [data-slot="switch-thumb"][data-state="checked"] {
   background-color: var(--thumb-on);
+  translate: calc(var(--size-switch-w) - var(--size-switch-h)) 0;
+}
+
+[data-slot="switch-thumb"][data-disabled] {
+  box-shadow: none;
+}
+
+/*
+ * In a row the switch says its state in words as well, unless the row wrote
+ * the word itself. The word is part of the switch, so it can be clicked; the
+ * empty text after the slash keeps it out of the accessible name.
+ */
+[data-row-control] [data-slot="switch"]:not(span[aria-hidden="true"] + *) {
+  margin-inline-start: calc(var(--spacing) * 8);
+
+  &::before {
+    content: "Off";
+    content: "Off" / "";
+    position: absolute;
+    top: 50%;
+    right: calc(100% + var(--spacing) * 2);
+    translate: 0 -50%;
+    color: var(--fg-muted);
+    font-size: var(--type-xs);
+    line-height: var(--type-xs-line);
+
+    /* The switch keeps its own colours in a forced-colour mode, so its word needs a system one. */
+    @media (forced-colors: active) {
+      color: CanvasText;
+    }
+  }
+
+  &[data-state="checked"]::before {
+    content: "On";
+    content: "On" / "";
+  }
+}
+
+/* --- Menus -------------------------------------------------------------- */
+
+:is([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="select-content"], [data-slot="popover-content"]) {
+  border-radius: var(--shape-menu);
+  box-shadow: var(--elev-floating);
+}
+
+:is([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"]).p-1,
+[data-slot="select-content"] [data-select-viewport] {
+  padding: calc(var(--spacing) * 1.5);
+}
+
+:is([data-slot="dropdown-menu-item"], [data-slot="dropdown-menu-checkbox-item"], [data-slot="dropdown-menu-radio-item"], [data-slot="dropdown-menu-sub-trigger"], [data-slot="select-item"]) {
+  min-height: var(--size-control);
+  padding-block: calc(var(--spacing) * 1.5);
+  gap: calc(var(--spacing) * 2.5);
+  border-radius: calc(var(--shape-control) * 0.75);
+
+  &:not([data-inset]) {
+    padding-inline-start: calc(var(--spacing) * 2.5);
+  }
+
+  &[data-highlighted] {
+    background-color: var(--bg-selected);
+  }
+
+  &[data-variant="destructive"][data-highlighted] {
+    background-color: var(--danger-subtle);
+  }
+}
+
+:is([data-slot="dropdown-menu-label"], [data-slot="dropdown-menu-group-heading"]) {
+  padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 2.5);
+  color: var(--fg-subtle);
+}
+
+[data-slot="dropdown-menu-separator"] {
+  margin: calc(var(--spacing) * 1.25) calc(var(--spacing) * 0.5);
 }
 
 /* --- Veils -------------------------------------------------------------- */
@@ -147,13 +330,211 @@
   backdrop-filter: blur(var(--overlay-blur));
 }
 
+/* --- Dialogs ------------------------------------------------------------ */
+
 /* The veil is light, so the dialog's own shadow is what sets it apart. */
 :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]) {
+  background-color: var(--bg-surface);
+  border-radius: var(--shape-overlay);
   box-shadow: var(--elev-modal);
 }
 
+/* A dialog that sets its own padding to nothing (the search) is left alone. */
+:is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]):not(.p-0) {
+  padding: calc(var(--spacing) * 6);
+
+  > [data-slot="dialog-close"],
+  > .group\/button.absolute {
+    top: calc(var(--spacing) * 4);
+    right: calc(var(--spacing) * 4);
+  }
+
+  :is([data-slot="dialog-footer"], [data-slot="alert-dialog-footer"]) {
+    margin: 0 calc(var(--spacing) * -6) calc(var(--spacing) * -6);
+    padding: calc(var(--spacing) * 4) calc(var(--spacing) * 6);
+    background-color: var(--bg-sunken);
+    border-radius: 0 0 var(--shape-overlay) var(--shape-overlay);
+  }
+}
+
+[data-slot="alert-dialog-content"][data-size="default"] {
+  max-width: min(calc(var(--layout-column) * 0.65), calc(100% - var(--spacing) * 8));
+}
+
+:is([data-slot="dialog-title"], [data-slot="alert-dialog-title"]) {
+  font-size: var(--type-xl);
+  line-height: var(--type-xl-line);
+  font-weight: var(--weight-display);
+  letter-spacing: var(--tracking-display);
+}
+
+/* --- Search ------------------------------------------------------------- */
+
+/* The search opens high on the window, so that a long list has room below. */
+[data-slot="dialog-content"]:has(> [data-slot="command"]) {
+  top: calc(var(--spacing) * 24);
+  max-width: min(calc(var(--layout-column) * 0.75), calc(100% - var(--spacing) * 8));
+}
+
+[data-slot="command"] {
+  padding: 0;
+  background-color: var(--bg-surface);
+}
+
+[data-slot="command-input-wrapper"] {
+  padding: 0;
+  border-bottom: var(--border-w) solid var(--line);
+}
+
+/* The typing line is the whole head of the panel: no box of its own. The caret shows where typing goes. */
+[data-slot="command-input-wrapper"] [data-slot="input-group"] {
+  min-height: var(--layout-titlebar-h);
+  padding-inline: calc(var(--spacing) * 3);
+  background-color: transparent;
+  border: 0;
+  --tw-ring-shadow: 0 0 #0000;
+}
+
+[data-slot="command-input"] {
+  font-size: var(--type-lg);
+  line-height: var(--type-lg-line);
+  caret-color: var(--focus);
+}
+
+[data-slot="command-list"] {
+  padding: calc(var(--spacing) * 2);
+  scroll-padding-block: calc(var(--spacing) * 2);
+}
+
+[data-slot="command-group"] {
+  padding: 0;
+}
+
+[data-command-group-heading] {
+  padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 3) var(--spacing);
+  color: var(--fg-subtle);
+}
+
+[data-slot="command-input-wrapper"] [data-slot="input-group-addon"] {
+  padding-inline-end: var(--spacing);
+}
+
+[data-slot="command-input-wrapper"] [data-slot="input-group-addon"] > svg {
+  width: var(--size-icon);
+  height: var(--size-icon);
+  color: var(--fg-subtle);
+  opacity: 1;
+}
+
+[data-slot="command-item"] {
+  min-height: calc(var(--size-control) + var(--spacing) * 2);
+  padding-inline: calc(var(--spacing) * 3);
+  gap: calc(var(--spacing) * 3);
+
+  > svg {
+    color: var(--fg-subtle);
+  }
+
+  &[data-selected] {
+    background-color: var(--bg-selected);
+
+    > svg {
+      color: var(--fg);
+    }
+  }
+}
+
+/* --- Toasts ------------------------------------------------------------- */
+
 [data-sonner-toaster] {
   font-family: var(--font-ui);
+}
+
+/* An ink note: it is set apart from the page without a coloured tint. */
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
+  background: var(--primary);
+  color: var(--on-primary);
+  border: 0;
+  border-radius: var(--shape-menu);
+  box-shadow: var(--elev-floating);
+  font-size: var(--type-xs);
+  line-height: var(--type-xs-line);
+
+  [data-description] {
+    color: inherit;
+  }
+
+  [data-button] {
+    height: var(--size-control-sm);
+    border-radius: calc(var(--shape-control) * 0.75);
+    background: transparent;
+    color: inherit;
+    font-weight: var(--weight-display);
+
+    &:hover {
+      background: color-mix(in srgb, var(--on-primary) 16%, transparent);
+    }
+  }
+
+  [data-close-button] {
+    background: var(--primary);
+    color: var(--on-primary);
+    border-color: color-mix(in srgb, var(--on-primary) 30%, transparent);
+    border-radius: var(--shape-pill);
+  }
+}
+
+/* --- Pages -------------------------------------------------------------- */
+
+/* How tall the slim title bar is. A row brought into view stops below it. */
+[data-page] {
+  --page-bar: calc(var(--layout-titlebar-h) - var(--spacing));
+}
+
+[data-page-body] {
+  scrollbar-gutter: stable both-edges;
+  scroll-padding-top: var(--page-bar);
+}
+
+/* What a page keeps at the top while it scrolls stays below the slim bar. */
+[data-page-body][data-slim] .sticky.top-0 {
+  top: var(--page-bar);
+}
+
+[data-page-body][data-slim] .sticky.top-36 {
+  top: calc(var(--spacing) * 36 + var(--page-bar));
+}
+
+/* An editor's save bar lies on the sheet, so it takes the sheet's tone. */
+[data-save-bar] {
+  background-color: var(--bg-sheet);
+}
+
+/* --- Cards -------------------------------------------------------------- */
+
+/* A hairline between the rows of a card, inset as far as the rows' own text. */
+[data-rows] > :not(.sr-only, .absolute, .sticky) {
+  position: relative;
+}
+
+[data-rows] > * + :not(.sr-only, .absolute, .sticky)::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: var(--row-x);
+  left: var(--row-x);
+  border-top: var(--border-w) solid var(--line-subtle);
+}
+
+/* A tinted first or last row follows the card's corners. */
+[data-rows] > :first-child {
+  border-top-left-radius: calc(var(--shape-surface) - var(--border-w));
+  border-top-right-radius: calc(var(--shape-surface) - var(--border-w));
+}
+
+[data-rows] > :last-child {
+  border-bottom-left-radius: calc(var(--shape-surface) - var(--border-w));
+  border-bottom-right-radius: calc(var(--shape-surface) - var(--border-w));
 }
 
 /* --- Words -------------------------------------------------------------- */
@@ -197,5 +578,10 @@
 
   [data-slot="switch"][data-disabled] [data-slot="switch-thumb"] {
     background-color: Canvas;
+  }
+
+  /* The dot of a state keeps its colour; the word beside it says the same. */
+  [data-dot] {
+    forced-color-adjust: none;
   }
 }

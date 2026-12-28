@@ -5,7 +5,7 @@
 </script>
 
 <kbd
-  class="bg-sunken text-fg-muted border-line inline-flex h-5 min-w-5 items-center justify-center rounded-xs border px-1 font-mono text-xs"
+  class="bg-sunken text-fg-subtle rounded-xs text-caption inline-flex h-[calc(var(--spacing)*5.5)] min-w-[calc(var(--spacing)*5.5)] items-center justify-center border-[length:var(--border-w)] px-1.5 font-sans font-medium"
 >
   {@render children()}
 </kbd>

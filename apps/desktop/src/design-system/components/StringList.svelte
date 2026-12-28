@@ -45,7 +45,7 @@
   {#if items.length === 0}
     <p class="text-fg-subtle">{empty}</p>
   {:else}
-    <ul aria-label={label} class="divide-line-subtle rounded-control divide-y border">
+    <ul aria-label={label} class="bg-surface rounded-control border-[length:var(--border-w)] [--row-x:calc(var(--spacing)*3)]" data-rows>
       <!-- A file can hold the same entry twice, so the place is part of the key. -->
       {#each items as item, index (`${index} ${item}`)}
         <li class="flex items-start gap-2 py-1.5 pr-1.5 pl-3">
