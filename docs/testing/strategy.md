@@ -58,7 +58,7 @@ A debug build also opens a console window; a tool that picks a window by process
 | Frontend components in isolation | Where a journey cannot reach a state cheaply: for example the shortcut editor, the list and value editors, the database notice and the shared pieces for copying, errors, differences and ordering. The pages are covered by the journeys |
 | Expanded rows, tooltips and hover states under axe | Not automated; pages, dialogs, menus and late-opening forms are. Button hover contrast has its own browser test |
 | Installers | The Microsoft Store test package is tried only in Windows Sandbox, by hand (`pnpm package:msix:try`). Nobody has installed the macOS or Linux packages by hand. Installing on a computer without the WebView2 runtime has never been tried |
-| Performance | Not measured |
+| Performance | The backend and the long pages are measured with large made-up data ([performance.md](performance.md)). The real window's start time, memory and idle processor use are recorded by a desktop trial; a release build on a person's computer has not been measured |
 
 ## Tests against a real WSL distribution
 
