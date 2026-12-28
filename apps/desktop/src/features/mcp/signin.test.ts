@@ -45,6 +45,11 @@ describe("the command that signs in", () => {
     expect(screen.getByText("C:\\work\\my app")).toBeTruthy();
   });
 
+  it("writes a character of the name that cannot be seen as an escape", () => {
+    render(SignIn, { name: "no\u202Etion", folder: null, environment: windows });
+    expect(screen.getByText("claude mcp login no\\u{202E}tion")).toBeTruthy();
+  });
+
   it("says that it is typed inside the distribution", () => {
     render(SignIn, { name: "notion", folder: null, environment: ubuntu });
     expect(asked[0]).toMatchObject({ environment: "wsl:Ubuntu", shell: "posix" });

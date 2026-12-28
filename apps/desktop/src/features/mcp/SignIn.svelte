@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
   import { CopyButton } from "@/design-system";
+  import { showHidden } from "@/lib/hidden";
   import type { EnvironmentInfo } from "@/lib/ipc";
   import { useCommand } from "@/lib/query";
   import { session } from "@/stores/session.svelte";
@@ -36,9 +37,9 @@
     <p class="text-fg-muted text-xs">
       To sign in, run this command in a terminal{environment?.wsl ? ` inside ${environment.wsl.name}` : ""}{folder ? ", in this folder" : ""}:
     </p>
-    {#if folder}<code class="text-fg text-xs break-all">{folder}</code>{/if}
+    {#if folder}<code class="text-fg text-xs break-all">{showHidden(folder)}</code>{/if}
     <div class="bg-sunken rounded-control flex items-center gap-2 px-2 py-1">
-      <code class="text-fg min-w-0 flex-1 text-xs break-all">{composed.data.commandLine}</code>
+      <code class="text-fg min-w-0 flex-1 text-xs break-all">{showHidden(composed.data.commandLine)}</code>
       <CopyButton text={composed.data.commandLine} ariaLabel={`Copy the sign-in command for ${name}`} />
     </div>
     <p class="text-fg-muted text-xs">It opens your browser to finish. Then check the connections again.</p>
