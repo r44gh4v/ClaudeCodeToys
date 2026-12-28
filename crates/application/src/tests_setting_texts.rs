@@ -20,7 +20,7 @@ const WITHOUT_TEXT: &[(&str, &str)] = &[];
 
 /// Names a sentence may spell with a capital inside a title.
 const PROPER_NOUNS: &[&str] =
-    &["AWS", "Claude", "Control", "Cowork", "Escape", "Git", "Google", "Chrome", "Mac", "MCP", "Remote", "SOCKS", "SSH", "Vim", "Windows", "WSL"];
+    &["Anthropic", "AWS", "Claude", "Control", "Cowork", "Escape", "Git", "Google", "Chrome", "Mac", "MCP", "Remote", "SOCKS", "SSH", "Vim", "Windows", "WSL"];
 
 /// Every setting the bundled facts know.
 fn bundled_settings() -> BTreeSet<String> {
