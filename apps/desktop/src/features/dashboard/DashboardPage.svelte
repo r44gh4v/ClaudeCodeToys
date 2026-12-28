@@ -231,7 +231,7 @@
     <div class="min-w-0 flex-1">
       <div class="text-fg-subtle text-xs font-medium tracking-wide uppercase">Claude Code in {env?.label ?? "this environment"}</div>
       {#if status.isPending}
-        <div class="text-fg-muted mt-1.5 text-xl">Checking…</div>
+        <div class="text-fg-muted mt-1.5 text-xl" aria-busy="true">Checking…</div>
       {:else if status.error}
         <div class="mt-2"><ErrorState message={status.error.message} detail={status.error.detail} onretry={() => status.refetch()} /></div>
       {:else if active}
@@ -281,7 +281,7 @@
       <Button variant="ghost" size="sm" onclick={() => router.navigate("settings")}>Open settings <ArrowRight /></Button>
     {/snippet}
     {#if settings.isPending}
-      <div class="p-4 text-fg-muted">Reading settings files…</div>
+      <div class="p-4 text-fg-muted" aria-busy="true">Reading settings files…</div>
     {:else if settings.error}
       <div class="p-4"><ErrorState message={settings.error.message} detail={settings.error.detail} onretry={() => settings.refetch()} /></div>
     {:else}
@@ -326,7 +326,7 @@
         {#if servers.error}
           <span class="text-danger-fg text-xs">Could not be read.</span>
         {:else if servers.isPending}
-          <span class="text-fg-subtle text-xs">Reading…</span>
+          <span class="text-fg-subtle text-xs" aria-busy="true">Reading…</span>
         {:else}
           <span class="text-fg-muted text-xs">
             {servers.data?.servers.length ?? 0} configured{brokenServers.length > 0 ? `, ${brokenServers.length} with a problem` : ""}
@@ -341,7 +341,7 @@
           <span class="text-danger-fg text-xs">Could not be read.</span>
           <Button variant="outline" size="sm" onclick={() => documents.refetch()}>Try again</Button>
         {:else if documents.isPending}
-          <span class="text-fg-subtle text-xs">Reading…</span>
+          <span class="text-fg-subtle text-xs" aria-busy="true">Reading…</span>
         {:else}
           <span class="text-fg-muted text-xs">
             {documentCount("skill")} {documentCount("skill") === 1 ? "skill" : "skills"}, {documentCount("agent")} {documentCount("agent") === 1 ? "agent" : "agents"}
@@ -374,7 +374,7 @@
       <Button variant="ghost" size="sm" onclick={() => router.navigate("history")}>All history <ArrowRight /></Button>
     {/snippet}
     {#if history.isPending}
-      <div class="p-4 text-fg-muted">Loading…</div>
+      <div class="p-4 text-fg-muted" aria-busy="true">Loading…</div>
     {:else if history.error}
       <div class="p-4"><ErrorState message={history.error.message} detail={history.error.detail} onretry={() => history.refetch()} /></div>
     {:else if (history.data ?? []).length === 0}
