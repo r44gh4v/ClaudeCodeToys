@@ -26,7 +26,7 @@ Record every change the app makes to a configuration file, and put any of them b
 
 3. The page lists the changes of the active environment, newest first, 300 steps at a time with "Show older changes". The steps of a batch are one row with their number and line totals. A batch is never cut by the limit.
 4. A search box finds changes by file or description. The backend searches, so changes not listed yet are found.
-5. The open change is kept in the address (`?id=` or `?batch=`).
+5. A row opens its change in place of the list, with "All changes" to go back; the list keeps its search and length, and the keyboard returns to the row. The open change is kept in the address (`?id=` or `?batch=`).
 
 ### One change
 

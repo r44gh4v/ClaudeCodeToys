@@ -1,6 +1,7 @@
 <!--
   Sign-in status and updates. Both run Claude Code, and only when a button is
-  pressed. Nothing about the account is kept.
+  pressed. Nothing about the account is kept: the Overview is told whether the
+  last check found you signed in, until the app is closed.
 -->
 <script lang="ts">
   import {
@@ -17,6 +18,7 @@
   } from "@/design-system";
   import { type AuthStatus, type EnvironmentInfo, backend, toBackendError } from "@/lib/ipc";
   import { runner } from "@/stores/runner.svelte";
+  import { signIns } from "@/stores/sign-in.svelte";
 
   let { environment }: { environment: EnvironmentInfo } = $props();
 
@@ -26,11 +28,14 @@
   let confirming = $state(false);
 
   async function check() {
+    if (checking) return;
     checking = true;
     failure = null;
     try {
       status = await backend.call("claude_auth_status", { environment: environment.id, refresh: false });
+      signIns.note(environment.id, status.signedIn ?? null);
     } catch (error) {
+      signIns.forget(environment.id);
       status = null;
       failure = toBackendError(error).message;
     } finally {
@@ -57,7 +62,8 @@
     <span class="text-fg-muted text-xs" role="status">{summary}</span>
   {/snippet}
   {#snippet control()}
-    <Button variant="outline" size="sm" disabled={checking} onclick={check}>{checking ? "Checking…" : "Check sign-in"}</Button>
+    <!-- Not disabled while it reads: that would take the keyboard off it. -->
+    <Button variant="outline" size="sm" aria-disabled={checking} onclick={check}>{checking ? "Checking…" : "Check sign-in"}</Button>
   {/snippet}
 </Row>
 <Row title="Updates" description="Runs claude update, which uses the network.">

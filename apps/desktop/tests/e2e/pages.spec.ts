@@ -3,7 +3,7 @@
  * that nothing else presses.
  */
 import { type Page } from "@playwright/test";
-import { SAMPLE_SECRET, USER_SETTINGS, chooseLevel, comeBack, expect, failing, openPage, test, writeOutside } from "./fixtures";
+import { SAMPLE_SECRET, USER_SETTINGS, chooseLevel, comeBack, expect, failing, openPage, openRowMenu, test, writeOutside } from "./fixtures";
 
 const main = (page: Page) => page.getByRole("main");
 
@@ -314,11 +314,16 @@ test("a project is added by its path, made a favourite, used and shown in the fi
   await app.getByRole("button", { name: "Add", exact: true }).and(app.locator('[type="submit"]')).click();
   await expect.poll(async () => (await list()).map((project) => project.path)).toContain("/work/website");
 
-  await app.getByRole("button", { name: "Add website to favourites" }).click();
-  await expect(app.getByRole("button", { name: "Remove website from favourites" })).toHaveAttribute("aria-pressed", "true");
+  const favourite = async () => (await list()).find((project) => project.path === "/work/website")?.favorite;
+  await (await openRowMenu(app, "More for website")).getByRole("menuitem", { name: "Add to favourites" }).click();
+  await expect.poll(favourite).toBe(true);
+  // The row says so, and the menu offers to take it back.
+  await expect(app.getByRole("main").getByText("Favourite", { exact: true })).toBeVisible();
+  await expect((await openRowMenu(app, "More for website")).getByRole("menuitem", { name: "Remove from favourites" })).toBeVisible();
+  await app.keyboard.press("Escape");
   await app.getByRole("button", { name: "Use", exact: true }).first().click();
   await expect(app.getByRole("button", { name: /^Project:/ })).not.toContainText("No project");
-  await app.getByRole("button", { name: "Show website in the file manager" }).click();
+  await (await openRowMenu(app, "More for website")).getByRole("menuitem", { name: "Show in the file manager" }).click();
   await expect(app.getByText("The folder could not be opened.")).toHaveCount(0);
 
   await backend.call("projects_remove", { id: (await list()).find((project) => project.path === "/work/website")!.id });

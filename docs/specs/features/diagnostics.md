@@ -68,7 +68,7 @@ Run one pass over what the other features already know and turn it into findings
    | Any | `diagnostics.check-failed` | Warning | A group of checks could not run; its checks are then not listed as run |
 
 5. Routes are page paths with a query, for example `settings?scope=user&key=<key>`, `settings?scope=<level>&view=raw`, `permissions`, `hooks`, `statusline`, `skills?file=<path>`, `agents?file=<path>`, `instructions?file=<path>`, `mcp`, `plugins`, `environments`.
-6. The page shows a verdict first: everything looks right, a count of things needing attention (danger and warning), or "Nothing is wrong" when there are only notes. Then findings grouped as "Fix these", "Worth a look" and "Good to know", each with a button to its route, then the list of checks.
+6. The page shows a verdict first: everything looks right, a count of things needing attention (danger and warning), or "Nothing is wrong" when there are only notes. Then findings grouped as "Fix these", "Worth a look" and "Good to know", each a row with a dot and a button to its route, then the list of checks.
 When MCP servers are configured, the page also points to Check connections on the MCP servers page, without raising a finding.
 7. "Check again" runs the checks again. "Copy report" copies the findings as plain text: severity, area, title, detail.
 8. The page re-runs when the environment or project changes, and when the window regains focus after 30 seconds.

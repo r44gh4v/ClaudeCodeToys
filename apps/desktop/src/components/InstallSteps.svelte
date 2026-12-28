@@ -77,6 +77,7 @@
   </ol>
   <div class="flex flex-wrap gap-2">
     <Button variant="outline" size="sm" onclick={openSetupPage}>Official setup page <ExternalLink /></Button>
-    <Button variant="outline" size="sm" disabled={checking} onclick={oncheck}><RefreshCw class={checking ? "animate-spin" : ""} /> Check again</Button>
+    <!-- Not disabled while it reads: that would take the keyboard off it. -->
+    <Button variant="outline" size="sm" aria-disabled={checking} onclick={() => !checking && oncheck()}><RefreshCw class={checking ? "animate-spin" : ""} /> Check again</Button>
   </div>
 </div>

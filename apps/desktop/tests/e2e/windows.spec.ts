@@ -4,7 +4,7 @@
  * Program Files and two WSL distributions, one of them stopped.
  */
 import { type Page } from "@playwright/test";
-import { type Backend, chooseLevel, expect, openPage, test } from "./fixtures";
+import { type Backend, chooseLevel, expect, openNewestChange, openPage, openRowMenu, test } from "./fixtures";
 
 const SETTINGS = "C:\\home\\me\\.claude\\settings.json";
 
@@ -29,6 +29,7 @@ test("a Windows file is changed, listed in History by name, and put back", async
   await expect(changes.getByRole("link").first()).toContainText("settings.json");
   // The list names the file, not the whole Windows path.
   await expect(changes.getByRole("link").first()).not.toContainText("C:\\home");
+  await openNewestChange(app);
   await app.getByRole("button", { name: "Restore the version before this" }).click();
   await expect.poll(() => backend.file(SETTINGS)).toBe(before);
 });
@@ -129,7 +130,7 @@ test("a folder of a distribution typed for Windows is added to that distribution
   await expect(app.getByRole("main").getByText("/home/dev/api", { exact: true })).toBeVisible();
 
   // The sample is shared, so it is put back for what runs next.
-  await app.getByRole("button", { name: "Remove api from the list" }).click();
+  await (await openRowMenu(app, "More for api")).getByRole("menuitem", { name: "Remove from the list" }).click();
   await app.getByRole("button", { name: "Remove from list" }).click();
   await switchEnvironment(app, /^Windows/);
 });

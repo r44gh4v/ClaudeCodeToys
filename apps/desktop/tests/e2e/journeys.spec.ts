@@ -3,7 +3,7 @@
  * interface and checked against what the backend actually holds afterwards.
  */
 import fs from "node:fs";
-import { type Backend, SAMPLE_SECRET, USER_SETTINGS, chooseLevel, closeText, expect, filterSettings, openAsText, openPage, reviewDialog, test, writeOutside } from "./fixtures";
+import { type Backend, SAMPLE_SECRET, USER_SETTINGS, allChanges, chooseLevel, closeText, expect, filterSettings, openAsText, openNewestChange, openPage, reviewDialog, test, writeOutside, openRowMenu } from "./fixtures";
 
 test("understand a setting: search, see its value, and find its documentation", async ({ app }) => {
   await openPage(app, "Claude settings");
@@ -43,9 +43,11 @@ test("change a setting, then undo it from History, leaving the file exactly as i
   await openPage(app, "History");
   const changes = app.getByRole("list", { name: "Changes, newest first" });
   await expect(changes.getByRole("link").first()).toContainText("Fast mode");
+  await openNewestChange(app);
   await app.getByRole("button", { name: "Restore the version before this" }).click();
 
   await expect.poll(() => backend.file(USER_SETTINGS)).toBe(before);
+  await allChanges(app);
   await expect(changes.getByRole("link").first()).toContainText("Undid");
 });
 
@@ -191,6 +193,7 @@ test("manage a skill: duplicate it, rename the copy, delete it, and get it back 
   await openPage(app, "History");
   const changes = app.getByRole("list", { name: "Changes, newest first" });
   await expect(changes.getByRole("link").first()).toContainText('Deleted the skill "pr-check"');
+  await openNewestChange(app);
   await app.getByRole("button", { name: "Restore the version before this" }).click();
   await expect.poll(() => exists(`${skills}/pr-check/SKILL.md`)).toBe(true);
   expect(await backend.file(`${skills}/pr-check/SKILL.md`)).toBe(renamed);
@@ -254,9 +257,10 @@ test("rename a skill with the files in its folder, then undo all of it from Hist
   await expect.poll(() => skillFileExists(backend, "release-notes", "SKILL.md")).toBe(true);
   expect(await skillFiles(backend, "release-notes")).toEqual(before);
   for (const file of SKILL_FILES) expect(await skillFileExists(backend, "changelog", file)).toBe(false);
-  await expect(changes.getByRole("link").first()).toContainText('Undid: Renamed the skill "release-notes" to "changelog"');
   await expect(app.getByRole("button", { name: "Undo all" })).toBeDisabled();
   await expect(app.getByText("so there is nothing to undo")).toBeVisible();
+  await allChanges(app);
+  await expect(changes.getByRole("link").first()).toContainText('Undid: Renamed the skill "release-notes" to "changelog"');
 });
 
 test("duplicate a skill with the files in its folder: all are copied at once, and undone together", async ({ app, backend }) => {
@@ -344,16 +348,17 @@ test("an editor's save bar stays on top of what scrolls under it and never cover
 test("rename a project: only the name shown in the app changes", async ({ app, backend }) => {
   type Listed = { id: string; name: string; path: string };
   await openPage(app, "Projects");
-  const first = app.getByRole("button", { name: /^Rename / }).first();
-  const shownName = ((await first.getAttribute("aria-label")) ?? "").replace(/^Rename /, "");
+  const main = app.getByRole("main");
+  const first = main.getByRole("button", { name: /^More for / }).first();
+  const shownName = ((await first.getAttribute("aria-label")) ?? "").replace(/^More for /, "");
   const project = (await backend.call<Listed[]>("projects_list", { environment: null })).find((item) => item.name === shownName);
   if (!project) throw new Error(`no project named ${shownName}`);
-  await first.click();
+  await (await openRowMenu(main, `More for ${project.name}`)).getByRole("menuitem", { name: "Rename" }).click();
   const dialog = app.getByRole("dialog");
   await expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue(project.name);
   await dialog.getByRole("textbox", { name: "Name" }).fill("Renamed sample");
   await dialog.getByRole("button", { name: "Rename", exact: true }).click();
-  await expect(app.getByRole("button", { name: "Rename Renamed sample" })).toBeVisible();
+  await expect(main.getByRole("button", { name: "More for Renamed sample" })).toBeVisible();
   const after = await backend.call<Listed[]>("projects_list", { environment: null });
   expect(after.find((item) => item.id === project.id)).toMatchObject({ name: "Renamed sample", path: project.path });
 

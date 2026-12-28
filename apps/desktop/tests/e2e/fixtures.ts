@@ -124,6 +124,16 @@ export async function openRowMenu(scope: Page | Locator, label: string | RegExp)
   return menu;
 }
 
+/** History: opens the newest change of the list. */
+export async function openNewestChange(page: Page): Promise<void> {
+  await page.getByRole("list", { name: "Changes, newest first" }).getByRole("link").first().click();
+}
+
+/** History: from one change back to the list. */
+export async function allChanges(page: Page): Promise<void> {
+  await page.getByRole("link", { name: "All changes" }).click();
+}
+
 /** The dialog that shows a change before it is saved. */
 export function reviewDialog(page: Page) {
   return page.getByRole("dialog");

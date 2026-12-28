@@ -81,7 +81,7 @@ test("a hidden section asks for nothing", async ({ app, backend }) => {
     await expect(app.getByText("Every section is hidden")).toBeVisible();
     await app.waitForLoadState("networkidle");
     // What only the sections read. Settings, history and diagnostics have no other reader on this page.
-    for (const command of ["settings_overview", "history_list", "diagnostics_run", "mcp_list", "docs_list", "registry_get", "registry_changes"]) {
+    for (const command of ["settings_overview", "history_list", "diagnostics_run", "mcp_list", "docs_list", "hooks_list", "plugins_list", "registry_get", "registry_changes"]) {
       expect(asked).not.toContain(command);
     }
   } finally {

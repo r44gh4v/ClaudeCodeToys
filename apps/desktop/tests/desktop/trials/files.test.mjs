@@ -82,7 +82,7 @@ trial("a project folder is chosen in the folder dialog, or the choice is cancell
   await app.ui.click(["button", /Browse/]);
   await app.dialog("the folder dialog");
   await answer(openDialog(app), { cancel: true, button: "Cancel" });
-  assert.equal(await app.ui.count(["button", /^Rename /]), 0);
+  assert.equal(await app.ui.count(["button", /^More for /]), 0);
   // GTK's folder chooser does not answer typed keys once a path is in its box.
   if (process.platform === "linux") return;
 

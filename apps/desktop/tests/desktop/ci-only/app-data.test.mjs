@@ -75,7 +75,7 @@ async function earlierData(t) {
 async function projectIsThere(t, box) {
   const app = await launch(t, box, { env: real });
   await app.ui.open("Projects");
-  await app.ui.see(["button", /^Rename project$/]);
+  await app.ui.see(["button", /^More for project$/]);
   const started = await app.started();
   await app.closeWindow();
   await app.exited();

@@ -20,7 +20,7 @@ On **Settings**, under **General**, press **Change** next to **Keyboard shortcut
 On **Settings**, under **General**:
 
 - **Sidebar**, **Choose**: hide pages you never use, or move them. A hidden page is still found by search. **Reset sidebar** brings the usual list back.
-- **Overview**, **Choose**: pick which parts the **Overview** shows, and in what order. **Reset Overview** brings them back.
+- **Overview**, **Choose**: pick which parts the **Overview** shows, and in what order. **Reset Overview** brings them back. On the **Overview** itself, **Arrange** under … goes to the same place.
 
 Under **Data**, **Export** and **Import** take your shortcuts and layouts to another computer as a file. **Restore defaults** puts the look, the shortcuts, the sidebar and the Overview back to how they started.
 

@@ -163,7 +163,7 @@ test("the Overview shows a broken server and the profile applied last", async ({
     await backend.call("prefs_set", { key: "session", value: { environment: "host", projects: { host: project.id }, advanced: false } });
     await app.reload();
     await expect(app.getByText('The MCP server "half-made" has a problem')).toBeVisible();
-    await expect(app.getByText(/\d+ configured, 1 with a problem/)).toBeVisible();
+    await expect(app.getByRole("main").getByRole("link", { name: /MCP servers/ })).toHaveText(/^\s*\d+\s*MCP servers\s*1 with a problem\s*$/);
     await expect(app.getByText("Last profile applied")).toBeVisible();
   } finally {
     await writeOutside(backend, mcp, servers);

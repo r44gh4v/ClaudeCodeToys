@@ -64,6 +64,8 @@ export async function savesAndUndoes(app, file, act, expected) {
   const after = app.box.read(file);
   if (file.endsWith("settings.json")) assert.ok(after.includes('"someFutureSetting": { "keep": ["me", "exactly"] }'), "an unknown setting was not kept");
   await app.ui.open("History");
+  // The newest change, which is the one just made.
+  await app.ui.click(["list", "Changes, newest first"], ["link"]);
   await app.ui.click(["button", "Restore the version before this"]);
   await until(async () => {
     if (app.box.read(file) === before) return true;

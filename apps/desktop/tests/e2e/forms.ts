@@ -109,6 +109,18 @@ export const forms: Form[] = [
     },
   },
   {
+    name: "one change in History",
+    part: "main",
+    show: async (app, backend) => {
+      settingsBefore = await backend.file(USER_SETTINGS);
+      await writeOutside(backend, USER_SETTINGS, settingsBefore.replace('"opus"', '"sonnet"'));
+      await openPage(app, "History");
+      await app.getByRole("list", { name: "Changes, newest first" }).getByRole("link").first().click();
+      await expect(app.getByRole("button", { name: "Restore the version before this" })).toBeVisible();
+    },
+    restore: async (backend) => writeOutside(backend, USER_SETTINGS, settingsBefore),
+  },
+  {
     name: "a change of several files in History",
     part: "main",
     show: async (app, backend) => {

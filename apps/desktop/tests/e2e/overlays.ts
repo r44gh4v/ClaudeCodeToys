@@ -46,6 +46,15 @@ async function within(app: Page, page: string, first: string | RegExp): Promise<
   return dialog;
 }
 
+/** The "..." menu of the first project, opened. */
+async function projectMenu(app: Page): Promise<Locator> {
+  await openPage(app, "Projects");
+  await button(app, /^More for /).first().click();
+  const menu = app.getByRole("menu");
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
 async function skill(app: Page, action: string): Promise<Locator> {
   await openPage(app, "Skills and commands");
   await app.getByRole("navigation", { name: "Skills and commands" }).getByRole("button", { name: /review-pr/ }).click();
@@ -539,14 +548,34 @@ export const overlays: Overlay[] = [
     source: "features/projects/ProjectsPage.svelte Dialog 1",
     part: "dialog",
     title: /^Rename the project/,
-    opener: async (app) => (await openPage(app, "Projects"), button(app, /^Rename /).first()),
+    opener: async (app) => {
+      const menu = await projectMenu(app);
+      return menu.getByRole("menuitem", { name: "Rename" });
+    },
+    returnsTo: (app) => button(app, /^More for /).first(),
   },
   {
     name: "removing a project from the list",
     source: "features/projects/ProjectsPage.svelte AlertDialog 1",
     part: "alertdialog",
     title: /from the list\?$/,
-    opener: async (app) => (await openPage(app, "Projects"), button(app, /^Remove .+ from the list$/).first()),
+    opener: async (app) => {
+      const menu = await projectMenu(app);
+      return menu.getByRole("menuitem", { name: "Remove from the list" });
+    },
+    returnsTo: (app) => button(app, /^More for /).first(),
+  },
+  {
+    name: "the menu of a project",
+    source: "features/projects/ProjectsPage.svelte RowMenu 1",
+    part: "menu",
+    opener: async (app) => (await openPage(app, "Projects"), button(app, /^More for /).first()),
+  },
+  {
+    name: "the menu of the Overview",
+    source: "features/dashboard/DashboardPage.svelte RowMenu 1",
+    part: "menu",
+    opener: async (app) => (await openPage(app, "Overview"), button(app, "More for the Overview")),
   },
   {
     name: "the list of what a profile can be compared with",

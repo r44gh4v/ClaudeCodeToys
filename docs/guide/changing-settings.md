@@ -49,7 +49,7 @@ Some changes can reduce your protection, for example allowing Claude to run any 
 
 ## Undo and History
 
-Every change the app makes to a configuration file is kept on the **History** page, with the file as it was before.
+Every change the app makes to a configuration file is kept on the **History** page, with the file as it was before. Choose a change to see it line by line; **All changes** brings the list back.
 
 - **Restore the version before this** puts a file back. The page shows what that would change before you press it. Putting a file back is recorded too, so you can take that back as well.
 - A change that touched several files is one entry. **Undo all** puts them all back, and **Restore this file only** puts back one.
