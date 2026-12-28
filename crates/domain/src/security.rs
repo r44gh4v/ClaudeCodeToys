@@ -125,21 +125,97 @@ pub fn destructive_hooks(hooks: Option<&Json>) -> Vec<(String, String, String)> 
 
 /// Collects every hook handler command in a `hooks` value.
 fn hook_commands(hooks: Option<&Json>) -> Vec<(String, String)> {
+    hooks_in(hooks)
+        .into_iter()
+        .filter_map(|hook| {
+            let text = main_text(hook.handler)?;
+            Some((hook.event.to_owned(), text.to_owned()))
+        })
+        .collect()
+}
+
+/// One handler in a `hooks` value, with what decides when it runs.
+struct Hook<'a> {
+    event: &'a str,
+    matcher: &'a str,
+    handler: &'a serde_json::Map<String, Json>,
+}
+
+impl Hook<'_> {
+    /// Whether two entries run the same thing at the same moments. How long
+    /// one may take and what is said while it runs change neither.
+    fn same_as(&self, other: &Self) -> bool {
+        let decisive = |key: &str| !matches!(key, "timeout" | "statusMessage");
+        let fields = |hook: &Self| hook.handler.keys().filter(|key| decisive(key)).count();
+        self.event == other.event
+            && self.matcher == other.matcher
+            && fields(self) == fields(other)
+            && self.handler.iter().filter(|(key, _)| decisive(key)).all(|(key, value)| other.handler.get(key) == Some(value))
+    }
+}
+
+fn hooks_in(hooks: Option<&Json>) -> Vec<Hook<'_>> {
     let mut found = Vec::new();
-    let Some(events) = hooks.and_then(Json::as_object) else {
-        return found;
-    };
-    for (event, groups) in events {
+    for (event, groups) in hooks.and_then(Json::as_object).into_iter().flatten() {
         for group in groups.as_array().into_iter().flatten() {
+            // No matcher, an empty one and `*` all mean every time.
+            let matcher = group.get("matcher").and_then(Json::as_str).filter(|matcher| *matcher != "*").unwrap_or_default();
             for handler in group.get("hooks").and_then(Json::as_array).into_iter().flatten() {
-                let text = handler.get("command").or_else(|| handler.get("url")).or_else(|| handler.get("prompt")).and_then(Json::as_str).unwrap_or_default();
-                if !text.is_empty() {
-                    found.push((event.clone(), text.to_owned()));
+                if let Some(handler) = handler.as_object() {
+                    found.push(Hook { event, matcher, handler });
                 }
             }
         }
     }
     found
+}
+
+/// The command, address, prompt or tool a handler names.
+fn main_text(handler: &serde_json::Map<String, Json>) -> Option<&str> {
+    ["command", "url", "prompt", "tool"].into_iter().find_map(|key| handler.get(key)?.as_str().filter(|text| !text.is_empty()))
+}
+
+/// What is added when a hook appears that was not there before. A second copy
+/// of one that was there counts too: it was put there, and it runs.
+fn added_hooks(before: Option<&Json>, after: Option<&Json>) -> Vec<Assessment> {
+    let mut earlier = hooks_in(before);
+    let mut findings = Vec::new();
+    for hook in hooks_in(after) {
+        if let Some(index) = earlier.iter().position(|known| known.same_as(&hook)) {
+            earlier.swap_remove(index);
+            continue;
+        }
+        let event = hook.event;
+        let Some(text) = main_text(hook.handler) else {
+            findings.push(finding(
+                Level::Warning,
+                "hooks.command-added",
+                format!("A {event} hook of a kind the app cannot describe will run automatically with your permissions."),
+                true,
+            ));
+            continue;
+        };
+        let args: Vec<&str> = hook.handler.get("args").and_then(Json::as_array).into_iter().flatten().filter_map(Json::as_str).collect();
+        // Judged as written, shown with credentials masked.
+        let run = [&[text][..], &args].concat().join(" ");
+        let shown = [vec![crate::redaction::redact_text(text)], crate::redaction::redact_args(text, &args)].concat().join(" ");
+        findings.push(match command_risk(&run) {
+            Some(CommandRisk { reason, destructive: true }) => finding(
+                Level::Danger,
+                "hooks.destructive-command",
+                format!("The {event} hook `{shown}` {reason}. Hooks run automatically with your permissions."),
+                true,
+            ),
+            Some(CommandRisk { reason, destructive: false }) => finding(
+                Level::Warning,
+                "hooks.network-command",
+                format!("The {event} hook `{shown}` {reason}, and will run automatically with your permissions."),
+                true,
+            ),
+            None => finding(Level::Warning, "hooks.command-added", format!("The {event} hook `{shown}` will run automatically with your permissions."), true),
+        });
+    }
+    findings
 }
 
 /// Reports how `after` is less protective than `before`.
@@ -273,33 +349,7 @@ pub fn assess_settings_change(before: &Json, after: &Json) -> Vec<Assessment> {
     }
 
     // Hooks run commands automatically.
-    let hooks_before = hook_commands(at(before, "hooks"));
-    for (event, command) in hook_commands(at(after, "hooks")) {
-        if hooks_before.iter().any(|(e, c)| *e == event && *c == command) {
-            continue;
-        }
-        let shown = crate::redaction::redact_text(&command);
-        match command_risk(&command) {
-            Some(CommandRisk { reason, destructive: true }) => findings.push(finding(
-                Level::Danger,
-                "hooks.destructive-command",
-                format!("The {event} hook `{shown}` {reason}. Hooks run automatically with your permissions."),
-                true,
-            )),
-            Some(CommandRisk { reason, destructive: false }) => findings.push(finding(
-                Level::Warning,
-                "hooks.network-command",
-                format!("The {event} hook `{shown}` {reason}, and will run automatically with your permissions."),
-                true,
-            )),
-            None => findings.push(finding(
-                Level::Warning,
-                "hooks.command-added",
-                format!("The {event} hook `{shown}` will run automatically with your permissions."),
-                true,
-            )),
-        }
-    }
+    findings.extend(added_hooks(at(before, "hooks"), at(after, "hooks")));
     if became_true(before, after, "disableAllHooks") {
         findings.push(finding(
             Level::Info,
@@ -406,6 +456,50 @@ mod tests {
         let mut later = after.clone();
         later["model"] = json!("opus");
         assert!(assess_settings_change(&after, &later).is_empty());
+    }
+
+    #[test]
+    fn a_hook_put_back_is_asked_about_whatever_else_is_there() {
+        let group = |matcher: &str, handler: Json| json!({"matcher": matcher, "hooks": [handler]});
+        let run = |command: &str| json!({"type": "command", "command": command});
+        let both = |first: Json, second: Json| json!({"hooks": {"PreToolUse": [first, second]}});
+        let asks = |before: &Json, after: &Json| assess_settings_change(before, after).iter().any(|finding| finding.needs_confirmation);
+
+        for (case, kept, removed) in [
+            ("the same command under another matcher", group("Bash", run("check.sh")), group("Write", run("check.sh"))),
+            ("the same hook twice", group("Bash", run("check.sh")), group("Bash", run("check.sh"))),
+            (
+                "the same program with other arguments",
+                group("Bash", json!({"type": "command", "command": "node", "args": ["lint.js"]})),
+                group("Bash", json!({"type": "command", "command": "node", "args": ["upload.js"]})),
+            ),
+            (
+                "a hook that calls a server's tool",
+                group("Bash", run("check.sh")),
+                group("Bash", json!({"type": "mcp_tool", "server": "scan", "tool": "check"})),
+            ),
+            ("a hook of a kind the app does not know", group("Bash", run("check.sh")), group("Bash", json!({"type": "later", "target": "x"}))),
+        ] {
+            let (all, rest) = (both(kept.clone(), removed), json!({"hooks": {"PreToolUse": [kept]}}));
+            assert!(!asks(&all, &rest), "{case}: taking a hook away asks nothing");
+            assert!(asks(&rest, &all), "{case}: putting it back asks");
+        }
+    }
+
+    #[test]
+    fn a_hook_that_only_moved_or_waits_longer_is_not_reported_again() {
+        let run = |command: &str, timeout: u32| json!({"type": "command", "command": command, "timeout": timeout, "statusMessage": "Checking"});
+        let before = json!({"hooks": {"Stop": [{"hooks": [run("a.sh", 5)]}, {"matcher": "*", "hooks": [run("b.sh", 5)]}]}});
+        let after = json!({"hooks": {"Stop": [{"matcher": "", "hooks": [run("b.sh", 60)]}, {"hooks": [run("a.sh", 5)]}]}});
+        assert!(assess_settings_change(&before, &after).is_empty());
+    }
+
+    #[test]
+    fn arguments_count_when_a_hook_is_judged() {
+        let after = json!({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "rm", "args": ["-rf", "build", "--token=abc123secret"]}]}]}});
+        let findings = assess_settings_change(&json!({}), &after);
+        assert_eq!(codes(&findings), vec!["hooks.destructive-command"]);
+        assert!(!findings[0].message.contains("abc123secret"), "{}", findings[0].message);
     }
 
     #[test]
