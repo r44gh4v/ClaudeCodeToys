@@ -117,7 +117,13 @@ async fn a_plugin_command_needs_its_folder_and_never_the_organisations_level() {
         (&["plugins", "uninstall", "a@m", "-smanaged"], ErrorCode::SecurityBlocked),
     ] {
         let events = std::sync::Mutex::new(Vec::new());
-        let request = ClaudeManageArgs { environment: EnvironmentId::host(), args: args.iter().map(|a| (*a).to_owned()).collect(), cwd: None, run_id: None };
+        let request = ClaudeManageArgs {
+            environment: EnvironmentId::host(),
+            args: args.iter().map(|a| (*a).to_owned()).collect(),
+            cwd: None,
+            run_id: None,
+            confirmed: false,
+        };
         h.api.run_stream(StreamRequest::ClaudeManage(request), &|event| events.lock().expect("lock").push(event)).await;
         let events = events.into_inner().expect("lock");
         assert!(matches!(&events[..], [StreamEvent::Failed { error }] if error.code == expected), "{args:?}: {events:?}");
@@ -297,4 +303,34 @@ async fn a_profile_replaces_a_plugins_entry_with_its_list_of_versions() {
     h.api.config_commit(commit).await.expect("applied");
     let saved: serde_json::Value = serde_json::from_str(&h.fs.text(&h.env, USER).expect("file")).expect("json");
     assert_eq!(saved["enabledPlugins"], json!({ "a@m": ["2.0.0"], "b@m": ["1.1.0"] }));
+}
+
+/// A plugin can bring hooks, commands and servers that run with the user's
+/// permissions, so the request for an install carries their agreement.
+#[tokio::test]
+async fn a_plugin_is_installed_only_when_the_user_agreed() {
+    let h = harness().await;
+    let run = |args: &[&str], confirmed: bool| {
+        let args = args.iter().map(|a| (*a).to_owned()).collect();
+        StreamRequest::ClaudeManage(ClaudeManageArgs { environment: EnvironmentId::host(), args, cwd: None, run_id: None, confirmed })
+    };
+    let installs: [&[&str]; 3] = [&["plugin", "install", "a@m", "-s", "user"], &["plugin", "i", "a@m"], &["plugins", "install", "a@m", "--scope=user"]];
+    for args in installs {
+        let events = std::sync::Mutex::new(Vec::new());
+        h.api.run_stream(run(args, false), &|event| events.lock().expect("lock").push(event)).await;
+        let events = events.into_inner().expect("lock");
+        assert!(matches!(&events[..], [StreamEvent::Failed { error }] if error.code == ErrorCode::ConfirmationRequired), "{args:?}: {events:?}");
+    }
+    assert!(!h.runner.calls.lock().expect("lock").iter().any(|call| call.1.iter().any(|arg| arg == "a@m")), "nothing was started");
+
+    // Agreed, it runs. No other plugin command asks.
+    let unasked: [(&[&str], bool); 3] =
+        [(installs[0], true), (&["plugin", "uninstall", "a@m", "-s", "user"], false), (&["plugin", "marketplace", "add", "owner/repo"], false)];
+    for (args, confirmed) in unasked {
+        h.runner.respond("/home/me/.local/bin/claude", args, "done\n");
+        let events = std::sync::Mutex::new(Vec::new());
+        h.api.run_stream(run(args, confirmed), &|event| events.lock().expect("lock").push(event)).await;
+        let events = events.into_inner().expect("lock");
+        assert!(matches!(events.last(), Some(StreamEvent::Exit { success: true, .. })), "{args:?}: {events:?}");
+    }
 }

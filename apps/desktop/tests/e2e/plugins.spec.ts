@@ -13,12 +13,35 @@ test("browse, install for this project, then uninstall it there", async ({ app, 
   await expect(app.getByText("Also needs: formatter")).toBeVisible();
   await expect(app.getByText("Skills: draft-notes")).toBeVisible();
   await app.getByRole("radio", { name: "This project" }).click();
-  await app.getByRole("button", { name: "Install release-helper" }).click();
+  // Installing is asked first, and Cancel puts the focus back where it was.
+  const offer = app.getByRole("button", { name: "Install release-helper" });
+  await offer.click();
+  const question = app.getByRole("alertdialog", { name: 'Install "release-helper"?' });
+  await expect(question).toContainText("claude-plugins-official");
+  await expect(question).toContainText("can run code on this computer");
+  await expect(question).toContainText("Skills: draft-notes");
+  await question.getByRole("button", { name: "Cancel" }).click();
+  await expect(app.getByRole("alertdialog")).toHaveCount(0);
+  await expect(app.getByRole("dialog")).toHaveCount(0);
+  await expect(offer).toBeFocused();
+
+  // The typed form asks too, and closing the run's window goes back to it.
+  const box = app.getByRole("textbox", { name: "Plugin to install" });
+  await box.fill("release-helper@claude-plugins-official");
+  await box.press("Enter");
+  await expect(app.getByRole("alertdialog")).toContainText("everyone on this project (/work/app)");
+  await app.keyboard.press("Escape");
+  await expect(app.getByRole("alertdialog")).toHaveCount(0);
+  await expect(box).toBeFocused();
+  await box.press("Enter");
+  await app.getByRole("alertdialog").getByRole("button", { name: "Install" }).click();
 
   const installing = app.getByRole("dialog");
   await expect(installing).toContainText("claude plugin install release-helper@claude-plugins-official -s project");
   await expect(installing.getByRole("log", { name: "Command output" })).toContainText("Installed release-helper");
   await installing.getByRole("button", { name: "Close" }).first().click();
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue("");
   await expect(app.getByText("Installed for everyone on this project (/work/app)")).toBeVisible();
 
   await app.getByRole("button", { name: "Uninstall release-helper" }).click();

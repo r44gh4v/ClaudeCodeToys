@@ -259,8 +259,13 @@ test("dialogs, menus and forms that open later pass the accessibility rules in l
   await app.getByRole("alertdialog").getByRole("button", { name: "Discard changes" }).click();
   await expect(dialog).toHaveCount(0);
 
-  // Plugins and projects: the questions asked before removing something.
+  // Plugins and projects: the questions asked before installing or removing something.
   await openPage(app, "Plugins");
+  await app.getByRole("textbox", { name: "Plugin to install" }).fill("release-helper@claude-plugins-official");
+  await app.getByRole("textbox", { name: "Plugin to install" }).press("Enter");
+  await expect(app.getByRole("alertdialog")).toBeVisible();
+  await check("install a plugin", "alertdialog");
+  await escape();
   await app.getByRole("button", { name: /^Uninstall / }).first().click();
   await expect(dialog).toBeVisible();
   await check("uninstall a plugin", "dialog");

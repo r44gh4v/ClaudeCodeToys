@@ -55,7 +55,8 @@ export function isInstalledAt(installed: readonly PluginInfo[], id: string, leve
   return installed.some((plugin) => plugin.id === id && plugin.installs.some((install) => install.scope === level && install.applies));
 }
 
-export function contentsSummary(entry: CatalogPlugin): string {
+/** What a catalogue entry says the plugin brings, one kind to a line. */
+function contentsParts(entry: CatalogPlugin): string[] {
   const parts = (
     [
       ["Skills", entry.skills],
@@ -67,7 +68,36 @@ export function contentsSummary(entry: CatalogPlugin): string {
     .map(([label, names]) => `${label}: ${names.join(", ")}`);
   if (entry.hasHooks) parts.push("Hooks");
   if (entry.hasMcpServers) parts.push("MCP servers");
-  return parts.join(" · ");
+  return parts;
+}
+
+export function contentsSummary(entry: CatalogPlugin): string {
+  return contentsParts(entry).join(" · ");
+}
+
+/** What is said before a plugin is installed, from what is already on this computer. */
+export interface InstallQuestion {
+  id: string;
+  name: string;
+  /** Null when the name given names none: Claude Code then finds it. */
+  marketplace: string | null;
+  brings: string[];
+  needs: string[];
+  /** False when some of what it contains is only known once it is downloaded. */
+  complete: boolean;
+}
+
+export function installQuestion(id: string, catalog: readonly CatalogPlugin[]): InstallQuestion {
+  const entry = catalog.find((item) => item.id === id);
+  const at = id.lastIndexOf("@");
+  return {
+    id,
+    name: at > 0 ? id.slice(0, at) : id,
+    marketplace: entry?.marketplace ?? (at > 0 ? id.slice(at + 1) : null),
+    brings: entry ? contentsParts(entry) : [],
+    needs: entry?.dependencies ?? [],
+    complete: entry?.downloaded === true,
+  };
 }
 
 /** Catalogue entries matching every word typed. */

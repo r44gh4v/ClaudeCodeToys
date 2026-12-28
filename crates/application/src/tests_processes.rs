@@ -74,6 +74,7 @@ fn manage(args: &[&str], run_id: &str) -> StreamRequest {
         args: args.iter().map(|a| (*a).to_owned()).collect(),
         cwd: None,
         run_id: Some(run_id.to_owned()),
+        confirmed: false,
     })
 }
 
@@ -451,6 +452,7 @@ async fn a_command_ends_with_one_last_word_and_runs_only_in_a_registered_project
         args: vec!["plugin".into(), "list".into()],
         cwd: Some("/work/not-registered".into()),
         run_id: None,
+        confirmed: false,
     });
     let sent = events(&h.api, elsewhere).await;
     assert_eq!(last_error(&sent), Some(ErrorCode::InvalidInput));

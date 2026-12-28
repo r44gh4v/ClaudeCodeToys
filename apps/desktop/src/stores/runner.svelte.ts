@@ -46,10 +46,10 @@ class Runner {
    * Runs `claude <args>` in the active environment. Resolves true when the
    * command exits successfully. Every view is refreshed afterwards.
    */
-  run(title: string, args: string[], options: { cwd?: string | null } = {}): Promise<boolean> {
+  run(title: string, args: string[], options: { cwd?: string | null; confirmed?: boolean } = {}): Promise<boolean> {
     // An argument can carry a credential, so only the command's name is shown
     // until the backend reports the whole line, masked.
-    return this.start(title, `claude ${args.slice(0, 2).join(" ")} …`, { cmd: "claude_manage", args: { environment: session.environment, args, cwd: options.cwd ?? null } });
+    return this.start(title, `claude ${args.slice(0, 2).join(" ")} …`, { cmd: "claude_manage", args: { environment: session.environment, args, cwd: options.cwd ?? null, confirmed: options.confirmed ?? false } });
   }
 
   /**

@@ -159,7 +159,7 @@ async fn a_colour_code_does_not_hide_a_token_from_the_masking() {
     let h = harness_on(linux_env(), "{}");
     let token = format!("ghp_{}", "a1B2".repeat(9));
     h.runner.respond(CLAUDE, &["plugin", "list"], &format!("token \u{1b}[32m{token}\u{1b}[0m end\n"));
-    let run = ClaudeManageArgs { environment: EnvironmentId::host(), args: vec!["plugin".into(), "list".into()], cwd: None, run_id: None };
+    let run = ClaudeManageArgs { environment: EnvironmentId::host(), args: vec!["plugin".into(), "list".into()], cwd: None, run_id: None, confirmed: false };
     let shown = serde_json::to_string(&events(&h.api, StreamRequest::ClaudeManage(run)).await).expect("json");
     assert!(shown.contains("token ") && !shown.contains(&token) && !shown.contains("\\u001b"), "{shown}");
 }
@@ -172,7 +172,7 @@ async fn a_hidden_value_printed_only_in_part_is_masked_too() {
     let entry = r#"{"command":"npx","env":{"TEAM":"9f8e7d6c5b4a39281706"}}"#;
     let add = ["mcp", "add-json", "b", entry, "-s", "user"];
     h.runner.respond(CLAUDE, &add, "adding with team 9f8e7d6c5b4a");
-    let run = ClaudeManageArgs { environment: EnvironmentId::host(), args: add.map(str::to_owned).to_vec(), cwd: None, run_id: None };
+    let run = ClaudeManageArgs { environment: EnvironmentId::host(), args: add.map(str::to_owned).to_vec(), cwd: None, run_id: None, confirmed: false };
     let shown = serde_json::to_string(&events(&h.api, StreamRequest::ClaudeManage(run)).await).expect("json");
     assert!(shown.contains("adding with team ") && !shown.contains("9f8e7d"), "{shown}");
 
@@ -262,7 +262,7 @@ async fn a_typed_value_is_not_shown_in_the_run_or_in_what_it_prints() {
     let h = harness_on(linux_env(), "{}");
     let add = ["mcp", "add", "api", "https://example.com", "-H", "X-Team: plain-value-1", "-e", "PIN=a1b2"];
     h.runner.respond(CLAUDE, &add, "Added api\nHeaders: X-Team: plain-value-1\nalso {\"PIN\": \"a1b2\"} and PIN=a1b2\n");
-    let run = ClaudeManageArgs { environment: EnvironmentId::host(), args: add.map(str::to_owned).to_vec(), cwd: None, run_id: None };
+    let run = ClaudeManageArgs { environment: EnvironmentId::host(), args: add.map(str::to_owned).to_vec(), cwd: None, run_id: None, confirmed: false };
     let shown = serde_json::to_string(&events(&h.api, StreamRequest::ClaudeManage(run)).await).expect("json");
     assert!(shown.contains("X-Team: ") && shown.contains("PIN") && shown.contains("Added api"), "{shown}");
     assert!(!shown.contains("plain-value-1") && !shown.contains("a1b2"), "{shown}");
@@ -275,7 +275,7 @@ async fn a_short_header_value_is_hidden_however_the_output_writes_it() {
     let h = harness_on(linux_env(), "{}");
     let add = ["mcp", "add", "api", "https://example.com", "-H", "X-Pin:a1b2"];
     h.runner.respond(CLAUDE, &add, "Headers:\n  X-Pin: a1b2\n");
-    let run = ClaudeManageArgs { environment: EnvironmentId::host(), args: add.map(str::to_owned).to_vec(), cwd: None, run_id: None };
+    let run = ClaudeManageArgs { environment: EnvironmentId::host(), args: add.map(str::to_owned).to_vec(), cwd: None, run_id: None, confirmed: false };
     let shown = serde_json::to_string(&events(&h.api, StreamRequest::ClaudeManage(run)).await).expect("json");
     assert!(shown.contains("Headers") && !shown.contains("a1b2"), "{shown}");
 }

@@ -309,6 +309,38 @@ fn resolve_args(stored: &[&str], entry: &Json, incoming: &[String]) -> Option<Ve
     Some(next)
 }
 
+fn still_hidden(what: &str) -> ApiError {
+    ApiError::invalid(format!("{what} still contains a hidden value. Type the real value, or leave it as it was."))
+}
+
+/// A planned list of a server's arguments reaches the interface as it was
+/// sent, masks and all. This puts the stored values back in from `before`,
+/// the content the change is made to, when it is previewed and saved. A mask
+/// that nothing stored stands behind is refused, never written.
+pub(crate) fn with_stored_arguments(edits: &[JsonEdit], before: Option<&str>) -> ApiResult<Vec<JsonEdit>> {
+    let file = before.and_then(|text| parse_json(text).ok()).map(|parsed| parsed.value).unwrap_or_default();
+    edits
+        .iter()
+        .map(|edit| {
+            let JsonEdit::Set { path, value: Json::Array(items) } = edit else {
+                return Ok(edit.clone());
+            };
+            let [PathSeg::Key(servers), PathSeg::Key(name), PathSeg::Key(field)] = path.as_slice() else {
+                return Ok(edit.clone());
+            };
+            let masked = items.iter().any(|item| item.as_str().is_some_and(|arg| arg.contains(MASK)));
+            if servers != "mcpServers" || field != "args" || !masked {
+                return Ok(edit.clone());
+            }
+            let entry = &file["mcpServers"][name.as_str()];
+            let stored: Vec<&str> = entry["args"].as_array().into_iter().flatten().filter_map(Json::as_str).collect();
+            let incoming: Vec<String> = items.iter().filter_map(Json::as_str).map(str::to_owned).collect();
+            let resolved = resolve_args(&stored, entry, &incoming).filter(|_| incoming.len() == items.len()).ok_or_else(|| still_hidden("An argument"))?;
+            Ok(JsonEdit::Set { path: path.clone(), value: Json::Array(resolved) })
+        })
+        .collect()
+}
+
 /// Applies an edit to a stored entry. Only what the edit names changes. A
 /// text that comes back exactly as it was shown, mask and all, stands for
 /// the stored one; a mask anywhere else is refused, so a hidden value can
@@ -318,7 +350,6 @@ pub fn apply_edit(original: &Json, edit: &McpEditArgs) -> ApiResult<Json> {
         return Err(ApiError::unsupported("This server's entry is not one the form can change. Edit the file as text instead."));
     };
     let mut entry = stored.clone();
-    let hidden = |what: &str| ApiError::invalid(format!("{what} still contains a hidden value. Type the real value, or leave it as it was."));
     let resolve = |key: &str, incoming: &str| -> Option<String> {
         if !incoming.contains(MASK) {
             return Some(incoming.to_owned());
@@ -327,15 +358,15 @@ pub fn apply_edit(original: &Json, edit: &McpEditArgs) -> ApiResult<Json> {
     };
 
     if let Some(command) = &edit.command {
-        entry.insert("command".to_owned(), Json::String(resolve("command", command.trim()).ok_or_else(|| hidden("The program"))?));
+        entry.insert("command".to_owned(), Json::String(resolve("command", command.trim()).ok_or_else(|| still_hidden("The program"))?));
     }
     if let Some(url) = &edit.url {
-        entry.insert("url".to_owned(), Json::String(resolve("url", url.trim()).ok_or_else(|| hidden("The address"))?));
+        entry.insert("url".to_owned(), Json::String(resolve("url", url.trim()).ok_or_else(|| still_hidden("The address"))?));
     }
     if let Some(args) = &edit.args {
         let stored_args: Vec<&str> =
             stored.get("args").and_then(Json::as_array).map(|items| items.iter().filter_map(Json::as_str).collect()).unwrap_or_default();
-        let next = resolve_args(&stored_args, original, args).ok_or_else(|| hidden("An argument"))?;
+        let next = resolve_args(&stored_args, original, args).ok_or_else(|| still_hidden("An argument"))?;
         if next.is_empty() {
             entry.shift_remove("args");
         } else {
@@ -356,7 +387,7 @@ pub fn apply_edit(original: &Json, edit: &McpEditArgs) -> ApiResult<Json> {
                 return Err(ApiError::invalid("A variable or header needs a name."));
             }
             if value.contains(MASK) {
-                return Err(hidden(&format!("\"{key}\"")));
+                return Err(still_hidden(&format!("\"{key}\"")));
             }
             members.insert(key.to_owned(), Json::String(value.clone()));
         }
@@ -1206,7 +1237,18 @@ impl McpService {
         }
         let planned = self.planned(edit).await?;
         let (file, base_revision) = planned.project_file.clone().ok_or_else(|| ApiError::invalid("Choose a project first."))?;
-        Ok(ChangeRequest { file, base_revision, change: FileChange::JsonEdits { edits: edits_between(&edit.name, &planned.original, &planned.next) } })
+        let mut edits = edits_between(&edit.name, &planned.original, &planned.next);
+        // A changed list of arguments is written whole, so it goes out as it
+        // came in: the stored values stay here (`with_stored_arguments`).
+        for planned_edit in &mut edits {
+            if let JsonEdit::Set { path, value } = planned_edit
+                && matches!(path.as_slice(), [_, _, PathSeg::Key(field)] if field == "args")
+                && let Some(args) = &edit.args
+            {
+                *value = serde_json::json!(args);
+            }
+        }
+        Ok(ChangeRequest { file, base_revision, change: FileChange::JsonEdits { edits } })
     }
 
     /// An entry with its credentials masked, for a command line that is shown.
