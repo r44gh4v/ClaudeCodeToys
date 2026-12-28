@@ -76,6 +76,8 @@
   const brokenServers = $derived((servers.data?.servers ?? []).filter((server) => server.problems.length > 0));
 
   const active = $derived(status.data?.installations.find((installation) => installation.active));
+  // One is active as soon as any reports a version, so without one this is a program that did not.
+  const found = $derived(status.data?.installations[0]);
   const unread = $derived((notices.data ?? []).filter((notice) => !notice.acknowledged));
 
   // Reading the settings or the options can be what notices a change, so the
@@ -238,6 +240,10 @@
           <span class="text-success-fg flex items-center gap-1 font-medium"><CircleCheck class="size-4" /> Installed</span>
         </div>
         <code class="text-fg-muted mt-1 block truncate text-xs" title={active.path}>{active.path}</code>
+      {:else if found}
+        <div class="text-fg mt-1.5 text-xl font-semibold">Found, but it did not report a version</div>
+        <code class="text-fg-muted mt-1 block truncate text-xs" title={found.path}>{found.path}</code>
+        <Button variant="outline" size="sm" class="mt-2" onclick={() => router.navigate("environments")}>See why</Button>
       {:else}
         <div class="text-fg mt-1.5 text-xl font-semibold">Not installed</div>
       {/if}
