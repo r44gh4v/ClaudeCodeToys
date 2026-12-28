@@ -248,9 +248,10 @@ fn mask_typed_value(takes: Takes, text: &str, hidden: &mut Vec<String>) -> Optio
         hidden.push(token.to_owned());
     }
     // A very short value is looked for in printed text only between quotes, so
-    // the way it was typed is looked for as well.
+    // the way it was typed and the way it is usually written are looked for too.
     if value.len() < 6 {
         hidden.push(text.to_owned());
+        hidden.push(format!("{name}{separator}{value}"));
     }
     Some(format!("{name}{separator}{MASK}"))
 }

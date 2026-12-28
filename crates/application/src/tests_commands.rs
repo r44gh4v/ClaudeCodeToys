@@ -248,6 +248,18 @@ async fn a_typed_value_is_not_shown_in_the_run_or_in_what_it_prints() {
     assert!(!shown.contains("plain-value-1") && !shown.contains("a1b2"), "{shown}");
 }
 
+/// A value too short to be looked for anywhere in a line is also looked for
+/// the way Claude Code writes a header, however it was typed.
+#[tokio::test]
+async fn a_short_header_value_is_hidden_however_the_output_writes_it() {
+    let h = harness_on(linux_env(), "{}");
+    let add = ["mcp", "add", "api", "https://example.com", "-H", "X-Pin:a1b2"];
+    h.runner.respond(CLAUDE, &add, "Headers:\n  X-Pin: a1b2\n");
+    let run = ClaudeManageArgs { environment: EnvironmentId::host(), args: add.map(str::to_owned).to_vec(), cwd: None, run_id: None };
+    let shown = serde_json::to_string(&events(&h.api, StreamRequest::ClaudeManage(run)).await).expect("json");
+    assert!(shown.contains("Headers") && !shown.contains("a1b2"), "{shown}");
+}
+
 #[test]
 fn only_this_computers_own_name_needs_no_encryption() {
     let problems = |url: &str| check_entry("a", McpScope::User, &serde_json::json!({ "type": "http", "url": url }));
