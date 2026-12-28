@@ -260,7 +260,10 @@ impl AppApi {
         }
         check_plugin_scope(&args.args, args.cwd.as_deref())?;
         if installs_a_plugin(&args.args) && !args.confirmed {
-            return Err(ApiError::new(ErrorCode::ConfirmationRequired, "A plugin can run code on this computer, so installing one needs your agreement first."));
+            return Err(ApiError::new(
+                ErrorCode::ConfirmationRequired,
+                "A plugin can run code on this computer, so installing one needs your agreement first.",
+            ));
         }
         let (env, installation) = self.environments.active_claude(&args.environment).await?;
         if let Some(cwd) = &args.cwd {

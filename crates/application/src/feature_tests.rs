@@ -554,10 +554,7 @@ async fn a_changed_list_of_arguments_keeps_the_stored_values_in_the_backend() {
     assert!(preview.requires_confirmation);
     h.api.config_commit(CommitRequest { request: request.clone(), confirmed: true, feature: "mcp".into(), summary: None }).await.expect("commit");
     let after = cct_domain::jsondoc::parse_json(&h.fs.text(&h.env, file).expect("file")).expect("json").value;
-    assert_eq!(
-        after["mcpServers"]["db"]["args"],
-        json!(["db-server", "--token", "tok-value-1", "--url=postgres://me:pw-value-2@db/app", "--quiet"])
-    );
+    assert_eq!(after["mcpServers"]["db"]["args"], json!(["db-server", "--token", "tok-value-1", "--url=postgres://me:pw-value-2@db/app", "--quiet"]));
 
     // A file that moved on is a conflict, and nothing is filled in from it.
     let stale = h.api.config_commit(CommitRequest { request, confirmed: true, feature: "mcp".into(), summary: None }).await;

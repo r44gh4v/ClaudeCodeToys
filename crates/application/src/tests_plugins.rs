@@ -117,7 +117,13 @@ async fn a_plugin_command_needs_its_folder_and_never_the_organisations_level() {
         (&["plugins", "uninstall", "a@m", "-smanaged"], ErrorCode::SecurityBlocked),
     ] {
         let events = std::sync::Mutex::new(Vec::new());
-        let request = ClaudeManageArgs { environment: EnvironmentId::host(), args: args.iter().map(|a| (*a).to_owned()).collect(), cwd: None, run_id: None, confirmed: false };
+        let request = ClaudeManageArgs {
+            environment: EnvironmentId::host(),
+            args: args.iter().map(|a| (*a).to_owned()).collect(),
+            cwd: None,
+            run_id: None,
+            confirmed: false,
+        };
         h.api.run_stream(StreamRequest::ClaudeManage(request), &|event| events.lock().expect("lock").push(event)).await;
         let events = events.into_inner().expect("lock");
         assert!(matches!(&events[..], [StreamEvent::Failed { error }] if error.code == expected), "{args:?}: {events:?}");
@@ -308,8 +314,7 @@ async fn a_plugin_is_installed_only_when_the_user_agreed() {
         let args = args.iter().map(|a| (*a).to_owned()).collect();
         StreamRequest::ClaudeManage(ClaudeManageArgs { environment: EnvironmentId::host(), args, cwd: None, run_id: None, confirmed })
     };
-    let installs: [&[&str]; 3] =
-        [&["plugin", "install", "a@m", "-s", "user"], &["plugin", "i", "a@m"], &["plugins", "install", "a@m", "--scope=user"]];
+    let installs: [&[&str]; 3] = [&["plugin", "install", "a@m", "-s", "user"], &["plugin", "i", "a@m"], &["plugins", "install", "a@m", "--scope=user"]];
     for args in installs {
         let events = std::sync::Mutex::new(Vec::new());
         h.api.run_stream(run(args, false), &|event| events.lock().expect("lock").push(event)).await;
