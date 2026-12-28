@@ -189,6 +189,20 @@ pub fn version_note(version: &str) -> String {
     format!("Needs Claude Code {version} or later: an older version skips it.")
 }
 
+/// The path an exception names: `sample.env` for `Read(!sample.env)`. In a
+/// deny or ask list, a `Read` or `Edit` rule whose path starts with `!` takes
+/// files out of the rules above it instead of adding to them.
+pub(crate) fn exception_path<'a>(tool: &str, specifier: &'a str) -> Option<&'a str> {
+    matches!(tool, "Read" | "Edit").then(|| specifier.strip_prefix('!')).flatten()
+}
+
+/// Whether an exception below a rule can take files out of it: a `Read` or
+/// `Edit` rule with a plain or `./` path. One that starts with `/`, `~/` or
+/// `//` is out of its reach.
+pub(crate) fn can_be_excepted(tool: &str, specifier: &str) -> bool {
+    matches!(tool, "Read" | "Edit") && !specifier.starts_with(['!', '/']) && !specifier.starts_with("~/")
+}
+
 /// Analyses one rule as it would appear in `list`.
 pub fn analyse_rule(text: &str, list: RuleList) -> RuleAnalysis {
     let rule = match parse_rule(text) {
@@ -232,6 +246,12 @@ pub fn analyse_rule(text: &str, list: RuleList) -> RuleAnalysis {
             (RuleBreadth::Exact, "only shell commands that contain a `*` in that very place".to_owned())
         }
         Some(spec) => {
+            // In an allow list the `!` has no such meaning, so nothing is claimed.
+            let excepted = exception_path(tool, spec).filter(|_| list != RuleList::Allow);
+            if excepted.is_some_and(|path| path.starts_with('/') || path.starts_with("~/")) {
+                notes.push("After the ! the path is still read from the current folder, so it cannot reach a rule that starts with /, ~/ or //.".to_owned());
+            }
+            let spec = excepted.unwrap_or(spec);
             let pattern = spec.contains('*');
             let breadth = if pattern { RuleBreadth::Pattern } else { RuleBreadth::Exact };
             let covers = match tool {
@@ -300,6 +320,14 @@ pub fn analyse_rule(text: &str, list: RuleList) -> RuleAnalysis {
 pub fn explain_rule(analysis: &RuleAnalysis, list: RuleList) -> String {
     if !analysis.valid {
         return format!("This rule is not valid: {}", analysis.notes.first().map_or("it is malformed.", String::as_str));
+    }
+    let exception = analysis.specifier.as_deref().and_then(|spec| exception_path(&analysis.tool, spec)).is_some();
+    if exception && list != RuleList::Allow {
+        let held = if list == RuleList::Deny { "block" } else { "make Claude ask before" };
+        return format!(
+            "An exception: the rules above it in this list that use a plain or ./ path no longer {held} {}. It does nothing as the first rule, does not change the rules of another settings file, and cannot reopen a folder that is covered as a whole.",
+            analysis.covers
+        );
     }
     match list {
         RuleList::Allow => format!("Claude can use {} without asking.", analysis.covers),
@@ -372,6 +400,34 @@ mod tests {
         assert!(analyse("Bash(ls *)").notes.is_empty());
         assert!(analyse_rule("Bash(git push *)", RuleList::Deny).notes.iter().any(|n| n.contains("another way")));
         assert!(!analyse("Bash(npm").valid);
+    }
+
+    #[test]
+    fn a_rule_that_starts_with_an_exclamation_mark_is_an_exception_not_a_block() {
+        for (list, held) in [(RuleList::Deny, "no longer block reading"), (RuleList::Ask, "no longer make Claude ask before reading")] {
+            let exception = analyse_rule("Read(!sample.env)", list);
+            assert_eq!(exception.covers, "reading files matching `sample.env`");
+            let said = explain_rule(&exception, list);
+            assert!(said.starts_with("An exception: the rules above it in this list ") && said.contains("`sample.env`"), "{said}");
+            for part in [held, "above it in this list", "plain or ./ path", "first rule", "another settings file", "as a whole"] {
+                assert!(said.contains(part), "{part}: {said}");
+            }
+            assert!(exception.notes.is_empty(), "nothing is wrong with it: {:?}", exception.notes);
+        }
+        let edit = analyse_rule("Edit(!docs/**)", RuleList::Deny);
+        assert!(explain_rule(&edit, RuleList::Deny).contains("no longer block editing files matching `docs/**`."));
+
+        // A path after the `!` that looks anchored is read from the current folder all the same.
+        for anchored in ["Read(!~/notes/**)", "Read(!/build/**)", "Read(!//tmp/x)"] {
+            let notes = analyse_rule(anchored, RuleList::Deny).notes;
+            assert!(notes.iter().any(|note| note.contains("current folder")), "{anchored}: {notes:?}");
+        }
+
+        // Nothing new is said about an allow list or another tool.
+        let allow = analyse_rule("Read(!sample.env)", RuleList::Allow);
+        assert_eq!(explain_rule(&allow, RuleList::Allow), "Claude can use reading files matching `!sample.env` without asking.");
+        let shell = analyse_rule("Bash(!make)", RuleList::Deny);
+        assert_eq!(explain_rule(&shell, RuleList::Deny), "Claude is blocked from using the exact shell command `!make`.");
     }
 
     #[test]

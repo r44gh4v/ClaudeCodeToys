@@ -970,6 +970,10 @@ impl ApiHandler for AppApi {
         self.diagnostics.run(&args).await
     }
 
+    async fn sandbox_check(&self, args: SettingsQuery) -> ApiResult<Vec<Finding>> {
+        self.diagnostics.sandbox(&args).await
+    }
+
     async fn usage_summary(&self, args: UsageQuery) -> ApiResult<UsageSummary> {
         self.usage.summary(&args).await
     }
