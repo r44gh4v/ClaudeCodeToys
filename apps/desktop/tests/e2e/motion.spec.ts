@@ -5,6 +5,7 @@
  */
 import type { Page } from "@playwright/test";
 import { type Backend, expect, openPage, test } from "./fixtures";
+import { forms } from "./forms";
 import { open, overlays } from "./overlays";
 import { declared, goTo } from "./pages";
 
@@ -89,6 +90,28 @@ for (const way of ways) {
       });
     }
 
+    for (const form of forms) {
+      test(`nothing moves in ${form.name}`, async ({ app, backend }) => {
+        try {
+          await form.show(app, backend);
+          await still(app);
+        } finally {
+          await form.restore?.(backend);
+        }
+      });
+    }
+
+    for (const overlay of overlays) {
+      test(`nothing moves when ${overlay.name} opens`, async ({ app, backend }) => {
+        try {
+          await open(app, backend, overlay, "mouse");
+          await still(app);
+        } finally {
+          await overlay.restore?.(app, backend);
+        }
+      });
+    }
+
     test("nothing moves while a page loads", async ({ app }) => {
       await hold(app, "usage_summary");
       await openPage(app, "Usage");
@@ -128,15 +151,3 @@ test("movement is seen where it is wanted", async ({ app }) => {
   await expect(app.locator('main [aria-busy="true"]')).not.toHaveCount(0);
   expect(await moving(app)).toContainEqual(expect.stringMatching(/^animates for ever/));
 });
-
-for (const overlay of overlays) {
-  test(`nothing moves when ${overlay.name} opens`, async ({ app, backend }) => {
-    await app.emulateMedia({ reducedMotion: "reduce" });
-    try {
-      await open(app, backend, overlay, "mouse");
-      await still(app);
-    } finally {
-      await overlay.restore?.(app, backend);
-    }
-  });
-}

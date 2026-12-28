@@ -112,7 +112,10 @@ export async function faults(page: Page, scope: string): Promise<string[]> {
       element.scrollIntoView({ block: "center", inline: "nearest" });
       const box = element.getBoundingClientRect();
       const at = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-      const inWindow = box.top >= -1 && box.left >= -1 && box.bottom <= window.innerHeight + 1 && box.right <= window.innerWidth + 1;
+      // A box of text taller than the window is read by scrolling, so only its width has to fit,
+      // and its middle, which is where it was just scrolled to.
+      const tall = element.matches("textarea") && box.height > window.innerHeight;
+      const inWindow = box.left >= -1 && box.right <= window.innerWidth + 1 && (tall || (box.top >= -1 && box.bottom <= window.innerHeight + 1));
       // A box drawn on its own in place of the real one has a label around both.
       const hit = at && (element.contains(at) || at.contains(element) || element.closest("label")?.contains(at));
       if (!inWindow || !hit) problems.add(`cannot be reached: ${name(element)}${inWindow && at ? `, under ${name(at)}` : ""}`);

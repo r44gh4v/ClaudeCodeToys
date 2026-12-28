@@ -1,5 +1,5 @@
 /**
- * Every page, dialog, menu and list in the smallest window the app allows,
+ * Every page, form, dialog, menu and list in the smallest window the app allows,
  * and in the room a window of the usual size has at 200% zoom (WCAG 1.4.4):
  * nothing is cut off, lies over something else, needs sideways scrolling or
  * goes missing, and every control can be reached.
@@ -9,6 +9,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { faults, offered } from "./fits";
+import { forms } from "./forms";
 import { open, overlays } from "./overlays";
 import { declared, goTo, settled } from "./pages";
 
@@ -62,6 +63,25 @@ for (const { path: route, title } of declared) {
       problems.push(...(await wrong(app, "body", size, before)));
     }
     none(problems);
+  });
+}
+
+for (const form of forms) {
+  test(`${form.name} fits a small window`, async ({ app, backend }) => {
+    const scope = form.part === "main" ? "body" : '[role="dialog"]';
+    try {
+      await form.show(app, backend);
+      await settled(app);
+      const before = await usual(app, scope);
+      const problems: string[] = [];
+      for (const size of sizes) {
+        await resize(app, size);
+        problems.push(...(await wrong(app, scope, size, before)));
+      }
+      none(problems);
+    } finally {
+      await form.restore?.(backend);
+    }
   });
 }
 

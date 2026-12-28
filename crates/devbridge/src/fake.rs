@@ -265,6 +265,8 @@ pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
     runner.respond(CLAUDE, &["auth", "status"], r#"{"loggedIn":true,"authMethod":"claude.ai","email":"sample@example.com"}"#);
     runner.respond(CLAUDE, &["update"], "Claude Code is up to date.\n");
     runner.respond(CLAUDE, &["mcp", "logout", "notion"], "Signed out of the sample server.\n");
+    // One that is added at once, to try what the page does after a command that worked.
+    runner.respond(CLAUDE, &["plugin", "marketplace", "add", "example/tools"], "Added the sample marketplace.\n");
     // A source that never answers, to try cancelling a command.
     runner.hang_after(CLAUDE, &["plugin", "marketplace", "add", "example/never-answers"], "Fetching the marketplace\n");
     // Installing and removing one catalogue plugin changes Claude Code's
