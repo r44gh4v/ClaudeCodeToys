@@ -159,42 +159,61 @@ fn hook_commands(hooks: Option<&Json>) -> Vec<(String, String)> {
     found
 }
 
+/// How much a starting mode runs without asking, by its name.
+fn mode_freedom(mode: &str) -> u8 {
+    match mode {
+        "bypassPermissions" => 3,
+        "auto" => 2,
+        "acceptEdits" => 1,
+        _ => 0,
+    }
+}
+
+/// What a change of the starting mode lets happen. With no mode set, Claude
+/// Code chooses one, and which differs between versions and ways of starting
+/// it. So it is read as the strictest choice before a change and as the freest
+/// one after it: a change is asked about when it can let more happen.
+fn starting_mode(before: &Json, after: &Json) -> Option<Assessment> {
+    let mode = |document| at(document, "permissions.defaultMode").and_then(Json::as_str);
+    let (old, new) = (mode(before), mode(after));
+    if old == new {
+        return None;
+    }
+    let auto_off = ["disableAutoMode", "permissions.disableAutoMode"].iter().any(|key| at(after, key).and_then(Json::as_str) == Some("disable"));
+    let unset = if auto_off { 0 } else { mode_freedom("auto") };
+    let looser = new.map_or(unset, mode_freedom) > old.map_or(0, mode_freedom);
+    let (level, code, message) = match new {
+        Some("bypassPermissions") => (
+            Level::Danger,
+            "permissions.bypass-mode",
+            "Sessions will start in bypass mode: Claude runs every command and edits any file without asking. Use this only inside a sandbox with no internet access.",
+        ),
+        Some("auto") if looser => (
+            Level::Warning,
+            "permissions.auto-mode",
+            "Sessions will start in auto mode: Claude stops asking for routine approvals and a background classifier decides what is safe.",
+        ),
+        Some("acceptEdits") => (
+            if looser { Level::Warning } else { Level::Info },
+            "permissions.accept-edits",
+            "Sessions will start with file edits and common file commands, such as moving and deleting, approved automatically. Other commands still ask.",
+        ),
+        Some("dontAsk") => (Level::Info, "permissions.dont-ask", "Sessions will deny anything that would need a prompt instead of asking."),
+        None if looser => (
+            Level::Warning,
+            "permissions.mode-unset",
+            "With no mode chosen here, Claude Code picks how sessions start. That can be auto mode, which stops asking for routine approvals.",
+        ),
+        _ => return None,
+    };
+    Some(finding(level, code, message.to_owned(), looser))
+}
+
 /// Reports how `after` is less protective than `before`.
 pub fn assess_settings_change(before: &Json, after: &Json) -> Vec<Assessment> {
     let mut findings = Vec::new();
 
-    // Default permission mode.
-    let mode_before = at(before, "permissions.defaultMode").and_then(Json::as_str);
-    let mode_after = at(after, "permissions.defaultMode").and_then(Json::as_str);
-    if mode_after != mode_before {
-        match mode_after {
-            Some("bypassPermissions") => findings.push(finding(
-                Level::Danger,
-                "permissions.bypass-mode",
-                "Sessions will start in bypass mode: Claude runs every command and edits any file without asking. Use this only inside a sandbox with no internet access.".to_owned(),
-                true,
-            )),
-            Some("auto") => findings.push(finding(
-                Level::Warning,
-                "permissions.auto-mode",
-                "Sessions will start in auto mode: Claude stops asking for routine approvals and a background classifier decides what is safe.".to_owned(),
-                true,
-            )),
-            Some("acceptEdits") => findings.push(finding(
-                Level::Info,
-                "permissions.accept-edits",
-                "Sessions will start with file edits approved automatically. Shell commands still ask.".to_owned(),
-                false,
-            )),
-            Some("dontAsk") => findings.push(finding(
-                Level::Info,
-                "permissions.dont-ask",
-                "Sessions will deny anything that would need a prompt instead of asking.".to_owned(),
-                false,
-            )),
-            _ => {}
-        }
-    }
+    findings.extend(starting_mode(before, after));
 
     // Allow rules that were added.
     let allow_before = strings(at(before, "permissions.allow"));
@@ -380,6 +399,28 @@ mod tests {
 
         let safer = assess_settings_change(&json!({"permissions": {"defaultMode": "bypassPermissions"}}), &json!({"permissions": {"defaultMode": "plan"}}));
         assert!(safer.is_empty());
+    }
+
+    #[test]
+    fn a_starting_mode_is_asked_about_when_it_can_let_more_happen() {
+        let mode = |name: &str| if name.is_empty() { json!({}) } else { json!({"permissions": {"defaultMode": name}}) };
+        // An empty name is no mode at all: Claude Code then chooses, and it may
+        // choose auto mode or the manual one.
+        let looser = [("", "acceptEdits"), ("default", "acceptEdits"), ("plan", "acceptEdits"), ("dontAsk", "auto"), ("acceptEdits", "auto"), ("", "auto")];
+        for (before, after) in looser {
+            assert_eq!(asked(&mode(before), &mode(after)).len(), 1, "{before} -> {after}");
+        }
+        for before in ["default", "manual", "plan", "dontAsk", "acceptEdits"] {
+            assert_eq!(asked(&mode(before), &mode("")), vec!["permissions.mode-unset".to_owned()], "{before} -> unset");
+        }
+        let quiet = [("acceptEdits", "default"), ("auto", "acceptEdits"), ("bypassPermissions", "auto"), ("bypassPermissions", "acceptEdits")];
+        let also_quiet = [("auto", ""), ("bypassPermissions", ""), ("", "plan"), ("", "default"), ("default", "manual"), ("plan", "default")];
+        for (before, after) in quiet.into_iter().chain(also_quiet) {
+            assert!(asked(&mode(before), &mode(after)).is_empty(), "{before} -> {after}");
+        }
+        // With auto mode switched off, no mode means the manual one.
+        let without_auto = json!({"disableAutoMode": "disable"});
+        assert!(asked(&json!({"disableAutoMode": "disable", "permissions": {"defaultMode": "plan"}}), &without_auto).is_empty());
     }
 
     #[test]

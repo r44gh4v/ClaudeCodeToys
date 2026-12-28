@@ -54,6 +54,12 @@ const fn danger(key: &'static str, loosens: Loosens, code: &'static str, message
 use Loosens::*;
 
 const SETTINGS: &[Setting] = &[
+    warn(
+        "allowManagedPermissionRulesOnly",
+        WhenNotTrue,
+        "permissions.rule-lock-lifted",
+        "Permission rules from other settings files count again beside your organisation's.",
+    ),
     warn("permissions.additionalDirectories", EntryAdded, "permissions.directory-added", "Claude gets access to the files in more folders: {}."),
     warn(
         "permissions.blockReadsOutsideWorkingDirectories",
@@ -426,6 +432,7 @@ mod tests {
             ("permissions.blockReadsOutsideWorkingDirectories", "permissions.read-block-lifted"),
             ("permissions.blockWritesOutsideWorkingDirectories", "permissions.write-block-lifted"),
             ("autoMode.classifyAllShell", "permissions.classifier-skipped"),
+            ("allowManagedPermissionRulesOnly", "permissions.rule-lock-lifted"),
             ("sandbox.enabled", "sandbox.disabled"),
             ("sandbox.failIfUnavailable", "sandbox.may-run-without"),
             ("sandbox.filesystem.allowManagedReadPathsOnly", "sandbox.read-lock-lifted"),
