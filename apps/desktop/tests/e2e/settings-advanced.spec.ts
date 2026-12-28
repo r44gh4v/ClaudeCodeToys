@@ -18,8 +18,8 @@ test("a setting that needs another one says so and leads to it", async ({ app })
   await openPage(app, "Settings");
   await app.getByRole("searchbox").first().fill("vimInsertModeRemaps");
   const row = app.locator('[data-setting="vimInsertModeRemaps"]');
-  await expect(row).toContainText('Has no effect while Editor mode is not "vim" in these settings files.');
-  await row.getByRole("link", { name: "Editor mode" }).click();
+  await expect(row).toContainText('Has no effect while Typing style is not "vim" in these settings files.');
+  await row.getByRole("link", { name: "Typing style" }).click();
   await expect(app).toHaveURL(/#\/settings\?key=editorMode/);
   await expect(app.locator('[data-setting="editorMode"]')).toBeInViewport();
 });
