@@ -809,7 +809,7 @@ async fn plugins_report_enablement_and_missing_files() {
         "/home/me/.claude/plugins/known_marketplaces.json",
         r#"{"official":{"source":{"source":"github","repo":"anthropics/claude-plugins-official"},"lastUpdated":"2026-11-02T00:00:00Z"}}"#,
     );
-    h.fs.put(&h.env, "/home/me/.claude/settings.json", r#"{"enabledPlugins":{"formatter@official":true,"not-installed@official":true}}"#);
+    h.fs.put(&h.env, "/home/me/.claude/settings.json", r#"{"enabledPlugins":{"formatter@official":true,"not-installed@official":true,"extra@builtin":true}}"#);
     h.fs.put(&h.env, "/work/app/.claude/settings.json", r#"{"enabledPlugins":{"formatter@official":false}}"#);
 
     let overview = h.api.plugins_list(query()).await.expect("plugins");

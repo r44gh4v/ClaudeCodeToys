@@ -223,7 +223,8 @@ impl PluginService {
         // Turned on in settings but not installed: Claude Code skips these.
         for (id, value) in settings.effective.merged.get("enabledPlugins").and_then(Json::as_object).into_iter().flatten() {
             let installed_here = overview.plugins.iter().any(|plugin| plugin.id == *id && plugin.installs.iter().any(|install| install.applies));
-            if value.as_bool() == Some(true) && !installed_here {
+            // A `@builtin` one is part of Claude Code and is never installed.
+            if value.as_bool() == Some(true) && !installed_here && !id.ends_with("@builtin") {
                 let scope = settings
                     .layers
                     .iter()
