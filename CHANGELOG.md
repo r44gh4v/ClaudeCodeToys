@@ -11,7 +11,7 @@ The first release. ClaudeCodeToys shows how Claude Code is set up on your comput
 - Finds Claude Code on your computer and inside WSL distributions, with its version. If it is not installed, the app walks you through installing it.
 - A welcome on first run says what was found. The Overview shows your setup at a glance, with any problems.
 - Search (Ctrl+K, or Cmd+K on macOS) finds pages, settings, launch options and your own skills, servers, hooks and more.
-- A [user guide](docs/guide/README.md) explains the app in plain words.
+- A [user guide](https://github.com/r44gh4v/ClaudeCodeToys/blob/main/docs/guide/README.md) explains the app in plain words.
 
 ### Settings and launch options
 
@@ -37,7 +37,7 @@ The first release. ClaudeCodeToys shows how Claude Code is set up on your comput
 
 - Keep a list of projects, in your own order, and switch between them.
 - Save a group of settings as a profile, compare it, apply it, and share it as a file.
-- History lists every change the app made to your configuration, shows what changed and undoes it, also several files at once. You choose how long it is kept.
+- History lists the changes the app made to your configuration files, shows what changed and undoes them, also several files at once. You choose how long it is kept. What Claude Code does at your request, such as installing a plugin or adding or removing an MCP server it keeps itself, is not in History and cannot be undone there.
 
 ### Usage and problems
 
@@ -57,9 +57,9 @@ The first release. ClaudeCodeToys shows how Claude Code is set up on your comput
 
 ### Security and safety
 
-- The app works on your computer. It has no telemetry and makes no network request of its own unless you turn on downloading newer reference information. Buttons that run Claude Code, such as installing a plugin or checking connections, let Claude Code use the network. See [PRIVACY.md](PRIVACY.md).
-- A change to a configuration file is written completely or not at all, is recorded so that it can be undone, and keeps your formatting. A file that is not valid JSON is never overwritten, and a change made by another program is not silently lost.
-- Changes that give Claude Code or other programs more freedom are explained and confirmed first: looser permissions or sandbox, commands that run by themselves, risky environment variables, new plugins and marketplaces, and skills or agents that may act without asking.
+- The app works on your computer. It has no telemetry and makes no network request of its own unless you turn on downloading newer reference information. Buttons that run Claude Code, such as installing a plugin or checking connections, let Claude Code use the network. See [PRIVACY.md](https://github.com/r44gh4v/ClaudeCodeToys/blob/main/PRIVACY.md).
+- A change the app writes to a configuration file is written completely or not at all, is recorded so that it can be undone, and keeps your formatting. A file that is not valid JSON is never overwritten, and a change made by another program is not silently lost.
+- Before a change to a settings file, or to a skill, command or agent, gives Claude Code or other programs more freedom, the app explains it and asks you to confirm: a looser sandbox, starting mode or permission setting, a very broad allow rule or one that also opens the sandbox, a hook or other command that runs by itself, a risky environment variable, a plugin being switched on, or a skill or agent that may act without asking. Other allow rules are saved at once. Installing a plugin, adding a marketplace and adding an MCP server that Claude Code keeps itself are not asked about in this way: they start from their own buttons.
 - What looks like a password or key is masked on screen, in previews, in History and in exports, and a file that holds one is shown as text only when you ask. No masking recognises everything, so check before you share a file or your screen.
 - Claude Code's sign-in file is never opened.
 - Things you cannot change, such as what your organisation or a plugin provides, are marked as such.
