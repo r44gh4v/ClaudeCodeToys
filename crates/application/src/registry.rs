@@ -389,9 +389,13 @@ impl RegistryService {
                     continue;
                 };
                 let doc = parse_help(&strip_ansi(&text));
-                // An unknown command falls back to the parent's help; skip it.
+                // An unknown command, or one without a page of its own, answers
+                // with the page of a command above it. It holds nothing about
+                // this one, and only a page about neither counts as no answer.
                 if !path.is_empty() && !usage_names(&doc.usage, &path) {
-                    crawl.failed += 1;
+                    if !usage_names(&doc.usage, &path[..path.len() - 1]) {
+                        crawl.failed += 1;
+                    }
                     continue;
                 }
                 crawl.commands += 1;
