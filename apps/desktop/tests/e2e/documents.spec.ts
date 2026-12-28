@@ -144,6 +144,24 @@ test("say which of two skills of one name is used, and warn before making anothe
   }
 });
 
+test("warn when a copy at another level keeps its name", async ({ app, backend }) => {
+  const theirs = "/work/app/.claude/agents/release-checker.md";
+  try {
+    await create(backend, theirs, "---\nname: release-checker\ndescription: Checks a release\n---\nCheck it.\n");
+    await chooseProject(app, backend);
+    await openPage(app, "Agents");
+    await app.getByRole("main").getByRole("button", { name: /release-checker/ }).click();
+    await app.getByRole("button", { name: "Duplicate this agent" }).click();
+    const dialog = app.getByRole("dialog");
+    await dialog.getByRole("radio", { name: "User" }).click();
+    await dialog.getByRole("textbox", { name: "Name of the copy" }).fill("release-checker");
+    // A project's agent comes before yours, so this copy would be passed over.
+    await expect(dialog.getByText(/^Claude Code would not use it\./)).toBeVisible();
+  } finally {
+    await remove(backend, theirs);
+  }
+});
+
 test("a credential in a document is shown only when asked for, and a copy keeps it", async ({ app, backend }) => {
   const source = "/home/me/.claude/commands/publish.md";
   const copy = "/home/me/.claude/commands/publish-copy.md";

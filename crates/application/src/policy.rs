@@ -14,7 +14,7 @@ use cct_contracts::error::{ApiError, ApiResult};
 use cct_domain::jsondoc::parse_json;
 use cct_domain::memory::{leads_off, named_folder};
 use cct_domain::pathutil::{file_name, is_within, join, normalize, parent, relative_to, same_path};
-use cct_domain::scope::ClaudePaths;
+use cct_domain::scope::{ClaudePaths, is_managed_dropin};
 
 use crate::ports::EnvFs;
 
@@ -288,7 +288,7 @@ pub async fn memory_choice(fs: &dyn EnvFs, env: &EnvironmentInfo, projects: &[Pr
     let mut managed: Vec<String> = paths.settings_file(ConfigScope::Managed, None).into_iter().collect();
     let dropins = paths.managed_dropin_dir();
     let mut names: Vec<String> = fs.list(env, &dropins).await.unwrap_or_default().into_iter().filter(|entry| !entry.is_dir).map(|entry| entry.name).collect();
-    names.retain(|name| name.to_ascii_lowercase().ends_with(".json"));
+    names.retain(|name| is_managed_dropin(name));
     names.sort();
     managed.extend(names.iter().map(|name| join(style, &dropins, &[name])));
 

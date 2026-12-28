@@ -174,6 +174,21 @@ async fn the_organisations_folder_comes_before_yours() {
 }
 
 #[tokio::test]
+async fn a_hidden_or_other_file_among_the_organisations_drop_ins_says_nothing() {
+    // How a policy gets switched off: renamed with a leading dot.
+    let org = note_in("/srv/memory");
+    let mine = note_in("/home/me/notes");
+    let hidden = "/etc/claude-code/managed-settings.d/.50-memory.json";
+    let off = "/etc/claude-code/managed-settings.d/50-memory.json.off";
+    let named = r#"{"autoMemoryDirectory":"/srv/memory"}"#;
+    let (api, _) = at("/work/app", &[(hidden, named), (off, named), (SETTINGS, r#"{"autoMemoryDirectory":"~/notes"}"#), (&org, "a"), (&mine, "b")]).await;
+    let (files, notes) = memory_of(&api, "/work/app").await;
+    assert_eq!(files, [mine]);
+    assert!(!notes.contains("organisation"), "{notes}");
+    assert_eq!(api.config_read(file(&org)).await.expect_err("blocked").code, ErrorCode::SecurityBlocked);
+}
+
+#[tokio::test]
 async fn a_folder_a_project_names_is_never_opened_and_that_is_said() {
     let theirs = note_in("/srv/theirs");
     let usual = record("-work-app");

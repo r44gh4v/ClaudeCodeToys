@@ -507,7 +507,8 @@
           <Label for="doc-action-name">{acting.mode === "duplicate" ? "Name of the copy" : "New name"}</Label>
           <Input id="doc-action-name" bind:value={actingName} placeholder="lowercase-with-hyphens" spellcheck={false} autocomplete="off" class="font-mono" />
           <p class="text-fg-muted text-xs">Lowercase letters, digits, hyphens and underscores. This becomes the file name.</p>
-          {#if actingName.trim() !== diskName(acting.item)}
+          <!-- A rename that keeps the name changes nothing; a copy under it makes a second one. -->
+          {#if acting.mode === "duplicate" || actingName.trim() !== diskName(acting.item)}
             <NameWarnings
               kind={acting.item.kind}
               scope={acting.mode === "duplicate" ? actingScope : acting.item.scope}
