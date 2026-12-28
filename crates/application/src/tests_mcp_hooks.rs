@@ -535,3 +535,54 @@ fn a_change_hides_a_password_on_the_next_line_of_its_command() {
     let texts: Vec<_> = diff.hunks.iter().flat_map(|hunk| &hunk.lines).map(|line| line.text.as_str()).collect();
     assert_eq!(texts, ["# Database", "", "    mysql -u root \\", "      -p•••••••• shop", "      -p•••••••• store"]);
 }
+
+/// The project's `.mcp.json` saved as text, as the page's text editor does it.
+async fn saved_as_text(before: &Json, after: &Json) -> ChangePreview {
+    const SHARED: &str = "/work/app/.mcp.json";
+    let (api, _, _) = harness(&[(SHARED, before.to_string())]).await;
+    let request = ChangeRequest { file: file(SHARED), base_revision: None, change: FileChange::ReplaceText { text: after.to_string() } };
+    let state = api.config_read(file(SHARED)).await.expect("read");
+    api.config_preview(ChangeRequest { base_revision: state.revision, ..request }).await.expect("preview")
+}
+
+fn shared_credentials(preview: &ChangePreview) -> Vec<&str> {
+    preview.warnings.iter().filter(|warning| warning.code == "mcp.shared-credential").map(|warning| warning.message.as_str()).collect()
+}
+
+#[tokio::test]
+async fn a_key_written_into_the_shared_file_as_text_is_warned_about() {
+    let token = ["ghp", "0123456789abcdefghijklmnopqrstuvwx"].join("_");
+    let before = json!({ "mcpServers": { "db": { "command": "srv", "env": { "API_KEY": "${API_KEY}" } } } });
+    for (after, named) in [
+        (json!({ "mcpServers": { "db": { "command": "srv", "env": { "API_KEY": token } } } }), "API_KEY"),
+        (json!({ "mcpServers": { "db": { "command": "srv", "args": ["--token", token] } } }), "program, address or arguments"),
+        (json!({ "mcpServers": { "new": { "type": "http", "url": "https://x.test/mcp", "headers": { "Authorization": token } } } }), "Authorization"),
+    ] {
+        let preview = saved_as_text(&before, &after).await;
+        let said = shared_credentials(&preview);
+        assert_eq!(said.len(), 1, "{after}: {:?}", preview.warnings);
+        assert!(said[0].contains(named) && said[0].contains("shared with the project"), "{said:?}");
+        assert!(!said[0].contains(&token), "{said:?}");
+        assert!(preview.requires_confirmation, "{after}");
+    }
+}
+
+#[tokio::test]
+async fn what_the_shared_file_held_already_and_references_are_not_warned_about_again() {
+    let server = |command: &str, key: &str| json!({ "command": command, "env": { "API_KEY": key } });
+    let written = ["sk-ant-api03", "abcdefghijklmnopqrstuvwxyz0123456789"].join("-");
+    let before = json!({ "mcpServers": { "db": server("srv", &written) } });
+    for after in [
+        // Another server and a changed program leave the key as it was.
+        json!({ "mcpServers": { "db": server("srv2", &written), "other": server("o", "${API_KEY}") } }),
+        // Taking it out is what should happen.
+        json!({ "mcpServers": { "db": server("srv", "${API_KEY}") } }),
+        json!({ "mcpServers": {} }),
+    ] {
+        let preview = saved_as_text(&before, &after).await;
+        assert!(shared_credentials(&preview).is_empty(), "{after}: {:?}", preview.warnings);
+        assert!(!preview.requires_confirmation, "{after}");
+    }
+    let changed = json!({ "mcpServers": { "db": server("srv", &format!("{written}x")) } });
+    assert_eq!(shared_credentials(&saved_as_text(&before, &changed).await).len(), 1);
+}

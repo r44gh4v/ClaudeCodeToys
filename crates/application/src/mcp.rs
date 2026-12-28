@@ -339,26 +339,61 @@ pub fn check_entry(name: &str, scope: McpScope, entry: &Json) -> Vec<String> {
         other => problems.push(format!("\"{other}\" is not a transport this app knows. It is kept as written.")),
     }
     if scope == McpScope::Project {
-        for field in ["env", "headers"] {
-            for (key, value) in entry.get(field).and_then(Json::as_object).into_iter().flatten() {
-                let plain = value.as_str().is_some_and(|text| !text.is_empty() && !is_variable_reference(text));
-                if plain && (field == "headers" || is_secret_key(key) || value.as_str().is_some_and(looks_like_secret_value)) {
-                    problems.push(format!(
-                        "\"{key}\" holds a value in a file that is shared with the project. Use a reference such as ${{{}}} and set the real value in your environment.",
-                        key.to_ascii_uppercase().replace('-', "_")
-                    ));
-                }
-            }
-        }
-        let shareable = references_in(name, entry, false).0;
-        if ["command", "url", "args"].iter().any(|field| entry.get(*field) != shareable.get(*field)) {
-            problems.push(
-                "The program, address or arguments hold a credential in a file that is shared with the project. Write it as a reference such as ${MY_TOKEN}."
-                    .to_owned(),
-            );
-        }
+        problems.extend(shared_file_problems(name, entry));
     }
     problems
+}
+
+/// What an entry writes out that does not belong in a file shared with the
+/// project.
+fn shared_file_problems(name: &str, entry: &Json) -> Vec<String> {
+    let mut problems = Vec::new();
+    for field in ["env", "headers"] {
+        for (key, value) in entry.get(field).and_then(Json::as_object).into_iter().flatten() {
+            let plain = value.as_str().is_some_and(|text| !text.is_empty() && !is_variable_reference(text));
+            if plain && (field == "headers" || is_secret_key(key) || value.as_str().is_some_and(looks_like_secret_value)) {
+                problems.push(format!(
+                    "\"{key}\" holds a value in a file that is shared with the project. Use a reference such as ${{{}}} and set the real value in your environment.",
+                    key.to_ascii_uppercase().replace('-', "_")
+                ));
+            }
+        }
+    }
+    let shareable = references_in(name, entry, false).0;
+    if ["command", "url", "args"].iter().any(|field| entry.get(*field) != shareable.get(*field)) {
+        problems.push(
+            "The program, address or arguments hold a credential in a file that is shared with the project. Write it as a reference such as ${MY_TOKEN}."
+                .to_owned(),
+        );
+    }
+    problems
+}
+
+/// The same for a `.mcp.json` saved whole, as text or by a restore: what
+/// `after` writes out that none of the files in `before` did. Said once per
+/// server and value, so that a key that was there already is not asked about
+/// with every other change.
+pub(crate) fn new_shared_credentials(before: &[&Json], after: &Json) -> Vec<String> {
+    let servers = |file: &Json| file.get("mcpServers").and_then(Json::as_object).cloned().unwrap_or_default();
+    let before: Vec<_> = before.iter().map(|file| servers(file)).collect();
+    let mut found = Vec::new();
+    for (name, entry) in servers(after) {
+        let old: Vec<&Json> = before.iter().filter_map(|file| file.get(&name)).collect();
+        let mut written = entry.clone();
+        if let Some(written) = written.as_object_mut() {
+            for field in ["env", "headers"] {
+                if let Some(members) = written.get_mut(field).and_then(Json::as_object_mut) {
+                    members.retain(|key, value| !old.iter().any(|old| old.get(field).and_then(|members| members.get(key)) == Some(value)));
+                }
+            }
+            let line = ["command", "url", "args"];
+            if old.iter().any(|old| line.iter().all(|field| old.get(*field) == entry.get(*field))) {
+                written.retain(|field, _| !line.contains(&field.as_str()));
+            }
+        }
+        found.extend(shared_file_problems(&name, &written).into_iter().map(|problem| format!("Server \"{}\": {problem}", redact_text(&name))));
+    }
+    found
 }
 
 /// Whether the address names this computer: the host is compared whole, past

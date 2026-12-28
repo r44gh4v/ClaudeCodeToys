@@ -425,6 +425,17 @@ impl ConfigService {
                 warnings.push(warning_of(assessment));
             }
         }
+        // A project's `.mcp.json` is committed with the project: a key typed
+        // into it is pointed out as the server forms do.
+        let shared_servers = [&request.file.path, &current.path].iter().any(|path| file_name(current.env.path_style, path).eq_ignore_ascii_case(".mcp.json"));
+        if shared_servers && let Some(after_json) = &after_value {
+            let moved: Vec<serde_json::Value> = moved_from.iter().filter_map(|text| jsondoc::parse_json(text).ok()).map(|parsed| parsed.value).collect();
+            let already: Vec<&serde_json::Value> = moved.iter().chain(before_value.as_ref()).collect();
+            for message in crate::mcp::new_shared_credentials(&already, after_json) {
+                requires_confirmation = true;
+                warnings.push(ChangeWarning { severity: Severity::Warning, code: "mcp.shared-credential".to_owned(), message });
+            }
+        }
         // A skill, command or agent can loosen protection as a setting can.
         if kind == FileKind::Text
             && let Some(text) = &after

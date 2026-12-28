@@ -54,6 +54,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - Before one of your own MCP servers is added, changed or copied on macOS, Linux or WSL with a password or key written out, the app says that other accounts on the computer could read it while Claude Code saves it, and how a `${NAME}` reference avoids that.
 - Characters that cannot be seen, or that show a line in another order, are pointed out on MCP servers, hooks and documents, and written out as codes such as `\u{202E}` where you review an import or a change.
 - MCP servers and hooks can be exported to a file without credentials, and imported after you have seen them.
+- Saving a project's `.mcp.json` as text now warns about a password or key written into it, as the server forms do, and waits for you to confirm.
 - Anything you cannot change (built in, from a plugin, set by your organisation, kept by Claude Code) is marked as such and says why.
 - A project inside WSL can be chosen with the folder dialog, including a folder on a Windows drive. A WSL folder typed or chosen while Windows is in use is offered to its distribution instead of being added as a Windows folder.
 - Fixed: in a WSL project, a folder with an unusual name could make the app run something other than the command it meant to, and a folder that had been renamed or deleted let the command run somewhere else instead. Now nothing runs unless the folder can be opened.
