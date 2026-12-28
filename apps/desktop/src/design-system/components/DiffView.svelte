@@ -23,7 +23,9 @@
       <span class="text-danger-fg font-medium">−{diff.removed}</span>
       <span>lines</span>
     </div>
-    <div class="overflow-auto font-mono text-xs leading-5" style:max-height={maxHeight} role="table" aria-label="Changes">
+    <!-- Focusable so that a long change can be scrolled with the keyboard. The ring sits inside the frame, which would cut it off. -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <div class="overflow-auto font-mono text-xs leading-5 focus-visible:-outline-offset-2" style:max-height={maxHeight} role="table" aria-label="Changes" tabindex="0">
       {#each diff.hunks as hunk, hunkIndex (hunkIndex)}
         {#if hunkIndex > 0}
           <div class="text-fg-subtle bg-sunken border-y px-3 text-center select-none" aria-hidden="true">⋯</div>
