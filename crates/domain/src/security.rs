@@ -152,14 +152,30 @@ fn named_command(settings: &Json, key: &str) -> Option<String> {
     Some(std::iter::once(command).chain(args).collect::<Vec<_>>().join(" "))
 }
 
-/// A new or changed command setting, worded and graded like a new hook.
-fn command_setting_finding(key: &str, command: &str) -> Assessment {
+/// The commands that marketplaces declared in a settings file name to make the
+/// headers of their downloads, under either spelling of the key: the
+/// marketplace and the command. The command of a marketplace runs when it is
+/// refreshed, that of a plugin listed in it when the plugin is installed.
+fn marketplace_commands(settings: &Json) -> Vec<(&str, &str)> {
+    let mut found = Vec::new();
+    for key in ["extraKnownMarketplaces", "additionalMarketplaces"] {
+        for (name, entry) in settings.get(key).and_then(Json::as_object).into_iter().flatten() {
+            let Some(source) = entry.get("source") else { continue };
+            let plugins = source.get("plugins").and_then(Json::as_array).into_iter().flatten().filter_map(|plugin| plugin.get("source"));
+            let commands = std::iter::once(source).chain(plugins).filter_map(|from| from.get("headersHelper").and_then(Json::as_str));
+            found.extend(commands.filter(|command| !command.trim().is_empty()).map(|command| (name.as_str(), command)));
+        }
+    }
+    found
+}
+
+/// A new or changed command named by a setting, worded and graded like a new
+/// hook. `what` says which one; a status line runs over and over while a
+/// session is open, which is said when it destroys data.
+fn command_setting_finding(what: &str, status_line: bool, command: &str) -> Assessment {
     let shown = crate::redaction::redact_text(command);
-    let status_line = key == "statusLine.command";
-    let what = if status_line { "status line command".to_owned() } else { format!("`{key}` command") };
     match command_risk(command) {
         Some(CommandRisk { reason, destructive: true }) => {
-            // The status line runs over and over while a session is open.
             let (code, runs) = if status_line {
                 ("statusline.destructive-command", "Claude Code runs it again and again while a session is open, with your permissions.")
             } else {
@@ -350,8 +366,21 @@ pub fn assess_settings_change(before: &Json, after: &Json) -> Vec<Assessment> {
         if named_command(before, key).as_deref() == Some(command.as_str()) {
             continue;
         }
-        findings.push(command_setting_finding(key, &command));
+        let status_line = key == "statusLine.command";
+        let what = if status_line { "status line command".to_owned() } else { format!("`{key}` command") };
+        findings.push(command_setting_finding(&what, status_line, &command));
     }
+    let marketplaces_before = marketplace_commands(before);
+    for (name, command) in marketplace_commands(after) {
+        if !marketplaces_before.contains(&(name, command)) {
+            let what = format!("marketplace \"{}\" headersHelper command", crate::redaction::redact_text(name));
+            findings.push(command_setting_finding(&what, false, command));
+        }
+    }
+
+    // A file can name the same thing twice, which is one thing to decide.
+    let mut said = std::collections::HashSet::new();
+    findings.retain(|finding| said.insert(finding.message.clone()));
 
     findings.sort_by_key(|finding| std::cmp::Reverse(finding.level));
     findings
@@ -492,13 +521,51 @@ mod tests {
         assert!(assess_settings_change(&with(json!(["-u"])), &with(json!(["-u"]))).is_empty());
     }
 
+    /// A marketplace may name a command that makes the request headers for its
+    /// downloads; Claude Code runs it when it refreshes or installs from it.
+    /// The bundled schema does not list it yet, so it has a rule of its own.
+    #[test]
+    fn a_marketplaces_new_header_command_is_confirmed_too() {
+        let url = |command: &str| json!({"source": {"source": "url", "url": "https://x.test/m.json", "headersHelper": command}});
+        let inline = |command: &str| {
+            let plugin = json!({"name": "p", "source": {"source": "archive", "url": "https://x.test/p.zip", "headersHelper": command}});
+            json!({"source": {"source": "settings", "name": "team", "plugins": [plugin.clone(), plugin]}})
+        };
+        for key in ["extraKnownMarketplaces", "additionalMarketplaces"] {
+            for entry in [&url as &dyn Fn(&str) -> Json, &inline] {
+                let with = |command: &str| json!({ key: { "team": entry(command) } });
+                for before in [json!({}), with("./old.sh")] {
+                    let findings = assess_settings_change(&before, &with("./new.sh --token=abc123secret"));
+                    // Said once, however often the file names it.
+                    assert_eq!(codes(&findings), vec!["settings.command-setting"], "{key}");
+                    let message = &findings[0].message;
+                    assert!(findings[0].needs_confirmation && message.contains("\"team\"") && message.contains("./new.sh"), "{message}");
+                    assert!(!message.contains("abc123secret"), "{message}");
+                }
+                assert!(assess_settings_change(&with("./new.sh"), &with("./new.sh")).is_empty(), "{key}");
+                assert!(assess_settings_change(&with("./new.sh"), &json!({})).is_empty(), "{key}");
+            }
+        }
+        // The other spelling of the same key names the same command.
+        let other = |key: &str| json!({ key: { "team": url("./h.sh") } });
+        assert!(assess_settings_change(&other("additionalMarketplaces"), &other("extraKnownMarketplaces")).is_empty());
+    }
+
+    #[test]
+    fn the_same_hook_added_twice_is_reported_once() {
+        let hook = json!({"type": "command", "command": "echo hi"});
+        let after = json!({"hooks": {"Stop": [{"hooks": [hook.clone(), hook]}]}});
+        assert_eq!(codes(&assess_settings_change(&json!({}), &after)), vec!["hooks.command-added"]);
+    }
+
     /// How the list above was made: every text setting of the bundled schema,
     /// and every `env` variable in it that is not an on/off switch, whose name
     /// or description speaks of a command, a script, a shell, an executable, a
     /// launcher, a wrapper, a binary or a helper is either one of them or is
     /// named below with why not. The reference pages were read for the same
-    /// words and brought no other. Hooks are assessed on their own. A new
-    /// schema that brings another such setting fails here until it is sorted.
+    /// words; they brought one the schema does not list, a marketplace's
+    /// `headersHelper`, which has its own rule as hooks have. A new schema
+    /// that brings another such setting fails here until it is sorted.
     #[test]
     fn every_setting_of_the_bundled_schema_that_speaks_of_a_command_is_sorted() {
         const NOT_RUN: &[&str] = &[
