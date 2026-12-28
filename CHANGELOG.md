@@ -22,10 +22,12 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - A single safe path for every configuration change: preview as a diff, confirmation for changes that weaken protection, history with undo, atomic writes, conflict detection, and preservation of formatting and unknown keys.
 - Pages: Overview, Settings, Launch options, Permissions, Hooks, Instructions, Skills and commands, Agents, MCP servers, Plugins, Projects, Environments, Profiles, History, Usage, Diagnostics, Appearance, Status line, Preferences.
 - Four themes (Workshop, Toybox, Terminal, High contrast) with light and dark modes, density and reduced-motion settings.
+- With Animation set to Reduced, loading placeholders and spinners stand still instead of flickering.
 - A command palette. It also finds your skills, commands, agents, instruction files, MCP servers, hooks, plugins, projects, profiles, environment variables and advanced settings, by name and description only, and says when something could not be read.
 - A Conversations page lists your recent Claude Code conversations with the folder, date, model and size of each, and a command you can copy to continue one. What was said is not shown or kept.
 - A profile can be compared with another profile, or with what a settings file holds now, with credentials masked.
 - The Overview shows problems Diagnostics found, your MCP servers, skills and agents, and the profile applied last.
+- The Overview lists a change of several files as one row that opens in History, and says when it found Claude Code but could not read its version, instead of saying it is not installed.
 - The Usage page needs far less memory after many months of use, and the settings filter waits for a pause in your typing instead of redrawing at every letter.
 - Usage shows the fullest context a response was sent (worked out from the token counts) and can export its figures as a CSV file.
 - Skills, commands, agents, output styles and rules can be duplicated, renamed and deleted. A copy opens for checking before anything is written; a rename and a delete are both kept in History. Deleting a skill removes its folder when nothing else is in it.
@@ -54,6 +56,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - Ready-made hooks: a notification or sound when Claude Code is waiting for you, and formatting changed files with the project's Prettier. You see the command before adding it.
 - The Hooks page also lists the hooks that plugins, skills and agents bring, and says which entries Claude Code cannot use.
 - A welcome on first run that says what the app is, what it found on this computer and why it is safe to try.
+- A user guide in plain words, in `docs/guide/`.
 - Hooks that already exist and run commands able to destroy data are marked on the Hooks page and reported by Diagnostics.
 - The app records how it was installed and shows how updates reach that kind of installation. It will only ever update itself where it owns its own files.
 - A Windows installer that installs ClaudeCodeToys for your user account only, without administrator rights, and adds it to the Start menu and Apps and Features. It downloads Microsoft's WebView2 runtime only if none is registered.
