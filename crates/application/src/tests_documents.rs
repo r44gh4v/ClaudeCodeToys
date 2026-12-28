@@ -322,6 +322,7 @@ async fn what_is_checked_before_a_planned_document_is_shown_masks_a_header_value
             kind: DocKind::Agent,
             source: path.clone(),
             name: "second".into(),
+            confirmed: None,
             scope: ConfigScope::User,
         })
         .await

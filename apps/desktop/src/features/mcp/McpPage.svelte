@@ -69,6 +69,8 @@
     const [add, remove] = approve ? ["enabledMcpjsonServers", "disabledMcpjsonServers"] : ["disabledMcpjsonServers", "enabledMcpjsonServers"];
     const summary = `${approve ? "Approved" : "Rejected"} the project server "${server.name}"`;
     // Any level that lists it as turned off wins over an approval, so each is changed first.
+    // Once one of those has been read and confirmed, the approval is not asked about again.
+    let asked = false;
     for (const scope of approve ? approvalOf(server.rejectedIn).unreject.filter((place) => place !== "local") : []) {
       const layer = settings.data?.layers.find((item) => item.scope === scope);
       if (!layer) continue;
@@ -77,6 +79,7 @@
         { feature: "mcp", summary, review: true, confirmLabel: "Turn back on" },
       );
       if (!saved) return;
+      asked = true;
     }
     await changes.apply(
       {
@@ -90,7 +93,7 @@
           ],
         },
       },
-      { feature: "mcp", summary },
+      { feature: "mcp", summary, confirmedAlready: asked },
     );
   }
 

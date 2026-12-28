@@ -18,11 +18,12 @@ use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_domain::documents::skill_folder;
 use cct_domain::frontmatter;
 use cct_domain::jsondoc::{self, JsonDocError, JsonEdit, display_path};
+use cct_domain::loaded::{LoadedKind, assess_document};
 use cct_domain::pathutil::{PathStyle, file_name, is_within, normalize, same_path};
 use cct_domain::plugins::dropped_versions;
 use cct_domain::redaction::{mask_secrets_in_line, redact_text, secret_paths, secret_strings};
 use cct_domain::scope::ClaudePaths;
-use cct_domain::security::{Level, assess_settings_change};
+use cct_domain::security::{Assessment, Level, assess_settings_change};
 use cct_domain::textdiff::{TextDiffResult, diff_text};
 use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
@@ -67,6 +68,31 @@ fn level_of(env: &EnvironmentInfo, paths: [&str; 2]) -> ConfigScope {
     } else {
         ConfigScope::Project
     }
+}
+
+fn warning_of(assessment: Assessment) -> ChangeWarning {
+    ChangeWarning {
+        severity: match assessment.level {
+            Level::Info => Severity::Info,
+            Level::Warning => Severity::Warning,
+            Level::Danger => Severity::Danger,
+        },
+        code: assessment.code,
+        message: assessment.message,
+    }
+}
+
+/// Which kind of file that Claude Code acts on by itself either of `paths`
+/// is: a skill, command or agent below the configuration folder or a
+/// `.claude` folder. Letter case is not told apart, which only ever judges
+/// one file too many.
+pub(crate) fn loaded_kind(env: &EnvironmentInfo, paths: [&str; 2]) -> Option<LoadedKind> {
+    let slashed = |path: &str| if env.path_style == PathStyle::Windows { path.replace('\\', "/") } else { path.to_owned() }.to_ascii_lowercase();
+    let own = format!("{}/", slashed(&env.config_dir).trim_end_matches('/'));
+    paths.iter().find_map(|path| {
+        let path = slashed(path);
+        path.strip_prefix(&own).and_then(LoadedKind::of).or_else(|| LoadedKind::of(&path[path.rfind("/.claude/")? + "/.claude/".len()..]))
+    })
 }
 
 /// Content fingerprint used to detect concurrent modification.
@@ -261,7 +287,9 @@ impl ConfigService {
     }
 
     /// `restoring` marks a change that puts back earlier content of a file.
-    async fn plan(&self, request: &ChangeRequest, restoring: bool, known: Option<u32>) -> ApiResult<Plan> {
+    /// `moved_from` holds the text of files on disk that this content is moved
+    /// or copied from, so that what they already let happen is not asked about.
+    async fn plan(&self, request: &ChangeRequest, restoring: bool, known: Option<u32>, moved_from: &[String]) -> ApiResult<Plan> {
         let current = self.load(&request.file, known).await?;
         if let Access::ReadOnly(reason) = &current.access {
             return Err(ApiError::new(ErrorCode::PermissionDenied, reason.clone()));
@@ -395,15 +423,29 @@ impl ConfigService {
             let assessments = assess_settings_change(before_json, after_json, scope);
             for assessment in assessments {
                 requires_confirmation |= assessment.needs_confirmation;
-                warnings.push(ChangeWarning {
-                    severity: match assessment.level {
-                        Level::Info => Severity::Info,
-                        Level::Warning => Severity::Warning,
-                        Level::Danger => Severity::Danger,
-                    },
-                    code: assessment.code,
-                    message: assessment.message,
-                });
+                warnings.push(warning_of(assessment));
+            }
+        }
+        // A project's `.mcp.json` is committed with the project: a key typed
+        // into it is pointed out as the server forms do.
+        let shared_servers = [&request.file.path, &current.path].iter().any(|path| file_name(current.env.path_style, path).eq_ignore_ascii_case(".mcp.json"));
+        if shared_servers && let Some(after_json) = &after_value {
+            let moved: Vec<serde_json::Value> = moved_from.iter().filter_map(|text| jsondoc::parse_json(text).ok()).map(|parsed| parsed.value).collect();
+            let already: Vec<&serde_json::Value> = moved.iter().chain(before_value.as_ref()).collect();
+            for message in crate::mcp::new_shared_credentials(&already, after_json) {
+                requires_confirmation = true;
+                warnings.push(ChangeWarning { severity: Severity::Warning, code: "mcp.shared-credential".to_owned(), message });
+            }
+        }
+        // A skill, command or agent can loosen protection as a setting can.
+        if kind == FileKind::Text
+            && let Some(text) = &after
+            && let Some(loaded) = loaded_kind(&current.env, [&request.file.path, &current.path])
+        {
+            let already: Vec<&str> = moved_from.iter().map(String::as_str).chain(before.as_deref()).collect();
+            for assessment in assess_document(loaded, &already, text) {
+                requires_confirmation |= assessment.needs_confirmation;
+                warnings.push(warning_of(assessment));
             }
         }
         if let Some(asked) = &current.another_owner
@@ -441,12 +483,17 @@ impl ConfigService {
 
     /// Shows what a change would do. Nothing is written.
     pub async fn preview(&self, request: &ChangeRequest) -> ApiResult<ChangePreview> {
-        Ok(self.plan(request, false, None).await?.preview)
+        Ok(self.plan(request, false, None, &[]).await?.preview)
+    }
+
+    /// As [`preview`], for content that is moved or copied from files on disk.
+    pub(crate) async fn preview_moved(&self, request: &ChangeRequest, moved_from: &[String]) -> ApiResult<ChangePreview> {
+        Ok(self.plan(request, false, None, moved_from).await?.preview)
     }
 
     /// As [`preview`], for a change that restores earlier content.
-    pub(crate) async fn preview_restore(&self, request: &ChangeRequest) -> ApiResult<ChangePreview> {
-        Ok(self.plan(request, true, None).await?.preview)
+    pub(crate) async fn preview_restore(&self, request: &ChangeRequest, moved_from: &[String]) -> ApiResult<ChangePreview> {
+        Ok(self.plan(request, true, None, moved_from).await?.preview)
     }
 
     /// The same file however its path is written: links followed, and on
@@ -470,7 +517,7 @@ impl ConfigService {
 
     /// As [`commit`], optionally recording a specific history kind (restore).
     pub(crate) async fn commit_as(&self, commit: &CommitRequest, kind_override: Option<HistoryKind>) -> ApiResult<CommitResult> {
-        self.commit_in(commit, kind_override, None, None).await
+        self.commit_in(commit, kind_override, None, None, &[]).await
     }
 
     /// A new identifier for a change that will touch several files.
@@ -489,6 +536,7 @@ impl ConfigService {
         kind_override: Option<HistoryKind>,
         batch: Option<&str>,
         mode: Option<u32>,
+        moved_from: &[String],
     ) -> ApiResult<CommitResult> {
         // Without a database the way back would be kept in memory only, and
         // be gone when the app closes.
@@ -507,7 +555,7 @@ impl ConfigService {
         self.project_still_there(&commit.request.file).await?;
 
         let known = mode.filter(|_| matches!(commit.request.change, FileChange::Delete));
-        let plan = self.plan(&commit.request, kind_override == Some(HistoryKind::Restored), known).await?;
+        let plan = self.plan(&commit.request, kind_override == Some(HistoryKind::Restored), known, moved_from).await?;
         if !plan.preview.problems.is_empty() {
             return Err(ApiError::invalid("The change was not saved because the result would be invalid.").with_detail(plan.preview.problems.join("\n")));
         }

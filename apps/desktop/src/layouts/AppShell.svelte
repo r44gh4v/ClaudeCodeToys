@@ -11,7 +11,7 @@
   import { preferences } from "@/stores/preferences.svelte";
   import { session } from "@/stores/session.svelte";
   import { appearance } from "@/themes/appearance.svelte";
-  import { guardWindowClose, reportUnsaved } from "@/lib/native";
+  import { guardWindowClose, isReloadKey, reportUnsaved } from "@/lib/native";
   import { drafts } from "@/stores/drafts.svelte";
   import CommandPalette from "./CommandPalette.svelte";
   import DraftDialog from "./DraftDialog.svelte";
@@ -97,7 +97,10 @@
   // field or a menu already handled is left alone, and in a text box only a
   // shortcut with the command key runs, so typing is never taken over.
   function onkeydown(event: KeyboardEvent) {
-    if (event.defaultPrevented || event.isComposing || preferences.recording) return;
+    // A reload key held back for unsaved text was not handled by anything, so a
+    // shortcut bound to it still runs.
+    const handled = event.defaultPrevented && !isReloadKey(event);
+    if (handled || event.isComposing || preferences.recording) return;
     const combo = comboOf(event, platform.os);
     const action = combo ? actionFor(preferences.bindings, combo) : undefined;
     if (!combo || !action) return;

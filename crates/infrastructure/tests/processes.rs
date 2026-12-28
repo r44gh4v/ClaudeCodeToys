@@ -211,6 +211,55 @@ async fn a_program_in_the_working_folder_does_not_stand_in_for_one_on_the_path()
     assert_eq!(output.stdout.trim(), "from the path");
 }
 
+/// An npm install is a `.cmd` shim in this shape, which hands its arguments
+/// on to a script. What is accepted before a start must really arrive, and
+/// what would not is refused while nothing has happened yet.
+#[cfg(windows)]
+#[tokio::test]
+async fn what_is_accepted_for_a_cmd_shim_really_arrives() {
+    const SHIM: &str = "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\r\nSET \"_prog=node\"\r\n\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & \"%_prog%\"  \"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js\" %*\r\n";
+    let temp = tempfile::tempdir().expect("folder");
+    for name in ["npm".to_owned(), "a long folder name ".repeat(6).trim_end().to_owned()] {
+        let folder = temp.path().join(name);
+        let package = folder.join(r"node_modules\@anthropic-ai\claude-code");
+        std::fs::create_dir_all(&package).expect("folders");
+        std::fs::write(package.join("cli.js"), "process.stdout.write(JSON.stringify(process.argv.slice(2)));").expect("script");
+        let shim = folder.join("claude.cmd").to_string_lossy().into_owned();
+        std::fs::write(&shim, SHIM).expect("shim");
+        let host = host_environment();
+
+        for piece in ["x", r#"{"a":"b"} "#, "%20", "%PATH%", r#"\""#, "é & ^ | < > "] {
+            let args = |times: usize| vec!["mcp".to_owned(), "add-json".to_owned(), "db".to_owned(), piece.repeat(times), "-s".to_owned(), "user".to_owned()];
+            let spec = |times: usize| {
+                let mut spec = ProcessSpec::new(shim.clone(), &[]);
+                spec.args = args(times);
+                spec
+            };
+            let (mut fits, mut too_long) = (0usize, 20_000usize);
+            while fits + 1 < too_long {
+                let middle = usize::midpoint(fits, too_long);
+                match SystemRunner.check_start(&host, &spec(middle)).await {
+                    Ok(()) => fits = middle,
+                    Err(_) => too_long = middle,
+                }
+            }
+            let output = SystemRunner.run(&host, spec(fits)).await.expect("runs");
+            assert!(output.success(), "{piece:?} {fits} times: {}", output.stderr);
+            let arrived: Vec<String> = serde_json::from_str(&output.stdout).expect("arguments");
+            assert_eq!(arrived, args(fits), "{piece:?}");
+
+            // The limit is not far below where Windows itself gives up.
+            let beyond = std::process::Command::new(&shim).args(args(fits + fits / 8 + 20)).output().expect("cmd");
+            assert!(!beyond.status.success(), "{piece:?}: {} times get through too", fits + fits / 8 + 20);
+            assert!(matches!(SystemRunner.run(&host, spec(fits + 1)).await, Err(PortError::CannotStart(_))));
+        }
+
+        let mut spec = ProcessSpec::new(shim.clone(), &[]);
+        spec.cwd = Some(r"\\cct-nowhere.invalid\share".to_owned());
+        assert!(matches!(SystemRunner.run(&host, spec).await, Err(PortError::CannotStart(_))));
+    }
+}
+
 #[cfg(windows)]
 mod wsl {
     use super::*;
@@ -250,5 +299,51 @@ mod wsl {
         let run = SystemRunner.run_streaming(&env, spec, &output);
         assert!(tokio::time::timeout(Duration::from_secs(5), run).await.is_err());
         assert!(!still_running("3222").await, "left running after a cancelled run");
+    }
+
+    /// Runs a constant script in the distribution with `folder` as `$1`.
+    async fn inside(script: &str, folder: &str) -> String {
+        let output = SystemRunner.run(&distro(), ProcessSpec::new("sh", &["-c", script, "cct-test", folder])).await.expect("sh");
+        assert!(output.success(), "{script}: {}", output.stderr);
+        output.stdout.trim_end_matches('\n').to_owned()
+    }
+
+    async fn run_in(folder: &str) -> cct_application::ports::ProcessOutput {
+        let mut spec = ProcessSpec::new("pwd", &[]);
+        spec.cwd = Some(folder.to_owned());
+        SystemRunner.run(&distro(), spec).await.expect("wsl")
+    }
+
+    #[tokio::test]
+    #[ignore = "needs a WSL distribution: cargo test -p cct-infrastructure --test processes -- --ignored"]
+    async fn a_program_runs_in_the_folder_it_was_given_or_not_at_all() {
+        let root = inside(r#"mkdir -p -- "$HOME/cct-trial" && mktemp -d "$HOME/cct-trial/folders.XXXXXX""#, "").await;
+        let names = [
+            "a b",
+            "q\"uote",
+            "a\" echo INJECTED-$((6*7));#",
+            "a\" --exec echo INJECTED \"",
+            "it's",
+            "$(echo INJECTED)",
+            "`echo INJECTED`",
+            "a;echo INJECTED",
+            "two\nlines",
+            "back\\slash",
+            "trailing\\",
+            "-n",
+            "-",
+            "ünï",
+        ];
+        for name in names {
+            let folder = format!("{root}/{name}");
+            inside(r#"mkdir -- "$1""#, &folder).await;
+            let output = run_in(&folder).await;
+            assert_eq!((output.exit_code, output.stdout), (Some(0), format!("{folder}\n")), "{name:?}: {}", output.stderr);
+            inside(r#"rmdir -- "$1""#, &folder).await;
+            let output = run_in(&folder).await;
+            assert_eq!((output.exit_code, output.stdout.as_str()), (Some(126), ""), "{name:?}: {}", output.stderr);
+            assert!(output.stderr.starts_with("Nothing was run: the folder"), "{name:?}: {}", output.stderr);
+        }
+        inside(r#"rm -r -- "$1""#, &root).await;
     }
 }
