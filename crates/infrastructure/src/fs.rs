@@ -87,8 +87,9 @@ fn resolve_host(style: PathStyle, path: &str) -> String {
 /// where the whole path goes from there. Only links are read, so the other side is never asked.
 fn first_network_link(path: &Path) -> Option<(PathBuf, String)> {
     let mut pending = path.to_path_buf();
-    // More links than this cannot be followed anyway.
-    for _ in 0..40 {
+    // Windows follows 63 links on the way to a file and refuses a longer chain,
+    // so a link beyond these is never reached.
+    for _ in 0..64 {
         let mut seen = PathBuf::new();
         let mut parts = pending.components();
         let mut next = None;
@@ -734,6 +735,12 @@ mod tests {
             assert_eq!(link, base.join("away"), "{name}");
             assert!(target.starts_with(r"\\evil\share"), "{name}: {target}");
         }
+        // At the end of the longest chain Windows follows.
+        for step in 0..62 {
+            let target = if step == 0 { "away".to_owned() } else { format!("step{}", step - 1) };
+            std::os::unix::fs::symlink(target, base.join(format!("step{step}"))).expect("symlink");
+        }
+        assert_eq!(first_network_link(&base.join("step61")).expect("the 63rd link").0, base.join("away"));
         assert_eq!(first_network_link(&base.join("near")), None);
         assert_eq!(first_network_link(&base.join("missing/x")), None);
         // A link to a link that leaves: judged by where the chain ends.
