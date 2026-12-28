@@ -285,7 +285,7 @@ pub fn assess_settings_change(before: &Json, after: &Json) -> Vec<Assessment> {
             findings.push(finding(
                 Level::Warning,
                 "permissions.exception-added",
-                format!("`{shown}` is an exception: files it matches {effect} {}.", rules.join(", ")),
+                format!("`{shown}` is an exception: files it matches {effect} {}, unless their whole folder is covered.", rules.join(", ")),
                 true,
             ));
         }
