@@ -1,7 +1,7 @@
 /**
  * The sections of the Overview page, in their default order. The Overview
  * shows them in the order, and with the visibility, chosen on the
- * Settings page (preference `dashboard`). Both pages read this list, so
+ * Preferences page (preference `dashboard`). Both pages read this list, so
  * a new section is one entry here plus its block on the Overview.
  */
 
