@@ -119,11 +119,11 @@ Target: WCAG 2.2 AA.
 | Requirement | State |
 |---|---|
 | Text contrast 4.5:1, large text and interface boundaries 3:1, in every theme and mode | Checked by the axe audit on 2026-11-18: no violations on any page, in 4 themes, light and dark ([testing/accessibility.md](../testing/accessibility.md)). Also checked at token level: `themes/contrast.test.ts` measures every text and background pair the interface uses, in every built-in theme and mode, as part of `pnpm test`. |
-| Everything reachable and operable by keyboard; focus returns to the trigger when an overlay closes | Provided by Bits UI; checked by hand on the default theme |
+| Everything reachable and operable by keyboard; focus returns to the trigger when an overlay closes | Checked by browser journeys on every page, dialog, menu and list, in the default theme ([details](../testing/accessibility.md#with-the-keyboard-alone)) |
 | Names and roles for assistive technology | Icon-only buttons carry labels; not yet tested with a screen reader |
-| Reduced motion honoured | Built |
+| Reduced motion honoured | Checked by a browser journey, for the system setting and the one in Appearance |
 | Status never by colour alone | Icons and text accompany status colours |
-| Usable at 200% zoom and at the minimum window size (940 by 600) | Not checked |
+| Usable at 200% zoom and at the minimum window size (940 by 600) | Checked by a browser journey in a browser page of those sizes; not in the real window |
 
 ## Gaps
 

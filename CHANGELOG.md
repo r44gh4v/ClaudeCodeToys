@@ -35,6 +35,9 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - A skill, command, agent, output style, rule or instruction file can be exported to a file, with anything that looks like a credential masked, and imported again. An import opens for checking and is written only when you save it.
 - A hook can be changed and duplicated, not only added and removed. Changing one keeps everything about it that the form does not show.
 - Putting a removed hook back, with Undo or from History, is shown first and asks, as adding it did, also when another hook runs the same command.
+- The whole app can be used with the keyboard alone: focus returns to where you were after a review, a running command or a notice, and the difference shown before a change can be scrolled.
+- Every page and dialog fits the smallest window and 200% zoom. Columns and buttons wrap, lists of commands and setting categories stay available, and a tall dialog scrolls.
+- With reduced animation, chosen here or in your system, nothing keeps moving.
 - A profile can be exported to a file and shared, and a profile file imported. An imported profile opens for checking first; credentials in it are left out (a hook or status line with one in its command is left out whole), and nothing is applied until you choose to. To share your current settings, start a profile from them and export it.
 - Deleting a profile can be undone from the message that confirms it.
 - An MCP server can be changed after it is added. Credentials it already has stay hidden and are kept; you name only what to add, replace or remove.
@@ -128,7 +131,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 
 ### Accessibility
 
-- Every page, and every dialog, menu and form that opens later, passes an automated WCAG A and AA check in all four themes, light and dark. A screen reader pass, a keyboard-only pass and zoom have not been checked yet.
+- Every page, and every dialog, menu and form that opens later, passes an automated WCAG A and AA check in all four themes, light and dark. The whole app is also checked for use with the keyboard alone, in the smallest window, at 200% zoom and with less motion. A screen reader pass has not been done.
 
 ### Known limitations
 

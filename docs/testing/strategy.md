@@ -13,6 +13,7 @@ What is tested at each layer, with what, and how to run it.
 | Frontend units | Value-editor mapping, formatting, the first-run decision, key combinations, the shortcut registry, saved orders and layouts, and the shortcut editor as a component (Testing Library) | Vitest | `apps/desktop/src/**/*.test.ts` | `pnpm test` |
 | Browser journeys | The main user journeys, through the real interface and the real backend code on sample data, checked against what the backend holds afterwards. `windows.spec.ts` runs against a sample Windows computer (`cct-devbridge --fake --windows`); the rest against a Linux one | Playwright | `apps/desktop/tests/e2e/` | `pnpm e2e` |
 | Accessibility | WCAG A and AA rules on every page, and on the dialogs, menus and forms that open later, in every theme and mode | axe, run by Playwright | `apps/desktop/tests/e2e/accessibility.spec.ts`, `accessibility-dialogs.spec.ts`, `tests/a11y/audit-in-page.js` | `pnpm e2e` ([details](accessibility.md)) |
+| Keyboard, small windows, less motion | Every page, dialog, menu and list: usable without a mouse, whole in the smallest window and at 200% zoom, still when less motion is asked for | Playwright | `apps/desktop/tests/e2e/keyboard-*.spec.ts`, `small-window.spec.ts`, `motion.spec.ts` | `pnpm e2e` ([details](accessibility.md)) |
 | Architecture | Crate direction, no HTTP client in the shipped app, feature isolation, no colour literals outside the design system, theme token contract | A script | `scripts/check-layers.mjs` | `pnpm layers:check` |
 | Dependencies | Licenses within policy, no known vulnerabilities, sources | `cargo deny`, `pnpm audit` | `deny.toml` | `pnpm deps:check` |
 | Reference wording | Nothing Anthropic wrote is in the tracked files | A script | `scripts/check-no-reference-text.mjs` | `pnpm reference:check` (needs the reference folder) |
@@ -66,5 +67,6 @@ On Windows with WSL, `cargo test -p cct-infrastructure --test wsl_files -- --ign
 ## Rules
 
 - A failing test is fixed at its cause, never skipped or weakened. A test may skip itself only when it needs the reference folder and the folder is absent.
+- A journey that passes only when tried again is failing. On CI a failed journey is tried once more, to tell the two apart, and the run fails either way (`failOnFlakyTests`). No fixed waits: a journey waits for what it needs to see.
 - A bug found by hand gets a test before or with its fix.
 - New behaviour comes with a test at the lowest layer that can show it, and a journey when a user would notice it.
