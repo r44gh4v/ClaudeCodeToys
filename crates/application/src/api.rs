@@ -743,6 +743,10 @@ impl ApiHandler for AppApi {
         self.registry.get(&args).await
     }
 
+    async fn registry_bundled(&self, args: RegistryQuery) -> ApiResult<RegistryView> {
+        self.registry.bundled(&args).await
+    }
+
     async fn registry_refresh(&self, args: EnvArgs) -> ApiResult<RegistryView> {
         self.registry.refresh(&args.environment).await
     }

@@ -129,15 +129,34 @@
   const setSecondary = $derived(secondary.filter((field) => values[field.key] !== undefined));
   const shownFields = $derived(showAll ? fields : [...primary, ...setSecondary]);
 
-  async function setField(field: FieldSpec, value: JsonValue | undefined) {
-    try {
-      const result = await backend.call("frontmatter_apply", { text, edits: [{ key: field.key, value: value ?? null }] });
-      edit(result.text);
-      inspected = result.text;
-    } catch (error) {
-      toast.error(error instanceof BackendError ? error.message : "That field could not be changed.");
-    }
+  // Field changes are applied one after another, each to the text the one
+  // before left, so typing fast loses nothing.
+  let applying: Promise<void> = Promise.resolve();
+  function setField(field: FieldSpec, value: JsonValue | undefined): Promise<void> {
+    applying = applying.then(async () => {
+      try {
+        const result = await backend.call("frontmatter_apply", { text, edits: [{ key: field.key, value: value ?? null }] });
+        edit(result.text);
+        inspected = result.text;
+      } catch (error) {
+        toast.error(error instanceof BackendError ? error.message : "That field could not be changed.");
+      }
+    });
+    return applying;
   }
+
+  // What is being typed in a field. It is shown as typed: the file holds the
+  // trimmed value, which would otherwise take a space away mid-sentence.
+  let typing = $state<{ key: string; raw: string } | null>(null);
+  const shown = (field: FieldSpec, saved: string) => (typing?.key === field.key ? typing.raw : saved);
+  function type(field: FieldSpec, event: Event, apply: (raw: string) => void) {
+    const input = event.currentTarget as HTMLInputElement | HTMLTextAreaElement;
+    // A number half typed reads as nothing, which would remove the field.
+    if (input.validity.badInput) return;
+    typing = { key: field.key, raw: input.value };
+    apply(input.value);
+  }
+  const done = () => (typing = null);
 
   function listText(value: JsonValue | undefined): string {
     if (Array.isArray(value)) return value.join(", ");
@@ -156,6 +175,7 @@
   }
 
   async function save() {
+    await applying;
     if (changed) return;
     const target = key;
     const sent = text;
@@ -310,12 +330,10 @@
                   {id}
                   type="number"
                   class="w-32 text-right tabular-nums"
-                  value={typeof value === "number" ? value : ""}
+                  value={shown(field, typeof value === "number" ? String(value) : "")}
                   disabled={!writable}
-                  onchange={(event) => {
-                    const raw = (event.currentTarget as HTMLInputElement).value.trim();
-                    void setField(field, raw === "" ? undefined : Number(raw));
-                  }}
+                  oninput={(event) => type(field, event, (raw) => void setField(field, raw.trim() === "" ? undefined : Number(raw)))}
+                  onblur={done}
                 />
               {:else if field.shape === "list"}
                 <Input
@@ -323,18 +341,20 @@
                   class="w-full font-mono text-xs"
                   spellcheck={false}
                   placeholder="Separate entries with commas"
-                  value={listText(value)}
+                  value={shown(field, listText(value))}
                   disabled={!writable}
-                  onchange={(event) => setList(field, (event.currentTarget as HTMLInputElement).value)}
+                  oninput={(event) => type(field, event, (raw) => void setList(field, raw))}
+                  onblur={done}
                 />
               {:else if field.shape === "paragraph"}
                 <Textarea
                   {id}
                   rows={2}
                   class="w-full"
-                  value={typeof value === "string" ? value : ""}
+                  value={shown(field, typeof value === "string" ? value : "")}
                   disabled={!writable}
-                  onchange={(event) => setField(field, (event.currentTarget as HTMLTextAreaElement).value.trim() || undefined)}
+                  oninput={(event) => type(field, event, (raw) => void setField(field, raw.trim() || undefined))}
+                  onblur={done}
                 />
               {:else if field.shape === "structured"}
                 <p class="text-fg-subtle w-full text-xs">{value === undefined ? "Not set." : "Set."} This field holds nested values: edit it in the text below.</p>
@@ -344,9 +364,10 @@
                   class="w-full"
                   spellcheck={false}
                   list={field.choices.length > 0 ? `${id}-choices` : undefined}
-                  value={typeof value === "string" || typeof value === "number" ? String(value) : ""}
+                  value={shown(field, typeof value === "string" || typeof value === "number" ? String(value) : "")}
                   disabled={!writable}
-                  onchange={(event) => setField(field, (event.currentTarget as HTMLInputElement).value.trim() || undefined)}
+                  oninput={(event) => type(field, event, (raw) => void setField(field, raw.trim() || undefined))}
+                  onblur={done}
                 />
                 {#if field.choices.length > 0}
                   <datalist id={`${id}-choices`}>{#each field.choices as choice (choice)}<option value={choice}></option>{/each}</datalist>

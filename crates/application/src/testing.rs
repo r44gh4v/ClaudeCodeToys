@@ -65,6 +65,7 @@ pub struct MemoryFs {
     /// How often resolving a path went through a link: in a WSL
     /// distribution, each of these is a process.
     link_resolutions: AtomicU64,
+    mode_questions: AtomicU64,
     /// Folders removed because they were empty, in the order they went.
     removed_dirs: Mutex<Vec<String>>,
     /// Entries that are not plain files, such as pipes, keyed like files.
@@ -201,6 +202,11 @@ impl MemoryFs {
         (normal, false)
     }
 
+    /// How often permissions were asked for: a process each in WSL.
+    pub fn mode_questions(&self) -> u64 {
+        self.mode_questions.load(Ordering::SeqCst)
+    }
+
     pub fn link_resolutions(&self) -> u64 {
         self.link_resolutions.load(Ordering::SeqCst)
     }
@@ -251,6 +257,7 @@ impl EnvFs for MemoryFs {
     }
 
     async fn mode(&self, env: &EnvironmentInfo, path: &str) -> PortResult<Option<u32>> {
+        self.mode_questions.fetch_add(1, Ordering::SeqCst);
         let key = Self::key(env, path);
         if env.path_style == PathStyle::Windows || !self.files.lock().expect("lock").contains_key(&key) {
             return Ok(None);
@@ -317,6 +324,13 @@ impl EnvFs for MemoryFs {
             let first = rest.split(['/', '\\']).next().unwrap_or(rest);
             entries.insert(first.to_owned(), true);
         }
+        // Links are entries too, also one that leads nowhere.
+        for (path, target) in self.links.lock().expect("lock").iter() {
+            if parent(env.path_style, path).as_deref() == Some(dir.as_str()) {
+                let is_dir = files.keys().any(|(e, file)| *e == env.id.to_string() && file != target && is_within(env.path_style, file, target));
+                entries.entry(path[dir.len()..].trim_start_matches(['/', '\\']).to_owned()).or_insert(is_dir);
+            }
+        }
         Ok(entries.into_iter().map(|(name, is_dir)| DirEntry { name, is_dir }).collect())
     }
 
@@ -337,11 +351,17 @@ impl EnvFs for MemoryFs {
                 size: self.sizes.lock().expect("lock").get(&key).copied().unwrap_or(bytes.len() as u64),
                 read_only,
                 modified,
+                is_link: self.links.lock().expect("lock").contains_key(&normalize(env.path_style, path)),
+                link_target: None,
             });
         }
+        // A link whose target holds nothing leads nowhere.
+        let link = self.links.lock().expect("lock").get(&normalize(env.path_style, path)).cloned();
         let is_dir =
             self.dirs.lock().expect("lock").contains(&key) || files.keys().any(|(e, p)| *e == key.0 && *p != key.1 && is_within(env.path_style, p, &key.1));
-        Ok(FileStat { exists: is_dir, is_dir, is_file: false, size: 0, read_only: false, modified: None })
+        let is_link = link.is_some();
+        let link_target = link.filter(|_| !is_dir);
+        Ok(FileStat { exists: is_dir, is_dir, is_file: false, size: 0, read_only: false, modified: None, is_link, link_target })
     }
 
     async fn network_link(&self, env: &EnvironmentInfo, path: &str) -> PortResult<Option<(String, String)>> {

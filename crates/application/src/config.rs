@@ -58,6 +58,11 @@ pub fn revision_of(content: &[u8]) -> String {
     hex::encode(&Sha256::digest(content)[..12])
 }
 
+/// The whole SHA-256 of `content`, as `sha256sum` prints it.
+pub fn sha256_hex(content: &[u8]) -> String {
+    hex::encode(Sha256::digest(content))
+}
+
 /// A file as it is on disk right now.
 struct Current {
     env: EnvironmentInfo,
@@ -69,6 +74,9 @@ struct Current {
     access: Access,
     text: Option<String>,
     revision: Option<String>,
+    /// The permissions, where they were asked for: kept, because asking
+    /// costs a process in WSL.
+    mode: Option<u32>,
 }
 
 /// The outcome of planning a change, before anything is written.
@@ -148,7 +156,8 @@ impl ConfigService {
         }
         // The share a WSL file is read through does not carry Linux
         // permissions, so those are asked for as well.
-        let locked = access.writable() && stat.exists && (stat.read_only || self.fs.mode(&env, &resolved).await?.is_some_and(|mode| mode & 0o222 == 0));
+        let mode = if access.writable() && stat.exists { self.fs.mode(&env, &resolved).await? } else { None };
+        let locked = access.writable() && stat.exists && (stat.read_only || mode.is_some_and(|mode| mode & 0o222 == 0));
         let access = match access {
             Access::ReadWrite if locked => Access::ReadOnly(
                 "This file is set to read-only on disk, so it is not changed here. Clear the read-only setting first if you want to edit it.".to_owned(),
@@ -170,12 +179,28 @@ impl ConfigService {
                 (Some(text), Some(revision))
             }
         };
-        Ok(Current { env, path: resolved, shown, access, text, revision })
+        Ok(Current { env, path: resolved, shown, access, text, revision, mode })
     }
 
     /// Reads a file for display or editing.
     pub async fn read(&self, file: &FileRef) -> ApiResult<FileState> {
         let current = self.load(file).await?;
+        Ok(self.state(file, current))
+    }
+
+    /// [`read`](Self::read), with the file's permissions, for what writes the
+    /// content somewhere else.
+    pub(crate) async fn read_with_mode(&self, file: &FileRef) -> ApiResult<(FileState, Option<u32>)> {
+        let current = self.load(file).await?;
+        let mode = match current.mode {
+            Some(mode) => Some(mode),
+            None if current.text.is_some() => self.fs.mode(&current.env, &current.path).await?,
+            None => None,
+        };
+        Ok((self.state(file, current), mode))
+    }
+
+    fn state(&self, file: &FileRef, current: Current) -> FileState {
         let text = current.text.clone().unwrap_or_default();
         // The text is checked too: a comment or a repeated key is in no parsed value.
         let mut holds_credentials = redact_text(&text) != text;
@@ -190,7 +215,7 @@ impl ConfigService {
                 Err(error) => (Some(parse_problem(&error)), false),
             }
         };
-        Ok(FileState {
+        FileState {
             file: FileRef { environment: file.environment.clone(), path: current.shown },
             exists: current.text.is_some(),
             text,
@@ -200,7 +225,7 @@ impl ConfigService {
             holds_credentials,
             writable: current.access.writable(),
             read_only_reason: current.access.read_only_reason(),
-        })
+        }
     }
 
     /// `restoring` marks a change that puts back earlier content of a file.
@@ -438,7 +463,7 @@ impl ConfigService {
         // What brings the file back has to know its permissions: read them
         // while it is still there.
         let mode = match (&before, &plan.after) {
-            (Some(_), None) => self.fs.mode(env, path).await?,
+            (Some(_), None) => plan.current.mode,
             // A settings file can hold tokens, so a new one is private.
             (None, Some(_)) => mode.or_else(|| (file_kind == FileKind::Settings).then_some(0o600)),
             _ => None,

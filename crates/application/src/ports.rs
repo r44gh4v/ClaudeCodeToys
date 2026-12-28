@@ -82,6 +82,12 @@ pub struct FileStat {
     /// Callers that cache what they read compare it with `size`, since a
     /// file can change without changing length.
     pub modified: Option<std::time::SystemTime>,
+    /// The path itself is a link. What it leads to is described by the
+    /// other fields.
+    pub is_link: bool,
+    /// Set when the path is a link that leads nowhere: where it points.
+    /// `exists` is then false, yet the name is taken.
+    pub link_target: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
