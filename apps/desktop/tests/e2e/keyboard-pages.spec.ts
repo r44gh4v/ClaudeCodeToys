@@ -114,7 +114,7 @@ for (const { path: route, title } of declared) {
     const byId = new Map(all.map((control) => [control.id, control]));
     const problems: string[] = [];
     const order: string[] = [];
-    let last: { id: string; name: string; seen: Look | null } | null = null;
+    let last = null as { id: string; name: string; seen: Look | null } | null;
     const compare = async () => {
       if (!last?.seen) return;
       const without = await look(app, last.id);
