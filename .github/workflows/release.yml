@@ -73,10 +73,32 @@ jobs:
         with:
           persist-credentials: false
 
+      # By the id the gather job handed on, so nothing uploaded since under the same name is taken.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-files
+          artifact-ids: ${{ needs.installers.outputs.release-files }}
           path: release/${{ needs.installers.outputs.version }}
+
+      # Before anything is attested or drafted: these are the files that were gathered, all of
+      # them and no other.
+      - name: Check that these are the files that were built
+        env:
+          VERSION: ${{ needs.installers.outputs.version }}
+          SUMS_SHA256: ${{ needs.installers.outputs.sums-sha256 }}
+          NOTES_SHA256: ${{ needs.installers.outputs.notes-sha256 }}
+        run: |
+          set -euo pipefail
+          cd "release/$VERSION"
+          echo "$SUMS_SHA256  SHA256SUMS" | sha256sum --strict -c -
+          echo "$NOTES_SHA256  RELEASE_NOTES.md" | sha256sum --strict -c -
+          sha256sum --strict -c SHA256SUMS
+          named=$({ printf '%s\n' SHA256SUMS RELEASE_NOTES.md; sed -E 's/^[0-9a-f]{64} [ *]//' SHA256SUMS; } | LC_ALL=C sort)
+          found=$(find . -mindepth 1 | sed 's|^\./||' | LC_ALL=C sort)
+          unnamed=$(LC_ALL=C comm -13 <(echo "$named") <(echo "$found"))
+          if [ -n "$unnamed" ]; then
+            echo "::error::SHA256SUMS does not name: ${unnamed//$'\n'/, }"
+            exit 1
+          fi
 
       - name: Record where the installers were built
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
