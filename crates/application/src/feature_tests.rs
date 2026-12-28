@@ -576,6 +576,23 @@ async fn a_changed_list_of_arguments_keeps_the_stored_values_in_the_backend() {
     }
 }
 
+/// The plan names the file a link leads to, whatever that file is called.
+#[tokio::test]
+async fn stored_values_are_put_back_when_the_server_file_is_a_link_to_another_name() {
+    let h = harness().await;
+    let target = "/work/app/.claude/settings.local.json";
+    h.fs.put(&h.env, target, r#"{"mcpServers": {"db": {"command": "npx", "args": ["--token", "tok-value-1"]}}}"#);
+    h.fs.link("/work/app/.mcp.json", target);
+    let args = vec!["--token".to_owned(), MASK.to_owned(), "--quiet".to_owned()];
+    let edit = McpEditArgs { args: Some(args), ..mcp_edit("db", McpScope::Project, &[]) };
+
+    let request = h.api.mcp_plan_edit(edit).await.expect("plan");
+    h.api.config_commit(CommitRequest { request, confirmed: true, feature: "mcp".into(), summary: None }).await.expect("commit");
+
+    let after = h.fs.text(&h.env, target).expect("file");
+    assert!(after.contains("tok-value-1") && !after.contains(MASK), "{after}");
+}
+
 #[tokio::test]
 async fn a_server_claude_code_keeps_is_edited_through_its_commands_without_showing_its_credentials() {
     let env = linux_env();
