@@ -35,7 +35,8 @@
       File "/oname=${MAINBINARYNAME}.exe" "${CCT_ARM64_EXE}"
     ${EndIf}
   !endif
-  ; The WebView2 setup program Tauri downloads when the runtime is missing.
+  ; Microsoft's WebView2 setup program, which the installer carries. When the
+  ; runtime is missing it is unpacked here to be run, and it is left behind.
   Delete "$TEMP\MicrosoftEdgeWebview2Setup.exe"
 
   Push $R0
@@ -57,6 +58,46 @@
   ${EndIf}
   Pop $R1
   Pop $R0
+!macroend
+
+; "Delete the application data" in the uninstaller. The template removes the data
+; folders with RMDir /r, which goes through a link and deletes what it leads to.
+; The app's own removal (--purge-data) removes a link and never what it points
+; to, so it does the work here, and the box is then cleared so that the template's
+; removal does not run. The registry values the template removes along with the
+; folders are removed by NSIS_HOOK_POSTUNINSTALL.
+!macro NSIS_HOOK_PREUNINSTALL
+  ${If} $DeleteAppDataCheckboxState = 1
+  ${AndIf} $UpdateMode <> 1
+    ; The template looks for a running app only after this hook, and nothing may
+    ; be removed while it runs: ask and close it, or stop, as the template does.
+    !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+    Push $R0
+    Push $R1
+    ; With nobody at the screen, nothing may wait for a click.
+    StrCpy $R1 ""
+    ${If} ${Silent}
+    ${OrIf} $PassiveMode = 1
+      StrCpy $R1 " --quiet"
+    ${EndIf}
+    ClearErrors
+    ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --purge-data$R1' $R0
+    ${If} ${Errors}
+      StrCpy $R0 "-1"
+    ${EndIf}
+    ${If} $R0 <> 0
+      DetailPrint "Some of your ClaudeCodeToys settings and history could not be removed."
+      ; With a window, the program has said what is left and ended with 1. Any
+      ; other end means that it could not say anything.
+      ${If} $R0 <> 1
+      ${AndIf} $R1 == ""
+        MessageBox MB_OK|MB_ICONEXCLAMATION "ClaudeCodeToys could not remove its settings and history. They are in $LOCALAPPDATA\${BUNDLEID}. Delete that folder yourself." /SD IDOK
+      ${EndIf}
+    ${EndIf}
+    Pop $R1
+    Pop $R0
+    StrCpy $DeleteAppDataCheckboxState 0
+  ${EndIf}
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL

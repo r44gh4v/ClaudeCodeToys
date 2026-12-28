@@ -59,6 +59,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - About shows where your data is, opens that folder, and can remove all of the app's data (never Claude Code's files). It also shows the licences and links to the privacy page.
 - Installers for x64 and ARM64: one Windows installer for both, a universal macOS disk image (macOS 13.3 or later), `.deb` and `.rpm` packages and an Arch `PKGBUILD`. All of the app's own data is in one folder per system.
 - "Remove app data" asks about unsaved text first, is not offered when a folder overlaps one of Claude Code's, and shows a message naming what is left if something cannot be deleted.
+- "Delete the application data" in the Windows uninstaller removes the data the same way: it closes the app first, removes a link and never what it points to, and says what is left if something cannot be deleted. A silent uninstall shows no message and never waits for an answer.
 - A permission rule can be changed: its text, its list, or both. A rule that stays in its list keeps its place, and a rule written twice is shown twice.
 - Diagnostics and the Permissions page say when the sandbox is turned on on Linux or WSL but cannot run, and how to put it right.
 - Ready-made hooks: a notification or sound when Claude Code is waiting for you, and formatting changed files with the project's Prettier. You see the command before adding it.
@@ -67,8 +68,8 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - A user guide in plain words, in `docs/guide/`.
 - Hooks that already exist and run commands able to destroy data are marked on the Hooks page and reported by Diagnostics.
 - The app records how it was installed and shows how updates reach that kind of installation. It will only ever update itself where it owns its own files.
-- A Windows installer that installs ClaudeCodeToys for your user account only, without administrator rights, and adds it to the Start menu and Apps and Features. It downloads Microsoft's WebView2 runtime only if none is registered.
-- Every installer includes the app's license and the licenses of the open-source software inside it, including the installer's own runtime on Windows.
+- A Windows installer that installs ClaudeCodeToys for your user account only, without administrator rights, and adds it to the Start menu and Apps and Features. It carries Microsoft's WebView2 setup program and runs it only if no WebView2 runtime is registered; that program then downloads the runtime from Microsoft. The installer itself downloads nothing.
+- Every installer includes the app's license and the licenses of the open-source software inside it, including the installer's own runtime on Windows. They are in a `licences` folder of their own, so installing into a folder with other files leaves its files of the same names alone.
 - Each release comes with SHA-256 checksums, a list of the open-source components (a CycloneDX SBOM), license notices and release notes that state the project's independence. A release is drafted only from a commit that passed the project's checks, and only with the files that were built and tried.
 - Themes of your own. On the Appearance page you can make a theme from any theme and change its colours, type, shape and motion. A live preview shows each change, and you are warned when text gets hard to read. You can rename, delete, export or import a theme.
 - A theme folder copied into the app's data folder appears once it is checked, also while the app is running, when you open Appearance. A theme that tries to do more than set design tokens is refused, with the reason.
