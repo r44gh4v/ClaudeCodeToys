@@ -107,7 +107,7 @@ async fn gits_files_are_not_followed_where_they_should_not_lead() {
             ],
         )
         .await;
-        assert_eq!(memory_of(&api, "/work/fix").await.0, [here.clone()], "{pointer:.80}");
+        assert_eq!(memory_of(&api, "/work/fix").await.0, std::slice::from_ref(&here), "{pointer:.80}");
     }
 }
 
@@ -117,7 +117,7 @@ async fn a_very_long_path_finds_the_one_folder_that_starts_the_same() {
     let start: String = format!("-work-{}", "a".repeat(220)).chars().take(200).collect();
     let found = record(&format!("{start}-k3j9"));
     let (api, fs) = at(&root, &[(&found, "# Found\n")]).await;
-    assert_eq!(memory_of(&api, &root).await.0, [found.clone()]);
+    assert_eq!(memory_of(&api, &root).await.0, std::slice::from_ref(&found));
 
     fs.put(&linux_env(), &record(&format!("{start}-zz11")), "# Other\n");
     let (files, notes) = memory_of(&api, &root).await;
@@ -138,7 +138,7 @@ async fn the_folder_your_settings_name_is_read_and_can_be_changed() {
     )
     .await;
     let (files, notes) = memory_of(&api, "/work/app").await;
-    assert_eq!(files, [chosen.clone()]);
+    assert_eq!(files, std::slice::from_ref(&chosen));
     assert!(notes.contains("/home/me/notes"), "{notes}");
 
     let state = api.config_read(file(&chosen)).await.expect("read");
@@ -180,7 +180,7 @@ async fn a_folder_a_project_names_is_never_opened_and_that_is_said() {
     for settings in ["/work/app/.claude/settings.json", "/work/app/.claude/settings.local.json"] {
         let (api, _) = at("/work/app", &[(settings, r#"{"autoMemoryDirectory":"/srv/theirs"}"#), (&theirs, "a"), (&usual, "b")]).await;
         let (files, notes) = memory_of(&api, "/work/app").await;
-        assert_eq!(files, [usual.clone()]);
+        assert_eq!(files, std::slice::from_ref(&usual));
         assert!(notes.contains("never opens a folder that a project chooses"), "{notes}");
         assert_eq!(api.config_read(file(&theirs)).await.expect_err("blocked").code, ErrorCode::SecurityBlocked);
     }

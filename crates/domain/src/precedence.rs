@@ -121,6 +121,8 @@ mod tests {
     use super::*;
     use crate::frontmatter::parse;
 
+    type Named = (DocKind, Level);
+
     const KINDS: [DocKind; 6] = [DocKind::Skill, DocKind::Command, DocKind::Agent, DocKind::OutputStyle, DocKind::Rule, DocKind::Memory];
     const LEVELS: [Level; 4] = [Level::Managed, Level::User, Level::Project, Level::Plugin];
 
@@ -129,7 +131,7 @@ mod tests {
         use DocKind::{Agent, Command, Skill};
         use Level::{Managed, Plugin, Project, User};
         // Said once more, pair by pair, so a change of the order is a change here.
-        let used_instead: [((DocKind, Level), &[(DocKind, Level)]); 9] = [
+        let used_instead: [(Named, &[Named]); 9] = [
             ((Skill, Managed), &[(Skill, User), (Skill, Project), (Command, Managed), (Command, User), (Command, Project)]),
             ((Skill, User), &[(Skill, Project), (Command, Managed), (Command, User), (Command, Project)]),
             ((Skill, Project), &[(Command, Managed), (Command, User), (Command, Project)]),
