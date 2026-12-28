@@ -32,3 +32,28 @@ test("an imported server shows the characters that cannot be seen", async ({ app
   await expect(dialog).toContainText("a\\u{202E}txt.exe");
   await expect(dialog).toContainText("characters that cannot be seen (U+202E)");
 });
+
+test("changing a server that holds a key says who could read it before anything runs", async ({ app }) => {
+  await openPage(app, "MCP servers");
+  await app.getByRole("button", { name: "Change issues" }).click();
+  const dialog = app.getByRole("dialog", { name: 'Change the server "issues"' });
+  await dialog.getByLabel("Program").fill("node");
+  await dialog.getByRole("button", { name: "Save changes" }).click();
+  await expect(dialog).toContainText("Other accounts on this computer can read");
+  await dialog.getByRole("button", { name: "Save anyway" }).click();
+  await expect(dialog).toBeHidden();
+});
+
+test("copying a server that holds a key says who could read it before anything runs", async ({ app, backend }) => {
+  const [project] = await backend.call<{ id: string }[]>("projects_list", { environment: "host" });
+  await backend.call("prefs_set", { key: "session", value: { environment: "host", projects: { host: project!.id }, advanced: false } });
+  await app.reload();
+  await openPage(app, "MCP servers");
+  await app.getByRole("button", { name: "Copy or move issues" }).click();
+  const dialog = app.getByRole("dialog", { name: 'Copy the server "issues"' });
+  await dialog.getByRole("radio", { name: "Me, one project" }).click();
+  await dialog.getByRole("button", { name: "Copy server" }).click();
+  await expect(dialog).toContainText("Other accounts on this computer can read");
+  await dialog.getByRole("button", { name: "Continue anyway" }).click();
+  await expect(dialog).toBeHidden();
+});

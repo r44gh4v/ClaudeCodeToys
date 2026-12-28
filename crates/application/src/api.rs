@@ -408,7 +408,9 @@ impl AppApi {
     /// folder, values and all, and says where. "Remove app data" deletes it
     /// with the rest of the folder.
     async fn keep_original(&self, args: &McpEditArgs, planned: &PlannedEdit) -> String {
-        let path = format!("recovered/server-{}-{}.json", args.name, self.ports.ids.new_id());
+        // Without the server's name, which can be too long for a file name and
+        // is inside the file anyway.
+        let path = format!("recovered/server-{}.json", self.ports.ids.new_id());
         let document = serde_json::json!({
             "projectFolder": planned.root,
             "mcpServers": { args.name.clone(): planned.original },
@@ -531,7 +533,7 @@ impl AppApi {
                 }
             }
         }
-        let hidden = self.mcp.hidden(&env, root.as_deref()).await?;
+        let (names, hidden) = self.mcp.hidden(&env, root.as_deref()).await?;
         let collected = Collect(std::sync::Mutex::new(Vec::new()));
         let (exit_code, timed_out) = match self.ports.runner.run_streaming(&env, spec, &collected).await {
             Ok(code) => (code, false),
@@ -539,7 +541,7 @@ impl AppApi {
             Err(error) => return Err(error.into()),
         };
         let output = collected.0.into_inner().unwrap_or_default();
-        let (servers, output) = connection_outcome(&output, &hidden);
+        let (servers, output) = connection_outcome(&output, &names, &hidden);
         Ok(McpConnectionReport {
             environment: env.id,
             project_root: root,

@@ -978,9 +978,9 @@ impl McpService {
         Ok(McpImport { servers, notes })
     }
 
-    /// What to say before a server is added, changed or copied by running
-    /// Claude Code, or into any file when its text hides something. Writes
-    /// nothing.
+    /// What to say before a server is added, changed or copied: that its text
+    /// hides something, or that a credential handed to Claude Code could be
+    /// read by others. Writes nothing.
     pub async fn cautions(&self, run: &McpCautionArgs) -> ApiResult<Vec<String>> {
         let (environment, name, scope, entry) = match run {
             McpCautionArgs::Add(add) => (&add.environment, &add.name, add.scope, add.config.clone()),
@@ -997,9 +997,10 @@ impl McpService {
         Ok(cautions)
     }
 
-    /// The values the server list shows as a mask, from every level a command
-    /// run in this environment and project reads.
-    pub async fn hidden(&self, env: &EnvironmentInfo, root: Option<&str>) -> ApiResult<Vec<String>> {
+    /// The names of the servers, and the values the server list shows as a
+    /// mask, from every level a command run in this environment and project
+    /// reads.
+    pub async fn hidden(&self, env: &EnvironmentInfo, root: Option<&str>) -> ApiResult<(Vec<String>, Vec<String>)> {
         let paths = ClaudePaths::new(env);
         // A file that cannot be read gives nothing to hide: Claude Code
         // cannot read it either.
@@ -1014,13 +1015,14 @@ impl McpService {
             containers.extend(parse_json(&state.text).ok().map(|parsed| parsed.value));
         }
         containers.extend(self.read_json(env, &paths.managed_mcp_file()).await.ok().flatten());
-        let mut hidden = Vec::new();
-        for entry in containers.iter().filter_map(|container| container.get("mcpServers").and_then(Json::as_object)).flat_map(|map| map.values()) {
+        let (mut names, mut hidden) = (Vec::new(), Vec::new());
+        for (name, entry) in containers.iter().filter_map(|container| container.get("mcpServers").and_then(Json::as_object)).flatten() {
+            names.push(name.clone());
             hidden_values(entry, &mask_entry(entry), &mut hidden);
             let texts: Vec<&str> = entry.get("args").and_then(Json::as_array).into_iter().flatten().filter_map(Json::as_str).collect();
             hidden.extend(shown_args(&texts, entry).1);
         }
-        Ok(hidden)
+        Ok((names, hidden))
     }
 
     /// Finds a server as it is stored and works out what an edit makes of
@@ -1072,11 +1074,18 @@ pub type CheckOutput = Vec<(bool, String)>;
 /// Reads the output of `claude mcp list` into a status per server. Every
 /// line is cleared of terminal codes and masked first, so nothing that is
 /// read from it, or shown of it, can carry a credential: Claude Code
-/// repeats each server's command line and address.
-pub fn connection_outcome(output: &CheckOutput, hidden: &[String]) -> (Vec<McpServerHealth>, Vec<McpCheckLine>) {
+/// repeats each server's command line and address. The name a line begins
+/// with is kept even when it equals a hidden value, since the outcome is told
+/// apart by it.
+pub fn connection_outcome(output: &CheckOutput, names: &[String], hidden: &[String]) -> (Vec<McpServerHealth>, Vec<McpCheckLine>) {
     let lines: Vec<McpCheckLine> = output
         .iter()
-        .map(|(error, line)| McpCheckLine { error: *error, text: redact_text(&mask_secrets_in_line(&strip_terminal_codes(line), hidden)) })
+        .map(|(error, line)| {
+            let line = strip_terminal_codes(line);
+            let name = names.iter().filter(|name| line.strip_prefix(name.as_str()).is_some_and(|rest| rest.starts_with(": "))).map(String::len).max();
+            let (name, rest) = line.split_at(name.unwrap_or(0));
+            McpCheckLine { error: *error, text: redact_text(&format!("{name}{}", mask_secrets_in_line(rest, hidden))) }
+        })
         .collect();
     // Servers are listed on the normal stream; the error stream holds warnings.
     let listed: String = lines.iter().filter(|line| !line.error).map(|line| format!("{}\n", line.text)).collect();

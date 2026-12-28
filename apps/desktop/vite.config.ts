@@ -9,7 +9,8 @@ const host = process.env.TAURI_DEV_HOST;
 // Automated tests run their own bridge and dev server on other ports, with
 // `CCT_BRIDGE_HANDOFF` and `CCT_WEB_PORT`, so they cannot reach a bridge
 // that is connected to the real machine.
-const handoff = path.resolve(import.meta.dirname, process.env.CCT_BRIDGE_HANDOFF ?? ".dev-bridge.json");
+// A file name in this folder, never a path to somewhere else.
+const handoff = path.join(import.meta.dirname, path.basename(process.env.CCT_BRIDGE_HANDOFF ?? ".dev-bridge.json"));
 
 export default defineConfig({
   plugins: [tailwindcss(), svelte(), devBridge(handoff)],

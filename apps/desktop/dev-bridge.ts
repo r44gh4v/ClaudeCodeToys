@@ -20,11 +20,19 @@ export async function forward(handoff: string, request: IncomingMessage, respons
     response.end("The development bridge answers only the app's own page.");
     return;
   }
+  // Only the bridge's own two calls are passed on, by names written here.
+  const route = ["/call", "/stream"].find((known) => known === request.url);
+  if (!route) {
+    response.statusCode = 404;
+    response.end("The development bridge has no such call.");
+    return;
+  }
   try {
     const { url, token } = JSON.parse(fs.readFileSync(handoff, "utf8")) as { url: string; token: string };
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
-    const upstream = await fetch(url + (request.url ?? "/"), {
+    // The bridge listens on this computer only, so the file gives no more than a port.
+    const upstream = await fetch(`http://127.0.0.1:${Number(new URL(url).port)}${route}`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-cct-token": token },
       body: Buffer.concat(chunks),

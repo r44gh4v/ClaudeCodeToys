@@ -289,12 +289,12 @@
     editProblem = null;
     saving = true;
     try {
+      if (await readFirst({ kind: "edit", args: request })) return;
       if (server.scope === "project") {
         const change = await backend.call("mcp_plan_edit", request);
         const saved = await changes.apply(change, { feature: "mcp", summary: `Changed the MCP server "${server.name}"`, review: true, confirmLabel: "Save server" });
         if (saved) editing = null;
       } else {
-        if (await readFirst({ kind: "edit", args: request })) return;
         editing = null;
         const changed = await runner.start(`Changing ${server.name}`, `claude mcp remove ${server.name} -s ${server.scope}`, { cmd: "mcp_edit", args: request });
         // Opened again with what was typed, not from the stored server.
@@ -692,7 +692,7 @@
         <DialogFooter>
           <Button type="button" variant="outline" onclick={() => (editing = null)}>Cancel</Button>
           <Button type="submit" disabled={saving || changes.busy || runner.busy || (editRemote ? !editUrl.trim() : !editCommand.trim())}>
-            {editing.scope === "project" ? "Review and save" : editCautions.length > 0 ? "Save anyway" : "Save changes"}
+            {editCautions.length > 0 ? "Save anyway" : editing.scope === "project" ? "Review and save" : "Save changes"}
           </Button>
         </DialogFooter>
       </form>

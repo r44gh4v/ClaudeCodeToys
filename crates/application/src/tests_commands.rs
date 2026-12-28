@@ -22,6 +22,7 @@ struct Harness {
     api: AppApi,
     runner: Arc<ScriptedRunner>,
     files: Arc<MemoryAppFiles>,
+    fs: Arc<MemoryFs>,
 }
 
 fn harness_on(mut env: EnvironmentInfo, servers: &str) -> Harness {
@@ -46,7 +47,7 @@ fn harness_on(mut env: EnvironmentInfo, servers: &str) -> Harness {
             install: InstallInfo::from_channel(InstallChannel::Dev),
         },
         Ports {
-            fs,
+            fs: fs.clone(),
             runner: runner.clone(),
             probe: Arc::new(probe),
             clock: Arc::new(StepClock::default()),
@@ -64,7 +65,7 @@ fn harness_on(mut env: EnvironmentInfo, servers: &str) -> Harness {
             profiles: Arc::new(MemoryProfiles::default()),
         },
     );
-    Harness { api, runner, files }
+    Harness { api, runner, files, fs }
 }
 
 async fn events(api: &AppApi, request: StreamRequest) -> Vec<StreamEvent> {
@@ -113,10 +114,39 @@ async fn a_server_that_cannot_be_put_back_is_kept_in_the_apps_data_folder() {
 
     let paths = h.files.paths();
     assert_eq!(paths.len(), 1, "{paths:?}");
-    assert!(paths[0].starts_with("recovered/server-db-"), "{paths:?}");
+    assert!(paths[0].starts_with("recovered/server-"), "{paths:?}");
     assert!(h.files.text(&paths[0]).expect("kept").contains("k-secret-1"));
     assert!(shown.contains(&format!("/data/{}", paths[0])), "{shown}");
     assert!(!shown.contains("k-secret-1"), "{shown}");
+}
+
+#[tokio::test]
+async fn the_longest_allowed_name_still_gives_a_file_the_data_folder_accepts() {
+    let name = "n".repeat(64);
+    let h = harness_on(linux_env(), &server(&name, ENTRY));
+    h.runner.respond(CLAUDE, &["mcp", "remove", &name, "-s", "user"], "removed\n");
+    for entry in [ENTRY, CHANGED] {
+        h.runner.fail(CLAUDE, &["mcp", "add-json", &name, entry, "-s", "user"], PortError::Io("could not start".into()));
+    }
+    events(&h.api, StreamRequest::McpEdit(change(&name))).await;
+
+    let paths = h.files.paths();
+    assert_eq!(paths.len(), 1, "{paths:?}");
+    // The ids here are short; the real ones have 32 characters.
+    let real = paths[0].replace("id-1", &"f".repeat(32));
+    assert!(real != paths[0] && cct_domain::appdata::relative_parts(&real).is_ok(), "{real}");
+}
+
+#[tokio::test]
+async fn a_hidden_value_that_is_also_a_servers_name_leaves_the_name() {
+    let servers = r#"{"mcpServers": {"postgres": {"command": "pg", "env": {"PGUSER": "postgres"}},
+        "report": {"command": "run", "env": {"DB": "postgres"}}}}"#;
+    let h = harness_on(linux_env(), servers);
+    h.runner.respond(CLAUDE, &["mcp", "list"], "postgres: pg --user postgres - Connected\nreport: run postgres - Connected\n");
+    let report = h.api.mcp_check_connections(McpConnectionArgs { environment: EnvironmentId::host(), project_root: None, run_id: None }).await.expect("check");
+    let names: Vec<&str> = report.servers.iter().map(|server| server.name.as_str()).collect();
+    assert_eq!(names, ["postgres", "report"]);
+    assert!(report.servers.iter().all(|server| !server.endpoint.contains("postgres")), "{:?}", report.servers);
 }
 
 #[tokio::test]
@@ -197,8 +227,11 @@ async fn a_credential_given_to_claude_code_is_said_to_be_readable_by_other_accou
         remove_source: false,
     };
     let h = harness_on(linux_env(), &stored);
-    // Without a project there is nowhere to copy it, and it says so.
-    assert!(h.api.mcp_cautions(McpCautionArgs::Copy(copy)).await.is_err());
+    h.fs.put(&linux_env(), "/work/app/README.md", "x");
+    h.api.projects_add(AddProjectArgs { environment: EnvironmentId::host(), path: "/work/app".into(), name: None }).await.expect("project");
+    let copy = McpCopyArgs { to_project_root: Some("/work/app".into()), ..copy };
+    let said = h.api.mcp_cautions(McpCautionArgs::Copy(copy)).await.expect("cautions");
+    assert!(said.len() == 1 && said[0].contains("${NAME}"), "{said:?}");
 }
 
 #[tokio::test]

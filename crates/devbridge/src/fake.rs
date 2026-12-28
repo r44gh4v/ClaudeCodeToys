@@ -169,7 +169,7 @@ pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
     fs.put(
         &host,
         "/home/me/.claude.json",
-        r#"{"installMethod":"native","autoConnectIde":true,"projects":{"/work/app":{},"/work/website":{},"/work/old-prototype":{}},"mcpServers":{"notion":{"type":"http","url":"https://mcp.notion.com/mcp"},"issues":{"command":"npx","args":["-y","issues-mcp"]},"search":{"type":"http","url":"https://search.example.com/mcp"}}}"#,
+        r#"{"installMethod":"native","autoConnectIde":true,"projects":{"/work/app":{},"/work/website":{},"/work/old-prototype":{}},"mcpServers":{"notion":{"type":"http","url":"https://mcp.notion.com/mcp"},"issues":{"command":"npx","args":["-y","issues-mcp"],"env":{"API_KEY":"made-up-key"}},"search":{"type":"http","url":"https://search.example.com/mcp"}}}"#,
     );
     fs.put(&host, "/work/app/.claude/settings.json", PROJECT_SETTINGS);
     fs.put(&host, "/work/app/.claude/settings.local.json", "{\n  \"permissions\": { \"allow\": [\"Bash(docker compose *)\"] }\n}\n");

@@ -41,6 +41,12 @@ it("turns away what a page from somewhere else can send", async () => {
   expect(reached).toEqual([]);
 });
 
+it("passes on only the bridge's own calls", async () => {
+  const response = await fetch(`${address}/health?x=1`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+  expect(response.status).toBe(404);
+  expect(reached).toEqual([]);
+});
+
 it("forwards the app's own page and local scripts", async () => {
   expect((await send({ "content-type": "application/json", origin: address })).status).toBe(200);
   expect((await send({ "content-type": "application/json" })).status).toBe(200);
