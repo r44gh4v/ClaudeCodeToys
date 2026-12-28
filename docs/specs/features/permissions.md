@@ -96,9 +96,10 @@ Every other permission and sandbox setting of the settings reference (`protectio
 | `sandbox.filesystem.allowWrite`, `allowRead` | A path is added |
 | `sandbox.filesystem.denyRead`, `denyWrite` | A path is removed |
 | `sandbox.filesystem.disabled` | Turned on |
+| `sandbox.filesystem.ask` | A path is removed, asked about for writing only, or its approval can now be kept beyond the session |
 | `sandbox.filesystem.allowManagedReadPathsOnly` | It goes from `true` to anything else |
 | `sandbox.ignoreViolations` | Never: it silences reports, the sandbox blocks as before |
-| `sandbox.enableWeakerNestedSandbox`, `enableWeakerNetworkIsolation` | Turned on |
+| `sandbox.enableWeakerNestedSandbox`, `enableWeakerNetworkIsolation`, `allowNewRepositories` | Turned on |
 | `sandbox.allowAppleEvents`, `allowNestedUserNamespaces` | Turned on (tick box) |
 | `sandbox.ripgrep`, `bwrapPath`, `socatPath` | Set or changed. Removing it goes back to the usual program and does not ask |
 | `sandbox.network.allowedDomains`, `allowUnixSockets`, `allowMachLookup` | An entry is added |
@@ -107,6 +108,7 @@ Every other permission and sandbox setting of the settings reference (`protectio
 | `sandbox.network.allowLocalBinding`, `allowAllUnixSockets` | Turned on |
 | `sandbox.network.httpProxyPort`, `socksProxyPort`, `tlsTerminate` | Set or changed. Removing it goes back to the built-in behaviour and does not ask |
 | `sandbox.credentials.files`, `envVars` | A protected entry is removed, a `deny` becomes a `mask`, or a `mask` lets more through (more hosts, fewer masked claims, a weaker fallback, another pattern) |
+| `sandbox.credentials.preset` | Set to `none` |
 | `sandbox.credentials.allowPlaintextInject` | Turned on |
 | `sandbox.credentials.awsPairs` | A pair is added |
 | `sandbox.credentials.sigv4.streaming`, `presigned`, `sigv4a` | Set to `passthrough` |

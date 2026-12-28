@@ -153,6 +153,18 @@ const SETTINGS: &[Setting] = &[
         "sandbox.apple-events",
         "Sandboxed commands on macOS can control other apps and start programs outside the sandbox.",
     ),
+    warn(
+        "sandbox.allowNewRepositories",
+        WhenOn,
+        "sandbox.new-repositories",
+        "Sandboxed commands on macOS can create Git repositories in new folders of your project, which the sandbox otherwise blocks.",
+    ),
+    warn(
+        "sandbox.credentials.preset",
+        WhenSetTo("none"),
+        "sandbox.credential-preset-off",
+        "Sandboxed commands will be able to read the usual places for keys and passwords, such as `~/.ssh` and `~/.aws`.",
+    ),
     danger("sandbox.allowNestedUserNamespaces", WhenOn, "sandbox.user-namespaces", "On Linux and WSL, code run inside the sandbox can get out of it."),
     warn("sandbox.ripgrep", Replaced, "sandbox.program-changed", "The sandbox will use another search program: {}. Make sure you trust it."),
     warn("sandbox.bwrapPath", Replaced, "sandbox.program-changed", "The sandbox will be built with another program: {}. Make sure you trust it."),
@@ -374,6 +386,35 @@ fn credential_changes(before: &Json, after: &Json, findings: &mut Vec<Assessment
     }
 }
 
+/// One entry of `sandbox.filesystem.ask`: a path, which may be written alone
+/// or with limits on what is asked.
+struct Asked<'a> {
+    path: &'a str,
+    writes_only: bool,
+    this_session_only: bool,
+}
+
+fn asked_paths(value: &Json) -> Vec<Asked<'_>> {
+    let entries = at(value, "sandbox.filesystem.ask").and_then(Json::as_array).into_iter().flatten();
+    entries
+        .filter_map(|entry| {
+            let path = entry.as_str().or_else(|| entry.get("path").and_then(Json::as_str))?;
+            let is = |field: &str, text: &str| entry.get(field).and_then(Json::as_str) == Some(text);
+            Some(Asked { path, writes_only: is("access", "write"), this_session_only: is("yesLasts", "session") })
+        })
+        .collect()
+}
+
+/// Paths that are asked about less than before: gone, asked about for writing
+/// only, or with an approval that can now be kept.
+fn ask_path_changes(before: &Json, after: &Json) -> Option<String> {
+    let now = asked_paths(after);
+    let held =
+        |old: &Asked| now.iter().any(|new| new.path == old.path && (old.writes_only || !new.writes_only) && (!old.this_session_only || new.this_session_only));
+    let names: Vec<String> = asked_paths(before).iter().filter(|old| !held(old)).map(|old| old.path.to_owned()).collect();
+    (!names.is_empty()).then(|| listed(&names))
+}
+
 /// Every permission and sandbox setting that lets more happen in `after`
 /// than in `before`, in the file of the level `scope`. All of them need the
 /// user's yes.
@@ -407,6 +448,10 @@ pub(crate) fn changed(before: &Json, after: &Json, scope: ConfigScope) -> Vec<As
         if locked(before) && !locked(after) {
             findings.push(finding(Level::Warning, code, (*message).to_owned(), true));
         }
+    }
+    if let Some(paths) = ask_path_changes(before, after) {
+        let message = format!("Sandboxed commands may use {paths} with less asking than before.");
+        findings.push(finding(Level::Warning, "sandbox.ask-removed", message, true));
     }
     credential_changes(before, after, &mut findings);
     findings
@@ -460,6 +505,7 @@ mod tests {
             ("sandbox.enableWeakerNetworkIsolation", "sandbox.weaker-network"),
             ("sandbox.allowAppleEvents", "sandbox.apple-events"),
             ("sandbox.allowNestedUserNamespaces", "sandbox.user-namespaces"),
+            ("sandbox.allowNewRepositories", "sandbox.new-repositories"),
             ("sandbox.network.allowLocalBinding", "sandbox.local-binding"),
             ("sandbox.network.allowAllUnixSockets", "sandbox.all-unix-sockets"),
             ("sandbox.credentials.allowPlaintextInject", "sandbox.plaintext-credentials"),
@@ -605,6 +651,32 @@ mod tests {
             one_way("permissions.classifier-blocks-less", holding(key, json!(["$defaults", "Never deploy"])), holding(key, json!(["$defaults"])));
             quiet(&json!({}), &holding(key, json!(["$defaults", "Never deploy"])));
         }
+    }
+
+    #[test]
+    fn turning_the_hidden_credential_places_off_is_asked_about() {
+        let preset = |value: &str| holding("sandbox.credentials.preset", json!(value));
+        one_way("sandbox.credential-preset-off", json!({}), preset("none"));
+        one_way("sandbox.credential-preset-off", preset("standard"), preset("none"));
+        quiet(&json!({}), &preset("standard"));
+    }
+
+    #[test]
+    fn a_path_that_is_asked_about_less_is_confirmed() {
+        let ask = |entries: Json| holding("sandbox.filesystem.ask", entries);
+        let code = "sandbox.ask-removed";
+        let plain = ask(json!(["~/Notes"]));
+        let writes = ask(json!([{"path": "~/Notes", "access": "write"}]));
+        let session = ask(json!([{"path": "~/Notes", "yesLasts": "session"}]));
+        one_way(code, plain.clone(), json!({}));
+        one_way(code, plain.clone(), writes.clone());
+        one_way(code, session.clone(), plain.clone());
+        asked(code, &writes, &ask(json!([])));
+        // The same path written the long way, or with another text shown, is the same.
+        quiet(&plain, &ask(json!([{"path": "~/Notes", "reason": "private"}])));
+        quiet(&json!({}), &plain);
+        let findings = assess(&plain, &json!({}));
+        assert!(findings[0].message.contains("`~/Notes`"), "{}", findings[0].message);
     }
 
     #[test]
