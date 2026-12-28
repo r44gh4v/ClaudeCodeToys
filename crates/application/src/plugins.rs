@@ -89,7 +89,7 @@ impl PluginService {
     /// One of Claude Code's own records about plugins.
     async fn read_json(&self, env: &EnvironmentInfo, path: &str) -> Option<Result<Json, String>> {
         let projects = self.projects.list(Some(&env.id)).await.ok()?;
-        let Checked::Content(bytes) = read_checked(self.fs.as_ref(), env, &projects, path, MAX_RECORD_BYTES).await else { return None };
+        let Checked::Content(bytes, _) = read_checked(self.fs.as_ref(), env, &projects, path, MAX_RECORD_BYTES).await else { return None };
         Some(parse_json(&String::from_utf8_lossy(&bytes)).map(|parsed| parsed.value).map_err(|e| e.to_string()))
     }
 

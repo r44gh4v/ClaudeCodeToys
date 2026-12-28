@@ -189,12 +189,13 @@ pub async fn leads_to_another_owner(fs: &dyn EnvFs, env: &EnvironmentInfo, proje
 /// What reading a listed file came to.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Checked {
-    Content(Vec<u8>),
+    /// The text, and what may be done with the file where it really is.
+    Content(Vec<u8>, Access),
     /// It leads somewhere this app does not open.
     Refused,
     /// A pipe, a device or the like: reading one can go on for ever.
     NotAFile,
-    TooLarge,
+    TooLarge(Access),
     Missing,
 }
 
@@ -223,14 +224,17 @@ async fn without_links(fs: &dyn EnvFs, env: &EnvironmentInfo, projects: &[Projec
 /// really is has to be allowed, and it has to be a plain file of at most
 /// `limit` bytes.
 pub async fn read_checked(fs: &dyn EnvFs, env: &EnvironmentInfo, projects: &[Project], path: &str, limit: u64) -> Checked {
-    let real = if check_access(env, projects, path).is_ok() && without_links(fs, env, projects, path).await {
-        path.to_owned()
-    } else {
-        let Ok(real) = fs.resolve(env, path).await else { return Checked::Refused };
-        if check_file(fs, env, projects, path, &real).await.is_err() {
-            return Checked::Refused;
+    let direct = match check_access(env, projects, path) {
+        Ok(access) if without_links(fs, env, projects, path).await => Some(access),
+        _ => None,
+    };
+    let (real, access) = match direct {
+        Some(access) => (path.to_owned(), access),
+        None => {
+            let Ok(real) = fs.resolve(env, path).await else { return Checked::Refused };
+            let Ok((access, _)) = check_file(fs, env, projects, path, &real).await else { return Checked::Refused };
+            (real, access)
         }
-        real
     };
     let Ok(stat) = fs.stat(env, &real).await else { return Checked::Missing };
     if !stat.exists {
@@ -240,11 +244,11 @@ pub async fn read_checked(fs: &dyn EnvFs, env: &EnvironmentInfo, projects: &[Pro
         return Checked::NotAFile;
     }
     if stat.size > limit {
-        return Checked::TooLarge;
+        return Checked::TooLarge(access);
     }
     match fs.read(env, &real).await {
-        Ok(Some(bytes)) if bytes.len() as u64 <= limit => Checked::Content(bytes),
-        Ok(Some(_)) => Checked::TooLarge,
+        Ok(Some(bytes)) if bytes.len() as u64 <= limit => Checked::Content(bytes, access),
+        Ok(Some(_)) => Checked::TooLarge(access),
         _ => Checked::Missing,
     }
 }

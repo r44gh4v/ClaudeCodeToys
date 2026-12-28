@@ -202,6 +202,19 @@ impl MemoryFs {
         (normal, false)
     }
 
+    fn mode_of(&self, env: &EnvironmentInfo, path: &str) -> Option<u32> {
+        let key = Self::key(env, path);
+        if env.path_style == PathStyle::Windows || !self.files.lock().expect("lock").contains_key(&key) {
+            return None;
+        }
+        Some(self.modes.lock().expect("lock").get(&key).copied().unwrap_or(0o644))
+    }
+
+    /// How often a file was put or saved: a save is a process in WSL.
+    pub fn writes(&self) -> u64 {
+        self.writes.load(Ordering::SeqCst)
+    }
+
     /// How often permissions were asked for: a process each in WSL.
     pub fn mode_questions(&self) -> u64 {
         self.mode_questions.load(Ordering::SeqCst)
@@ -258,11 +271,12 @@ impl EnvFs for MemoryFs {
 
     async fn mode(&self, env: &EnvironmentInfo, path: &str) -> PortResult<Option<u32>> {
         self.mode_questions.fetch_add(1, Ordering::SeqCst);
-        let key = Self::key(env, path);
-        if env.path_style == PathStyle::Windows || !self.files.lock().expect("lock").contains_key(&key) {
-            return Ok(None);
-        }
-        Ok(Some(self.modes.lock().expect("lock").get(&key).copied().unwrap_or(0o644)))
+        Ok(self.mode_of(env, path))
+    }
+
+    async fn modes(&self, env: &EnvironmentInfo, paths: &[String]) -> PortResult<Vec<Option<u32>>> {
+        self.mode_questions.fetch_add(1, Ordering::SeqCst);
+        Ok(paths.iter().map(|path| self.mode_of(env, path)).collect())
     }
 
     async fn remove_file(&self, env: &EnvironmentInfo, path: &str) -> PortResult<()> {

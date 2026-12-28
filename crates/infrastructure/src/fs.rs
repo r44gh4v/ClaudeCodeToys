@@ -452,6 +452,17 @@ impl EnvFs for SystemFs {
         }
     }
 
+    async fn modes(&self, env: &EnvironmentInfo, paths: &[String]) -> PortResult<Vec<Option<u32>>> {
+        if env.id.wsl_distro().is_some() {
+            return wsl::modes(self, env, paths).await;
+        }
+        let mut modes = Vec::with_capacity(paths.len());
+        for path in paths {
+            modes.push(self.mode(env, path).await?);
+        }
+        Ok(modes)
+    }
+
     async fn remove_file(&self, env: &EnvironmentInfo, path: &str) -> PortResult<()> {
         match tokio::fs::remove_file(host_path(env, path)?).await {
             Ok(()) => Ok(()),

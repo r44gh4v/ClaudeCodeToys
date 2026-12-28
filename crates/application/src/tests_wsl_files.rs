@@ -134,3 +134,127 @@ async fn a_stopped_distribution_that_answers_is_listed_as_running() {
     let listed = service.list(false).await.expect("list");
     assert_eq!(listed[0].wsl.as_ref().map(|wsl| wsl.state), Some(WslState::Running));
 }
+
+fn skill(name: &str) -> String {
+    format!("{ROOT}/.claude/skills/{name}/SKILL.md")
+}
+
+fn put_skill(fs: &MemoryFs, env: &EnvironmentInfo, name: &str, others: usize) {
+    fs.put(env, &skill(name), &format!("---\nname: {name}\ndescription: Reviews\n---\n"));
+    for number in 0..others {
+        fs.put(env, &format!("{ROOT}/.claude/skills/{name}/note-{number}.md"), "note");
+    }
+}
+
+/// In WSL, each question about permissions and each save is a process.
+fn asked(fs: &MemoryFs) -> (u64, u64) {
+    (fs.mode_questions(), fs.writes())
+}
+
+fn since(fs: &MemoryFs, before: (u64, u64)) -> (u64, u64) {
+    let now = asked(fs);
+    (now.0 - before.0, now.1 - before.1)
+}
+
+#[tokio::test]
+async fn folder_changes_ask_for_permissions_once_however_many_files() {
+    for others in [1, 12] {
+        let (api, fs, env) = harness().await;
+        put_skill(&fs, &env, "review", others);
+        let files = others as u64 + 1;
+        let copy = |source: String, name: &str| CopyDocArgs {
+            environment: env.id.clone(),
+            project_root: Some(ROOT.into()),
+            kind: DocKind::Skill,
+            source,
+            scope: ConfigScope::Project,
+            name: name.into(),
+        };
+
+        let before = asked(&fs);
+        api.docs_copy_folder(copy(skill("review"), "second")).await.expect("copy");
+        assert_eq!(since(&fs, before), (1, files), "duplicate: one question, one save per file");
+
+        let before = asked(&fs);
+        let renamed = api
+            .docs_rename(RenameDocArgs {
+                environment: env.id.clone(),
+                project_root: Some(ROOT.into()),
+                kind: DocKind::Skill,
+                source: skill("second"),
+                name: "third".into(),
+            })
+            .await
+            .expect("rename");
+        // The main file once, the folder before writing and before removing.
+        assert_eq!(since(&fs, before), (3, files), "rename: three questions, one save per file");
+
+        let before = asked(&fs);
+        api.history_restore_batch(RestoreBatchArgs { batch: renamed.batch, state: None, confirmed: true }).await.expect("undo");
+        let (questions, saves) = since(&fs, before);
+        assert_eq!(saves, files, "undo writes each old file once");
+        assert!(questions <= 3 * files, "undo asked {questions} times for {files} files");
+
+        let state = api.config_read(FileRef { environment: env.id.clone(), path: skill("review") }).await.expect("read");
+        let request = ChangeRequest { file: state.file, base_revision: state.revision, change: FileChange::Delete };
+        let before = asked(&fs);
+        let deleted = api.config_commit(CommitRequest { request, confirmed: true, feature: "documents".into(), summary: None }).await.expect("delete");
+        assert_eq!(since(&fs, before), (1, 0), "delete");
+
+        let id = deleted.history_id.expect("recorded");
+        let current = api.history_detail(IdArgs { id: id.clone() }).await.expect("detail").current_revision;
+        let before = asked(&fs);
+        api.history_restore(RestoreArgs { id, base_revision: current, confirmed: true }).await.expect("restore");
+        assert_eq!(since(&fs, before), (0, 1), "restore from History is one save");
+    }
+}
+
+#[tokio::test]
+async fn a_linked_document_is_not_deleted_or_renamed_through_its_link() {
+    let (api, fs, env) = harness().await;
+    let (rules, command) = (format!("{ROOT}/AGENTS.md"), format!("{ROOT}/.claude/kept/ship.md"));
+    fs.put(&env, &rules, "rules");
+    fs.put(&env, &command, "ship it");
+    fs.link(&format!("{ROOT}/CLAUDE.md"), &rules);
+    fs.link(&format!("{ROOT}/.claude/commands/ship.md"), &command);
+    // The fake lists a link only where something is stored at its path.
+    fs.put(&env, &format!("{ROOT}/.claude/commands/ship.md"), "as listed");
+
+    for link in [format!("{ROOT}/CLAUDE.md"), format!("{ROOT}/.claude/commands/ship.md")] {
+        let state = api.config_read(FileRef { environment: env.id.clone(), path: link.clone() }).await.expect("read");
+        let file = FileRef { environment: env.id.clone(), path: link.clone() };
+        let request = ChangeRequest { file, base_revision: state.revision, change: FileChange::Delete };
+        let previewed = api.config_preview(request.clone()).await.expect_err("preview");
+        assert!(previewed.message.contains("is a link to"), "{}", previewed.message);
+        let refused = api.config_commit(CommitRequest { request, confirmed: true, feature: "documents".into(), summary: None }).await.expect_err("delete");
+        assert_eq!(refused.code, previewed.code);
+    }
+
+    let refused = api
+        .docs_rename(RenameDocArgs {
+            environment: env.id.clone(),
+            project_root: Some(ROOT.into()),
+            kind: DocKind::Command,
+            source: format!("{ROOT}/.claude/commands/ship.md"),
+            name: "deploy".into(),
+        })
+        .await
+        .expect_err("rename");
+    assert!(refused.message.contains("is a link to another file"), "{}", refused.message);
+    assert_eq!((fs.text(&env, &rules), fs.text(&env, &command)), (Some("rules".into()), Some("ship it".into())));
+    assert_eq!(fs.text(&env, &format!("{ROOT}/.claude/commands/deploy.md")), None, "nothing was written");
+}
+
+#[tokio::test]
+async fn a_skill_folder_that_links_outside_is_listed_as_read_only() {
+    let (api, fs, env) = harness().await;
+    fs.put(&env, "/elsewhere/shared/SKILL.md", "---\nname: shared\ndescription: Lives elsewhere\n---\n");
+    fs.link(&format!("{ROOT}/.claude/skills/shared"), "/elsewhere/shared");
+    // The fake reads through a link only for what is stored at its path.
+    fs.put(&env, &skill("shared"), "---\nname: shared\ndescription: Lives elsewhere\n---\n");
+
+    let query = DocsQuery { environment: env.id.clone(), project_root: Some(ROOT.into()), kinds: vec![DocKind::Skill] };
+    let overview = api.docs_list(query).await.expect("list");
+    let item = overview.items.iter().find(|item| item.name == "shared").expect("listed");
+    assert_eq!((item.writable, item.description.as_str()), (false, "Lives elsewhere"));
+}

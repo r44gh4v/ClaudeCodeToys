@@ -31,7 +31,7 @@ The app works entirely on your computer. It has no telemetry, and it makes no ne
 | Windows 11 | Developed here. On GitHub, automated runs have installed, started and uninstalled the installer on x64 and ARM64, and tried the real window on x64: pages, saves and their undo, unsaved text, running commands, the system's dialogs and removing the app's data |
 | Linux | On GitHub, automated runs have installed, started and removed the `.deb` and `.rpm` packages (Ubuntu 22.04, Debian 13, Fedora; Arch on x64), and tried the real window of a development build on a virtual screen (Ubuntu 24.04, x64). Nobody has used it on a Linux desktop |
 | macOS | On GitHub, automated runs have installed the disk image and started it on Apple silicon and Intel, and started and quit a development build. No page or save has been tried on a Mac |
-| WSL2 | Discovery, saving and links tried from Windows against Ubuntu |
+| WSL2 | Discovery, saving and links tried from Windows against Ubuntu. The desktop window has not been tried against it since |
 
 All four are meant to be supported equally. A platform will be called supported once the app has been installed and used on it. Tests that apply only to Unix systems, such as those for file permissions, run on GitHub's macOS and Linux machines. What the automated runs of the app try, and what they do not, is in [docs/testing/desktop.md](docs/testing/desktop.md).
 

@@ -137,6 +137,35 @@ ln -s ../../../out/moved ../home/.claude/skills/gone"#,
     for name in ["CLAUDE.md", "CLAUDE.local.md", "outside", "gone"] {
         assert!(listed.contains(&name), "{name} in {listed:?}");
     }
+    // What is listed for a link comes from what it leads to.
+    for (name, writable) in [("CLAUDE.md", true), ("CLAUDE.local.md", true), ("outside", false)] {
+        let item = overview.items.iter().find(|item| item.name == name).expect(name);
+        assert_ne!(item.note.as_deref(), Some("Broken link"), "{name}");
+        assert_eq!(item.writable, writable, "{name}");
+        assert!(item.size_bytes > 0, "{name}");
+    }
+    let outside = overview.items.iter().find(|item| item.name == "outside").expect("outside");
+    assert_eq!(outside.description, "Lives elsewhere");
+
+    // The file system itself sees a relative link, an absolute one and a
+    // linked folder as the distribution does.
+    use cct_application::ports::EnvFs;
+    let fs = SystemFs::new();
+    for link in ["my café/CLAUDE.md", "my café/CLAUDE.local.md"] {
+        let path = trial.file(link).path;
+        let stat = fs.stat(&trial.env, &path).await.expect("stat");
+        assert!(stat.exists && stat.is_file && stat.is_link && stat.size == 6, "{link}: {stat:?}");
+        assert_eq!(fs.read(&trial.env, &path).await.expect("read"), Some(b"rules\n".to_vec()), "{link}");
+    }
+    let folder = trial.file("home/.claude/skills/outside").path;
+    let stat = fs.stat(&trial.env, &folder).await.expect("stat");
+    assert!(stat.exists && stat.is_dir && stat.is_link, "{stat:?}");
+    let inside: Vec<String> = fs.list(&trial.env, &folder).await.expect("list").into_iter().map(|entry| entry.name).collect();
+    assert_eq!(inside, ["SKILL.md"]);
+    assert!(fs.read(&trial.env, &format!("{folder}/SKILL.md")).await.expect("read").is_some());
+    let skills = fs.list(&trial.env, &trial.file("home/.claude/skills").path).await.expect("list");
+    assert!(skills.iter().any(|entry| entry.name == "outside" && entry.is_dir), "{skills:?}");
+
     let gone = overview.items.iter().find(|item| item.name == "gone").expect("gone");
     assert_eq!((gone.note.as_deref(), gone.writable), (Some("Broken link"), false));
 
@@ -158,8 +187,6 @@ ln -s ../../../out/moved ../home/.claude/skills/gone"#,
     assert_eq!(trial.run("cat out/settings.json"), r#"{"model":"opus"}"#);
 
     // A link to a file that is not there is not a missing file.
-    use cct_application::ports::EnvFs;
-    let fs = SystemFs::new();
     let dangling = fs.stat(&trial.env, &trial.file("my café/.claude/settings.local.json").path).await.expect("stat");
     assert!(!dangling.exists && dangling.link_target.is_some_and(|target| target.ends_with("/nowhere.json")));
     let missing = fs.stat(&trial.env, &trial.file("my café/.claude/none.json").path).await.expect("stat");
@@ -181,6 +208,9 @@ async fn a_save_keeps_owner_and_permissions_and_leaves_nothing_behind() {
     assert_eq!(trial.run("stat -c '%a %U' 'run me.sh'; ls -A"), trial.run("printf '750 %s\\nrun me.sh' \"$(id -un)\""));
     fs.write_atomic(&trial.env, &trial.file("new/private.json").path, b"{}").await.expect("create");
     assert_eq!(trial.run("ls -A new"), "private.json");
+    trial.run("chmod 640 new/private.json");
+    let asked = [path, trial.file("new/private.json").path];
+    assert_eq!(fs.modes(&trial.env, &asked).await.expect("modes"), [Some(0o750), Some(0o640)]);
 }
 
 /// Prints how long changes take, as the pages make them.

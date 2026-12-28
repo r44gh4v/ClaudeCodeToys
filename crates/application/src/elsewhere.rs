@@ -100,6 +100,14 @@ impl EnvFs for GuardedFs {
         self.inner.mode(env, path).await
     }
 
+    async fn modes(&self, env: &EnvironmentInfo, paths: &[String]) -> PortResult<Vec<Option<u32>>> {
+        for path in paths {
+            self.check(env, path).await?;
+        }
+        // Passed on whole: below this, several files are one question.
+        self.inner.modes(env, paths).await
+    }
+
     async fn remove_file(&self, env: &EnvironmentInfo, path: &str) -> PortResult<()> {
         self.check(env, path).await?;
         self.inner.remove_file(env, path).await

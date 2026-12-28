@@ -312,15 +312,20 @@ impl DocumentService {
             return Some(item);
         }
         // A link, on the file or on a folder above it, can lead to a file
-        // that is never opened, such as a key.
+        // that is never opened, such as a key, or outside, where nothing is
+        // changed.
         let bytes = match read_checked(self.fs.as_ref(), env, projects, path, MAX_DOC_BYTES).await {
-            Checked::Content(bytes) => bytes,
+            Checked::Content(bytes, access) => {
+                item.writable &= access.writable();
+                bytes
+            }
             Checked::Refused | Checked::NotAFile => {
                 item.writable = false;
                 item.note = Some(NOT_OPENED.to_owned());
                 return Some(item);
             }
-            Checked::TooLarge => {
+            Checked::TooLarge(access) => {
+                item.writable &= access.writable();
                 item.note = Some("Too large to analyse here".to_owned());
                 return Some(item);
             }
@@ -376,7 +381,7 @@ impl DocumentService {
     pub(crate) async fn text_of(&self, env: &EnvironmentInfo, path: &str) -> Option<String> {
         let projects = self.projects.list(Some(&env.id)).await.ok()?;
         match read_checked(self.fs.as_ref(), env, &projects, path, MAX_DOC_BYTES).await {
-            Checked::Content(bytes) => Some(String::from_utf8_lossy(&bytes).into_owned()),
+            Checked::Content(bytes, _) => Some(String::from_utf8_lossy(&bytes).into_owned()),
             _ => None,
         }
     }
@@ -686,7 +691,7 @@ impl DocumentService {
         }
 
         let source = FileRef { environment: env.id.clone(), path: located.path.clone() };
-        let (original, mode) = self.config.read_with_mode(&source).await?;
+        let (original, mode) = self.config.read_with_mode(&source, None).await?;
         if !original.exists {
             return Err(ApiError::not_found("The original is no longer there. Refresh the list and try again."));
         }
@@ -703,11 +708,10 @@ impl DocumentService {
         if args.kind == DocKind::Skill {
             return self.rename_skill(&located, name).await;
         }
-        // Asked before the new file is written, which removing the old would
-        // refuse afterwards.
+        // Said before anything is written: the old name could not be removed.
         if self.fs.stat(env, &located.path).await?.is_link {
             return Err(ApiError::unsupported(format!(
-                "This {what} is a link to a file somewhere else. Renaming it here would move that file, so rename the link in your file manager instead."
+                "This {what} is a link to another file. Renaming it here would remove that file, so rename the link in your file manager instead."
             )));
         }
         let target = FileRef { environment: env.id.clone(), path: path_for(env, args.kind, &located.container, name) };
@@ -761,6 +765,9 @@ impl DocumentService {
         // Every file is in the new folder now. The old ones go, main file first.
         let relatives: Vec<String> = files.iter().map(|file| file.relative.clone()).collect();
         let mut removed: Vec<FileRef> = Vec::new();
+        // Asked in one go. A file that gets no answer is asked about by itself.
+        let paths: Vec<String> = files.iter().map(|file| file.source.path.clone()).collect();
+        let modes = self.fs.modes(env, &paths).await.unwrap_or_default();
         for relative in skill_files::removal_order(&relatives) {
             let Some(file) = files.iter().find(|file| file.relative == relative) else { continue };
             // Removing a settings file that protects something needs
@@ -773,7 +780,8 @@ impl DocumentService {
                 feature: "documents".to_owned(),
                 summary: Some(format!("{title}: removed {relative} from the old folder")),
             };
-            match self.config.commit_in(&step, None, Some(&batch), None).await {
+            let mode = paths.iter().position(|path| *path == file.source.path).and_then(|at| modes.get(at).copied().flatten());
+            match self.config.commit_in(&step, None, Some(&batch), mode).await {
                 Ok(result) => {
                     history_ids.extend(result.history_id);
                     removed.push(file.source.clone());
@@ -858,7 +866,7 @@ impl DocumentService {
         found.sort();
 
         let mut total: u64 = 0;
-        let mut files = Vec::new();
+        let mut plain: Vec<(String, FileRef)> = Vec::new();
         for relative in found {
             let source = FileRef { environment: env.id.clone(), path: join(style, folder, &[&relative]) };
             // Measured before it is read, so a huge file is never loaded.
@@ -877,7 +885,15 @@ impl DocumentService {
             if total > MAX_TOTAL_BYTES {
                 return Err(limit(format!("holds more than {} MB of files", MAX_TOTAL_BYTES / (1024 * 1024))));
             }
-            match self.config.read_with_mode(&source).await {
+            plain.push((relative, source));
+        }
+        // Permissions are asked in one go, since each question is a process
+        // in WSL. A file that gets no answer is asked about by itself.
+        let paths: Vec<String> = plain.iter().map(|(_, source)| source.path.clone()).collect();
+        let modes = self.fs.modes(env, &paths).await.unwrap_or_default();
+        let mut files = Vec::new();
+        for (at, (relative, source)) in plain.into_iter().enumerate() {
+            match self.config.read_with_mode(&source, modes.get(at).copied().flatten()).await {
                 Ok((state, mode)) if state.exists => {
                     files.push(FolderFile { relative, source, text: state.text, revision: state.revision, writable: state.writable, mode });
                 }
