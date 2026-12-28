@@ -581,6 +581,9 @@ pub struct McpConnectionArgs {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub run_id: Option<String>,
+    /// The user was told that this starts the local servers and contacts the
+    /// remote ones, and agreed.
+    pub confirmed: bool,
 }
 
 /// The result of asking Claude Code to connect to every server.

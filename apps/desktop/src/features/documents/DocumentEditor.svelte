@@ -58,6 +58,8 @@
     item: DocItem | null;
     /** Starting text for a new document. */
     template?: string;
+    /** The new document is a file brought from elsewhere. */
+    imported?: boolean;
     fields: readonly FieldSpec[];
     /** What to call this kind of thing, e.g. "skill". */
     noun: string;
@@ -74,7 +76,7 @@
     onsaveastemplate?: (text: string) => void;
   }
 
-  let { kind, file, item, template = "", fields, noun, projectRoot, onopen, onsaved, ondeleted, onduplicate, onrename, onsaveastemplate }: Props = $props();
+  let { kind, file, item, template = "", imported = false, fields, noun, projectRoot, onopen, onsaved, ondeleted, onduplicate, onrename, onsaveastemplate }: Props = $props();
 
   const isNew = $derived(item === null);
   const loaded = useCommand("config_read", () => file, { enabled: () => !isNew });
@@ -215,7 +217,8 @@
     written = sent;
     const saved = await changes.apply(
       { file, baseRevision: isNew ? null : (loaded.data?.revision ?? null), change: { kind: "replaceText", text: sent } },
-      { feature: "documents", summary: isNew ? `Created the ${noun} "${displayName}"` : `Edited the ${noun} "${displayName}"` },
+      // A file from elsewhere is shown as the change it makes, like other imports.
+      { feature: "documents", summary: isNew ? `Created the ${noun} "${displayName}"` : `Edited the ${noun} "${displayName}"`, review: isNew && imported },
     );
     if (saved) {
       drafts.saved(target, sent);

@@ -31,3 +31,6 @@ tracing-appender = "0.2.5"
 tauri-plugin-single-instance = "2.5.5"
 tauri-plugin-dialog = "2.8.4"
 async-trait = "0.1"
+
+[dev-dependencies]
+tauri = { version = "2.12", features = ["test"] }

@@ -72,7 +72,7 @@ fn query() -> SettingsQuery {
 /// The connection check of the same place `query` asks about, or another root.
 fn connection_query(root: Option<&str>) -> McpConnectionArgs {
     let asked = query();
-    McpConnectionArgs { environment: asked.environment, project_root: root.map(str::to_owned).or(asked.project_root), run_id: None }
+    McpConnectionArgs { environment: asked.environment, project_root: root.map(str::to_owned).or(asked.project_root), run_id: None, confirmed: true }
 }
 
 fn docs_query(kinds: &[DocKind]) -> DocsQuery {
@@ -763,6 +763,17 @@ async fn a_connection_check_that_hangs_keeps_what_was_printed() {
     assert_eq!(report.exit_code, None);
     assert_eq!(report.servers.len(), 1);
     assert_eq!(report.servers[0].health, McpHealth::Connected);
+}
+
+/// The check starts a project's local servers, so asking first is not left
+/// to the interface.
+#[tokio::test]
+async fn a_connection_check_starts_nothing_until_it_is_confirmed() {
+    let h = harness().await;
+    h.runner.respond(CLAUDE, &["mcp", "list"], "No servers here.\n");
+    let refused = h.api.mcp_check_connections(McpConnectionArgs { confirmed: false, ..connection_query(None) }).await.expect_err("refused");
+    assert_eq!(refused.code, ErrorCode::ConfirmationRequired);
+    assert!(h.runner.calls.lock().expect("lock").iter().all(|(_, args)| args.first().is_none_or(|first| first != "mcp")), "nothing was run");
 }
 
 #[tokio::test]

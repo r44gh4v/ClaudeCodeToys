@@ -108,7 +108,7 @@ async fn no_file_is_changed_while_the_database_cannot_be_used() {
 #[tokio::test]
 async fn claude_code_is_not_asked_to_change_anything_while_the_database_cannot_be_used() {
     let (api, runner) = harness_with(Some(DatabaseProblem::Damaged));
-    runner.respond(CLAUDE, &["mcp", "list"], "none\n");
+    runner.respond(CLAUDE, &["plugin", "list"], "none\n");
     let manage = |args: &[&str]| {
         StreamRequest::ClaudeManage(ClaudeManageArgs {
             environment: EnvironmentId::host(),
@@ -139,7 +139,7 @@ async fn claude_code_is_not_asked_to_change_anything_while_the_database_cannot_b
 
     // Looking is still allowed.
     let sent = Mutex::new(Vec::new());
-    api.run_stream(manage(&["mcp", "list"]), &|event| sent.lock().expect("lock").push(event)).await;
+    api.run_stream(manage(&["plugin", "list"]), &|event| sent.lock().expect("lock").push(event)).await;
     assert!(matches!(sent.into_inner().expect("lock").last(), Some(StreamEvent::Exit { success: true, .. })));
 }
 

@@ -49,7 +49,7 @@ trial("every page that writes Claude Code's files saves, and History undoes it",
       await ui.open("Status line");
       await ui.click(["main"], ["button", "Set up a status line"]);
       const form = ["dialog", "Set up a status line"];
-      await ui.fill("~/.claude/statusline.sh", form, ["textbox", "Command"]);
+      await ui.fill("~/.claude/statusline.sh", form, ["textbox", "Status line command"]);
       await ui.click(form, ["button", "Review and save"]);
       await confirm(ui, "Save status line");
     }, "statusline.sh"));

@@ -39,7 +39,7 @@ class ConnectionChecks {
     const runId = newRunId();
     this.runId = runId;
     try {
-      const report = await backend.call("mcp_check_connections", { environment, projectRoot, runId });
+      const report = await backend.call("mcp_check_connections", { environment, projectRoot, runId, confirmed: true });
       this.reports = { ...this.reports, [key]: report };
     } catch (error) {
       // Stopped on request: there is nothing to report.
