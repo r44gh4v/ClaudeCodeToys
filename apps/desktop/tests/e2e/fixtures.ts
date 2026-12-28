@@ -52,6 +52,9 @@ export const test = base.extend<{ backend: Backend; app: Page }>({
     await page.goto("/");
     await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
     await use(page);
+    // A test may end while a request it answers itself is still being answered. The page is
+    // about to close, so what becomes of that answer says nothing about the app.
+    await page.unrouteAll({ behavior: "ignoreErrors" });
   },
 });
 
