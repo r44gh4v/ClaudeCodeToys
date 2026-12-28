@@ -455,6 +455,7 @@ pub fn assess_settings_change(before: &Json, after: &Json, scope: ConfigScope) -
     }
 
     findings.extend(crate::protection::changed(before, after, scope));
+    findings.extend(crate::outside::changed(before, after));
 
     // MCP approval.
     if became_true(before, after, "enableAllProjectMcpServers") {
@@ -877,9 +878,11 @@ mod tests {
                 let with = |command: &str| json!({ key: { "team": entry(command) } });
                 for before in [json!({}), with("./old.sh")] {
                     let findings = assess(&before, &with("./new.sh --token=abc123secret"));
-                    // Said once, however often the file names it.
-                    assert_eq!(codes(&findings), vec!["settings.command-setting"], "{key}");
-                    let message = &findings[0].message;
+                    // Said once, however often the file names it. A marketplace
+                    // that is new is asked about too.
+                    let new: &[&str] = if before == json!({}) { &["plugins.marketplace-added"] } else { &[] };
+                    assert_eq!(codes(&findings), [new, &["settings.command-setting"]].concat(), "{key}");
+                    let message = &findings[new.len()].message;
                     assert!(findings[0].needs_confirmation && message.contains("\"team\"") && message.contains("./new.sh"), "{message}");
                     assert!(!message.contains("abc123secret"), "{message}");
                 }
@@ -903,9 +906,11 @@ mod tests {
         for key in ["extraKnownMarketplaces", "additionalMarketplaces"] {
             for before in [json!({}), with(key, "old-tool path")] {
                 let findings = assess(&before, &with(key, "new-tool path --token=abc123secret"));
-                assert_eq!(codes(&findings), vec!["settings.command-setting"], "{key}");
-                let message = &findings[0].message;
-                assert!(findings[0].needs_confirmation && message.contains("\"team\" plugin source command") && message.contains("new-tool path"), "{message}");
+                let new: &[&str] = if before == json!({}) { &["plugins.marketplace-added"] } else { &[] };
+                assert_eq!(codes(&findings), [new, &["settings.command-setting"]].concat(), "{key}");
+                let message = &findings[new.len()].message;
+                assert!(findings.iter().all(|finding| finding.needs_confirmation));
+                assert!(message.contains("\"team\" plugin source command") && message.contains("new-tool path"), "{message}");
                 assert!(!message.contains("abc123secret"), "{message}");
             }
             assert!(assess(&with(key, "new-tool path"), &with(key, "new-tool path")).is_empty(), "{key}");

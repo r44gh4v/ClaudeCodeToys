@@ -16,6 +16,7 @@ pub mod hidden;
 pub mod history;
 pub mod jsondoc;
 pub mod mcp_health;
+mod outside;
 pub mod ownership;
 pub mod pathutil;
 pub mod permissions;

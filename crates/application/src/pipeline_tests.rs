@@ -422,15 +422,12 @@ async fn secrets_are_masked_in_previews_and_history() {
     let shown = serde_json::to_string(&preview).expect("json");
     assert!(!shown.contains("old-secret") && !shown.contains("new-secret"), "{shown}");
     assert!(shown.contains(MASK));
+    // A changed key is asked about, and the question does not show it either.
+    assert!(preview.requires_confirmation);
 
     let result = h
         .api
-        .config_commit(CommitRequest {
-            request,
-            confirmed: false,
-            feature: "test".into(),
-            summary: Some("Set key to token=sk-ant-new-secret-value-111".into()),
-        })
+        .config_commit(CommitRequest { request, confirmed: true, feature: "test".into(), summary: Some("Set key to token=sk-ant-new-secret-value-111".into()) })
         .await
         .expect("commit");
     let detail = h.api.history_detail(IdArgs { id: result.history_id.expect("id") }).await.expect("detail");

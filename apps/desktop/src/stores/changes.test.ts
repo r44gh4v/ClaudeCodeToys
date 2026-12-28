@@ -69,6 +69,33 @@ describe("saving changes", () => {
     expect(changes.busy).toBe(false);
   });
 
+  it("asks once for a change that has to be confirmed, and not again after an earlier step of the same choice", async () => {
+    call.mockImplementation(async (cmd: string) => {
+      if (cmd === "config_preview") return { ...preview, requiresConfirmation: true };
+      if (cmd === "config_commit") return { revision: "r2" };
+      return undefined;
+    });
+    const confirmed = () => call.mock.calls.filter(([cmd]) => cmd === "config_commit").map(([, args]) => (args as { confirmed: boolean }).confirmed);
+
+    await changes.apply(request("r1", set("a")), { feature: "t", confirmedAlready: true });
+    expect(changes.pending).toBeNull();
+    expect(confirmed()).toEqual([true]);
+
+    const asked = changes.apply(request("r2", set("b")), { feature: "t" });
+    await vi.waitFor(() => expect(changes.pending).not.toBeNull());
+    changes.settle(true);
+    await asked;
+    expect(confirmed()).toEqual([true, true]);
+  });
+
+  it("still shows a change that would break the file, confirmed before or not", async () => {
+    call.mockResolvedValue({ ...preview, requiresConfirmation: true, problems: ["broken"] });
+    const asked = changes.apply(request("r1", set("a")), { feature: "t", confirmedAlready: true });
+    await vi.waitFor(() => expect(changes.pending).not.toBeNull());
+    changes.settle(false);
+    await expect(asked).resolves.toBe(false);
+  });
+
   it("says so when an asked-for change is already in place", async () => {
     call.mockResolvedValue({ ...preview, unchanged: true });
     await changes.apply(request("r1", set("a")), { feature: "t", review: true });

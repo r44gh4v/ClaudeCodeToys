@@ -217,3 +217,95 @@ fn no_ordinary_bundled_name_became_a_credential() {
         .collect();
     assert_eq!(by_last_word, ["ANTHROPIC_API_KEY", "ANTHROPIC_AWS_API_KEY", "ANTHROPIC_FOUNDRY_API_KEY", "CLAUDE_CODE_CLIENT_KEY_PASSPHRASE"]);
 }
+
+/// Which documented variables are asked about when a settings file gets them.
+/// The list was made by setting each variable of the bundled reference data,
+/// one at a time, to `1`, and to `0` for the ones that only then matter; a new
+/// variable that is caught, or one that stops being caught, has to be looked
+/// at here. Read the names that are not listed as decided too.
+#[test]
+fn the_documented_variables_that_are_asked_about() {
+    use cct_domain::scope::ConfigScope;
+    use cct_domain::security::assess_settings_change;
+
+    let data: serde_json::Value = serde_json::from_str(include_str!("../data/documented-capabilities.json")).expect("bundled data");
+    let asks =
+        |name: &str, value: &str| !assess_settings_change(&serde_json::json!({}), &serde_json::json!({"env": {name: value}}), ConfigScope::User).is_empty();
+    let found: Vec<&str> = data["entries"]
+        .as_array()
+        .expect("entries")
+        .iter()
+        .filter(|entry| entry["kind"] == "env-var")
+        .filter_map(|entry| entry["name"].as_str())
+        .filter(|name| asks(name, "1") || asks(name, "0"))
+        .collect();
+    let expected: &[&str] = &[
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+        "ANTHROPIC_AWS_API_KEY",
+        "ANTHROPIC_AWS_BASE_URL",
+        "ANTHROPIC_BASE_URL",
+        "ANTHROPIC_BEDROCK_BASE_URL",
+        "ANTHROPIC_BEDROCK_MANTLE_BASE_URL",
+        "ANTHROPIC_CUSTOM_HEADERS",
+        "ANTHROPIC_FEDERATION_RULE_ID",
+        "ANTHROPIC_FOUNDRY_API_KEY",
+        "ANTHROPIC_FOUNDRY_AUTH_TOKEN",
+        "ANTHROPIC_FOUNDRY_BASE_URL",
+        "ANTHROPIC_FOUNDRY_RESOURCE",
+        "ANTHROPIC_GOOGLE_CLOUD_BASE_URL",
+        "ANTHROPIC_PROFILE",
+        "ANTHROPIC_VERTEX_BASE_URL",
+        "AWS_BEARER_TOKEN_BEDROCK",
+        "BETA_TRACING_ENDPOINT",
+        "CLAUDE_CODE_CERT_STORE",
+        "CLAUDE_CODE_CLIENT_CERT",
+        "CLAUDE_CODE_CLIENT_KEY",
+        "CLAUDE_CODE_CLIENT_KEY_PASSPHRASE",
+        "CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT",
+        "CLAUDE_CODE_DISABLE_INLINE_SHELL_RM_PROMPT",
+        "CLAUDE_CODE_DISABLE_MOUNTED_DRIVE_RM_PROMPT",
+        "CLAUDE_CODE_DISABLE_POWERSHELL_CMD_RM_DENY",
+        "CLAUDE_CODE_DISABLE_SUBSTITUTION_RM_PROMPT",
+        "CLAUDE_CODE_DISABLE_ULTRAREVIEW_TRUST_CHECK",
+        "CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS",
+        "CLAUDE_CODE_GIT_BASH_PATH",
+        "CLAUDE_CODE_IDE_HOST_OVERRIDE",
+        "CLAUDE_CODE_IDE_SKIP_VALID_CHECK",
+        "CLAUDE_CODE_MESSAGING_TOKEN",
+        "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "CLAUDE_CODE_PLUGIN_CACHE_DIR",
+        "CLAUDE_CODE_PLUGIN_DIRS",
+        "CLAUDE_CODE_PLUGIN_SEED_DIR",
+        "CLAUDE_CODE_PROCESS_WRAPPER",
+        "CLAUDE_CODE_PROXY_RESOLVES_HOSTS",
+        "CLAUDE_CODE_SHELL",
+        "CLAUDE_CODE_SHELL_PREFIX",
+        "CLAUDE_CODE_SKIP_ANTHROPIC_AWS_AUTH",
+        "CLAUDE_CODE_SKIP_ANTHROPIC_GOOGLE_CLOUD_AUTH",
+        "CLAUDE_CODE_SKIP_BEDROCK_AUTH",
+        "CLAUDE_CODE_SKIP_FOUNDRY_AUTH",
+        "CLAUDE_CODE_SKIP_MANTLE_AUTH",
+        "CLAUDE_CODE_SKIP_VERTEX_AUTH",
+        "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+        "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CODE_USE_FOUNDRY",
+        "CLAUDE_CODE_USE_MANTLE",
+        "CLAUDE_CODE_USE_VERTEX",
+        "CLAUDE_CONFIG_DIR",
+        "CLAUDE_ENV_FILE",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "MCP_CLIENT_SECRET",
+        "NO_PROXY",
+        "OTEL_LOG_ASSISTANT_RESPONSES",
+        "OTEL_LOG_RAW_API_BODIES",
+        "OTEL_LOG_TOOL_CONTENT",
+        "OTEL_LOG_TOOL_DETAILS",
+        "OTEL_LOG_USER_PROMPTS",
+        "USE_BUILTIN_RIPGREP",
+    ];
+    assert_eq!(found, expected);
+}
