@@ -699,10 +699,17 @@ test("the chosen appearance applies at once and is remembered", async ({ app, ba
   await app.getByRole("radio", { name: "Compact" }).click();
   await expect(root).toHaveAttribute("data-mode", "dark");
   await expect(root).toHaveAttribute("data-density", "compact");
+  await app.getByRole("combobox", { name: "Typeface" }).click();
+  await app.getByRole("option", { name: "System" }).click();
+  await expect(root).toHaveAttribute("data-face", "system");
+  await app.getByRole("switch", { name: "Less movement" }).click();
+  await expect(root).toHaveAttribute("data-motion", "reduced");
 
   await app.reload();
   await expect(root).toHaveAttribute("data-mode", "dark");
   await expect(root).toHaveAttribute("data-density", "compact");
+  await expect(root).toHaveAttribute("data-face", "system");
+  await expect(root).toHaveAttribute("data-motion", "reduced");
 
   // A choice saved by an earlier version may name a theme that no longer exists.
   await backend.call("prefs_set", { key: "appearance", value: { theme: "toybox", mode: "dark" } });
