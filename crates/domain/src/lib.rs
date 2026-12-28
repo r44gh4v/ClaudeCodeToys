@@ -20,6 +20,7 @@ pub mod pathutil;
 pub mod permissions;
 pub mod plugins;
 pub mod preferences;
+mod protection;
 pub mod redaction;
 pub mod registry;
 pub mod schema;

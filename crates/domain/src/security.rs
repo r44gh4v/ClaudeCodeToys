@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::Json;
 use crate::jsondoc::{dotted_path, get_path};
-use crate::permissions::{RuleList, analyse_rule};
+use crate::permissions::{RuleList, analyse_rule, can_be_excepted, exception_path, parse_rule};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Level {
@@ -29,16 +29,33 @@ pub struct Assessment {
     pub needs_confirmation: bool,
 }
 
-fn finding(level: Level, code: &str, message: String, needs_confirmation: bool) -> Assessment {
+pub(crate) fn finding(level: Level, code: &str, message: String, needs_confirmation: bool) -> Assessment {
     Assessment { level, code: code.to_owned(), message, needs_confirmation }
 }
 
-fn at<'a>(value: &'a Json, key: &str) -> Option<&'a Json> {
+pub(crate) fn at<'a>(value: &'a Json, key: &str) -> Option<&'a Json> {
     get_path(value, &dotted_path(key))
 }
 
 fn strings(value: Option<&Json>) -> Vec<&str> {
     value.and_then(Json::as_array).map(|items| items.iter().filter_map(Json::as_str).collect()).unwrap_or_default()
+}
+
+fn is_exception(rule: &str) -> bool {
+    parse_rule(rule).is_ok_and(|rule| rule.specifier.is_some_and(|spec| exception_path(&rule.tool, &spec).is_some()))
+}
+
+/// Each exception of one list with each rule above it that it takes files out
+/// of. A rule written again below the exception is whole again.
+fn exceptions<'a>(rules: &[&'a str]) -> Vec<(&'a str, &'a str)> {
+    let reachable = |rule: &str| parse_rule(rule).is_ok_and(|rule| rule.specifier.is_some_and(|spec| can_be_excepted(&rule.tool, &spec)));
+    let mut pairs = Vec::new();
+    for (position, exception) in rules.iter().enumerate().filter(|(_, rule)| is_exception(rule)) {
+        for rule in rules[..position].iter().filter(|rule| reachable(rule) && !rules[position..].contains(rule)) {
+            pairs.push((*exception, *rule));
+        }
+    }
+    pairs
 }
 
 fn became_true(before: &Json, after: &Json, key: &str) -> bool {
@@ -186,81 +203,76 @@ pub fn assess_settings_change(before: &Json, after: &Json) -> Vec<Assessment> {
             continue;
         }
         let analysis = analyse_rule(rule, RuleList::Allow);
+        let shown = crate::redaction::redact_text(rule);
+        let covers = crate::redaction::redact_text(&analysis.covers);
         if !analysis.valid {
             findings.push(finding(
                 Level::Warning,
                 "permissions.invalid-rule",
-                format!("The allow rule `{rule}` is not valid and Claude Code will skip it: {}", analysis.notes.join(" ")),
+                format!("The allow rule `{shown}` is not valid and Claude Code will skip it: {}", analysis.notes.join(" ")),
                 false,
             ));
         } else if analysis.risky_to_allow {
             findings.push(finding(
                 Level::Danger,
                 "permissions.broad-allow",
-                format!(
-                    "The allow rule `{rule}` lets Claude use {} without asking. That is broad enough to delete files or send data elsewhere.",
-                    analysis.covers
-                ),
+                format!("The allow rule `{shown}` lets Claude use {covers} without asking. That is broad enough to delete files or send data elsewhere."),
                 true,
             ));
         } else {
-            findings.push(finding(Level::Info, "permissions.allow-added", format!("Claude will no longer ask before using {}.", analysis.covers), false));
+            findings.push(finding(Level::Info, "permissions.allow-added", format!("Claude will no longer ask before using {covers}."), false));
         }
     }
 
-    // Deny and ask rules that were removed.
+    // Deny and ask rules: ones taken away, and exceptions added to them.
+    let deny_after = strings(at(after, "permissions.deny"));
+    let excepted_from_deny = exceptions(&deny_after);
     for (list, key) in [(RuleList::Deny, "permissions.deny"), (RuleList::Ask, "permissions.ask")] {
+        let before_rules = strings(at(before, key));
         let after_rules = strings(at(after, key));
-        for rule in strings(at(before, key)) {
-            if after_rules.contains(&rule) {
+        for rule in &before_rules {
+            // Taking an exception away only tightens, and an ask rule that is
+            // a block now is stricter than it was.
+            let now_blocked = list == RuleList::Ask && deny_after.contains(rule) && !excepted_from_deny.iter().any(|(_, excepted)| excepted == rule);
+            if after_rules.contains(rule) || is_exception(rule) || now_blocked {
                 continue;
             }
-            let analysis = analyse_rule(rule, list);
+            let covers = crate::redaction::redact_text(&analyse_rule(rule, list).covers);
+            let shown = crate::redaction::redact_text(rule);
             let message = match list {
-                RuleList::Deny => format!("Removing the deny rule `{rule}` lifts the block on {}.", analysis.covers),
-                _ => format!("Removing the ask rule `{rule}` means Claude may no longer stop to ask before using {}.", analysis.covers),
+                RuleList::Deny => format!("Removing the deny rule `{shown}` lifts the block on {covers}."),
+                _ => format!("Removing the ask rule `{shown}` means Claude may no longer stop to ask before using {covers}."),
             };
             findings.push(finding(Level::Warning, "permissions.protection-removed", message, true));
         }
+
+        // An exception that now reaches a rule it did not reach before. A rule
+        // added together with its exception held nothing back until now.
+        let known = exceptions(&before_rules);
+        let mut reached: Vec<(&str, Vec<String>)> = Vec::new();
+        for (exception, rule) in exceptions(&after_rules) {
+            if !before_rules.contains(&rule) || known.contains(&(exception, rule)) {
+                continue;
+            }
+            let rule = format!("`{}`", crate::redaction::redact_text(rule));
+            match reached.iter_mut().find(|(one, _)| *one == exception) {
+                Some((_, rules)) => rules.push(rule),
+                None => reached.push((exception, vec![rule])),
+            }
+        }
+        for (exception, rules) in reached {
+            let shown = crate::redaction::redact_text(exception);
+            let effect = if list == RuleList::Deny { "are no longer blocked by" } else { "are no longer asked about because of" };
+            findings.push(finding(
+                Level::Warning,
+                "permissions.exception-added",
+                format!("`{shown}` is an exception: files it matches {effect} {}.", rules.join(", ")),
+                true,
+            ));
+        }
     }
 
-    // Guards that were switched off.
-    let guard_before = at(before, "permissions.disableBypassPermissionsMode").and_then(Json::as_str);
-    let guard_after = at(after, "permissions.disableBypassPermissionsMode").and_then(Json::as_str);
-    if guard_before == Some("disable") && guard_after != Some("disable") {
-        findings.push(finding(
-            Level::Warning,
-            "permissions.bypass-guard-removed",
-            "Bypass mode will be available again. It was blocked by this setting.".to_owned(),
-            true,
-        ));
-    }
-    if became_true(before, after, "skipDangerousModePermissionPrompt") {
-        findings.push(finding(
-            Level::Danger,
-            "permissions.skip-bypass-prompt",
-            "Claude Code will enter bypass mode without showing its confirmation dialog.".to_owned(),
-            true,
-        ));
-    }
-
-    // Sandbox.
-    let sandbox_before = at(before, "sandbox.enabled").and_then(Json::as_bool) == Some(true);
-    let sandbox_after = at(after, "sandbox.enabled").and_then(Json::as_bool) == Some(true);
-    if sandbox_before && !sandbox_after {
-        findings.push(finding(Level::Warning, "sandbox.disabled", "Shell commands will no longer be isolated from your files and network.".to_owned(), true));
-    }
-    if became_true(before, after, "sandbox.autoAllowBashIfSandboxed") {
-        findings.push(finding(Level::Info, "sandbox.auto-allow", "Sandboxed shell commands will run without a permission prompt.".to_owned(), false));
-    }
-    if became_true(before, after, "sandbox.filesystem.disabled") {
-        findings.push(finding(
-            Level::Warning,
-            "sandbox.filesystem-disabled",
-            "Sandboxed commands will be able to read and write your files; only network isolation remains.".to_owned(),
-            true,
-        ));
-    }
+    findings.extend(crate::protection::changed(before, after));
 
     // MCP approval.
     if became_true(before, after, "enableAllProjectMcpServers") {
@@ -389,6 +401,97 @@ mod tests {
         assert!(findings.iter().all(|f| f.needs_confirmation));
         assert!(codes(&findings).contains(&"sandbox.disabled"));
         assert!(codes(&findings).contains(&"permissions.bypass-guard-removed"));
+    }
+
+    fn permissions(deny: &[&str], ask: &[&str], allow: &[&str]) -> Json {
+        json!({"permissions": {"deny": deny, "ask": ask, "allow": allow}})
+    }
+
+    /// The codes of what has to be confirmed.
+    fn asked(before: &Json, after: &Json) -> Vec<String> {
+        assess_settings_change(before, after).into_iter().filter(|finding| finding.needs_confirmation).map(|finding| finding.code).collect()
+    }
+
+    #[test]
+    fn a_rule_may_become_stricter_without_a_question_and_no_other_way() {
+        let (rule, none): (&[&str], &[&str]) = (&["Bash(git push *)"], &[]);
+        let denied = permissions(rule, none, none);
+        let asking = permissions(none, rule, none);
+        let allowed = permissions(none, none, rule);
+        let removed = vec!["permissions.protection-removed".to_owned()];
+
+        assert!(assess_settings_change(&asking, &denied).is_empty(), "ask to block is stricter");
+        assert_eq!(asked(&denied, &asking), removed, "block to ask");
+        assert!(asked(&asking, &allowed).contains(&removed[0]), "ask to allow");
+        assert!(asked(&denied, &allowed).contains(&removed[0]), "block to allow");
+        assert!(asked(&allowed, &asking).is_empty());
+        assert!(asked(&allowed, &denied).is_empty());
+        // An ask rule that goes while the block is another text is still said.
+        assert_eq!(asked(&asking, &permissions(&["Bash(git *)"], none, none)), removed);
+        // A block with an exception below it is not the block the question was.
+        let carved = permissions(&["Read(*.env)", "Read(!sample.env)"], none, none);
+        let question = permissions(&["Read(!sample.env)"], &["Read(*.env)"], none);
+        assert_eq!(asked(&question, &carved), removed);
+    }
+
+    #[test]
+    fn an_exception_is_asked_about_when_it_is_added_and_not_when_it_goes() {
+        let none: &[&str] = &[];
+        let added = vec!["permissions.exception-added".to_owned()];
+        for tool in ["Read", "Edit"] {
+            let (block, exception) = (format!("{tool}(*.env)"), format!("{tool}(!sample.env)"));
+            let without = permissions(&[&block], &[&block], none);
+            let with = permissions(&[&block, &exception], &[&block], none);
+            assert_eq!(asked(&permissions(&[&block], none, none), &permissions(&[&block, &exception], none, none)), added);
+            assert_eq!(asked(&permissions(none, &[&block], none), &permissions(none, &[&block, &exception], none)), added);
+            assert_eq!(asked(&without, &with), added);
+            assert!(assess_settings_change(&with, &without).is_empty(), "taking the exception away only tightens");
+        }
+
+        let findings = assess_settings_change(
+            &permissions(&["Read(*.env)", "Read(./keys/**)"], none, none),
+            &permissions(&["Read(*.env)", "Read(./keys/**)", "Read(!sample.env)"], none, none),
+        );
+        assert_eq!(codes(&findings), vec!["permissions.exception-added"], "one finding for one exception");
+        assert!(findings[0].message.contains("`Read(*.env)`, `Read(./keys/**)`"), "{}", findings[0].message);
+    }
+
+    #[test]
+    fn the_place_of_an_exception_decides_what_it_reaches() {
+        let deny = |rules: &[&str]| permissions(rules, &[], &[]);
+        let added = vec!["permissions.exception-added".to_owned()];
+        // Nothing above it: nothing to take out of.
+        assert!(asked(&deny(&[]), &deny(&["Read(!a)"])).is_empty());
+        assert!(asked(&deny(&["Read(!a)"]), &deny(&["Read(!a)", "Read(*.env)"])).is_empty(), "a rule below an exception is whole");
+        // Rules it cannot reach.
+        for kept in ["Read(/a)", "Read(~/a)", "Read(//a)", "Bash(rm *)", "Read", "WebFetch(domain:a.example)"] {
+            assert!(asked(&deny(&[kept]), &deny(&[kept, "Read(!a)"])).is_empty(), "{kept}");
+        }
+        // Moved below a rule, it takes effect.
+        assert_eq!(asked(&deny(&["Read(!a)", "Read(a)"]), &deny(&["Read(a)", "Read(!a)"])), added);
+        assert!(asked(&deny(&["Read(a)", "Read(!a)"]), &deny(&["Read(!a)", "Read(a)"])).is_empty());
+        // The block written again below the exception holds; without that copy it does not.
+        assert_eq!(asked(&deny(&["Read(a)", "Read(!a)", "Read(a)"]), &deny(&["Read(a)", "Read(!a)"])), added);
+        // A block and its exception written together held nothing back before.
+        assert!(asked(&deny(&[]), &deny(&["Read(*.env)", "Read(!sample.env)"])).is_empty());
+        // In an allow list and on another tool nothing new is claimed.
+        assert!(
+            assess_settings_change(&permissions(&[], &[], &["Read(a)"]), &permissions(&[], &[], &["Read(a)", "Read(!a)"]))
+                .iter()
+                .all(|f| f.code == "permissions.allow-added")
+        );
+        assert!(asked(&deny(&["Bash(a)"]), &deny(&["Bash(a)", "Bash(!a)"])).is_empty());
+        assert_eq!(asked(&deny(&["Bash(!a)"]), &deny(&[])), vec!["permissions.protection-removed".to_owned()]);
+    }
+
+    #[test]
+    fn rules_are_masked_in_the_messages() {
+        let rule = "Bash(deploy --password 9f8a7b6c5d)"; // gitleaks:allow (made up)
+        for (before, after) in [(permissions(&[rule], &[], &[]), permissions(&[], &[], &[])), (permissions(&[], &[], &[]), permissions(&[], &[], &[rule]))] {
+            for finding in assess_settings_change(&before, &after) {
+                assert!(!finding.message.contains("9f8a7b6c5d"), "{}", finding.message);
+            }
+        }
     }
 
     #[test]
