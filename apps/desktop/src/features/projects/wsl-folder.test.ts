@@ -7,7 +7,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const windows = { id: "host", kind: "host", label: "Windows", pathStyle: "windows", wsl: null, home: "C:\\Users\\me" };
+const windows = { id: "host", kind: "host", label: "Windows", pathStyle: "windows", wsl: null, home: "D:\\people\\me" };
 const ubuntu = { id: "wsl:Ubuntu", kind: "wsl", label: "Ubuntu (WSL)", pathStyle: "posix", wsl: { name: "Ubuntu" }, home: "/home/dev" };
 
 const call = vi.hoisted(() => vi.fn((command: string, args: { path: string }) => Promise.resolve(command === "projects_add" ? { id: "p", name: "app", path: args.path } : null)));
