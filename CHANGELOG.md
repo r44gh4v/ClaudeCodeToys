@@ -39,6 +39,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - A profile can be exported to a file and shared, and a profile file imported. An imported profile opens for checking first; credentials in it are left out (a hook or status line with one in its command is left out whole), and nothing is applied until you choose to. To share your current settings, start a profile from them and export it.
 - Deleting a profile can be undone from the message that confirms it.
 - An MCP server can be changed after it is added. Credentials it already has stay hidden and are kept; you name only what to add, replace or remove.
+- An MCP server that needs a sign-in shows the command for it, ready to copy, and a server reached over the web can be signed out of.
 - An MCP server can be copied or moved between your own entries and projects. A shared project file only ever receives references such as `${API_KEY}` in place of credentials.
 - Values given to an MCP server with `-H`, `--header`, `-e` or `--env` are hidden like its variables and headers, and are never written into a shared or exported file.
 - MCP servers and hooks can be exported to a file without credentials, and imported after you have seen them.

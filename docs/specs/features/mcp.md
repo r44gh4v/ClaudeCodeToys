@@ -18,6 +18,9 @@ Show every MCP server Claude Code would load for you and a project, and add, cha
 6. A server can be copied or moved between your entries, one project's entries and a project's `.mcp.json`. Its values stay in the backend. A copy into a shared file has references, listed before the review, in place of every variable and header value other than `true`, `false` and short numbers, and of every credential. The same goes for a value given to the program with `-H`, `--header`, `-e` or `--env`. Only a value that is wholly `$NAME` or `${NAME}`, optionally after `Bearer`, `Basic` or `Token`, is kept as a reference. A copy is refused when a credential would remain. Moving is refused when that would lose values. A copy to a private level runs `claude mcp add-json`, and a move removes the original only after that succeeded.
 7. The servers of one level can be exported to a file with references in place of values, also from a file that is read-only; an export is refused when a credential would remain. A file of servers, or a `.mcp.json`, can be imported: the servers are listed with references in place of credentials and each is added by the user.
 8. The connection check is described in [status-line.md](status-line.md).
+9. A server the check reports as needing a sign-in shows `claude mcp login <name>` ready to copy, the name quoted for the shell of the chosen environment (PowerShell on Windows, a POSIX shell elsewhere). The card adds the folder to run it in for a server of a project, and for WSL says that it is typed inside the distribution. Servers the check found that the page does not list get the same command.
+10. A server reached over HTTP or SSE has **Sign out**, which runs `claude mcp logout <name>` after a dialog says that the stored sign-in is deleted. It is not offered for a replaced server, or for one with an `Authorization` header of its own.
+11. A name that starts with a hyphen is refused when a server is added or imported. For such a name already in a file, the backend runs no `claude` command that takes it, because it would be read as an option.
 
 ## Data contracts
 
@@ -32,10 +35,13 @@ Show every MCP server Claude Code would load for you and a project, and add, cha
 | 4 | `tests_mcp_hooks::a_taken_name_is_refused_at_the_level_it_is_taken`, `a_shared_file_may_not_hold_a_credential_anywhere` |
 | 6 | `tests_mcp_hooks` (copying, `a_value_given_to_a_header_or_variable_flag_is_not_shared`); journey "a server is copied into the project's shared file" |
 | 7 | `tests_mcp_hooks::exported_servers_leave_credentials_out_and_read_back`; journey "servers from a file are listed without credentials and added" |
+| 9, 10 | `features/mcp/signin.test.ts`; `api.rs` test `management_allow_list`; journey "check MCP connections: the servers are named first, then each shows its result" |
+| 11 | `tests_mcp_hooks::a_name_that_reads_as_an_option_is_never_passed_to_claude`; `mcp.rs` test `checks_entries` |
 
 ## Not built
 
-- Logs of a server, and signing in to one.
+- Logs of a server.
+- Signing in from the app. `claude mcp login` opens a browser, may need a terminal to paste an answer into, and prints an address that must not be written to a log, so the app shows the command and leaves running it to you.
 - Turning a server you keep on or off.
 
-Adding and copying have not been run against a real `claude`.
+Adding, copying and signing out have not been run against a real `claude`.

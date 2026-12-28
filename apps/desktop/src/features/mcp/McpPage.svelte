@@ -39,9 +39,11 @@
   import { session } from "@/stores/session.svelte";
   import CopyServerDialog from "./CopyServerDialog.svelte";
   import McpTransfer from "./McpTransfer.svelte";
+  import SignIn from "./SignIn.svelte";
+  import SignOut from "./SignOut.svelte";
   import { connectionChecks } from "./checks.svelte";
   import { approvalOf } from "./decide";
-  import { explain, healthFor, healthLabels, howItStarts, placeName, startPlan, summary, unlisted } from "./health";
+  import { canSignOut, explain, healthFor, healthLabels, howItStarts, placeName, signInFolder, startPlan, summary, unlisted } from "./health";
 
   const projects = useProjects();
   const project = $derived(projects.data?.find((item) => item.id === session.projectId));
@@ -329,7 +331,8 @@
   // the page says which before it runs, and runs only when asked.
   let confirmCheck = $state(false);
   const environments = useEnvironments();
-  const place = $derived(placeName(environments.data?.find((item) => item.id === session.environment)));
+  const environment = $derived(environments.data?.find((item) => item.id === session.environment));
+  const place = $derived(placeName(environment));
   const checkRoot = $derived(project?.path ?? null);
   const report = $derived(connectionChecks.latest(session.environment, checkRoot));
   const checkRunning = $derived(connectionChecks.isRunning(session.environment, checkRoot));
@@ -411,6 +414,9 @@
                 <code class="text-fg">{other.name}</code>
                 <Chip tone={healthLabels[other.health].tone}>{healthLabels[other.health].label}</Chip>
                 <span class="text-fg-muted">Not listed above: it comes from a plugin or another place this page does not show.</span>
+                {#if other.health === "needsAuth"}
+                  <div class="w-full"><SignIn name={other.name} folder={null} {environment} /></div>
+                {/if}
               </li>
             {/each}
           </ul>
@@ -467,6 +473,9 @@
               {#if health && health !== "missing" && explain(health) && !(health.health === "notChecked" && server.approval !== "not-needed" && server.approval !== "approved")}
                 <p class={["mt-1 text-xs", health.health === "failed" ? "text-danger-fg" : "text-fg-muted"]}>{explain(health)}</p>
               {/if}
+              {#if health && health !== "missing" && health.health === "needsAuth"}
+                <SignIn name={server.name} folder={signInFolder(server, project?.path ?? null)} {environment} />
+              {/if}
               {#if server.scope === "project" && approvalOf(server.rejectedIn).blocked}
                 <p class="text-fg-muted mt-1 text-xs">{approvalOf(server.rejectedIn).blocked}</p>
               {:else if server.scope !== "project" && server.approval === "rejected"}
@@ -484,6 +493,7 @@
                 {#if server.approval !== "approved"}<Button variant="outline" size="sm" disabled={changes.busy || approvalOf(server.rejectedIn).blocked !== null} onclick={() => decide(server, true)}>Approve</Button>{/if}
                 {#if server.approval !== "rejected"}<Button variant="ghost" size="sm" disabled={changes.busy} onclick={() => decide(server, false)}>Turn off</Button>{/if}
               {/if}
+              {#if canSignOut(server)}<SignOut {server} cwd={project?.path} />{/if}
               {#if server.owner !== "managed"}
                 <Button variant="ghost" size="icon-sm" aria-label={`Copy or move ${server.name}`} title="Copy or move" disabled={runner.busy} onclick={() => (copying = server)}><Files /></Button>
                 <Button variant="ghost" size="icon-sm" aria-label={`Change ${server.name}`} title="Change" disabled={runner.busy} onclick={() => openEdit(server)}><Pencil /></Button>
