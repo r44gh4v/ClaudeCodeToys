@@ -70,9 +70,11 @@ export function shapeFrom(entries: readonly CapabilityEntry[]): Shape {
     }
     const kind = kindOf(entry);
     if (!kind) continue;
-    // A trailing "See <address>" points at a page the form cannot open; the page's own link does.
-    const description = entry.description.replace(/\s*See https?:\/\/\S+\s*$/, "").trim();
-    fields.push({ key, kind, label: titleFromKey(key), description, minimum: entry.value?.minimum ?? null });
+    // The same title and sentence as on the Settings page. A field a later version adds has
+    // neither yet: its key in words and the source's text stand in, without a trailing
+    // "See <address>", which points at a page the form cannot open.
+    const description = entry.summary ?? entry.description.replace(/\s*See https?:\/\/\S+\s*$/, "").trim();
+    fields.push({ key, kind, label: entry.title ?? titleFromKey(key), description, minimum: entry.value?.minimum ?? null });
   }
   // The command first, switches last, the rest as the registry lists them.
   const rank = (field: Field) => (field.key === COMMAND ? 0 : field.kind === "boolean" ? 2 : 1);

@@ -543,12 +543,12 @@ test("set up a status line, see the warning for a risky command, and turn it off
   await app.getByRole("button", { name: "Set up a status line" }).first().click();
   const form = app.getByRole("dialog", { name: "Set up a status line" });
   await form.getByRole("textbox", { name: "Command" }).fill("~/.claude/statusline.sh");
-  await form.getByRole("spinbutton", { name: /Refresh interval/ }).fill("5");
+  await form.getByRole("spinbutton", { name: /Refresh status line every/ }).fill("5");
   await form.getByRole("button", { name: "Review and save" }).click();
   await app.getByRole("dialog", { name: "Review before saving" }).getByRole("button", { name: "Save status line" }).click();
   await expect.poll(statusLine).toEqual({ type: "command", command: "~/.claude/statusline.sh", refreshInterval: 5 });
   await expect(app.getByTestId("statusline-command")).toHaveText("~/.claude/statusline.sh");
-  await expect(main).toContainText("Refresh interval: 5");
+  await expect(main).toContainText("Refresh status line every: 5");
 
   // A command that deletes files is warned about while it is typed, and needs the tick to save.
   await app.getByRole("button", { name: "Change" }).click();
