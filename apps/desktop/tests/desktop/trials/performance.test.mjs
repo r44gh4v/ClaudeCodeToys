@@ -1,6 +1,7 @@
 // How long the real app takes to appear and to show its first page, what it
 // holds in memory and how much processor time it takes while nobody touches it.
-// The figures go into the job summary. The limits are far above what is
+// The figures are printed, one "[performance]" line each, and the Desktop workflow
+// copies those lines into the job summary. The limits are far above what is
 // expected (docs/testing/performance.md), so that a slow machine does not fail.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -56,7 +57,6 @@ function usage(pids) {
 
 function report(figure, value) {
   console.log(`[performance] ${figure}: ${value}`);
-  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- ${process.platform}, ${figure}: ${value}\n`);
 }
 
 trial("start time, memory and processor use while idle are recorded", async (t) => {

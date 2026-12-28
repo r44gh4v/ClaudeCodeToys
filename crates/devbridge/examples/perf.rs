@@ -15,10 +15,11 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use cct_application::AppApi;
-use cct_application::ports::HistoryRecord;
+use cct_application::ports::{Clock, HistoryRecord};
 use cct_application::testing::{FixedProbe, linux_env};
 use cct_contracts::dto::{AppInfo, EnvironmentId, FileRef, HistoryEntry, HistoryKind, InstallChannel, InstallInfo, Project};
 use cct_contracts::{CONTRACT_VERSION, Request, dispatch};
+use cct_domain::usage::days_before;
 use serde_json::{Value, json};
 
 const HISTORY: usize = 10_000;
@@ -38,16 +39,16 @@ fn filler(bytes: usize) -> String {
 }
 
 /// One transcript of about `bytes` bytes: a tool result, then the reply that
-/// carries the token counts, as Claude Code writes them in turn.
-fn transcript(path: &Path, session: usize, bytes: usize, cwd: &str) {
+/// carries the token counts, as Claude Code writes them in turn. The sessions
+/// are spread over the 12 months before `today`.
+fn transcript(path: &Path, session: usize, bytes: usize, cwd: &str, today: &str) {
     let output = filler(2_000);
     let reply = filler(700);
     let mut text = String::with_capacity(bytes + 4096);
     let mut turn = 0;
     while text.len() < bytes {
-        let day = 1 + (session + turn / 50) % 28;
-        let month = 1 + session % 12;
-        let at = format!("2026-{month:02}-{day:02}T10:00:00Z");
+        let ago = 1 + (session % 12) * 30 + (session + turn / 50) % 28;
+        let at = format!("{}T10:00:00Z", days_before(today, ago as u32));
         let _ =
             writeln!(text, r#"{{"type":"user","sessionId":"s{session}","cwd":"{cwd}","timestamp":"{at}","message":{{"role":"user","content":"{output}"}}}}"#);
         let _ = writeln!(
@@ -59,7 +60,7 @@ fn transcript(path: &Path, session: usize, bytes: usize, cwd: &str) {
     write(path, &text);
 }
 
-fn generate(home: &Path, megabytes: usize) {
+fn generate(home: &Path, megabytes: usize, today: &str) {
     let config = home.join(".claude");
     let project = |n: usize| home.join("work").join(format!("project-{n}"));
 
@@ -69,7 +70,7 @@ fn generate(home: &Path, megabytes: usize) {
     for n in 0..files {
         let size = if n % 100 == 0 { usual * 50 } else { usual };
         let cwd = project(n % PROJECTS).to_string_lossy().replace('\\', "/");
-        transcript(&config.join("projects").join(format!("slug-{}", n % PROJECTS)).join(format!("s{n}.jsonl")), n, size, &cwd);
+        transcript(&config.join("projects").join(format!("slug-{}", n % PROJECTS)).join(format!("s{n}.jsonl")), n, size, &cwd, today);
     }
 
     for n in 0..PROJECTS {
@@ -134,12 +135,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let root = std::env::current_exe()?.with_file_name("perf-data");
     let _ = std::fs::remove_dir_all(&root);
     let home = root.join("home");
-    let started = Instant::now();
-    generate(&home, megabytes);
-    println!("Made {megabytes} MB of transcripts and the rest in {} s\n", started.elapsed().as_secs());
-
     let data = root.join("data");
     let (mut ports, _) = cct_infrastructure::build_ports(&data).await?;
+    let today: String = ports.clock.now().chars().take(10).collect();
+    let started = Instant::now();
+    generate(&home, megabytes, &today);
+    println!("Made {megabytes} MB of transcripts and the rest in {} s\n", started.elapsed().as_secs());
+
     let mut env = linux_env();
     env.home = home.to_string_lossy().into_owned();
     env.config_dir = home.join(".claude").to_string_lossy().into_owned();
@@ -166,7 +168,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     for n in 0..HISTORY {
         let entry = HistoryEntry {
             id: format!("h{n:06}"),
-            at: format!("2026-{:02}-{:02}T10:00:00Z", 1 + n * 12 / HISTORY, 1 + n % 28),
+            // The oldest first, the newest dated yesterday.
+            at: format!("{}T10:00:00Z", days_before(&today, (364 - n * 364 / HISTORY) as u32)),
             file: FileRef { environment: id.clone(), path: format!("{}/.claude/settings.json", home.display()) },
             kind: HistoryKind::Modified,
             feature: "settings".to_owned(),

@@ -63,12 +63,20 @@ jobs:
         run: pnpm --filter @cct/desktop tauri build --debug --no-bundle
 
       # Each trial has its own limit of three minutes; the one here is for a whole file.
+      # Naming bash turns pipefail on, so that a failed trial still fails the step.
       - name: Try the app
         shell: bash
         working-directory: apps/desktop/tests/desktop
         env:
           CCT_TRIAL_DIR: ${{ runner.temp }}/trials
-        run: node --test --test-concurrency=1 --test-timeout=600000 --test-reporter=spec trials/*.test.mjs
+        run: node --test --test-concurrency=1 --test-timeout=600000 --test-reporter=spec trials/*.test.mjs | tee "$RUNNER_TEMP/trials.log"
+
+      - name: Put the performance figures in the job summary
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/trials.log"
+          [ ! -f "$log" ] || sed -n 's/^\[performance\] /- /p' "$log" >> "$GITHUB_STEP_SUMMARY"
 
       # These use the account's real data folders, which only a thrown-away machine allows.
       - name: Try moving and removing the app's data
@@ -126,11 +134,20 @@ jobs:
       - name: Build the app
         run: pnpm --filter @cct/desktop tauri build --debug --no-bundle
 
+      # Naming bash turns pipefail on, so that a failed trial still fails the step.
       - name: Try the app
+        shell: bash
         working-directory: apps/desktop/tests/desktop
         env:
           CCT_TRIAL_DIR: ${{ runner.temp }}/trials
-        run: dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" sh ./on-virtual-screen.sh node --test --test-concurrency=1 --test-timeout=600000 --test-reporter=spec trials/*.test.mjs
+        run: dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" sh ./on-virtual-screen.sh node --test --test-concurrency=1 --test-timeout=600000 --test-reporter=spec trials/*.test.mjs | tee "$RUNNER_TEMP/trials.log"
+
+      - name: Put the performance figures in the job summary
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/trials.log"
+          [ ! -f "$log" ] || sed -n 's/^\[performance\] /- /p' "$log" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Try removing the app's data
         if: ${{ !cancelled() }}
@@ -182,10 +199,18 @@ jobs:
 
       # No driver reaches this web view, so only starting and quitting are tried.
       - name: Try the app
+        shell: bash
         working-directory: apps/desktop/tests/desktop
         env:
           CCT_TRIAL_DIR: ${{ runner.temp }}/trials
-        run: node --test --test-concurrency=1 --test-timeout=600000 --test-reporter=spec trials/smoke.test.mjs trials/performance.test.mjs
+        run: node --test --test-concurrency=1 --test-timeout=600000 --test-reporter=spec trials/smoke.test.mjs trials/performance.test.mjs | tee "$RUNNER_TEMP/trials.log"
+
+      - name: Put the performance figures in the job summary
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/trials.log"
+          [ ! -f "$log" ] || sed -n 's/^\[performance\] /- /p' "$log" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Keep the screenshots
         if: always()

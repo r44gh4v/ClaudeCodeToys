@@ -21,7 +21,7 @@ What has been measured, against what target, and how to measure it again.
 cargo run --release -p cct-devbridge --example perf -- 2000
 ```
 
-The number is the megabytes of transcripts to make. The tool also makes 10,000 History entries, 200 projects, 150 skills and 150 commands, 60 MCP servers, a `~/.claude.json` of about 4 MB, a `CLAUDE.md` of about 2 MB and 400 variables, all in a folder beside the built program that it removes again. It runs no `claude` and reads nothing of the real setup.
+The number is the megabytes of transcripts to make. The tool also makes 10,000 History entries, 200 projects, 150 skills and 150 commands, 60 MCP servers, a `~/.claude.json` of about 4 MB, a `CLAUDE.md` of about 2 MB and 400 variables, all in a folder beside the built program that it removes again. The transcripts and History entries are dated over the 12 months before the day it runs, so that the 365 days of the usage request hold them whenever it is repeated. It runs no `claude` and reads nothing of the real setup.
 
 Measured on Linux (12th generation Intel Core i7, 20 threads, 16 GB) on a shared machine whose figures vary several times over with its load, so these are the best of repeated runs. "First" is the first request, "again" the best of three more. The files had just been written, so they were in the system's cache.
 
@@ -73,7 +73,7 @@ Each return reads again what other programs write (settings, documents, History,
 
 ## The real window
 
-`apps/desktop/tests/desktop/trials/performance.test.mjs` starts the built app as the other [desktop trials](desktop.md) do, records the figures in the job summary of the Desktop workflow, and fails only far above what is expected (30 s to a window, 2 GB, half a core while idle, 60 s to the Overview).
+`apps/desktop/tests/desktop/trials/performance.test.mjs` starts the built app as the other [desktop trials](desktop.md) do, prints the figures for the Desktop workflow to copy into its job summary (also when a trial fails), and fails only far above what is expected (30 s to a window, 2 GB, half a core while idle, 60 s to the Overview).
 
 One run on Linux (the machine above, a virtual screen without graphics acceleration, a debug build, a stand-in for `claude`, a small setup, a data folder used once before):
 
