@@ -2,7 +2,8 @@
  * Design tokens: the contract between themes and everything else.
  *
  * Layer 1  Theme definitions (src/themes/<id>/theme.css) assign every
- *          semantic token below, per mode.
+ *          semantic token below that has no default here, per mode. A theme
+ *          may also override any default.
  * Layer 2  This file maps the semantic tokens onto Tailwind utilities.
  * Layer 3  Components and features use those utilities only.
  *
@@ -11,20 +12,34 @@
  *
  * Semantic tokens a theme must define
  * -----------------------------------
- * Surfaces   --bg-app --bg-sidebar --bg-surface --bg-raised --bg-sunken
- *            --bg-overlay --bg-hover --bg-active --bg-selected
+ * Frame      --bg-app --bg-titlebar --bg-sidebar --bg-sheet --nav-selected
+ *            --nav-selected-line
+ * Surfaces   --bg-surface --bg-raised --bg-sunken --bg-overlay --bg-hover
+ *            --bg-active --bg-selected
  * Text       --fg --fg-muted --fg-subtle --fg-disabled --fg-on-brand
  * Lines      --line-subtle --line --line-strong
  * Brand      --brand --brand-hover --brand-active --brand-subtle --brand-fg
+ *            (links, focus, selection)
+ * Actions    --primary --primary-hover --on-primary (the filled button)
+ * Controls   --control --control-hover --control-line --control-shadow
+ *            --field-line --toggle-on --toggle-off --thumb-on --thumb-off
+ *            --toggle-locked
  * Status     --success --warning --danger --info, each with -subtle and -fg
+ * Changes    --diff-add --diff-add-fg --diff-del --diff-del-fg
  * Scopes     --scope-user --scope-project --scope-local --scope-managed
  * Focus      --focus
- * Shape      --shape-control --shape-surface --shape-overlay --border-w
+ * Shape      --shape-control --shape-surface --shape-overlay --shape-sheet
+ *            --shape-menu
  * Elevation  --elev-raised --elev-floating --elev-modal
- * Type       --font-ui --font-heading --font-code --tracking-display
- *            --weight-display, and the --type-* size steps
- * Motion     --dur-fast --dur-base --dur-slow --curve-out --curve-in-out
- * Density    --density (1 = comfortable)
+ * Type       --font-ui --font-heading --font-code
+ *
+ * Tokens with a default below (:where(:root)), which a theme may change:
+ * the type scale and its line heights, sizes and spacing, layout, the
+ * overlay blur, motion and --density.
+ *
+ * Attributes on the root element: data-theme, data-mode (light | dark),
+ * data-density (comfortable | compact), data-face (geist | system: the
+ * theme says what each means) and data-motion (full | reduced).
  */
 
 @custom-variant dark (&:where([data-mode="dark"], [data-mode="dark"] *));
@@ -48,9 +63,15 @@
   --color-black: #000;
   --color-white: #fff;
 
-  /* Surfaces */
+  /* Frame */
   --color-app: var(--bg-app);
+  --color-titlebar: var(--bg-titlebar);
   --color-sidebar: var(--bg-sidebar);
+  --color-sheet: var(--bg-sheet);
+  --color-nav-selected: var(--nav-selected);
+  --color-nav-selected-line: var(--nav-selected-line);
+
+  /* Surfaces */
   --color-surface: var(--bg-surface);
   --color-raised: var(--bg-raised);
   --color-sunken: var(--bg-sunken);
@@ -78,6 +99,19 @@
   --color-brand-subtle: var(--brand-subtle);
   --color-brand-fg: var(--brand-fg);
 
+  /* Actions and controls */
+  --color-primary-hover: var(--primary-hover);
+  --color-on-primary: var(--on-primary);
+  --color-control: var(--control);
+  --color-control-hover: var(--control-hover);
+  --color-control-line: var(--control-line);
+  --color-field-line: var(--field-line);
+  --color-toggle-on: var(--toggle-on);
+  --color-toggle-off: var(--toggle-off);
+  --color-toggle-locked: var(--toggle-locked);
+  --color-thumb-on: var(--thumb-on);
+  --color-thumb-off: var(--thumb-off);
+
   /* Status */
   --color-success: var(--success);
   --color-success-subtle: var(--success-subtle);
@@ -91,6 +125,12 @@
   --color-info: var(--info);
   --color-info-subtle: var(--info-subtle);
   --color-info-fg: var(--info-fg);
+
+  /* Changed lines */
+  --color-diff-add: var(--diff-add);
+  --color-diff-add-fg: var(--diff-add-fg);
+  --color-diff-del: var(--diff-del);
+  --color-diff-del-fg: var(--diff-del-fg);
 
   /* Configuration scopes */
   --color-scope-user: var(--scope-user);
@@ -111,9 +151,9 @@
   --color-card-foreground: var(--fg);
   --color-popover: var(--bg-raised);
   --color-popover-foreground: var(--fg);
-  --color-primary: var(--brand);
-  --color-primary-foreground: var(--fg-on-brand);
-  --color-secondary: var(--bg-active);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--on-primary);
+  --color-secondary: var(--control);
   --color-secondary-foreground: var(--fg);
   --color-muted: var(--bg-hover);
   --color-muted-foreground: var(--fg-muted);
@@ -125,7 +165,7 @@
      made for text; tints, borders and rings keep the one made for fills. */
   --text-color-destructive: var(--danger-fg);
   --color-border: var(--line);
-  --color-input: var(--line-strong);
+  --color-input: var(--field-line);
   --color-ring: var(--focus);
 
   /* Shape */
@@ -136,11 +176,15 @@
   --radius-xl: var(--shape-surface);
   --radius-2xl: var(--shape-overlay);
   --radius-3xl: calc(var(--shape-overlay) * 1.4);
-  --radius-4xl: var(--shape-pill, 9999px);
-  --radius-pill: var(--shape-pill, 9999px);
+  --radius-4xl: var(--shape-pill);
+  /* `rounded-full` too, so that a theme with square corners has no round ones. */
+  --radius-full: var(--shape-pill);
+  --radius-pill: var(--shape-pill);
   --radius-control: var(--shape-control);
   --radius-surface: var(--shape-surface);
   --radius-overlay: var(--shape-overlay);
+  --radius-sheet: var(--shape-sheet);
+  --radius-menu: var(--shape-menu);
 
   /* Elevation */
   --shadow-xs: var(--elev-raised);
@@ -148,28 +192,32 @@
   --shadow-md: var(--elev-floating);
   --shadow-lg: var(--elev-floating);
   --shadow-xl: var(--elev-modal);
+  --shadow-control: var(--control-shadow);
   --shadow-raised: var(--elev-raised);
   --shadow-floating: var(--elev-floating);
   --shadow-modal: var(--elev-modal);
+  --blur-veil: var(--overlay-blur);
 
   /* Type */
   --font-sans: var(--font-ui);
   --font-display: var(--font-heading);
   --font-mono: var(--font-code);
+  --text-caption: var(--type-caption);
+  --text-caption--line-height: var(--type-caption-line);
   --text-xs: var(--type-xs);
-  --text-xs--line-height: 1.45;
+  --text-xs--line-height: var(--type-xs-line);
   --text-sm: var(--type-sm);
-  --text-sm--line-height: 1.5;
+  --text-sm--line-height: var(--type-sm-line);
   --text-base: var(--type-base);
-  --text-base--line-height: 1.5;
+  --text-base--line-height: var(--type-base-line);
   --text-lg: var(--type-lg);
-  --text-lg--line-height: 1.4;
+  --text-lg--line-height: var(--type-lg-line);
   --text-xl: var(--type-xl);
-  --text-xl--line-height: 1.3;
+  --text-xl--line-height: var(--type-xl-line);
   --text-2xl: var(--type-2xl);
-  --text-2xl--line-height: 1.2;
+  --text-2xl--line-height: var(--type-2xl-line);
   --text-3xl: var(--type-3xl);
-  --text-3xl--line-height: 1.15;
+  --text-3xl--line-height: var(--type-3xl-line);
 
   /* Motion */
   --ease-out: var(--curve-out);
@@ -179,21 +227,77 @@
 
   /* Density scales every spacing utility. */
   --spacing: calc(0.25rem * var(--density));
+
+  /*
+   * Named sizes: `h-control`, `size-icon`, `px-row-x`, `gap-section`,
+   * `w-field`, `max-w-column` and so on. lib/cn.ts knows the same names, so
+   * that a later class can override them.
+   */
+  --spacing-icon: var(--size-icon);
+  --spacing-icon-sm: var(--size-icon-sm);
+  --spacing-control: var(--size-control);
+  --spacing-control-sm: var(--size-control-sm);
+  --spacing-nav: var(--size-nav);
+  --spacing-row: var(--size-row);
+  --spacing-field: var(--size-field);
+  --spacing-row-x: var(--row-x);
+  --spacing-row-y: var(--row-y);
+  --spacing-section: var(--section-gap);
+  --spacing-frame: var(--layout-frame-gap);
+  --spacing-sidebar: var(--layout-sidebar-w);
+  --spacing-titlebar: var(--layout-titlebar-h);
+  --container-column: var(--layout-column);
 }
 
-/* Values that do not vary by theme unless a theme overrides them. */
-:root {
+/*
+ * Values that do not vary by theme unless a theme overrides them. `:where`
+ * gives them no weight, so a theme's value wins wherever its file lands in
+ * the built style sheet.
+ */
+:where(:root) {
   --density: 1;
   --border-w: 1px;
-  --type-xs: 0.6875rem; /* 11px: captions, key paths */
-  --type-sm: 0.8125rem; /* 13px: body and controls */
-  --type-base: 0.875rem; /* 14px: emphasised body */
-  --type-lg: 1rem; /* 16px: section titles */
-  --type-xl: 1.1875rem; /* 19px */
-  --type-2xl: 1.4375rem; /* 23px: page titles */
-  --type-3xl: 1.75rem; /* 28px: hero figures */
+  --shape-pill: 9999px;
+
+  /* Type */
+  --type-caption: 0.75rem; /* 12px: captions */
+  --type-caption-line: 1rem;
+  --type-xs: 0.8125rem; /* 13px: secondary text */
+  --type-xs-line: 1.1875rem;
+  --type-sm: 0.9375rem; /* 15px: body and controls */
+  --type-sm-line: 1.375rem;
+  --type-base: 0.9375rem; /* 15px */
+  --type-base-line: 1.375rem;
+  --type-lg: 1.0625rem; /* 17px: section titles */
+  --type-lg-line: 1.5rem;
+  --type-xl: 1.25rem; /* 20px: dialog titles */
+  --type-xl-line: 1.75rem;
+  --type-2xl: 1.75rem; /* 28px: page titles */
+  --type-2xl-line: 2.125rem;
+  --type-3xl: 2rem; /* 32px: large figures */
+  --type-3xl-line: 2.375rem;
   --tracking-display: -0.015em;
   --weight-display: 600;
+
+  /* Sizes of controls */
+  --size-control: 2rem; /* 32px: buttons, fields, selects */
+  --size-control-sm: 1.75rem; /* 28px */
+  --size-nav: 2.25rem; /* 36px: a sidebar entry */
+  --size-row: 4.75rem; /* 76px: the least height of a row */
+  --size-field: 12.5rem; /* 200px: a field or select in a row */
+  --size-switch-w: 2.5rem; /* 40px */
+  --size-switch-h: 1.375rem; /* 22px */
+  --size-thumb: 1rem; /* 16px */
+  --size-icon: 1rem; /* 16px */
+  --size-icon-sm: 0.875rem; /* 14px */
+
+  /* Space */
+  --row-x: 1.5rem; /* 24px */
+  --row-y: 1rem; /* 16px */
+  --section-gap: 2rem; /* 32px */
+
+  /* Effects and motion */
+  --overlay-blur: 6px;
   --dur-fast: 120ms;
   --dur-base: 180ms;
   --dur-slow: 260ms;
@@ -201,13 +305,24 @@
   --curve-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 
   /* Layout dimensions */
-  --layout-sidebar-w: 15rem;
-  --layout-titlebar-h: 2.75rem;
-  --layout-content-max: 60rem;
+  --layout-sidebar-w: 15.25rem; /* 244px */
+  --layout-titlebar-h: 3.5rem; /* 56px */
+  --layout-frame-gap: 0.5rem; /* 8px: the sheet's distance from the window */
+  --layout-column: 50rem; /* 800px: the reading width */
+  --layout-content-max: var(--layout-column);
 }
 
+/*
+ * Compact tightens rows and controls through their own tokens. A theme that
+ * changes these sizes says what compact means for it, under
+ * [data-theme="<id>"][data-density="compact"].
+ */
 [data-density="compact"] {
-  --density: 0.875;
+  --row-y: 0.6875rem; /* 11px */
+  --section-gap: 1.625rem; /* 26px */
+  --size-row: 4.125rem; /* 66px */
+  --size-control: 1.875rem; /* 30px */
+  --size-nav: 2rem; /* 32px */
 }
 
 @layer base {
@@ -233,7 +348,7 @@
     background: var(--bg-app);
     color: var(--fg);
     font-size: var(--type-sm);
-    line-height: 1.5;
+    line-height: var(--type-sm-line);
     overflow: hidden;
   }
 
@@ -299,11 +414,24 @@
   transition-duration: 0.01ms !important;
 }
 
-/* Windows high-contrast and similar modes: let the system colours win. */
+/*
+ * Windows high-contrast and similar modes: let the system colours win. The
+ * selector weighs more than a theme's own blocks. Shadows are not drawn in
+ * these modes; states.css gives an edge to what only a shadow set apart.
+ */
 @media (forced-colors: active) {
-  :root {
+  :root:root[data-theme] {
+    --line-subtle: CanvasText;
     --line: CanvasText;
     --line-strong: CanvasText;
+    --field-line: CanvasText;
+    --control-line: CanvasText;
+    --nav-selected-line: Highlight;
     --focus: Highlight;
+    --toggle-on: Highlight;
+    --toggle-off: CanvasText;
+    --toggle-locked: GrayText;
+    --thumb-on: HighlightText;
+    --thumb-off: Canvas;
   }
 }

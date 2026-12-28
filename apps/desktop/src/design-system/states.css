@@ -1,12 +1,12 @@
 /*
- * Interaction states of the vendored components, set by the design system.
+ * How the tokens reach the vendored components, and their interaction states.
  *
  * The files under ./vendor are generated and never edited (AGENTS.md). Where
- * a vendored state cannot be put right through a token, the rule lives here
- * and still takes every colour from the semantic tokens, so each theme
- * decides the look. These rules are outside any cascade layer on purpose:
- * that makes them win over Tailwind's utilities whatever their specificity.
- * tests/e2e/button-hover.spec.ts measures the result in every theme.
+ * a vendored colour, outline or state cannot be put right through a token
+ * name, the rule lives here and still takes every value from the semantic
+ * tokens, so each theme decides the look. These rules are outside any cascade
+ * layer on purpose: that makes them win over Tailwind's utilities whatever
+ * their specificity. tests/e2e/button-hover.spec.ts measures the buttons.
  *
  * Buttons are matched by the class every vendored button variant carries,
  * not by data-slot: the confirm dialog's buttons use the same variants
@@ -18,32 +18,179 @@
  * mix is invalid and the button loses its fill under the pointer.
  */
 :root {
-  --secondary: var(--bg-active);
+  --secondary: var(--control);
   --foreground: var(--fg);
 }
 
-/*
- * A filled (primary) button. The vendored hover makes the fill 80% opaque,
- * so the surface shows through: on a light surface the fill gets lighter
- * and its label drops below 4.5:1. Every theme defines --brand-hover as the
- * step that keeps the label readable instead: darker under light text,
- * lighter under dark text.
- */
+/* --- Buttons ------------------------------------------------------------ */
+
+/* The plain (outline) and secondary buttons are the theme's control. */
+.group\/button.border-border,
+.group\/button.bg-secondary {
+  border-color: var(--control-line);
+  box-shadow: var(--control-shadow);
+}
+
+.group\/button.border-border {
+  background-color: var(--control);
+}
+
+.group\/button.border-border[aria-expanded="true"] {
+  background-color: var(--bg-sunken);
+}
+
+/* A link is coloured as links are, not as the filled button. */
+.group\/button.text-primary {
+  color: var(--brand-fg);
+}
+
 @media (hover: hover) {
+  /*
+   * A filled (primary) button. The vendored hover makes the fill 80% opaque,
+   * so the surface shows through and the label loses contrast. Every theme
+   * defines --primary-hover as the step that keeps the label readable.
+   */
   .group\/button.bg-primary:hover {
-    background-color: var(--brand-hover);
+    background-color: var(--primary-hover);
   }
 
-  /*
-   * An outline button in dark mode. The vendored hover fills it with half
-   * the strong line colour, which is a mid grey under light text wherever
-   * that line is opaque. Instead it takes the theme's own surface states:
-   * the pressed fill with the hover tint laid over it, which reads as a step
-   * up from the resting fill and keeps the label as readable as those
-   * tokens promise.
-   */
-  [data-mode="dark"] .group\/button.border-border:hover {
-    background-color: var(--bg-active);
-    background-image: linear-gradient(var(--bg-hover), var(--bg-hover));
+  .group\/button.border-border:hover {
+    background-color: var(--control-hover);
+  }
+}
+
+/* --- Fields and selects ------------------------------------------------- */
+
+:is([data-slot="input"]:not([type="file"]), [data-slot="textarea"], [data-slot="input-group"]:not([data-slot="command-input-wrapper"] *)) {
+  background-color: var(--control);
+  border-color: var(--field-line);
+}
+
+:is([data-slot="input"]:not([type="file"]), [data-slot="textarea"]):disabled {
+  background-color: var(--bg-sunken);
+  border-color: var(--line-strong);
+}
+
+[data-slot="select-trigger"] {
+  background-color: var(--control);
+  border-color: var(--control-line);
+  box-shadow: var(--control-shadow);
+}
+
+[data-slot="select-trigger"][data-state="open"] {
+  background-color: var(--bg-sunken);
+  border-color: var(--line-strong);
+}
+
+@media (hover: hover) {
+  [data-slot="select-trigger"]:hover:not(:disabled) {
+    background-color: var(--control-hover);
+  }
+}
+
+/* A field draws its focus as its own edge and a glow; the transparent outline is what a forced-colour mode paints. */
+:is([data-slot="input"], [data-slot="textarea"]):focus-visible {
+  border-color: var(--focus);
+  outline: 2px solid transparent;
+}
+
+:is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"])[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+/*
+ * One focus ring for the other controls. The vendored one is a faint shadow,
+ * which a forced-colour mode does not draw.
+ */
+:is(
+    .group\/button,
+    [data-slot="switch"],
+    [data-slot="checkbox"],
+    [data-slot="radio-group-item"],
+    [data-slot="select-trigger"],
+    [data-slot="tabs-trigger"],
+    [data-slot="toggle"],
+    [data-slot="toggle-group-item"]
+  ):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  --tw-ring-shadow: 0 0 #0000;
+}
+
+/* --- Switch ------------------------------------------------------------- */
+
+[data-slot="switch"] {
+  background-color: var(--toggle-off);
+}
+
+[data-slot="switch"][data-state="checked"] {
+  background-color: var(--toggle-on);
+}
+
+[data-slot="switch"][data-disabled] {
+  background-color: var(--toggle-locked);
+  opacity: 1;
+}
+
+[data-slot="switch-thumb"] {
+  background-color: var(--thumb-off);
+}
+
+[data-slot="switch-thumb"][data-state="checked"] {
+  background-color: var(--thumb-on);
+}
+
+/* --- Veils -------------------------------------------------------------- */
+
+:is([data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"]) {
+  background-color: var(--bg-overlay);
+  backdrop-filter: blur(var(--overlay-blur));
+}
+
+[data-sonner-toaster] {
+  font-family: var(--font-ui);
+}
+
+/* --- Words -------------------------------------------------------------- */
+
+/* Nothing is written in capitals, whatever an older heading asks for. */
+.uppercase {
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+/* --- Forced colours ----------------------------------------------------- */
+
+/*
+ * The system repaints borders and outlines and drops shadows and fills. So
+ * what a shadow or a fill alone set apart gets a line: floating layers, the
+ * chosen entry, and the switch, which keeps its own (system) colours.
+ */
+@media (forced-colors: active) {
+  :is(
+    [data-slot="dialog-content"],
+    [data-slot="alert-dialog-content"],
+    [data-slot="popover-content"],
+    [data-slot="dropdown-menu-content"],
+    [data-slot="dropdown-menu-sub-content"],
+    [data-slot="select-content"],
+    [data-slot="tooltip-content"],
+    [data-sonner-toast]
+  ) {
+    outline: 1px solid CanvasText;
+  }
+
+  :is([aria-current="page"], [role="radio"][aria-checked="true"], [role="tab"][aria-selected="true"], [role="option"][aria-selected="true"], [data-highlighted]):not(:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  [data-slot="switch"],
+  [data-slot="switch-thumb"] {
+    forced-color-adjust: none;
+  }
+
+  [data-slot="switch"][data-disabled] [data-slot="switch-thumb"] {
+    background-color: Canvas;
   }
 }

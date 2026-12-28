@@ -53,7 +53,7 @@
 
 {#if data.data}
   {const found = $derived(data.data)}
-  <Row title="Your data" description="History, backups, preferences and your own themes and templates are stored here, on this computer only.">
+  <Row title="Your data" description="History, backups, preferences and your own templates are stored here, on this computer only.">
     {#snippet meta()}
       <code class="text-fg-muted text-xs break-all">{found.folder}</code>
     {/snippet}
@@ -101,7 +101,7 @@
     <AlertDialogHeader>
       <AlertDialogTitle>Remove all of ClaudeCodeToys's data?</AlertDialogTitle>
       <AlertDialogDescription>
-        History, backups, preferences, profiles and your own themes and templates are deleted for good, and the app closes. Claude Code's settings and files stay as they are.
+        History, backups, preferences, profiles and your own templates are deleted for good, and the app closes. Claude Code's settings and files stay as they are.
       </AlertDialogDescription>
     </AlertDialogHeader>
     <ul aria-label="What is deleted" class="text-fg-muted flex flex-col gap-1 text-xs">

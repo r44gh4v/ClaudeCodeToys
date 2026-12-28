@@ -179,13 +179,17 @@ for (const { file, text } of files) {
 }
 
 // ---------------------------------------------------------------------------
-// 5. Every theme assigns every token of the contract, in its base block.
+// 5. The theme contract. A theme file begins with its base block, and every
+//    theme assigns every token that tokens.css gives no default. The test
+//    look assigns every token there is, so that the browser test which uses
+//    it (tests/e2e/theme-probe.spec.ts) notices any value a part of the
+//    interface did not take from a token.
 // ---------------------------------------------------------------------------
 
 const themesDir = join(src, "themes");
 const themeFiles = readdirSync(themesDir)
-  .map((name) => join(themesDir, name, "theme.css"))
-  .filter((path) => {
+  .map((id) => ({ id, path: join(themesDir, id, "theme.css") }))
+  .filter(({ path }) => {
     try {
       return statSync(path).isFile();
     } catch {
@@ -193,47 +197,50 @@ const themeFiles = readdirSync(themesDir)
     }
   });
 
-/** Custom properties assigned in the first block of a theme file. */
-function baseTokens(css) {
-  const open = css.indexOf("{");
-  const close = css.indexOf("}", open);
-  const block = css.slice(open + 1, close);
-  return new Set([...block.matchAll(/(--[a-z0-9-]+)\s*:/g)].map((match) => match[1]));
+const withoutComments = (css) => css.replace(/\/\*[\s\S]*?\*\//g, "");
+/** Custom properties assigned anywhere in `css`. */
+const assigned = (css) => new Set([...css.matchAll(/(?<![\w-])(--[a-z0-9-]+)\s*:/g)].map((match) => match[1]));
+/** The first block whose selector matches, without its braces. */
+function block(css, selector) {
+  const start = css.search(selector);
+  return start < 0 ? "" : css.slice(css.indexOf("{", start) + 1, css.indexOf("}", start));
 }
 
 // A token is optional when tokens.css gives it a default, either in its
-// :root block or as the fallback of a var(). Every other token used by any
-// theme is required of all of them.
-const tokensCss = readFileSync(join(src, "design-system", "tokens.css"), "utf8");
-const rootStart = tokensCss.search(/^:root\s*\{/m);
-const rootBlock = rootStart < 0 ? "" : tokensCss.slice(rootStart, tokensCss.indexOf("\n}", rootStart));
-const optional = new Set([
-  ...[...rootBlock.matchAll(/^\s*(--[a-z0-9-]+)\s*:/gm)].map((match) => match[1]),
-  ...[...tokensCss.matchAll(/var\((--[a-z0-9-]+)\s*,/g)].map((match) => match[1]),
-]);
+// :where(:root) block or as the fallback of a var(). Every other token used
+// by any theme is required of all of them.
+const tokensCss = withoutComments(readFileSync(join(src, "design-system", "tokens.css"), "utf8"));
+const defaults = assigned(block(tokensCss, /^:where\(:root\)\s*\{/m));
+if (defaults.size === 0) report("theme-contract", "design-system/tokens.css", "has no :where(:root) block of default values");
+const optional = new Set([...defaults, ...[...tokensCss.matchAll(/var\((--[a-z0-9-]+)\s*,/g)].map((match) => match[1])]);
 
-const tokenSets = themeFiles.map((path) => ({ name: toPosix(relative(src, path)), tokens: baseTokens(readFileSync(path, "utf8")) }));
+const tokenSets = themeFiles.map(({ id, path }) => {
+  const css = withoutComments(readFileSync(path, "utf8")).trim();
+  const name = toPosix(relative(src, path));
+  const base = `[data-theme="${id}"]`;
+  if (!css.startsWith(base) || !/^\s*\{/.test(css.slice(base.length))) report("theme-contract", name, `does not begin with its base block, ${base} { … }`);
+  return { name, tokens: assigned(css.slice(css.indexOf("{") + 1, css.indexOf("}"))), all: assigned(css) };
+});
 const contract = new Set(tokenSets.flatMap((theme) => [...theme.tokens]).filter((token) => !optional.has(token)));
 for (const theme of tokenSets) {
   const missing = [...contract].filter((token) => !theme.tokens.has(token));
   if (missing.length > 0) report("theme-contract", theme.name, `does not assign ${missing.join(", ")}`);
 }
 
-// ---------------------------------------------------------------------------
-// 6. index.html has no inline <style>. Tauri would answer one by adding a
-//    nonce to style-src, which switches off 'unsafe-inline', and with it the
-//    style element user themes are written into (themes/user.svelte.ts).
-// ---------------------------------------------------------------------------
-
-const indexHtml = readFileSync(join(root, "apps", "desktop", "index.html"), "utf8");
-if (/<style[\s>]/i.test(indexHtml)) {
-  report("user-theme-styles", "apps/desktop/index.html", "has an inline <style>; user themes would stop applying in the desktop app");
+// What the utilities are built from must exist: a misspelt name would paint nothing, silently.
+for (const [, token] of block(tokensCss, /^@theme inline\s*\{/m).matchAll(/var\((--[a-z0-9-]+)\)/g)) {
+  if (!contract.has(token) && !optional.has(token)) report("theme-contract", "design-system/tokens.css", `maps ${token}, which no theme assigns`);
 }
+
+const probePath = "apps/desktop/tests/e2e/probe/theme.css";
+const probe = assigned(withoutComments(readFileSync(join(root, probePath), "utf8")));
+const unprobed = [...new Set([...defaults, ...tokenSets.flatMap((theme) => [...theme.all])])].filter((token) => !probe.has(token));
+if (unprobed.length > 0) report("theme-probe", probePath, `does not assign ${unprobed.join(", ")}`);
 
 // ---------------------------------------------------------------------------
 
 if (violations.length === 0) {
-  console.log(`layers: ok (${files.length} frontend files, ${Object.keys(forbiddenCrateDeps).length} crates, ${tokenSets.length} themes, ${contract.size} required tokens)`);
+  console.log(`layers: ok (${files.length} frontend files, ${Object.keys(forbiddenCrateDeps).length} crates, ${tokenSets.length} themes, ${contract.size} required tokens, ${probe.size} probed)`);
   process.exit(0);
 }
 const byRule = Map.groupBy(violations, (violation) => violation.rule);
