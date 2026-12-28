@@ -11,6 +11,7 @@ use crate::testing::*;
 use crate::{AppApi, Ports};
 
 const SETTINGS_PAGE: &str = "https://code.claude.com/docs/en/settings-reference.md";
+const SCHEMA_URL: &str = "https://www.schemastore.org/claude-code-settings.json";
 
 struct Fixture {
     api: AppApi,
@@ -130,5 +131,22 @@ async fn an_unreachable_or_oversized_page_changes_nothing() {
     assert!(f.api.reference_update(()).await.is_err());
     f.fetcher.answer(SETTINGS_PAGE, Ok(vec![b'x'; 3 * 1024 * 1024]));
     assert!(f.api.reference_update(()).await.is_err());
+    assert!(!stored(&f.files).await);
+}
+
+#[tokio::test]
+async fn a_schema_that_expands_without_end_is_refused_and_not_stored() {
+    let f = fixture_app();
+    f.api.reference.accept_short_pages();
+    allow(&f.api, true).await;
+    let mut schema: serde_json::Value = serde_json::from_str(include_str!("../data/claude-code-settings.schema.json")).expect("schema");
+    let children: serde_json::Map<_, _> = (0..40).map(|n| (format!("p{n}"), serde_json::json!({ "$ref": "#/definitions/loop" }))).collect();
+    schema["definitions"]["loop"] = serde_json::json!({ "type": "object", "properties": children });
+    for n in 0..20 {
+        schema["properties"][format!("k{n}")] = serde_json::json!({ "$ref": "#/definitions/loop" });
+    }
+    f.fetcher.answer(SCHEMA_URL, Ok(schema.to_string().into_bytes()));
+    let refused = f.api.reference_update(()).await.expect_err("too much");
+    assert_eq!(refused.code, ErrorCode::Unsupported);
     assert!(!stored(&f.files).await);
 }
