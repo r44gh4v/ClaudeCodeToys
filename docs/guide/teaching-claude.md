@@ -31,4 +31,4 @@ With a file open you can export or delete it, and most kinds can also be duplica
 
 Read what you import. A skill or an agent is a set of instructions Claude will follow, so treat one from a stranger with the same care as a program.
 
-Files that come with a plugin, or from your organisation, can be read here but not changed.
+Files that come with a plugin, or from your organisation, can be read here but not changed. A file that is really a link to a file elsewhere is not renamed or deleted here, so that neither is left broken.

@@ -125,4 +125,4 @@ The History page is in the page accessibility audit and its dialogs in the dialo
 
 ## Not tested
 
-The link from one step to the whole change. A restore inside a real WSL distribution. Saving a copy through the system's save dialog in the desktop window.
+The link from one step to the whole change. A restore inside a real WSL distribution is only run, to time it, by a test that has to be asked for (`crates/infrastructure/tests/wsl_files.rs`); nothing checks what it wrote. Saving a copy through the system's save dialog in the desktop window.

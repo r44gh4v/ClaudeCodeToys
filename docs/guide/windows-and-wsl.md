@@ -12,7 +12,7 @@ The app calls each an environment. It shows one at a time.
 
 Use the menu in the bar at the top. **This computer** means Windows itself. Each Linux system in WSL is listed by name.
 
-The **Environments** page shows what was found in each: where Claude Code is and which version. **Use this** switches to that environment. A Linux system that is not running is not checked until you press **Check**, because checking starts it.
+The **Environments** page shows what was found in each: where Claude Code is and which version. **Use this** switches to that environment. A stopped Linux system that you are not using is not checked until you press **Check**, because checking starts it.
 
 ## What differs
 
