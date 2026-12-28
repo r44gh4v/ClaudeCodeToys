@@ -27,11 +27,13 @@ export const PER_GROUP = 30;
 
 /** Every word typed must appear somewhere. A match in a name (the label or the key) counts for more. */
 function rank(entry: PaletteEntry, words: readonly string[], whole: string): number | null {
-  const names = [entry.label, ...(entry.key ? [entry.key] : [])].map((name) => name.toLowerCase());
-  const all = `${names.join(" ")} ${entry.detail ?? ""} ${entry.keywords ?? ""} ${entry.group}`.toLowerCase();
+  const label = entry.label.toLowerCase();
+  const key = entry.key?.toLowerCase() ?? "";
+  const all = `${label} ${key} ${entry.detail ?? ""} ${entry.keywords ?? ""} ${entry.group}`.toLowerCase();
   if (!words.every((word) => all.includes(word))) return null;
-  if (names.some((name) => name === whole || name.replace(/^-+/, "").startsWith(whole))) return 0;
-  return names.some((name) => words.every((word) => name.includes(word))) ? 1 : 2;
+  // Either name typed whole comes first, and so does the start of the technical one.
+  if (label === whole || key === whole || (key || label).replace(/^-+/, "").startsWith(whole)) return 0;
+  return [label, key].some((name) => words.every((word) => name.includes(word))) ? 1 : 2;
 }
 
 /** The matching entries, grouped in the order the groups first appear. */
