@@ -82,4 +82,4 @@ axe finds what can be decided by a machine, roughly a third to a half of accessi
 
 ## In CI
 
-The `journeys` job of the CI workflow runs `pnpm e2e`, so a change that breaks contrast or naming in any theme fails the build. Run it locally after changing tokens, themes or shared components.
+The `journeys` jobs of the CI workflow run everything `pnpm e2e` does, in six parts side by side (`scripts/journey-part.mjs`), so a change that breaks contrast or naming in any theme fails the build. Run it locally after changing tokens, themes or shared components.

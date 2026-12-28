@@ -59,7 +59,8 @@ test("a new document belongs to its project: switching asks, then drops it", asy
   const dialog = app.getByRole("dialog");
   await dialog.getByRole("textbox", { name: "Name" }).fill("style");
   await dialog.getByRole("button", { name: "Continue" }).click();
-  await expect(app.getByRole("heading", { name: "New rule" })).toBeVisible();
+  // In the page: for a moment the closing dialog still has the same title.
+  await expect(app.getByRole("main").getByRole("heading", { name: "New rule" })).toBeVisible();
 
   await app.getByRole("button", { name: /^Project:/ }).click();
   await app.getByRole("menuitem", { name: /Website/ }).click();
