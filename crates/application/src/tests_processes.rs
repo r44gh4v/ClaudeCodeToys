@@ -110,7 +110,10 @@ async fn every_claude_run_gets_the_shells_path_and_configuration_folder() {
     let h = harness();
     h.runner.respond(CLAUDE, &["plugin", "list"], "none\n");
     events(&h.api, manage(&["plugin", "list"], "a")).await;
-    h.api.mcp_check_connections(McpConnectionArgs { environment: EnvironmentId::host(), project_root: None, run_id: None }).await.expect("check");
+    h.api
+        .mcp_check_connections(McpConnectionArgs { environment: EnvironmentId::host(), project_root: None, run_id: None, confirmed: true })
+        .await
+        .expect("check");
     h.api.registry_refresh(EnvArgs { environment: EnvironmentId::host(), refresh: true }).await.expect("discovery");
 
     let calls = h.runner.calls.lock().expect("lock").clone();
@@ -215,7 +218,12 @@ async fn cancelling_one_run_leaves_the_others_and_an_early_cancel_counts() {
 async fn a_connection_check_can_be_cancelled() {
     let h = harness();
     h.runner.hang_after(CLAUDE, &["mcp", "list"], "Looking\n");
-    let check = h.api.mcp_check_connections(McpConnectionArgs { environment: EnvironmentId::host(), project_root: None, run_id: Some("check".into()) });
+    let check = h.api.mcp_check_connections(McpConnectionArgs {
+        environment: EnvironmentId::host(),
+        project_root: None,
+        run_id: Some("check".into()),
+        confirmed: true,
+    });
     let cancel = async {
         while !h.runner.calls.lock().expect("lock").iter().any(|(_, args)| args[0] == "mcp") {
             tokio::task::yield_now().await;

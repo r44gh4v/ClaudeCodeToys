@@ -5,7 +5,7 @@
  * that reads the code fails when something that opens is missing from it.
  */
 import type { Locator, Page } from "@playwright/test";
-import { type Backend, createFile, expect, openPage, removeFile, USER_SETTINGS, writeOutside } from "./fixtures";
+import { type Backend, createFile, expect, filterSettings, openPage, removeFile, USER_SETTINGS, writeOutside } from "./fixtures";
 
 export interface Overlay {
   name: string;
@@ -221,7 +221,7 @@ export const overlays: Overlay[] = [
     part: "menu",
     opener: async (app) => {
       await openPage(app, "Settings");
-      await app.getByRole("searchbox", { name: "Filter settings" }).fill("model");
+      await filterSettings(app, "model");
       return button(app, "More actions for Default model");
     },
   },
@@ -231,7 +231,7 @@ export const overlays: Overlay[] = [
     part: "listbox",
     opener: async (app) => {
       await openPage(app, "Settings");
-      await app.getByRole("searchbox", { name: "Filter settings" }).fill("effortLevel");
+      await filterSettings(app, "effortLevel");
       return app.getByRole("main").locator('[data-slot="select-trigger"]').first();
     },
   },

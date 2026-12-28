@@ -11,7 +11,7 @@ const REAL = `---\nname: deploy\n---\ntoken=${SECRET}\n`;
 const MASKED = "---\nname: deploy\n---\ntoken=********\n";
 
 const file = { environment: "host", path: "/home/me/.claude/skills/deploy/SKILL.md" };
-const applied = vi.fn(async (_request: { change: { text: string } }) => true);
+const applied = vi.fn(async (_request: { change: { text: string } }, _options?: { review?: boolean }) => true);
 
 const read = { file, exists: true, text: REAL, revision: "r1", writable: true, holdsCredentials: true, lenient: false };
 const inspected = { frontmatter: { name: "deploy" }, problems: [], approxTokens: 9, masked: MASKED };
@@ -86,6 +86,14 @@ it("creates a copy with the real text while it is still hidden", async () => {
   expect(container.innerHTML).not.toContain(SECRET);
   await user.click(screen.getByRole("button", { name: "Create command" }));
   expect(applied.mock.calls[0]?.[0].change.text).toBe(REAL);
+});
+
+it("shows an imported file as a change to review before it is written", async () => {
+  const user = userEvent.setup();
+  replies.set("docs_inspect", { ...inspected, masked: null });
+  render(DocumentEditor, { ...props, item: null, template: REAL, imported: true });
+  await user.click(screen.getByRole("button", { name: "Create command" }));
+  expect(applied.mock.calls[0]?.[1]?.review).toBe(true);
 });
 
 const show = () => screen.queryByRole("button", { name: "Show and edit, including the credential" });

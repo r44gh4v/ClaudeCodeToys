@@ -1,11 +1,12 @@
 // Tests for the release helpers. Run with `pnpm test:scripts` (Node's own test runner).
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { linkTargets } from "./docs.mjs";
 import {
   VERSION_FILES,
   artifactName,
@@ -85,6 +86,19 @@ test("the project's own changelog has a section the notes can come from", () => 
   const version = versionsFrom(texts)["Cargo.toml"];
   const notes = changelogSection(readFileSync(join(root, "CHANGELOG.md"), "utf8"), version);
   assert.ok(notes, `CHANGELOG.md has an "Unreleased" or a ${version} section`);
+});
+
+// The section is copied into the release notes as it stands, where an address
+// relative to the repository leads nowhere.
+test("every link in the changelog works on a release page", () => {
+  const repository = /^repository = "([^"]+)"/m.exec(readFileSync(join(root, "Cargo.toml"), "utf8"))[1];
+  const links = linkTargets(readFileSync(join(root, "CHANGELOG.md"), "utf8"));
+  assert.ok(links.length > 0);
+  for (const link of links) {
+    assert.match(link, /^https:\/\//, link);
+    const file = link.startsWith(`${repository}/blob/main/`) ? link.slice(`${repository}/blob/main/`.length).split("#")[0] : null;
+    if (file) assert.ok(existsSync(join(root, file)), `${link}: no such file`);
+  }
 });
 
 test("names bundles by product, version, platform and architecture", () => {

@@ -152,7 +152,7 @@ A template is the text of a document of a known kind kept in the app's data fold
 
 - An export is a single file the user chooses the location for, through the system dialog. It contains only what the user selected.
 - Exports pass through redaction. A value that looks like a credential is left out, and the export says how many were left out. There is no "include secrets" switch.
-- An import is never applied directly. It is parsed, validated, shown as a diff against the current state, and committed through the review flow. Commands inside imported hooks, MCP servers or status lines are flagged the same way as hand-written ones.
+- An import is never executed, and what it holds is checked. What you see before it is saved depends on the kind: a profile opens as an unsaved draft, and applying it shows the diff; a skill, agent, command, output style, rule or instruction file opens unsaved in the editor, and saving it shows the diff; hooks are listed, and adding one shows the diff; MCP servers are listed with each entry as JSON, and adding one to a project shows the diff, while one for yourself is added with `claude mcp add-json` and no diff; preferences are compared area by area, and applying them can be undone. A theme, which holds design values only, is added to your themes at once and used only when you choose it. Commands inside imported hooks, MCP servers or status lines are flagged the same way as hand-written ones.
 - File format: JSON with a `kind`, a `formatVersion` and the payload.
 
 As built for profiles:

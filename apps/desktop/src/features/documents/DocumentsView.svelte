@@ -112,7 +112,7 @@
   );
 
   // A document being created: planned by the backend, not yet on disk.
-  let creating = $state<{ kind: DocKind; file: FileRef; template: string } | null>(null);
+  let creating = $state<{ kind: DocKind; file: FileRef; template: string; imported?: boolean } | null>(null);
   const showingNew = $derived(creating !== null && (selectedPath === null || selectedPath === creating.file.path) && selected === null);
 
   function fieldsFor(kind: DocKind) {
@@ -204,7 +204,7 @@
           });
       dialogOpen = false;
       if (!(await drafts.confirmLeave())) return;
-      creating = { kind: newKind, file: planned.file, template: planned.template };
+      creating = { kind: newKind, file: planned.file, template: planned.template, imported: imported !== null };
       router.replaceQuery({ file: undefined });
     } catch (error) {
       toast.error(error instanceof BackendError ? error.message : "That could not be created.");
@@ -398,6 +398,7 @@
               file={creating.file}
               item={null}
               template={creating.template}
+              imported={creating.imported}
               fields={fieldsFor(creating.kind)}
               noun={labels[creating.kind]?.noun ?? "file"}
               projectRoot={project?.path ?? null}
