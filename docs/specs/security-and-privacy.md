@@ -27,6 +27,7 @@ The app edits files that can run code (hooks, MCP server commands, status lines)
 | S15 | The app's own files (themes, templates) are read and written only inside its data folder | `AppFiles` port: relative paths of plain names, no `..`, no drive, no hidden or device names; a link inside the folder is not followed | `cct_domain::appdata` and `cct_infrastructure::appfiles` tests |
 | S16 | "Remove app data" deletes only the app's own places | A fixed list named after the app, worked out by the removing process itself; links are removed, never followed; a place overlapping Claude Code's is refused; the backend refuses it for a Store copy; an overlap is said before anything is offered, and what cannot be deleted after the app has closed is named in a system dialog | `cct_infrastructure::datadir` and `tests_distribution` |
 | S17 | No network or device path that a file names is touched, so reading a project never makes Windows sign in to another computer | One guard in front of every file read and look-up, and links are read, not followed; allowed only in the configuration folder, the home folder or a registered project that is itself on the share | `tests_elsewhere` and the link test in `cct_infrastructure::fs` |
+| S18 | The app's data folder is private to its owner | On macOS and Linux it is created with, or tightened to, owner-only access; on Windows it lies in the user's profile | `cct_infrastructure::crash` tests |
 
 ## Data inventory
 
@@ -50,7 +51,7 @@ How long history is kept:
 - **Default: until the user deletes it.** Nothing is deleted on its own.
 - **Deleting.** The History page deletes recorded changes older than a number of days (1 to 3650), or all of them, in every environment, after saying how many recorded steps will go in each and that they can no longer be undone. A change of several files goes only as a whole. The files themselves are not touched.
 - **Retention.** The user can choose to keep changes for 30 days, 90 days or a year (the app preference `history`). Older changes are deleted each time the app starts.
-- Deleting runs with SQLite's secure delete, which overwrites the freed space, and clears the write-ahead log afterwards.
+- The database always runs with SQLite's secure delete, which overwrites freed space, also for an entry taken back after a failed save. Deleting history clears the write-ahead log afterwards, and deleting all of it also rewrites the file.
 - **Copies of the database** kept beside it (made before an upgrade, or set aside when a fresh one was started) hold history too. Deleting all history removes the copies made before an upgrade; deleting older changes does not. A database set aside also holds profiles and projects and stays until the user deletes it.
 
 ## Network use
@@ -87,7 +88,6 @@ There is none: no analytics, crash reporting or usage reporting. If any is ever 
 |---|---|
 | **Known advisory, accepted for now.** On Linux, `tauri-plugin-single-instance` 2.5.5 uses zbus 5, which is affected by RUSTSEC-2026-0724 (a D-Bus message with an unknown header field makes the program stop reading from the bus). No stable release of the plugin permits the fixed zbus yet. The app uses D-Bus only to notice that it is already open, so another program of the same user could stop a second start from bringing the open window forward; no data is read, changed or lost. The exception is in `deny.toml` with the condition for removing it | Remove when a stable release of the plugin uses zbus 6.9 or later; before release at the latest, re-assess |
 | The copies of the database made before an upgrade, or kept when it could not be opened, hold the history of that time and are not reached by deleting history. Decide whether to remove the upgrade copy once the upgraded database has opened | Before release |
-| File permissions on the data directory are the platform default; confirm they are user-only on each platform | Before release |
 | A recorded review of every operation that writes files or starts processes, using the checklist in the architecture document | Before release |
 | Screen-reader and paste-safety review of the review dialog, since it is the control that protects against risky changes | Accessibility pass |
 

@@ -27,7 +27,7 @@ In its own data folder on your computer:
 - Launch commands you saved. One that holds something that looks like a password or key is refused.
 - Log files with the names of operations, error codes and messages, and file paths. Values in a message that look like credentials are masked; a message can still repeat another value you typed that was refused. No file contents and no environment variable values. If the app crashes, what went wrong and where is added to `crash.log` in the same folder, with credentials masked.
 
-All of it is in one folder. The Appearance page shows where it and the logs are, and "Remove app data" there deletes it (on macOS also the folders the system keeps for the app); it never touches Claude Code's files. A Microsoft Store copy's data goes when you uninstall it.
+All of it is in one folder, which on macOS and Linux only your account can open. The Appearance page shows where it and the logs are, and "Remove app data" there deletes it (on macOS also the folders the system keeps for the app); it never touches Claude Code's files. A Microsoft Store copy's data goes when you uninstall it.
 
 ## What leaves your computer
 
