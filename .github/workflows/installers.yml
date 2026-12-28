@@ -96,6 +96,21 @@ jobs:
           CCT_REQUIRE_ARM64: "1"
         run: pnpm --filter @cct/desktop tauri build --config src-tauri/tauri.release.conf.json --target x86_64-pc-windows-msvc --bundles nsis
 
+      # The script the installer was compiled from, so this fails if the installer is ever set
+      # to fetch the WebView2 setup program while installing instead of carrying it.
+      - name: The installer carries Microsoft's WebView2 setup program
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $script = Get-Content 'target/x86_64-pc-windows-msvc/release/nsis/x64/installer.nsi'
+          if (-not ($script -ceq '!define INSTALLWEBVIEW2MODE "embedBootstrapper"')) { throw 'the installer does not carry the setup program' }
+          $named = $script | Select-String -Pattern '^!define WEBVIEW2BOOTSTRAPPERPATH "(.+)"$'
+          if (-not $named) { throw 'the installer script names no setup program' }
+          $signature = Get-AuthenticodeSignature $named.Matches[0].Groups[1].Value
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation(,|$)') {
+            throw "the setup program is not signed by Microsoft: $($signature.Status) $($signature.SignerCertificate.Subject)"
+          }
+
       # Without the identity Partner Center gives, the bundle is made with a made-up one, which
       # shows that it can be made; the Store would refuse it.
       - name: Build the Store bundle

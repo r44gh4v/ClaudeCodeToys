@@ -8,7 +8,7 @@ Know what the project redistributes, under which terms, and meet those terms: in
 
 ## What is redistributed
 
-An installer contains compiled Rust (every crate linked into `cct-desktop`), the built frontend (the npm packages that end up in the bundle, not build tools), fonts, icons and the app's own assets. The Windows installer also carries its own runtime: NSIS (zlib/libpng license, with bzip2 and Common Public License 1.0 compression modules) and Tauri's `nsis_tauri_utils` plugin (MIT OR Apache-2.0). Both are downloaded by the build, so they are not in the repository; their license texts are in `packaging/notices/` and go into the notices of Windows builds. The repository additionally contains test fixtures and development-only code.
+An installer contains compiled Rust (every crate linked into `cct-desktop`), the built frontend (the npm packages that end up in the bundle, not build tools), fonts, icons and the app's own assets. The Windows installer also carries its own runtime: NSIS (zlib/libpng license, with bzip2 and Common Public License 1.0 compression modules) and Tauri's `nsis_tauri_utils` plugin (MIT OR Apache-2.0). Both are downloaded by the build, so they are not in the repository; their license texts are in `packaging/notices/` and go into the notices of Windows builds. It carries one file that is not open source, Microsoft's WebView2 setup program (see "Bundled assets" below). The repository additionally contains test fixtures and development-only code.
 
 ## Inventory, 2026-11-17
 
@@ -54,6 +54,7 @@ No crate is available only under GPL, LGPL or AGPL.
 | Icons | `@lucide/svelte` | ISC, with some icons derived from Feather under MIT | Attribution |
 | App icon | `apps/desktop/app-icon.svg` and the generated sizes under `src-tauri/icons/` | Drawn for this project | Falls under the project license. Unrelated to any Anthropic mark |
 | Interface components | Generated into `design-system/vendor/` by the shadcn-svelte CLI | MIT | Attribution, since the code is copied into the repository |
+| `MicrosoftEdgeWebview2Setup.exe`, the WebView2 Runtime bootstrapper, in the Windows installer only | Microsoft. The Tauri bundler downloads it when the installer is built, over HTTPS with the certificate checked; `installers.yml` then checks that Microsoft signed it. Not in the repository | Microsoft's own terms, not open source. Microsoft's page on [distributing WebView2 apps](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution) offers packaging it with an app | Carried unchanged, never presented as the project's, and named in the notices. It installs the WebView2 runtime, which the app needs for its window, on a computer that has none |
 
 ### Anthropic's material
 

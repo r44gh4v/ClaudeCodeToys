@@ -52,7 +52,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - A welcome on first run that says what the app is, what it found on this computer and why it is safe to try.
 - Hooks that already exist and run commands able to destroy data are marked on the Hooks page and reported by Diagnostics.
 - The app records how it was installed and shows how updates reach that kind of installation. It will only ever update itself where it owns its own files.
-- A Windows installer that installs ClaudeCodeToys for your user account only, without administrator rights, and adds it to the Start menu and Apps and Features. It downloads Microsoft's WebView2 runtime only if none is registered.
+- A Windows installer that installs ClaudeCodeToys for your user account only, without administrator rights, and adds it to the Start menu and Apps and Features. It carries Microsoft's WebView2 setup program and runs it only if no WebView2 runtime is registered; that program then downloads the runtime from Microsoft. The installer itself downloads nothing.
 - Every installer includes the app's license and the licenses of the open-source software inside it, including the installer's own runtime on Windows.
 - Each release comes with SHA-256 checksums, a list of the open-source components (a CycloneDX SBOM), license notices and release notes that state the project's independence.
 - Themes of your own. On the Appearance page you can make a theme from any theme and change its colours, type, shape and motion. A live preview shows each change, and you are warned when text gets hard to read. You can rename, delete, export or import a theme.

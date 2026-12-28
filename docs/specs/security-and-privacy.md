@@ -66,7 +66,7 @@ Network activity that can follow from using the app, all started by an explicit 
 | Check connections on the MCP servers page, after confirmation | The `claude mcp list` command, which starts local servers and contacts remote ones | Whatever Claude Code and each server send |
 | **Check sign-in** on the Environments page | `claude auth status`, run by the app only when pressed. The app keeps and shows whether you are signed in and how, never the account details, and does not read the sign-in file. An answer it cannot read is not shown at all | Whatever Claude Code sends for that command |
 | **Update Claude Code** on the Environments page, after confirmation | `claude update`, run by the app with its output shown, masked | Whatever Claude Code, or the package manager it was installed with, sends |
-| Installing on Windows when the WebView2 runtime is missing (rare: Windows 11 and updated Windows 10 have it) | The installer, not the app: it downloads Microsoft's WebView2 bootstrapper, which downloads the runtime | Ordinary download requests to Microsoft |
+| Installing on Windows when the WebView2 runtime is missing (rare: Windows 11 and updated Windows 10 have it) | Microsoft's setup program, which the installer carries and runs; the installer itself and the app contact nothing. The program downloads the runtime from Microsoft | Whatever Microsoft's setup program sends with its download |
 
 Planned features that would add network use, each requiring its own setting, off until chosen, and an entry in this table before it ships:
 

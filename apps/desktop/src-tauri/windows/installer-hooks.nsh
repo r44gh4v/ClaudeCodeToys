@@ -35,7 +35,8 @@
       File "/oname=${MAINBINARYNAME}.exe" "${CCT_ARM64_EXE}"
     ${EndIf}
   !endif
-  ; The WebView2 setup program Tauri downloads when the runtime is missing.
+  ; Microsoft's WebView2 setup program, which the installer carries. When the
+  ; runtime is missing it is unpacked here to be run, and it is left behind.
   Delete "$TEMP\MicrosoftEdgeWebview2Setup.exe"
 
   Push $R0

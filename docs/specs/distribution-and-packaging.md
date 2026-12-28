@@ -39,13 +39,15 @@ Not served: 32-bit systems, musl, NixOS, immutable distributions.
 
 | Platform | File | Notes |
 |---|---|---|
-| Windows | `..._windows-setup.exe` | Per-user NSIS installer holding both programs; the ARM64 one replaces the x64 one on an ARM64 PC (`windows/installer-hooks.nsh`). Writes the `install-channel` marker. Refuses to downgrade silently. No licence page |
+| Windows | `..._windows-setup.exe` | Per-user NSIS installer holding both programs; the ARM64 one replaces the x64 one on an ARM64 PC (`windows/installer-hooks.nsh`). Writes the `install-channel` marker. Carries Microsoft's WebView2 setup program (see below). Refuses to downgrade silently. No licence page |
 | Windows | `..._windows.msixbundle` | For the Microsoft Store, built by `scripts/package-msix.mjs --bundle`; a workflow artifact, never a release file. Needs `packaging/msix/identity.json`, which does not exist until a Store account does |
 | macOS | `..._macos_universal.dmg` | Ad-hoc signed, hardened runtime, not notarised |
 | Linux | `..._linux_amd64.deb`, `..._linux_arm64.deb`, `..._linux_x86_64.rpm`, `..._linux_aarch64.rpm` | Built in an `ubuntu:22.04` container on x64 and ARM64 runners |
 | Arch | `PKGBUILD` | Attached to the release by `pnpm release:artifacts`; repackages the `.deb` |
 | Homebrew | the project's tap, `r44gh4v/homebrew-tap` | Writes its own cask from the published release |
 | winget | the Store listing | `packaging/winget/` is kept unused until the listing is live |
+
+**The WebView2 runtime on Windows.** The app's window needs it; Windows 11 and updated Windows 10 have it. The installer carries Microsoft's setup program for it (about 2 MB; `webviewInstallMode` is `embedBootstrapper`) and, only when no runtime is registered, unpacks it into the temporary folder and runs it silently. That program downloads the runtime from Microsoft, so such a computer needs a network connection; the installer itself downloads nothing. The bundler fetches the setup program while the installer is being built, from Microsoft over HTTPS with the certificate checked (it keeps a copy in the build folder), and `installers.yml` fails unless the installer carries it and Microsoft signed it.
 
 MSI, a portable zip, AppImage, Snap and Flatpak are not made. Flatpak waits until Tauri moves to GTK4, or is looked at again in mid-2027.
 
@@ -109,7 +111,7 @@ Package-manager and store submissions are never automated. `pnpm release:manifes
 | Silent uninstall | Removed the program folder, the Apps and Features entry and both shortcuts |
 | Left behind | The app's data: `%APPDATA%\io.github.r44gh4v.claudecodetoys` (the database) and `%LOCALAPPDATA%\io.github.r44gh4v.claudecodetoys` (logs and the web view's storage), and the registry key `HKCU\Software\r44gh4v\ClaudeCodeToys`, where the installer remembers the folder for the next install. Ticking "Delete the application data" in an interactive uninstall removes the data folders and that key; this was not tried |
 
-**WebView2 in the sandbox.** The sandbox registered one WebView2 version while holding the files of a newer one, so no web view could start. In that state the web view shows its own message that the runtime could not be found, and the app then quits; Tauri would end the process when the window cannot be created, so the app handles that. The trial script corrects the registration before installing and records that it did; `--leave-webview2` keeps the broken state. The installer's own WebView2 step (download the bootstrapper when no runtime is registered) did not run in any trial, since a runtime was always registered.
+**WebView2 in the sandbox.** The sandbox registered one WebView2 version while holding the files of a newer one, so no web view could start. In that state the web view shows its own message that the runtime could not be found, and the app then quits; Tauri would end the process when the window cannot be created, so the app handles that. The trial script corrects the registration before installing and records that it did; `--leave-webview2` keeps the broken state. The installer's own WebView2 step (run Microsoft's setup program when no runtime is registered) has not run in any trial, since a runtime was always registered.
 
 Not covered: installing a newer version over an older one (there is only one version), an interactive install, Windows 10, ARM64, and a computer that has no WebView2 at all.
 
