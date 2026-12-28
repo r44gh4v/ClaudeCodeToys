@@ -29,6 +29,7 @@
   import { cn } from "@/lib/cn";
   import { BackendError, type UserTheme, backend } from "@/lib/ipc";
   import { useCommand } from "@/lib/query";
+  import { radioKeys } from "@/lib/radio-keys";
   import { router } from "@/navigation/router.svelte";
   import { welcome } from "@/stores/welcome.svelte";
   import { type Density, type ModePreference, type Motion, appearance } from "@/themes/appearance.svelte";
@@ -58,6 +59,11 @@
     { value: "full", label: "On" },
     { value: "reduced", label: "Reduced" },
   ];
+
+  // One Tab stop for the set of themes, on the chosen one, and the arrow keys within it.
+  const themeIds = $derived(appearance.available.map((theme) => theme.id));
+  const themeStop = $derived(themeIds.includes(appearance.settings.theme) ? appearance.settings.theme : themeIds[0]);
+  const themeKeys = (event: KeyboardEvent) => radioKeys(event, themeIds, appearance.settings.theme, (theme) => appearance.update({ theme }));
 
   const report = (error: unknown, fallback: string) => toast.error(error instanceof BackendError ? error.message : fallback);
 
@@ -152,7 +158,7 @@
         <input bind:this={fileInput} type="file" accept=".json,application/json" hidden aria-label="Theme file to import" onchange={importFile} />
         <Button size="sm" onclick={openCreate}><Plus /> New theme</Button>
       {/snippet}
-      <div role="radiogroup" aria-label="Theme" class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div role="radiogroup" aria-label="Theme" tabindex="-1" onkeydown={themeKeys} class="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {#each appearance.available as theme (theme.id)}
           {const selected = $derived(appearance.settings.theme === theme.id)}
           {const previewMode = $derived(theme.modes.includes(appearance.resolvedMode) ? appearance.resolvedMode : theme.defaultMode)}
@@ -160,6 +166,7 @@
             type="button"
             role="radio"
             aria-checked={selected}
+            tabindex={theme.id === themeStop ? 0 : -1}
             onclick={() => appearance.update({ theme: theme.id })}
             class={cn(
               "group rounded-surface flex flex-col gap-2.5 p-1.5 text-left transition-colors",

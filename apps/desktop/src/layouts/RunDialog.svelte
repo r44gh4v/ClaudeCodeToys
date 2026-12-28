@@ -31,7 +31,7 @@
   }}
 >
   {#if run}
-    <DialogContent class="flex max-h-[80vh] flex-col gap-4 sm:max-w-[42rem]" showCloseButton={!running} onEscapeKeydown={keepOpen} onInteractOutside={keepOpen} onCloseAutoFocus={returnFocus}>
+    <DialogContent class="flex max-h-[80vh] flex-col gap-4 sm:max-w-[42rem]" showCloseButton={!running} onEscapeKeydown={keepOpen} onInteractOutside={keepOpen} onCloseAutoFocus={(event) => returnFocus(event, runner.busy)}>
       <DialogHeader>
         <DialogTitle class="flex items-center gap-2">
           {#if run.status === "running"}

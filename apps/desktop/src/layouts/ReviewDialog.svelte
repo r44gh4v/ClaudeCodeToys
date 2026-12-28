@@ -31,7 +31,7 @@
   }}
 >
   {#if pending && preview}
-    <DialogContent class="flex max-h-[85vh] flex-col gap-4 sm:max-w-[44rem]" onCloseAutoFocus={returnFocus}>
+    <DialogContent class="flex max-h-[85vh] flex-col gap-4 sm:max-w-[44rem]" onCloseAutoFocus={(event) => returnFocus(event, changes.busy)}>
       <DialogHeader>
         <DialogTitle>{blocked ? "This change cannot be saved" : "Review before saving"}</DialogTitle>
         <DialogDescription>

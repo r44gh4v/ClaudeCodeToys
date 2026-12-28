@@ -1,6 +1,7 @@
 /**
  * Gives focus back when a dialog that the app opened by itself closes, such
- * as the review before saving or a running command.
+ * as the review before saving or a running command, and after the work such a
+ * button starts.
  *
  * The dialog primitive returns focus to what had it when the dialog appeared.
  * By then the button that started the work is often disabled or gone, and
@@ -25,15 +26,26 @@ document.addEventListener("focusin", (event) => {
 
 const CLOSING = '[data-dialog-content][data-state="closed"], [data-alert-dialog-content][data-state="closed"]';
 
-const latest = () => visited.findLast((element) => element.isConnected && !element.closest(CLOSING));
+const there = (element: HTMLElement) => element.isConnected && !element.closest(CLOSING);
+const latest = () => visited.findLast(there);
+/** The latest place that can take focus now, such as the box whose button has nothing left to do. */
+const latestUsable = () => visited.findLast((element) => there(element) && !element.matches(":disabled"));
 
-/** For `onCloseAutoFocus` of a dialog's content. */
-export function returnFocus(event: Event): void {
+/**
+ * For `onCloseAutoFocus` of a dialog's content. `working` says whether what
+ * the button started is still going on; when it is over, a button that stays
+ * disabled is not waited for.
+ */
+export function returnFocus(event: Event, working = true): void {
   const target = latest();
   if (!target) return;
   event.preventDefault();
   if (!target.matches(":disabled")) {
     target.focus({ preventScroll: true });
+    return;
+  }
+  if (!working) {
+    latestUsable()?.focus({ preventScroll: true });
     return;
   }
   // Still busy, for instance while the change is being saved. The page holds focus until
@@ -55,4 +67,21 @@ export function returnFocus(event: Event): void {
     clearTimeout(timer);
   };
   observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["disabled"] });
+}
+
+/**
+ * For the end of work that a button started. A form that has emptied itself
+ * disables its button, and the focus on it would be lost with that: it goes
+ * back to the latest place that can take it. `from` is what had focus when the
+ * work began; with nothing focused then, nothing is moved.
+ */
+export function keepFocus(from: Element | null): void {
+  if (!from || from === document.body) return;
+  // After the page has drawn what the work changed.
+  requestAnimationFrame(() => {
+    const at = document.activeElement;
+    // Somewhere useful: moved on, or in a dialog that has yet to close and will give it back.
+    if (at && at !== document.body && at.id !== "main" && !at.matches(":disabled")) return;
+    latestUsable()?.focus({ preventScroll: true });
+  });
 }
