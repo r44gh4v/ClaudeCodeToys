@@ -40,7 +40,7 @@
   import { inDesktopApp, pickFolder } from "@/lib/native";
   import { moveId, sortBySaved } from "@/lib/ordering";
   import { refresh, useCommand } from "@/lib/query";
-  import { openProject, useEnvironments, useProjects } from "@/stores/context.svelte";
+  import { openProject, useEnvironmentStatus, useEnvironments, useProjects } from "@/stores/context.svelte";
   import { preferences } from "@/stores/preferences.svelte";
   import { drafts } from "@/stores/drafts.svelte";
   import { session } from "@/stores/session.svelte";
@@ -48,6 +48,7 @@
 
   const projects = useProjects();
   const environments = useEnvironments();
+  const status = useEnvironmentStatus();
 
   // The order chosen here is kept per environment as a preference. Without
   // one the backend's order applies: favourites, then most recently used.
@@ -126,10 +127,29 @@
     }
   }
 
+  let browsing = $state(false);
+
+  /** For a distribution the dialog opens in its home folder. */
+  async function startFolder(): Promise<string | undefined> {
+    if (!env?.wsl) return undefined;
+    const distro = env.wsl.name;
+    // The list has no home folder until the distribution has been looked at: wait for that look.
+    const home = env.home || status.data?.environment.home || (await status.refetch()).data?.environment.home;
+    return shareFolder(distro, home ?? "");
+  }
+
   async function browse() {
-    // For a distribution the dialog opens in its home folder.
-    const folder = await pickFolder("Choose a project folder", env?.wsl ? shareFolder(env.wsl.name, env.home) : undefined);
-    if (folder) await add(folder);
+    const chosenFor = session.environment;
+    browsing = true;
+    try {
+      const start = await startFolder();
+      // Another environment was chosen while waiting: this folder is no longer wanted.
+      if (session.environment !== chosenFor) return;
+      const folder = await pickFolder("Choose a project folder", start);
+      if (folder) await add(folder);
+    } finally {
+      browsing = false;
+    }
   }
 
   async function update(project: Project, change: { name?: string; favorite?: boolean }) {
@@ -187,7 +207,7 @@
     >
       <Input bind:value={path} aria-label="Project folder path" placeholder={env?.pathStyle === "windows" ? "C:\\Users\\you\\code\\app" : "/home/you/code/app"} class="flex-1 font-mono text-xs" spellcheck={false} />
       {#if inDesktopApp()}
-        <Button type="button" variant="outline" onclick={browse} disabled={adding}><FolderOpen /> Browse…</Button>
+        <Button type="button" variant="outline" onclick={browse} disabled={adding || browsing}><FolderOpen /> Browse…</Button>
       {/if}
       <Button type="submit" disabled={adding || !path.trim()}><FolderPlus /> Add</Button>
     </form>

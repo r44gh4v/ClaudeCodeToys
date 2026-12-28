@@ -148,8 +148,10 @@ function unmetNeed(entry: CapabilityEntry, entries: readonly CapabilityEntry[], 
   if (required.sparesManaged) {
     const from = (key: string) => overview.effective.resolutions.find((resolution) => resolution.key === key);
     // What the organisation sets still runs unless it also turned this off.
+    // A member of a group goes with the group: any part of the organisation's status line makes it run.
+    const group = entry.name.split(".")[0] ?? entry.name;
     const organisations =
-      scope === "managed" || ((scope === "effective" || here === undefined) && (from(entry.name)?.contributions.some((each) => each.scope === "managed") ?? false));
+      scope === "managed" || ((scope === "effective" || here === undefined) && (from(group)?.contributions.some((each) => each.scope === "managed") ?? false));
     if (organisations && from(required.setting)?.winner !== "managed") return null;
   }
 

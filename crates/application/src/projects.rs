@@ -31,6 +31,10 @@ fn path_in_environment(env: &EnvironmentInfo, typed: &str) -> ApiResult<String> 
     match (env.id.wsl_distro(), shared) {
         (Some(distro), Some((named, inside))) if named.eq_ignore_ascii_case(distro) => Ok(inside),
         (Some(distro), Some((named, _))) => Err(ApiError::invalid(format!("That folder is in {named}, not in {distro}. {}", choose(&named)))),
+        // What the folder dialog gives for a share of another computer, which has no path inside the distribution.
+        (Some(distro), None) if typed.starts_with(r"\\") => Err(ApiError::invalid(format!(
+            "That folder is on the network, so it cannot be used from {distro}. Choose a folder inside {distro} or on a drive of this computer."
+        ))),
         (Some(_), None) => Ok(windows_to_wsl_mount(typed).unwrap_or_else(|| typed.to_owned())),
         // Kept as a Windows folder it would miss everything Claude Code does there in Linux.
         (None, Some((named, _))) if env.path_style == PathStyle::Windows => {

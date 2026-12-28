@@ -84,6 +84,8 @@ async fn a_folder_chosen_for_a_distribution_is_registered_by_its_linux_path() {
     let other = add(r"\\wsl$\Debian\home\dev\app").await.expect_err("another distribution");
     assert_eq!(other.code, cct_contracts::error::ErrorCode::InvalidInput);
     assert!(other.message.contains(r#"Choose "Debian (WSL)""#), "{other:?}");
+    let network = add(r"\\nas\code\app").await.expect_err("another computer");
+    assert!(network.message.contains("on the network, so it cannot be used from Ubuntu"), "{network:?}");
     for whole in [r"C:\", r"\\wsl.localhost\Ubuntu"] {
         assert!(add(whole).await.expect_err(whole).message.contains("cannot be registered"), "{whole}");
     }

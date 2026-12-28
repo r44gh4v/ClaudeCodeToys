@@ -20,6 +20,8 @@ const session = vi.hoisted(() => ({
   },
 }));
 const open = vi.hoisted(() => vi.fn());
+const listed = vi.hoisted(() => ({ home: "/home/dev" }));
+const probe = vi.hoisted(() => vi.fn(async () => ({ data: { environment: { home: "/home/probed" } } })));
 
 vi.mock("@/lib/ipc", async () => ({ ...(await import("@/lib/ipc/transport")), backend: { call } }));
 vi.mock("@/lib/native", () => ({ inDesktopApp: () => true, pickFolder }));
@@ -27,7 +29,8 @@ vi.mock("@/lib/query", () => ({ refresh: () => Promise.resolve(), useCommand: ()
 vi.mock("@/stores/session.svelte", () => ({ session }));
 vi.mock("@/stores/context.svelte", () => ({
   useProjects: () => ({ data: [], isPending: false, error: null }),
-  useEnvironments: () => ({ data: [windows, ubuntu] }),
+  useEnvironments: () => ({ data: [windows, { ...ubuntu, home: listed.home }] }),
+  useEnvironmentStatus: () => ({ data: undefined, refetch: probe }),
   openProject: open,
 }));
 vi.mock("@/stores/preferences.svelte", () => ({ preferences: { projectOrder: {}, setProjectOrder: vi.fn() } }));
@@ -38,6 +41,8 @@ const { default: ProjectsPage } = await import("./ProjectsPage.svelte");
 afterEach(() => {
   cleanup();
   session.environment = "host";
+  listed.home = "/home/dev";
+  probe.mockClear();
   call.mockClear();
   pickFolder.mockClear();
 });
@@ -52,6 +57,16 @@ describe("a project inside WSL", () => {
     await user.click(screen.getByRole("button", { name: /Browse/ }));
     expect(pickFolder).toHaveBeenCalledWith("Choose a project folder", "\\\\wsl.localhost\\Ubuntu\\home\\dev");
     await waitFor(() => expect(added()).toEqual([{ environment: "wsl:Ubuntu", path: "\\\\wsl.localhost\\Ubuntu\\home\\dev\\app", name: null }]));
+  });
+
+  it("is browsed for from the home folder even before the distribution has been looked at", async () => {
+    session.environment = "wsl:Ubuntu";
+    listed.home = "";
+    const user = userEvent.setup();
+    render(ProjectsPage);
+    await user.click(screen.getByRole("button", { name: /Browse/ }));
+    expect(probe).toHaveBeenCalledOnce();
+    await waitFor(() => expect(pickFolder).toHaveBeenCalledWith("Choose a project folder", "\\\\wsl.localhost\\Ubuntu\\home\\probed"));
   });
 
   it("is offered to its distribution when typed for this computer", async () => {

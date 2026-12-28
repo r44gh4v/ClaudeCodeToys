@@ -33,6 +33,8 @@ const entries = [
   setting("vimInsertModeRemaps", "string", undefined, { setting: "editorMode", value: "vim", sparesManaged: false }),
   setting("disableAllHooks", "boolean"),
   setting("statusLine", "string", undefined, { setting: "disableAllHooks", value: false, sparesManaged: true }),
+  setting("fileSuggestion.command", "string", undefined, { setting: "disableAllHooks", value: false, sparesManaged: true }),
+  setting("fileSuggestion.type", "string", undefined, { setting: "disableAllHooks", value: false, sparesManaged: true }),
 ];
 
 /** An overview of these files: what each level holds, merged lowest first. */
@@ -45,7 +47,8 @@ function overview(files: Partial<Record<ConfigScope, Record<string, JsonValue>>>
       const [head = "", tail] = key.split(".");
       if (tail === undefined) merged[head] = value;
       else merged[head] = { ...(merged[head] as Record<string, JsonValue> | undefined), [tail]: value };
-      held.set(key, [...(held.get(key) ?? []), { scope, value }]);
+      // The backend reports every depth: a group is set wherever a member of it is.
+      for (const each of tail === undefined ? [key] : [head, key]) held.set(each, [...(held.get(each) ?? []), { scope, value }]);
     }
   }
   const nested = (values: Record<string, JsonValue>) => {
@@ -101,6 +104,12 @@ describe("a setting that has no effect while another one is off", () => {
     expect(needs("statusLine", { user: { disableAllHooks: true, statusLine: "mine" }, managed: { statusLine: "managed" } }, "user")).not.toBeNull();
     // Turned off by the organisation itself, nothing runs.
     expect(needs("statusLine", { managed: { disableAllHooks: true, statusLine: "managed" } }, "managed")).not.toBeNull();
+  });
+
+  it("takes a member of a group as the organisation's when any of the group is", () => {
+    const files = { user: { disableAllHooks: true }, managed: { "fileSuggestion.command": "managed" } };
+    expect(needs("fileSuggestion.type", files, "user")).toBeNull();
+    expect(needs("fileSuggestion.type", { user: { disableAllHooks: true } }, "user")).not.toBeNull();
   });
 
   it("is said on the row, with a link to the other setting, and the control stays", () => {

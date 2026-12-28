@@ -144,12 +144,13 @@ enum Needs {
 }
 
 /// Settings that do nothing until another one has a certain value: the
-/// setting, the one it needs, and the value. Only what the settings reference
+/// setting (with everything inside it), the one it needs, and the value. Only what the settings reference
 /// states plainly. A key that also acts without the other one is left out, and
 /// so is one where that is not certain, such as the organisation's locks on
 /// lists and the paths to the sandbox's helper programs.
 const REQUIREMENTS: &[(&str, &str, Needs)] = &[
     ("sandbox.allowAppleEvents", "sandbox.enabled", Needs::On),
+    ("sandbox.allowNestedUserNamespaces", "sandbox.enabled", Needs::On),
     ("sandbox.allowUnsandboxedCommands", "sandbox.enabled", Needs::On),
     ("sandbox.autoAllowBashIfSandboxed", "sandbox.enabled", Needs::On),
     ("sandbox.credentials.allowPlaintextInject", "sandbox.enabled", Needs::On),
@@ -195,8 +196,11 @@ fn requirement_from(needed: &str, needs: Needs) -> Requirement {
 }
 
 /// What a setting needs before it does anything, when it needs something.
+/// What a group needs, its members need too: the Settings page lists the
+/// members and not the group.
 pub fn requirement(key: &str) -> Option<Requirement> {
-    REQUIREMENTS.iter().find(|(setting, _, _)| *setting == key).map(|(_, needed, needs)| requirement_from(needed, *needs))
+    let is_in = |group: &str| key.strip_prefix(group).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'));
+    REQUIREMENTS.iter().find(|(setting, _, _)| is_in(setting)).map(|(_, needed, needs)| requirement_from(needed, *needs))
 }
 
 /// The whole table, so that a test can hold it against what is discovered.
@@ -286,6 +290,16 @@ mod tests {
         assert_eq!(env_var_family("OTEL_METRICS_EXPORTER"), "Telemetry");
         assert_eq!(env_var_family("HTTPS_PROXY"), "Network");
         assert_eq!(env_var_family("ANTHROPIC_MODEL"), "Anthropic API and models");
+    }
+
+    #[test]
+    fn what_a_group_needs_its_members_need() {
+        assert_eq!(requirement("sandbox.ripgrep.command"), requirement("sandbox.ripgrep"));
+        assert!(requirement("sandbox.ripgrep.command").is_some());
+        assert!(requirement("statusLine.padding").is_some());
+        assert_eq!(requirement("sandbox.ripgrepOther"), None);
+        assert_eq!(requirement("sandbox.enabled"), None);
+        assert_eq!(requirement("sandbox"), None);
     }
 
     #[test]

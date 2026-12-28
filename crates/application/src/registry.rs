@@ -520,10 +520,21 @@ mod tests {
     fn every_setting_that_needs_another_exists_and_can_have_that_value() {
         let knowledge = ReferenceData::bundled();
         let entries = merge_entries(vec![knowledge.documented.entries.clone(), entries_from_schema(&knowledge.schema, "2026-11-17T00:00:00Z")]);
-        let setting = |name: &str| entries.iter().find(|entry| entry.kind == CapabilityKind::Setting && entry.name == name);
+        let settings: Vec<_> = entries.iter().filter(|entry| entry.kind == CapabilityKind::Setting && !entry.global_config).collect();
+        let setting = |name: &str| settings.iter().find(|entry| entry.name == name);
+        let under = |group: &str, name: &str| name.strip_prefix(group).is_some_and(|rest| rest.starts_with('.'));
+        // As the Settings page lists them: a group with members is shown through its members.
+        let has_row = |entry: &CapabilityEntry| {
+            !entry.value.as_ref().is_some_and(|value| value.value_type == ValueType::Object) || !settings.iter().any(|other| under(&entry.name, &other.name))
+        };
         for (key, requires) in cct_domain::registry::overlay::requirements() {
-            let entry = setting(key).unwrap_or_else(|| panic!("{key} is not a setting any more"));
-            assert_eq!(entry.requires.as_ref(), Some(&requires), "{key} carries what it needs");
+            assert!(setting(key).is_some(), "{key} is not a setting any more");
+            let rows: Vec<_> = settings.iter().filter(|entry| (entry.name == key || under(key, &entry.name)) && has_row(entry)).collect();
+            assert!(!rows.is_empty(), "{key} has no row on the Settings page");
+            for row in rows {
+                assert_eq!(row.requires.as_ref(), Some(&requires), "{} carries what {key} needs", row.name);
+            }
+            assert!(setting(&requires.setting).is_some_and(|entry| has_row(entry)), "{} has no row to link to", requires.setting);
             let needed =
                 setting(&requires.setting).and_then(|entry| entry.value.as_ref()).unwrap_or_else(|| panic!("{} is not a setting any more", requires.setting));
             match &requires.value {

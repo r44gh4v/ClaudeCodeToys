@@ -28,7 +28,7 @@ describe("the steps to install Claude Code", () => {
   it("on Windows: PowerShell, the installer, WinGet as another way, and Git for Windows", () => {
     render(InstallSteps, { env: windows, checking: false, oncheck: vi.fn() });
     expect(said()).toContain("type PowerShell and press Enter");
-    expect(commands()).toEqual(["irm https://claude.ai/install.ps1 | iex", "winget install Anthropic.ClaudeCode", "claude"]);
+    expect(commands()).toEqual(["irm https://claude.ai/install.ps1 | iex", "winget install Anthropic.ClaudeCode", "claude", "claude"]);
     expect(said()).toContain("Git for Windows is recommended");
     expect(screen.getByRole("button", { name: "Copy the install command" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Copy the WinGet command" })).toBeTruthy();
@@ -37,19 +37,25 @@ describe("the steps to install Claude Code", () => {
   it("on macOS: Terminal, the installer, and Homebrew as another way", () => {
     render(InstallSteps, { env: macos, checking: false, oncheck: vi.fn() });
     expect(said()).toContain("type Terminal");
-    expect(commands()).toEqual(["curl -fsSL https://claude.ai/install.sh | bash", "brew install --cask claude-code", "claude"]);
+    expect(commands()).toEqual(["curl -fsSL https://claude.ai/install.sh | bash", "brew install --cask claude-code", "claude", "claude"]);
     expect(said()).not.toContain("Git for Windows");
   });
 
   it("on Linux and in WSL: where the command is typed", () => {
     render(InstallSteps, { env: linux, checking: false, oncheck: vi.fn() });
-    expect(commands()).toEqual(["curl -fsSL https://claude.ai/install.sh | bash", "claude"]);
+    expect(commands()).toEqual(["curl -fsSL https://claude.ai/install.sh | bash", "claude", "claude"]);
     expect(said()).toContain("apt, dnf or apk");
     cleanup();
     render(InstallSteps, { env: ubuntu, checking: false, oncheck: vi.fn() });
     expect(said()).toContain("type Ubuntu and press Enter");
     expect(said()).not.toContain("Git for Windows");
     expect(said()).not.toContain("PowerShell");
+  });
+
+  it("says what to do when the terminal cannot find claude", () => {
+    render(InstallSteps, { env: windows, checking: false, oncheck: vi.fn() });
+    expect(said()).toContain("If the terminal says that claude is not found, the folder it was installed in is not on your PATH");
+    expect(said()).toContain("Press Check again: the Diagnostics page then says where it is");
   });
 
   it("says what signing in needs, and opens the setup page only when asked", async () => {
