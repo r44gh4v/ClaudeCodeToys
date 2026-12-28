@@ -3,7 +3,7 @@
  * reports servers by the name Claude Code printed; the page lists them by
  * where they are defined.
  */
-import type { McpConnectionReport, McpHealth, McpServer, McpServerHealth } from "@/lib/ipc";
+import type { McpConnectionReport, McpHealth, McpServer, McpServerHealth, EnvironmentInfo } from "@/lib/ipc";
 
 export type Tone = "success" | "danger" | "warning" | "neutral" | "info";
 
@@ -82,7 +82,12 @@ export function startPlan(servers: readonly McpServer[]): StartPlan {
   return plan;
 }
 
-/** Where a server runs: a program started on this computer, or an address contacted. */
-export function howItStarts(server: McpServer): string {
-  return server.transport === "stdio" ? "starts a program on this computer" : "contacts an address";
+/** Where programs of an environment run, in words that follow "starts a program". */
+export function placeName(env: EnvironmentInfo | undefined): string {
+  return env?.wsl ? `in ${env.label}` : "on this computer";
+}
+
+/** Where a server runs: a program started in `place`, or an address contacted. */
+export function howItStarts(server: McpServer, place: string): string {
+  return server.transport === "stdio" ? `starts a program ${place}` : "contacts an address";
 }
