@@ -55,3 +55,29 @@ test("reduced animation stops what would repeat for ever, such as a loading spin
     await backend.call("prefs_set", { key: "appearance", value: system });
   }
 });
+
+test("the arrow keys move through the themes and choose one, from a single Tab stop", async ({ app, backend }) => {
+  await openPage(app, "Appearance");
+  const themes = app.getByRole("radiogroup", { name: "Theme" }).getByRole("radio");
+  const chosen = app.getByRole("radiogroup", { name: "Theme" }).getByRole("radio", { checked: true });
+  try {
+    await expect(themes.first()).toHaveAttribute("aria-checked", "true");
+    await expect(themes.and(app.locator('[tabindex="0"]'))).toHaveCount(1);
+    await chosen.focus();
+    await app.keyboard.press("ArrowRight");
+    await expect(themes.nth(1)).toHaveAttribute("aria-checked", "true");
+    await expect(themes.nth(1)).toBeFocused();
+    await expect(app.locator("html")).toHaveAttribute("data-theme", "toybox");
+    // Round the ends, both ways.
+    await app.keyboard.press("ArrowLeft");
+    await app.keyboard.press("ArrowUp");
+    await expect(themes.last()).toHaveAttribute("aria-checked", "true");
+    await expect(themes.last()).toBeFocused();
+    await app.keyboard.press("ArrowDown");
+    await expect(themes.first()).toBeFocused();
+    await app.keyboard.press("Tab");
+    expect(await app.getByRole("radiogroup", { name: "Theme" }).evaluate((group) => group.contains(document.activeElement))).toBe(false);
+  } finally {
+    await backend.call("prefs_set", { key: "appearance", value: system });
+  }
+});

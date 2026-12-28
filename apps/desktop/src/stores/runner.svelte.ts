@@ -3,6 +3,7 @@
  * shows their output as it arrives. The backend only accepts commands on
  * its allow-list; this store is the single place the frontend starts one.
  */
+import { keepFocus } from "@/lib/focus-return";
 import { BackendError, type StreamEvent, type StreamRequest, backend } from "@/lib/ipc";
 import { refreshAll } from "@/lib/query";
 import { newRunId } from "@/lib/run-id";
@@ -64,6 +65,7 @@ class Runner {
     const id = request.cmd === "claude_manage" ? newRunId() : null;
     const sent: StreamRequest = request.cmd === "claude_manage" ? { cmd: request.cmd, args: { ...request.args, runId: id } } : request;
     const run: Run = { title, commandLine, lines: [], status: "running", error: null, exitCode: null, id, cancelling: false };
+    const focused = document.activeElement;
     this.current = run;
     const live = this.current;
 
@@ -123,6 +125,7 @@ class Runner {
       live.error = "The command ended without reporting a result.";
     }
     await refreshAll();
+    if (live.status === "succeeded") keepFocus(focused);
     return live.status === "succeeded";
   }
 

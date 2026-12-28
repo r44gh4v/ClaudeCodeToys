@@ -48,7 +48,10 @@ export default defineConfig({
   workers: 1,
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
+  // A second try tells a journey that fails every time from one that fails now and then, and
+  // either way the run fails: a journey that only passes when tried again is still to be fixed.
   retries: process.env.CI ? 1 : 0,
+  failOnFlakyTests: !!process.env.CI,
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : [["list"]],
   timeout: 30_000,
   expect: { timeout: 7_000 },

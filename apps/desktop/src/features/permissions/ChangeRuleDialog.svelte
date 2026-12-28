@@ -80,8 +80,9 @@
 
 <Dialog bind:open={() => true, (open) => !open && void close()}>
   <DialogContent class="flex max-h-[88vh] flex-col sm:max-w-xl">
+    <!-- The dialog itself scrolls: the footer reaches its edges, which inside a scrolling form needs sideways scrolling. -->
     <form
-      class="flex min-h-0 flex-col gap-4 overflow-y-auto"
+      class="flex flex-col gap-4"
       onsubmit={(event) => {
         event.preventDefault();
         void save();

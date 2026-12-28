@@ -13,3 +13,13 @@
 
 /* Tailwind scans these for class names. */
 @source "../";
+
+/*
+ * A save bar that sticks to the bottom of a page would lie over the field the
+ * keyboard moves to (WCAG 2.4.11). The page, or in a short window the box
+ * around it, scrolls that field clear of the bar.
+ */
+[data-page-body]:has([data-save-bar]),
+div:has(> [data-page-body] [data-save-bar]) {
+  scroll-padding-bottom: 5rem;
+}

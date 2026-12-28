@@ -175,6 +175,34 @@ async fn hooks_are_added_after_the_ones_there_and_not_twice() {
 }
 
 #[tokio::test]
+async fn undoing_the_removal_of_a_hook_needs_the_confirmation_again() {
+    let same = json!({ "type": "command", "command": "check.sh" });
+    for (case, removed) in [
+        ("a command another matcher also runs", json!({ "matcher": "Write", "hooks": [same.clone()] })),
+        ("a server's tool", json!({ "matcher": "Write", "hooks": [{ "type": "mcp_tool", "server": "scan", "tool": "check" }] })),
+    ] {
+        let kept = json!({ "matcher": "Bash", "hooks": [same.clone()] });
+        let settings = json!({ "hooks": { "PreToolUse": [kept.clone(), removed] } });
+        let (api, _, _) = harness(&[(SETTINGS, settings.to_string())]).await;
+        let read = api.config_read(file(SETTINGS)).await.expect("read");
+        let edit = cct_domain::jsondoc::JsonEdit::Set {
+            path: vec![cct_domain::jsondoc::PathSeg::Key("hooks".into()), cct_domain::jsondoc::PathSeg::Key("PreToolUse".into())],
+            value: json!([kept]),
+        };
+        let request = ChangeRequest { file: file(SETTINGS), base_revision: read.revision, change: FileChange::JsonEdits { edits: vec![edit] } };
+        let commit = CommitRequest { request, confirmed: false, feature: "hooks".into(), summary: None };
+        let removal = api.config_commit(commit).await.expect("removing asks nothing").history_id.expect("recorded");
+
+        let detail = api.history_detail(IdArgs { id: removal.clone() }).await.expect("detail");
+        assert!(detail.restore_preview.requires_confirmation, "{case}");
+        let args = RestoreArgs { id: removal, base_revision: detail.current_revision, confirmed: false };
+        let refused = api.history_restore(args.clone()).await.expect_err(case);
+        assert_eq!(refused.code, cct_contracts::ErrorCode::ConfirmationRequired, "{case}");
+        api.history_restore(RestoreArgs { confirmed: true, ..args }).await.expect("restore once confirmed");
+    }
+}
+
+#[tokio::test]
 async fn exported_hooks_leave_credentials_out_and_read_back() {
     let key = "9f8a7b6c5d";
     let settings = json!({ "model": "opus", "hooks": { "Stop": [

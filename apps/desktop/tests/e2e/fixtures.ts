@@ -52,6 +52,9 @@ export const test = base.extend<{ backend: Backend; app: Page }>({
     await page.goto("/");
     await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
     await use(page);
+    // A test may end while a request it answers itself is still being answered. The page is
+    // about to close, so what becomes of that answer says nothing about the app.
+    await page.unrouteAll({ behavior: "ignoreErrors" });
   },
 });
 
@@ -78,6 +81,28 @@ export async function filterSettings(page: Page, text: string): Promise<void> {
 /** The dialog that shows a change before it is saved. */
 export function reviewDialog(page: Page) {
   return page.getByRole("dialog");
+}
+
+/** Makes a file that is not there yet, behind the interface's back. */
+export async function createFile(backend: Backend, path: string, text: string) {
+  await backend.call("config_commit", {
+    request: { file: { environment: "host", path }, baseRevision: null, change: { kind: "replaceText", text } },
+    confirmed: true,
+    feature: "tests",
+    summary: null,
+  });
+}
+
+/** Removes a file a test made. One that is not there is left at that. */
+export async function removeFile(backend: Backend, path: string) {
+  const state = await backend.call<{ exists: boolean; revision: string }>("config_read", { environment: "host", path });
+  if (!state.exists) return;
+  await backend.call("config_commit", {
+    request: { file: { environment: "host", path }, baseRevision: state.revision, change: { kind: "delete" } },
+    confirmed: true,
+    feature: "tests",
+    summary: null,
+  });
 }
 
 /** Writes a file behind the interface's back, as an editor or Claude Code would. */

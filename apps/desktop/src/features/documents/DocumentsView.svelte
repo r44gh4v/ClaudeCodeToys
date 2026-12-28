@@ -51,6 +51,7 @@
   } from "@/design-system";
   import { ownerMeta } from "@/components/OwnerChip.svelte";
   import { cn } from "@/lib/cn";
+  import { returnFocus } from "@/lib/focus-return";
   import { showHidden } from "@/lib/hidden";
   import { BackendError, type ConfigScope, type CopyDocArgs, type DocItem, type FileRef, backend } from "@/lib/ipc";
   import { refreshAll, useCommand } from "@/lib/query";
@@ -327,8 +328,9 @@
   {:else if docs.error}
     <ErrorState message={docs.error.message} detail={docs.error.detail} onretry={() => docs.refetch()} />
   {:else}
-    <div class="flex items-start gap-6">
-      <nav aria-label={title} class="flex w-[19rem] shrink-0 flex-col gap-5">
+    <!-- One above the other where there is no room for both side by side. -->
+    <div class="flex flex-col gap-6 md:flex-row md:items-start">
+      <nav aria-label={title} class="flex w-full shrink-0 flex-col gap-5 md:w-[19rem]">
         <Input type="search" aria-label="Search this list" placeholder="Search names and text" bind:value={search} />
         {#if wanted && found.error}<p class="text-fg-muted px-1 text-xs" role="status">The search did not work, so everything is shown. {found.error.message}</p>{/if}
         {#each kinds as kind (kind)}
@@ -388,7 +390,7 @@
         {#each docs.data?.notes ?? [] as note (note)}<p class="text-fg-muted px-1 text-xs break-words">{note}</p>{/each}
       </nav>
 
-      <div class="min-w-0 flex-1">
+      <div class="w-full min-w-0 md:flex-1">
         {#if showingNew && creating}
           {#key creating.file.path}
             <DocumentEditor
@@ -567,7 +569,8 @@
 </Dialog>
 
 <AlertDialog open={copyAsks !== null} onOpenChange={(open) => !open && (copyAsks = null)}>
-  <AlertDialogContent>
+  <!-- Asked by the app once the form is gone, so focus goes back to where that was opened from. -->
+  <AlertDialogContent onCloseAutoFocus={returnFocus}>
     <AlertDialogHeader>
       <AlertDialogTitle>Copy the skill "{copyAsks?.request.name}"?</AlertDialogTitle>
       <AlertDialogDescription>

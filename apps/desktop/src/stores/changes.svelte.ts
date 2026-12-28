@@ -8,6 +8,7 @@
  * same rules, so this flow is about clarity, not about safety.
  */
 import { toast } from "svelte-sonner";
+import { keepFocus } from "@/lib/focus-return";
 import { BackendError, type ChangePreview, type ChangeRequest, type JsonEdit, backend } from "@/lib/ipc";
 import { refreshAll } from "@/lib/query";
 
@@ -86,14 +87,17 @@ class ChangeFlow {
   /** Previews, reviews when needed, and saves. Resolves true when saved. */
   async apply(request: ChangeRequest, options: ApplyOptions): Promise<boolean> {
     const file = `${request.file.environment}:${request.file.path}`;
+    const focused = document.activeElement;
     this.running += 1;
     const before = this.queues.get(file) ?? Promise.resolve();
     const turn = before.then(() => this.write(file, request, options));
     this.queues.set(file, turn);
+    let saved = false;
     try {
-      return await turn;
+      saved = await turn;
+      return saved;
     } finally {
-      this.running -= 1;
+      this.done(saved, focused);
       if (this.queues.get(file) === turn) {
         this.queues.delete(file);
         this.written.delete(file);
@@ -179,7 +183,9 @@ class ChangeFlow {
    * the user is looking at; without it, the change itself is what they saw.
    */
   async undo(historyId: string, seen?: string | null): Promise<boolean> {
+    const focused = document.activeElement;
     this.running += 1;
+    let restored = false;
     try {
       const detail = await backend.call("history_detail", { id: historyId });
       const preview = detail.restorePreview;
@@ -203,12 +209,13 @@ class ChangeFlow {
         throw error;
       }
       await refreshAll();
+      restored = true;
       return true;
     } catch (error) {
       this.report(error);
       return false;
     } finally {
-      this.running -= 1;
+      this.done(restored, focused);
     }
   }
 
@@ -223,7 +230,9 @@ class ChangeFlow {
    * right after a rename has no view to compare with and leaves it out.
    */
   async undoBatch(batch: string, shownState?: string): Promise<boolean> {
+    const focused = document.activeElement;
     this.running += 1;
+    let restored = false;
     try {
       const detail = await backend.call("history_batch", { batch });
       if (shownState !== undefined && shownState !== detail.state) {
@@ -260,6 +269,7 @@ class ChangeFlow {
         throw error;
       }
       await refreshAll();
+      restored = true;
       return true;
     } catch (error) {
       if (error instanceof BackendError && error.code === "CONFLICT") {
@@ -272,8 +282,18 @@ class ChangeFlow {
       }
       return false;
     } finally {
-      this.running -= 1;
+      this.done(restored, focused);
     }
+  }
+
+  /**
+   * A button with nothing left to do after a save is disabled, which would
+   * drop the keyboard focus on it. Waited with until no other save runs, as
+   * the buttons are busy until then.
+   */
+  private done(changed: boolean, focused: Element | null): void {
+    this.running -= 1;
+    if (changed && this.running === 0) keepFocus(focused);
   }
 
   private report(error: unknown): void {

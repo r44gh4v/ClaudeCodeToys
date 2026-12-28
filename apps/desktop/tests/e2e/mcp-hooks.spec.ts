@@ -115,3 +115,33 @@ test("servers from a file are listed without credentials and added", async ({ ap
     await replace(backend, path, original);
   }
 });
+
+test("a removed hook is put back only after the same question as adding it", async ({ app, backend }) => {
+  const original = await backend.file(USER_SETTINGS);
+  const run = { type: "command", command: "echo twice" };
+  const hooks = async () => (JSON.parse(await backend.file(USER_SETTINGS)) as { hooks: { PreToolUse: { matcher?: string }[] } }).hooks.PreToolUse.map((group) => group.matcher);
+  try {
+    // The same command for two matchers, so that the command text alone does not tell them apart.
+    await replace(backend, USER_SETTINGS, JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [run] }, { matcher: "Edit", hooks: [run] }] } }, null, 2));
+    await openPage(app, "Hooks");
+    await app.getByRole("button", { name: "Remove this PreToolUse hook" }).nth(1).click();
+    await expect.poll(hooks).toEqual(["Bash"]);
+
+    await openPage(app, "History");
+    await app.getByRole("list", { name: "Changes, newest first" }).getByRole("link").first().click();
+    const restore = app.getByRole("button", { name: "Restore the version before this" });
+    await restore.click();
+    const question = app.getByRole("dialog", { name: "Review before saving" });
+    await expect(question).toContainText("Restore the earlier version");
+    await expect(question).toContainText("The PreToolUse hook `echo twice` (matcher `Edit`) will run automatically with your permissions.");
+    await question.getByRole("button", { name: "Cancel" }).click();
+    await expect(question).toBeHidden();
+    expect(await hooks()).toEqual(["Bash"]);
+
+    await restore.click();
+    await question.getByRole("button", { name: "Restore" }).click();
+    await expect.poll(hooks).toEqual(["Bash", "Edit"]);
+  } finally {
+    await replace(backend, USER_SETTINGS, original);
+  }
+});

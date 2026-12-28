@@ -62,8 +62,8 @@
     <li data-arrange-id={item.id} class="flex min-h-12 items-center gap-3 px-4 py-2">
       {#if item.icon}<item.icon class={cn("size-4 shrink-0", hidden ? "text-fg-subtle" : "text-fg-muted")} />{/if}
       <div class="min-w-0 flex-1">
-        <div class={cn("truncate font-medium", hidden ? "text-fg-muted" : "text-fg")}>{item.title}</div>
-        {#if item.description}<p class="text-fg-muted truncate text-xs">{item.description}</p>{/if}
+        <div class={cn("font-medium break-words", hidden ? "text-fg-muted" : "text-fg")}>{item.title}</div>
+        {#if item.description}<p class="text-fg-muted text-xs">{item.description}</p>{/if}
       </div>
       {#if ontoggle}
         {#if item.fixed}

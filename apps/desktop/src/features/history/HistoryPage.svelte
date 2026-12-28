@@ -108,8 +108,9 @@
   {:else if items.length === 0}
     <EmptyState icon={History} title="No changes yet" description="Change a setting and it appears here, with the exact difference and a way to undo it." />
   {:else}
-    <div class="flex min-h-0 items-start gap-6">
-      <div class="flex w-[22rem] shrink-0 flex-col gap-2">
+    <!-- One above the other where there is no room for both side by side. -->
+    <div class="flex min-h-0 flex-col gap-6 md:flex-row md:items-start">
+      <div class="flex w-full shrink-0 flex-col gap-2 md:w-[22rem]">
       <ol aria-label="Changes, newest first" class="bg-surface rounded-surface divide-line-subtle shadow-raised divide-y border-[length:var(--border-w)]">
         {#each items as item (item.kind === "single" ? item.entry.id : `batch:${item.batch}`)}
           {#if item.kind === "single"}
@@ -165,7 +166,7 @@
       {/if}
       </div>
 
-      <div class="min-w-0 flex-1">
+      <div class="w-full min-w-0 md:flex-1">
         {#if selectedBatch}
           {#key selectedBatch}
             <BatchView batch={selectedBatch} />

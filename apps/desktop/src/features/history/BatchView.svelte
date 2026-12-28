@@ -75,7 +75,7 @@
             <a href={router.href("history", { id: step.entry.id })} class="hover:bg-hover flex items-center gap-3 px-3.5 py-2 transition-colors">
               <meta.icon class="text-fg-subtle size-4 shrink-0" aria-hidden="true" />
               <span class="min-w-0 flex-1">
-                <span class="text-fg block truncate">{stepLabel(step.entry.summary, title)}</span>
+                <span class="text-fg block break-words">{stepLabel(step.entry.summary, title)}</span>
                 <code class="text-fg-muted block truncate text-xs" title={step.entry.file.path}>{step.entry.file.path}</code>
               </span>
               {#if step.changedSince}<Chip tone="warning">Changed since</Chip>{/if}

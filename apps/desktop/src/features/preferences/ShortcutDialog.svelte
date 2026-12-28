@@ -41,15 +41,19 @@
     if (!next.partial) settled = next;
   }
 
+  /** Keys that were held and let go without another, or left behind with the box, change nothing. */
+  const letGo = () => {
+    if (recording?.partial) recording = settled;
+  };
+
   function onkeyup(event: KeyboardEvent) {
-    const stillHeld = event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
-    if (recording?.partial && !stillHeld) recording = settled;
+    if (!event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) letGo();
   }
 
   function save(event: SubmitEvent) {
     event.preventDefault();
-    if (!binding || !recording?.candidate) return;
-    preferences.setShortcut(binding.action.id, recording.candidate);
+    if (!binding || !settled?.candidate) return;
+    preferences.setShortcut(binding.action.id, settled.candidate);
     onclose();
   }
 
@@ -84,6 +88,7 @@
             class="font-mono"
             {onkeydown}
             {onkeyup}
+            onblur={letGo}
           />
           <p id="shortcut-status" role="status" class={cn("min-h-10 text-xs", tones[recording?.tone ?? "neutral"])}>{recording?.message ?? ""}</p>
         </div>
@@ -95,7 +100,8 @@
           </div>
           <div class="flex gap-2">
             <Button type="button" variant="outline" onclick={onclose}>Cancel</Button>
-            <Button type="submit" disabled={!recording?.candidate}>Save</Button>
+            <!-- From the last whole combination: Shift held on the way back to this button must not turn it off. -->
+            <Button type="submit" disabled={!settled?.candidate}>Save</Button>
           </div>
         </DialogFooter>
       </form>

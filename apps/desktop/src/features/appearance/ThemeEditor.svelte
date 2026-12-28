@@ -145,54 +145,57 @@
     {#if dirty}<span class="text-fg-muted ml-auto">Unsaved changes</span>{/if}
   {/snippet}
 
-  <div class="flex items-start gap-8">
-    <div class="flex min-w-0 flex-1 flex-col gap-8">
-      <div class="flex max-w-xl flex-col gap-1.5">
-        <Label for="theme-description">Description</Label>
-        <Input id="theme-description" bind:value={description} maxlength={200} placeholder="A few words shown under the name" />
+  <!-- The preview stands beside the values where the page is wide enough for both, and under them otherwise. -->
+  <div class="@container">
+    <div class="flex flex-col gap-8 @4xl:flex-row @4xl:items-start">
+      <div class="flex min-w-0 flex-1 flex-col gap-8">
+        <div class="flex max-w-xl flex-col gap-1.5">
+          <Label for="theme-description">Description</Label>
+          <Input id="theme-description" bind:value={description} maxlength={200} placeholder="A few words shown under the name" />
+        </div>
+
+        {#each colourGroups as group (group.title)}
+          <Section title={group.title}>
+            {#each group.tokens as token (token.name)}{@render tokenRow(token)}{/each}
+          </Section>
+        {/each}
+
+        {#if otherGroups.length > 0}
+          <Collapsible bind:open={moreOpen}>
+            <CollapsibleTrigger class="text-brand-fg flex items-center gap-1.5 font-medium hover:underline">
+              <ChevronDown class={cn("size-4 transition-transform", moreOpen && "rotate-180")} aria-hidden="true" />
+              Shape, shadows, type and motion
+            </CollapsibleTrigger>
+            <CollapsibleContent class="mt-4 flex flex-col gap-8">
+              {#each otherGroups as group (group.title)}
+                <Section title={group.title}>
+                  {#each group.tokens as token (token.name)}{@render tokenRow(token)}{/each}
+                </Section>
+              {/each}
+            </CollapsibleContent>
+          </Collapsible>
+        {/if}
       </div>
 
-      {#each colourGroups as group (group.title)}
-        <Section title={group.title}>
-          {#each group.tokens as token (token.name)}{@render tokenRow(token)}{/each}
-        </Section>
-      {/each}
-
-      {#if otherGroups.length > 0}
-        <Collapsible bind:open={moreOpen}>
-          <CollapsibleTrigger class="text-brand-fg flex items-center gap-1.5 font-medium hover:underline">
-            <ChevronDown class={cn("size-4 transition-transform", moreOpen && "rotate-180")} aria-hidden="true" />
-            Shape, shadows, type and motion
-          </CollapsibleTrigger>
-          <CollapsibleContent class="mt-4 flex flex-col gap-8">
-            {#each otherGroups as group (group.title)}
-              <Section title={group.title}>
-                {#each group.tokens as token (token.name)}{@render tokenRow(token)}{/each}
-              </Section>
-            {/each}
-          </CollapsibleContent>
-        </Collapsible>
-      {/if}
+      <aside aria-labelledby="theme-preview-title" class="flex w-full max-w-[24rem] flex-col gap-3 @4xl:sticky @4xl:top-0 @4xl:w-[24rem] @4xl:shrink-0">
+        <h2 id="theme-preview-title" class="text-fg text-lg">Preview, {mode} mode</h2>
+        <!-- Above the preview, so it stays in view in this column that does not scroll. -->
+        {#if warnings.length > 0}
+          <Notice tone="warning" title={warnings.length === 1 ? "One pair may be hard to read" : `${warnings.length} pairs may be hard to read`}>
+            <p>Text needs a contrast of at least {MINIMUM_CONTRAST} to 1 against what is behind it.</p>
+            <ul class="mt-1.5 flex flex-col gap-0.5">
+              {#each warnings.slice(0, 3) as warning (warning.label)}
+                <li><span class="text-fg">{warning.label}</span>: {warning.ratio} to 1</li>
+              {/each}
+            </ul>
+            {#if warnings.length > 3}<p class="mt-0.5">And {warnings.length - 3} more.</p>{/if}
+          </Notice>
+        {/if}
+        <ThemePreview tokens={values} {mode} />
+        {#if warnings.length === 0}
+          <p class="text-fg-muted text-xs">Every pair of text and background checked here has a contrast of at least {MINIMUM_CONTRAST} to 1.</p>
+        {/if}
+      </aside>
     </div>
-
-    <aside aria-labelledby="theme-preview-title" class="sticky top-0 flex w-[24rem] shrink-0 flex-col gap-3">
-      <h2 id="theme-preview-title" class="text-fg text-lg">Preview, {mode} mode</h2>
-      <!-- Above the preview, so it stays in view in this column that does not scroll. -->
-      {#if warnings.length > 0}
-        <Notice tone="warning" title={warnings.length === 1 ? "One pair may be hard to read" : `${warnings.length} pairs may be hard to read`}>
-          <p>Text needs a contrast of at least {MINIMUM_CONTRAST} to 1 against what is behind it.</p>
-          <ul class="mt-1.5 flex flex-col gap-0.5">
-            {#each warnings.slice(0, 3) as warning (warning.label)}
-              <li><span class="text-fg">{warning.label}</span>: {warning.ratio} to 1</li>
-            {/each}
-          </ul>
-          {#if warnings.length > 3}<p class="mt-0.5">And {warnings.length - 3} more.</p>{/if}
-        </Notice>
-      {/if}
-      <ThemePreview tokens={values} {mode} />
-      {#if warnings.length === 0}
-        <p class="text-fg-muted text-xs">Every pair of text and background checked here has a contrast of at least {MINIMUM_CONTRAST} to 1.</p>
-      {/if}
-    </aside>
   </div>
 </Page>

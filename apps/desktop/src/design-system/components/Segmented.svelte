@@ -1,5 +1,6 @@
 <script lang="ts" generics="T extends string">
   import { cn } from "@/lib/cn";
+  import { radioKeys } from "@/lib/radio-keys";
 
   interface Option {
     value: T;
@@ -22,16 +23,8 @@
   let { value, options, label, onchange, size = "md", class: className }: Props = $props();
 
   function onkeydown(event: KeyboardEvent) {
-    const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
-    if (step === 0) return;
-    event.preventDefault();
-    const enabled = options.filter((option) => !option.disabled);
-    const index = enabled.findIndex((option) => option.value === value);
-    const next = enabled[(index + step + enabled.length) % enabled.length];
-    if (!next) return;
-    onchange(next.value);
-    const group = event.currentTarget as HTMLElement;
-    queueMicrotask(() => group.querySelector<HTMLElement>('[aria-checked="true"]')?.focus());
+    const enabled = options.filter((option) => !option.disabled).map((option) => option.value);
+    radioKeys(event, enabled, value, onchange);
   }
 </script>
 

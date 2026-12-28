@@ -18,6 +18,37 @@ test("Diagnostics checks again when it is opened, whatever the Overview found be
   }
 });
 
+test("Diagnostics does not show the answer to a check that was running before it was opened", async ({ app, backend }) => {
+  const original = await backend.file(USER_SETTINGS);
+  // The Overview's check, answered from the files as they were, arrives only after the page is opened.
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let asked = false;
+  let answered = false;
+  // Nothing the first load still has on its way is to be taken for the check that is held.
+  await app.goto("about:blank");
+  await app.route("**/__cct/call", async (route) => {
+    if (asked || (route.request().postDataJSON() as { cmd: string }).cmd !== "diagnostics_run") return route.fallback();
+    asked = true;
+    const response = await route.fetch();
+    const body = await response.text();
+    answered = true;
+    await released;
+    await route.fulfill({ response, body });
+  });
+  await app.goto("/");
+  await expect.poll(() => answered).toBe(true);
+  try {
+    await writeOutside(backend, USER_SETTINGS, JSON.stringify({ ...(JSON.parse(original) as object), skipDangerousModePermissionPrompt: true }, null, 2));
+    await openPage(app, "Diagnostics");
+    release();
+    await expect(app.getByRole("main").getByText("The warning before bypass mode is turned off")).toBeVisible();
+  } finally {
+    release();
+    await writeOutside(backend, USER_SETTINGS, original);
+  }
+});
+
 test("fix a finding: it leads to the setting, and is gone afterwards", async ({ app, backend }) => {
   const original = await backend.file(USER_SETTINGS);
   await writeOutside(backend, USER_SETTINGS, JSON.stringify({ ...(JSON.parse(original) as object), skipDangerousModePermissionPrompt: true }, null, 2));

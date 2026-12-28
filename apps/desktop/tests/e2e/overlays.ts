@@ -1,0 +1,654 @@
+/**
+ * Every dialog, menu and list the app can open, and how a user gets there.
+ * The accessibility rules (accessibility-dialogs.spec.ts) and the keyboard
+ * checks (keyboard-dialogs.spec.ts) both work through this list, and a test
+ * that reads the code fails when something that opens is missing from it.
+ */
+import type { Locator, Page } from "@playwright/test";
+import { type Backend, createFile, expect, filterSettings, openPage, removeFile, USER_SETTINGS, writeOutside } from "./fixtures";
+
+export interface Overlay {
+  name: string;
+  /** Where it is written: the file under src, the component, and which one of that kind in the file. */
+  source: string;
+  part: "dialog" | "alertdialog" | "menu" | "listbox";
+  /** The title of a dialog, so that a check cannot pass on another one. */
+  title?: string | RegExp;
+  /** Goes to where it is opened from, and returns the control that opens it. */
+  opener: (app: Page, backend: Backend) => Promise<Locator>;
+  /** The file the opener asks for, when it opens the system's file chooser first. */
+  file?: (backend: Backend) => Promise<{ name: string; mimeType: string; buffer: Buffer }>;
+  /** Brings what is open to the state that is checked. */
+  then?: (app: Page) => Promise<void>;
+  /** Where focus goes when it closes, when the opener is gone by then. */
+  returnsTo?: (app: Page) => Locator;
+  /** Escape leaves it open, as for a command that is still running. `restore` ends what holds it. */
+  stays?: boolean;
+  /** Puts back what getting there changed. */
+  restore?: (app: Page, backend: Backend) => Promise<void>;
+}
+
+const button = (app: Page, name: string | RegExp) => app.getByRole("button", { name, exact: typeof name === "string" });
+const inDialog = (app: Page, name: string | RegExp) => app.getByRole("dialog").getByRole("button", { name, exact: typeof name === "string" });
+const json = (name: string, text: string) => ({ name, mimeType: "application/json", buffer: Buffer.from(text) });
+
+/** Opens a page and presses the control that opens a dialog, to get at what opens from inside it. */
+async function within(app: Page, page: string, first: string | RegExp): Promise<Locator> {
+  await openPage(app, page);
+  await button(app, first).first().click();
+  const dialog = app.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+async function skill(app: Page, action: string): Promise<Locator> {
+  await openPage(app, "Skills and commands");
+  await app.getByRole("navigation", { name: "Skills and commands" }).getByRole("button", { name: /review-pr/ }).click();
+  return button(app, action);
+}
+
+async function mcp(app: Page, control: string | RegExp): Promise<Locator> {
+  await openPage(app, "MCP servers");
+  return button(app, control).first();
+}
+
+/** A change to your settings, so that History has something, and the way to take it back. */
+function changedSettings() {
+  let before: string | null = null;
+  return {
+    async make(backend: Backend) {
+      before = await backend.file(USER_SETTINGS);
+      await writeOutside(backend, USER_SETTINGS, before.replace('"opus"', '"sonnet"'));
+    },
+    async restore(_app: Page, backend: Backend) {
+      if (before !== null) await writeOutside(backend, USER_SETTINGS, before);
+      before = null;
+    },
+  };
+}
+
+async function runningCommand(app: Page): Promise<Locator> {
+  await openPage(app, "Plugins");
+  await app.getByRole("textbox", { name: "Marketplace to add" }).fill("example/never-answers");
+  return button(app, "Add marketplace");
+}
+
+/** Ends a command that would otherwise run for as long as the sample backend does. */
+async function stopCommand(app: Page): Promise<void> {
+  const cancel = button(app, "Cancel command");
+  if (await cancel.isVisible()) {
+    await cancel.click();
+    await expect(cancel).toBeHidden();
+  }
+}
+
+/** The hooks of the sample settings as an export would hold them, with a command that is not there yet. */
+async function hookFile(backend: Backend) {
+  const exported = await backend.call<{ text: string }>("hooks_export", { environment: "host", projectRoot: null, scope: "user" });
+  return json("hooks.json", exported.text.replace("prettier --write", "echo imported"));
+}
+
+/** A skill with a second file, so that a copy of it is written at once, and one that may run any command. */
+const RUNNER = "/home/me/.claude/skills/runs-anything";
+const RUNNER_FILES = {
+  "SKILL.md": "---\nname: runs-anything\ndescription: Runs things\nallowed-tools: Bash\n---\n\nSee notes.md.\n",
+  "notes.md": "Notes.\n",
+};
+
+const forDeleting = changedSettings();
+const forCopying = changedSettings();
+let comparedProfile: string | null = null;
+
+export const overlays: Overlay[] = [
+  {
+    name: "the welcome",
+    source: "layouts/Welcome.svelte Dialog 1",
+    part: "dialog",
+    title: "Welcome to ClaudeCodeToys",
+    opener: async (app) => (await openPage(app, "Appearance"), button(app, "Show it again")),
+  },
+  {
+    name: "search",
+    source: "layouts/CommandPalette.svelte CommandDialog 1",
+    part: "dialog",
+    title: "Search",
+    opener: async (app) => button(app, /Search settings and actions/),
+    // What it offers arrives after it opens: the settings last.
+    then: async (app) => expect(app.getByRole("dialog").getByText("advisorModel", { exact: true })).toBeAttached(),
+  },
+  {
+    name: "the environment menu",
+    source: "layouts/TopBar.svelte DropdownMenu 1",
+    part: "menu",
+    opener: async (app) => button(app, /^Environment:/),
+  },
+  {
+    name: "the project menu",
+    source: "layouts/TopBar.svelte DropdownMenu 2",
+    part: "menu",
+    opener: async (app) => button(app, /^Project:/),
+  },
+  {
+    name: "the question before leaving unsaved text",
+    source: "layouts/DraftDialog.svelte AlertDialog 1",
+    part: "alertdialog",
+    title: "Discard unsaved changes?",
+    opener: async (app) => {
+      await openPage(app, "Permissions");
+      await app.getByRole("textbox", { name: "Rule" }).fill("Bash(ls)");
+      return app.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Hooks", exact: true });
+    },
+  },
+  {
+    name: "the review of a risky change",
+    source: "layouts/ReviewDialog.svelte Dialog 1",
+    part: "dialog",
+    title: "Review before saving",
+    opener: async (app) => {
+      await openPage(app, "Permissions");
+      await app.getByRole("radio", { name: "Allow", exact: true }).click();
+      await app.getByRole("textbox", { name: "Rule" }).fill("Bash");
+      return button(app, "Add rule");
+    },
+  },
+  {
+    name: "starting a new database",
+    source: "layouts/DatabaseNotice.svelte Dialog 1",
+    part: "dialog",
+    title: "Start with an empty database?",
+    opener: async (app) => {
+      await app.route("**/__cct/call", (route) =>
+        (route.request().postDataJSON() as { cmd: string }).cmd === "database_status"
+          ? route.fulfill({ json: { ok: { problem: "damaged", path: "/data/cct.db", detail: "The file is not a database." } } })
+          : route.fallback(),
+      );
+      await app.reload();
+      return button(app, "Start fresh");
+    },
+  },
+  {
+    name: "a command that is running",
+    source: "layouts/RunDialog.svelte Dialog 1",
+    part: "dialog",
+    title: "Adding the marketplace example/never-answers",
+    opener: runningCommand,
+    then: async (app) => expect(app.getByRole("log", { name: "Command output" })).toContainText("Fetching the marketplace"),
+    stays: true,
+    restore: stopCommand,
+  },
+  {
+    name: "a command that failed",
+    source: "layouts/RunDialog.svelte Dialog 1",
+    part: "dialog",
+    title: "Adding the marketplace example/never-answers",
+    opener: runningCommand,
+    then: async (app) => {
+      await stopCommand(app);
+      await expect(app.getByRole("dialog").getByRole("alert")).toBeVisible();
+    },
+  },
+  {
+    name: "a command that worked",
+    source: "layouts/RunDialog.svelte Dialog 1",
+    part: "dialog",
+    title: /^Updating Claude Code in /,
+    opener: async (app) => {
+      await openPage(app, "Environments");
+      await button(app, "Update Claude Code…").first().click();
+      return app.getByRole("alertdialog").getByRole("button", { name: "Update", exact: true });
+    },
+    then: async (app) => expect(app.getByRole("log", { name: "Command output" })).toContainText("up to date"),
+    returnsTo: (app) => button(app, "Update Claude Code…").first(),
+  },
+  {
+    name: "what changed in Claude Code",
+    source: "features/dashboard/ChangesDialog.svelte Dialog 1",
+    part: "dialog",
+    title: "What changed",
+    opener: async (app) => {
+      const change = { id: "setting:model", kind: "setting", name: "model", change: "added", detail: null };
+      const notice = { id: "n1", environment: "host", createdAt: "2026-01-01T00:00:00Z", acknowledged: false, diff: { fromVersion: "1.0.0", toVersion: "1.1.0", changes: [change] } };
+      await app.route("**/__cct/call", (route) =>
+        (route.request().postDataJSON() as { cmd: string }).cmd === "registry_changes" ? route.fulfill({ json: { ok: [notice] } }) : route.fallback(),
+      );
+      await app.reload();
+      return button(app, "See what changed");
+    },
+  },
+  {
+    name: "the menu on a setting",
+    source: "components/settings/SettingRow.svelte DropdownMenu 1",
+    part: "menu",
+    opener: async (app) => {
+      await openPage(app, "Settings");
+      await filterSettings(app, "model");
+      return button(app, "More actions for Default model");
+    },
+  },
+  {
+    name: "the list of values of a setting",
+    source: "components/value/InlineValue.svelte Select 1",
+    part: "listbox",
+    opener: async (app) => {
+      await openPage(app, "Settings");
+      await filterSettings(app, "effortLevel");
+      return app.getByRole("main").locator('[data-slot="select-trigger"]').first();
+    },
+  },
+  {
+    name: "a new skill",
+    source: "features/documents/DocumentsView.svelte Dialog 1",
+    part: "dialog",
+    title: "New skill",
+    opener: async (app) => (await openPage(app, "Skills and commands"), button(app, "New skill")),
+  },
+  {
+    name: "duplicating a skill",
+    source: "features/documents/DocumentsView.svelte Dialog 2",
+    part: "dialog",
+    title: /^Duplicate the skill/,
+    opener: (app) => skill(app, "Duplicate this skill"),
+  },
+  {
+    name: "renaming a skill",
+    source: "features/documents/DocumentsView.svelte Dialog 2",
+    part: "dialog",
+    title: /^Rename the skill/,
+    opener: (app) => skill(app, "Rename this skill"),
+  },
+  {
+    name: "deleting a skill",
+    source: "features/documents/DocumentEditor.svelte AlertDialog 1",
+    part: "alertdialog",
+    title: /^Delete the skill/,
+    opener: (app) => skill(app, "Delete this skill"),
+  },
+  {
+    name: "the list of values of an agent's field",
+    source: "features/documents/DocumentEditor.svelte Select 1",
+    part: "listbox",
+    opener: async (app) => {
+      await openPage(app, "Agents");
+      await app.getByRole("navigation", { name: "Agents" }).getByRole("button", { name: /test-writer/ }).click();
+      await button(app, /^Show \d+ more fields$/).click();
+      return app.getByRole("main").getByLabel("Permission mode");
+    },
+  },
+  {
+    name: "the list of when a skill is used",
+    source: "features/documents/SkillVisibility.svelte Select 1",
+    part: "listbox",
+    opener: async (app) => (await skill(app, "Delete this skill"), app.getByRole("main").getByLabel("Use of this skill")),
+  },
+  {
+    name: "the question before copying a skill that may run any command",
+    source: "features/documents/DocumentsView.svelte AlertDialog 1",
+    part: "alertdialog",
+    title: 'Copy the skill "shared-runner"?',
+    opener: async (app, backend) => {
+      for (const [file, text] of Object.entries(RUNNER_FILES)) await createFile(backend, `${RUNNER}/${file}`, text);
+      // With a project chosen, so that the copy has somewhere to widen what Claude may do.
+      const projects = await backend.call<{ id: string; path: string }[]>("projects_list", { environment: "host" });
+      const project = projects.find((item) => item.path === "/work/app")!;
+      await backend.call("prefs_set", { key: "session", value: { environment: "host", projects: { host: project.id }, advanced: false } });
+      await app.reload();
+      await expect(button(app, /^Project:/)).not.toContainText("No project");
+      await openPage(app, "Skills and commands");
+      await app.getByRole("navigation", { name: "Skills and commands" }).getByRole("button", { name: /runs-anything/ }).click();
+      await button(app, "Duplicate this skill").click();
+      const dialog = app.getByRole("dialog");
+      await dialog.getByRole("radio", { name: "Project" }).click();
+      await dialog.getByRole("textbox", { name: "Name of the copy" }).fill("shared-runner");
+      return inDialog(app, "Continue");
+    },
+    returnsTo: (app) => button(app, "Duplicate this skill"),
+    restore: async (_app, backend) => {
+      for (const file of Object.keys(RUNNER_FILES)) await removeFile(backend, `${RUNNER}/${file}`);
+    },
+  },
+  {
+    name: "saving a skill as a template",
+    source: "features/documents/SaveTemplateDialog.svelte Dialog 1",
+    part: "dialog",
+    title: "Save as a template",
+    opener: (app) => skill(app, "Save this skill as a template"),
+  },
+  {
+    name: "deleting a template",
+    source: "features/documents/TemplatePicker.svelte AlertDialog 1",
+    part: "alertdialog",
+    title: /^Delete the template/,
+    opener: async (app) => (await within(app, "Skills and commands", "New skill"), inDialog(app, "Delete the template fix-issue")),
+  },
+  {
+    name: "a new theme",
+    source: "features/appearance/AppearancePage.svelte Dialog 1",
+    part: "dialog",
+    title: "New theme",
+    opener: async (app) => (await openPage(app, "Appearance"), button(app, "New theme")),
+  },
+  {
+    name: "the list of themes a new one can start from",
+    source: "features/appearance/AppearancePage.svelte Select 1",
+    part: "listbox",
+    opener: async (app) => (await within(app, "Appearance", "New theme")).getByLabel("Start from"),
+  },
+  {
+    name: "renaming a theme",
+    source: "features/appearance/YourThemes.svelte Dialog 1",
+    part: "dialog",
+    title: /^Rename the theme/,
+    opener: async (app) => (await openPage(app, "Appearance"), button(app, "Rename Harbour")),
+  },
+  {
+    name: "deleting a theme",
+    source: "features/appearance/YourThemes.svelte AlertDialog 1",
+    part: "alertdialog",
+    title: /^Delete the theme/,
+    opener: async (app) => (await openPage(app, "Appearance"), button(app, "Delete Harbour")),
+  },
+  {
+    name: "the licences",
+    source: "features/appearance/AboutData.svelte Dialog 1",
+    part: "dialog",
+    title: "Licences",
+    opener: async (app) => (await openPage(app, "Appearance"), button(app, "View licences")),
+  },
+  {
+    name: "removing the app's data",
+    source: "features/appearance/AboutData.svelte AlertDialog 1",
+    part: "alertdialog",
+    title: /^Remove all of/,
+    opener: async (app) => (await openPage(app, "Appearance"), button(app, "Remove app data…")),
+  },
+  {
+    name: "updating Claude Code",
+    source: "features/environments/AccountAndUpdates.svelte AlertDialog 1",
+    part: "alertdialog",
+    title: /^Update Claude Code in/,
+    opener: async (app) => (await openPage(app, "Environments"), button(app, "Update Claude Code…").first()),
+  },
+  {
+    name: "ready-made hooks",
+    source: "features/hooks/HookExtras.svelte Dialog 1",
+    part: "dialog",
+    title: "Ready-made hooks",
+    opener: async (app) => (await openPage(app, "Hooks"), button(app, "Ready-made hooks")),
+  },
+  {
+    name: "a ready-made hook before it is added",
+    source: "layouts/ReviewDialog.svelte Dialog 1",
+    part: "dialog",
+    title: "Review before saving",
+    opener: async (app) => (await within(app, "Hooks", "Ready-made hooks")).getByRole("button", { name: /^Add: / }).first(),
+  },
+  {
+    name: "importing hooks",
+    source: "features/hooks/HookExtras.svelte Dialog 2",
+    part: "dialog",
+    title: "Import hooks",
+    opener: async (app) => (await openPage(app, "Hooks"), button(app, "Import hooks")),
+    file: hookFile,
+  },
+  {
+    name: "imported hooks before they are added",
+    source: "layouts/ReviewDialog.svelte Dialog 1",
+    part: "dialog",
+    title: "Review before saving",
+    opener: async (app, backend) => {
+      await openPage(app, "Hooks");
+      const chooser = app.waitForEvent("filechooser");
+      await button(app, "Import hooks").click();
+      await (await chooser).setFiles(await hookFile(backend));
+      return inDialog(app, "Review and add");
+    },
+  },
+  {
+    name: "adding a hook",
+    source: "features/hooks/HooksPage.svelte Dialog 1",
+    part: "dialog",
+    title: "Add a hook",
+    opener: async (app) => (await openPage(app, "Hooks"), button(app, "Add hook").first()),
+  },
+  {
+    name: "changing a hook",
+    source: "features/hooks/HooksPage.svelte Dialog 1",
+    part: "dialog",
+    title: "Change a hook",
+    opener: async (app) => (await openPage(app, "Hooks"), button(app, "Change this PostToolUse hook")),
+  },
+  {
+    name: "the list of moments a hook can run at",
+    source: "features/hooks/HooksPage.svelte Select 1",
+    part: "listbox",
+    opener: async (app) => (await within(app, "Hooks", "Add hook")).getByLabel("When"),
+  },
+  {
+    name: "adding a server",
+    source: "features/mcp/McpPage.svelte Dialog 1",
+    part: "dialog",
+    title: "Add an MCP server",
+    opener: (app) => mcp(app, "Add server"),
+  },
+  {
+    name: "changing a server",
+    source: "features/mcp/McpPage.svelte Dialog 2",
+    part: "dialog",
+    title: 'Change the server "notion"',
+    opener: (app) => mcp(app, "Change notion"),
+  },
+  {
+    name: "removing a server",
+    source: "features/mcp/McpPage.svelte Dialog 3",
+    part: "dialog",
+    title: 'Remove the server "notion"?',
+    opener: (app) => mcp(app, "Remove notion"),
+  },
+  {
+    name: "the question before checking connections",
+    source: "features/mcp/McpPage.svelte Dialog 4",
+    part: "dialog",
+    title: "Check connections?",
+    opener: (app) => mcp(app, "Check connections"),
+  },
+  {
+    name: "copying a server",
+    source: "features/mcp/CopyServerDialog.svelte Dialog 1",
+    part: "dialog",
+    title: 'Copy the server "notion"',
+    opener: (app) => mcp(app, "Copy or move notion"),
+  },
+  {
+    name: "the list of projects to copy a server to",
+    source: "features/mcp/CopyServerDialog.svelte Select 1",
+    part: "listbox",
+    opener: async (app) => {
+      const dialog = await within(app, "MCP servers", "Copy or move notion");
+      await dialog.getByRole("radio", { name: "Project (shared)" }).click();
+      return dialog.getByRole("combobox", { name: "Project" });
+    },
+  },
+  {
+    name: "exporting servers",
+    source: "features/mcp/McpTransfer.svelte Dialog 1",
+    part: "dialog",
+    title: "Export servers",
+    opener: (app) => mcp(app, "Export"),
+  },
+  {
+    name: "importing servers",
+    source: "features/mcp/McpTransfer.svelte Dialog 2",
+    part: "dialog",
+    title: "Import servers",
+    opener: (app) => mcp(app, "Import"),
+    file: async (backend) => {
+      const exported = await backend.call<{ text: string }>("mcp_export", { environment: "host", projectRoot: null, scope: "user" });
+      return json("servers.json", exported.text);
+    },
+  },
+  {
+    name: "setting up a status line",
+    source: "features/statusline/StatusLinePage.svelte Dialog 1",
+    part: "dialog",
+    title: "Set up a status line",
+    opener: async (app) => (await openPage(app, "Status line"), button(app, "Set up a status line").first()),
+  },
+  {
+    name: "installing a plugin",
+    source: "features/plugins/InstallQuestion.svelte AlertDialog 1",
+    part: "alertdialog",
+    title: /^Install "release-helper"/,
+    opener: async (app) => {
+      await openPage(app, "Plugins");
+      await app.getByRole("textbox", { name: "Plugin to install" }).fill("release-helper@claude-plugins-official");
+      return button(app, "Install");
+    },
+  },
+  {
+    name: "uninstalling a plugin",
+    source: "features/plugins/PluginsPage.svelte Dialog 1",
+    part: "dialog",
+    title: /^Uninstall/,
+    opener: async (app) => (await openPage(app, "Plugins"), button(app, /^Uninstall /).first()),
+  },
+  {
+    name: "removing a marketplace",
+    source: "features/plugins/PluginsPage.svelte Dialog 2",
+    part: "dialog",
+    title: /^Remove the marketplace/,
+    opener: async (app) => (await openPage(app, "Plugins"), button(app, "Remove the marketplace claude-plugins-official")),
+  },
+  {
+    name: "renaming a project",
+    source: "features/projects/ProjectsPage.svelte Dialog 1",
+    part: "dialog",
+    title: /^Rename the project/,
+    opener: async (app) => (await openPage(app, "Projects"), button(app, /^Rename /).first()),
+  },
+  {
+    name: "removing a project from the list",
+    source: "features/projects/ProjectsPage.svelte AlertDialog 1",
+    part: "alertdialog",
+    title: /from the list\?$/,
+    opener: async (app) => (await openPage(app, "Projects"), button(app, /^Remove .+ from the list$/).first()),
+  },
+  {
+    name: "the list of what a profile can be compared with",
+    source: "features/profiles/CompareProfile.svelte Select 1",
+    part: "listbox",
+    opener: async (app, backend) => {
+      comparedProfile = (await backend.call<{ id: string }>("profiles_save", { id: null, name: "Compared", description: "", settings: { model: "haiku" } })).id;
+      await openPage(app, "Profiles");
+      await app.getByRole("navigation", { name: "Profiles" }).getByRole("link", { name: /Compared/ }).click();
+      await button(app, "Show comparison").click();
+      return app.getByRole("main").getByLabel("Compare with");
+    },
+    restore: async (_app, backend) => {
+      if (comparedProfile) await backend.call("profiles_delete", { id: comparedProfile });
+      comparedProfile = null;
+    },
+  },
+  {
+    name: "how long history is kept",
+    source: "features/history/HistoryPage.svelte Select 1",
+    part: "listbox",
+    opener: async (app) => (await openPage(app, "History"), app.getByRole("main").getByLabel("Keep changes")),
+  },
+  {
+    name: "deleting history",
+    source: "features/history/DeleteHistoryDialog.svelte Dialog 1",
+    part: "dialog",
+    title: "Delete history",
+    opener: async (app, backend) => {
+      await forDeleting.make(backend);
+      await openPage(app, "History");
+      return button(app, "Delete history…");
+    },
+    restore: forDeleting.restore,
+  },
+  {
+    name: "saving a copy of a version that holds a secret",
+    source: "features/history/EntryView.svelte AlertDialog 1",
+    part: "alertdialog",
+    title: "Save a copy that holds a secret?",
+    opener: async (app, backend) => {
+      await forCopying.make(backend);
+      await openPage(app, "History");
+      await app.getByRole("list", { name: "Changes, newest first" }).getByRole("link").first().click();
+      return button(app, "Save a copy of the earlier version");
+    },
+    restore: forCopying.restore,
+  },
+  {
+    name: "recording a shortcut",
+    source: "features/preferences/ShortcutDialog.svelte Dialog 1",
+    part: "dialog",
+    title: /^Shortcut for/,
+    opener: async (app) => (await openPage(app, "Preferences"), button(app, "Change the shortcut for Go to Settings")),
+  },
+  {
+    name: "signing out of a server",
+    source: "features/mcp/SignOut.svelte Dialog 1",
+    part: "dialog",
+    title: /^Sign out of/,
+    opener: async (app) => mcp(app, /^Sign out of /),
+  },
+  {
+    name: "changing a rule",
+    source: "features/permissions/ChangeRuleDialog.svelte Dialog 1",
+    part: "dialog",
+    title: "Change a rule",
+    opener: async (app) => (await openPage(app, "Permissions"), button(app, /^Change the rule /).first()),
+  },
+  {
+    name: "deleting a profile",
+    source: "features/profiles/ProfilesPage.svelte AlertDialog 1",
+    part: "alertdialog",
+    title: /^Delete the profile/,
+    opener: async (app, backend) => {
+      await backend.call("profiles_save", { id: null, name: "To delete", description: "", settings: { model: "sonnet" } });
+      await openPage(app, "Profiles");
+      await app.getByRole("navigation", { name: "Profiles" }).getByRole("link", { name: /^To delete/ }).click();
+      return button(app, "Delete the profile To delete");
+    },
+    restore: async (_app, backend) => {
+      const profiles = await backend.call<{ id: string; name: string }[]>("profiles_list");
+      for (const profile of profiles) if (profile.name === "To delete") await backend.call("profiles_delete", { id: profile.id });
+    },
+  },
+  {
+    name: "importing preferences",
+    source: "features/preferences/TransferSection.svelte Dialog 1",
+    part: "dialog",
+    title: /^Import preferences from/,
+    opener: async (app) => (await openPage(app, "Preferences"), button(app, "Import…")),
+    file: async () =>
+      json(
+        "preferences.json",
+        JSON.stringify({ kind: "claudecodetoys.preferences", formatVersion: 2, preferences: { shortcuts: { search: "Mod+J" }, sidebar: { hidden: ["usage"] }, dashboard: null }, colour: "teal" }),
+      ),
+  },
+];
+
+/**
+ * Uses the opener and waits for what it opens. With the keyboard, the way a
+ * user without a mouse would. `ready` runs once the opener is on screen, just
+ * before it is used.
+ */
+export async function open(app: Page, backend: Backend, overlay: Overlay, how: "mouse" | "keyboard", ready?: () => Promise<void>): Promise<{ opener: Locator; opened: Locator }> {
+  const opener = await overlay.opener(app, backend);
+  await expect(opener).toBeEnabled();
+  await ready?.();
+  const chooser = overlay.file ? app.waitForEvent("filechooser") : null;
+  if (how === "mouse") {
+    await opener.click();
+  } else {
+    await opener.focus();
+    await app.keyboard.press("Enter");
+  }
+  if (chooser && overlay.file) await (await chooser).setFiles(await overlay.file(backend));
+  const opened = app.getByRole(overlay.part, overlay.title === undefined ? {} : { name: overlay.title, exact: true });
+  await expect(opened).toBeVisible();
+  await overlay.then?.(app);
+  return { opener, opened };
+}

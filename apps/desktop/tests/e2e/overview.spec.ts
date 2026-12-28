@@ -71,11 +71,13 @@ test("a hidden section asks for nothing", async ({ app, backend }) => {
   const hidden = ["status", "attention", "settings", "extensions", "history", "registry"];
   await backend.call("prefs_set", { key: "dashboard", value: { order: hidden, hidden } });
   const asked: string[] = [];
+  // Away from the page that is already loaded, which may still be asking for what it shows.
+  await app.goto("about:blank");
   app.on("request", (request) => {
     if (request.url().endsWith("/__cct/call")) asked.push((request.postDataJSON() as { cmd: string }).cmd);
   });
   try {
-    await app.reload();
+    await app.goto("/");
     await expect(app.getByText("Every section is hidden")).toBeVisible();
     await app.waitForLoadState("networkidle");
     // What only the sections read. Settings, history and diagnostics have no other reader on this page.
