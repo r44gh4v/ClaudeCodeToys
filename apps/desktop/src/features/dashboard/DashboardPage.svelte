@@ -89,9 +89,10 @@
 
   // Things worth the user's attention, most serious first.
   const attention = $derived.by(() => {
-    const items: { tone: "danger" | "warning" | "info"; title: string; body: string; action?: { label: string; run: () => void } }[] = [];
+    const items: { id: string; tone: "danger" | "warning" | "info"; title: string; body: string; action?: { label: string; run: () => void } }[] = [];
     if (status.data && status.data.installations.length === 0) {
       items.push({
+        id: "install",
         tone: "warning",
         title: "Claude Code is not installed in this environment",
         body: "You can still view and edit settings. Installation steps are on the Environments page.",
@@ -101,6 +102,7 @@
     for (const layer of settings.data?.layers ?? []) {
       if (layer.parseProblem) {
         items.push({
+          id: `invalid ${layer.file.path}`,
           tone: "danger",
           title: `${scopeMeta[layer.scope].label} settings file is not valid JSON`,
           body: `Claude Code ignores this file until it is fixed. Line ${layer.parseProblem.line}: ${layer.parseProblem.message}.`,
@@ -111,6 +113,7 @@
     const ignored = (settings.data?.effective.resolutions ?? []).filter((resolution) => resolution.ignored.length > 0);
     for (const resolution of ignored.slice(0, 3)) {
       items.push({
+        id: `ignored ${resolution.key}`,
         tone: "warning",
         title: `"${resolution.key}" is set where Claude Code ignores it`,
         body: resolution.ignored[0]!.reason,
@@ -125,9 +128,10 @@
       ignoredKeys: ignored.slice(0, 3).map((resolution) => resolution.key),
     });
     const listed = findings.filter((finding) => finding.area !== "Settings").slice(0, 4);
-    for (const finding of listed) {
+    for (const [place, finding] of listed.entries()) {
       const [path = "", search = ""] = (finding.route ?? "diagnostics").split("?");
       items.push({
+        id: `finding ${place} ${finding.id}`,
         tone: finding.severity === "danger" ? "danger" : "warning",
         title: finding.title,
         body: finding.detail,
@@ -137,6 +141,7 @@
     const unlisted = findings.length - listed.length;
     if (unlisted > 0) {
       items.push({
+        id: "more",
         tone: "info",
         title: `Diagnostics found ${unlisted} ${items.length > 0 ? "more " : ""}${unlisted === 1 ? "problem" : "problems"}`,
         body: "Each is explained on the Diagnostics page.",
@@ -147,6 +152,7 @@
       const added = notice.diff.changes.filter((change) => change.change === "added").length;
       const removed = notice.diff.changes.filter((change) => change.change === "removed").length;
       items.push({
+        id: `notice ${notice.id}`,
         tone: "info",
         title: changeTitle(notice.diff),
         body: `${added} new, ${removed} removed and ${notice.diff.changes.length - added - removed} changed options and settings were found.`,
@@ -255,7 +261,8 @@
         {#each failed as source (source.what)}
           <ErrorState message={`${source.what} could not be checked. ${source.query.error?.message ?? ""}`} onretry={() => source.query.refetch()} />
         {/each}
-        {#each attention as item, index (`${index} ${item.title}`)}
+        <!-- Not keyed by position in the whole list: a finding that arrives later would replace the buttons below it, and focus with them. -->
+        {#each attention as item (item.id)}
           <Notice tone={item.tone} title={item.title}>
             {item.body}
             {#snippet actions()}

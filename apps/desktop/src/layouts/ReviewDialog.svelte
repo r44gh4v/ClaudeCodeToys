@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
   import { Button, Checkbox, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DiffView, Label, Notice } from "@/design-system";
+  import { returnFocus } from "@/lib/focus-return";
   import type { Severity } from "@/lib/ipc";
   import { changes } from "@/stores/changes.svelte";
 
@@ -29,7 +30,7 @@
   }}
 >
   {#if pending && preview}
-    <DialogContent class="flex max-h-[85vh] flex-col gap-4 sm:max-w-[44rem]">
+    <DialogContent class="flex max-h-[85vh] flex-col gap-4 sm:max-w-[44rem]" onCloseAutoFocus={returnFocus}>
       <DialogHeader>
         <DialogTitle>{blocked ? "This change cannot be saved" : "Review before saving"}</DialogTitle>
         <DialogDescription>
