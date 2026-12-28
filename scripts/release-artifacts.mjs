@@ -20,7 +20,8 @@
 //                     folder (one with SHA256SUMS); only the files of the earlier release are
 //                     replaced, and a folder that overlaps the repository or a bundle folder is refused.
 //   --tag <tag>       the tag being released (also read from RELEASE_TAG); must match the version
-//   --strict          require a CHANGELOG.md section for this version, not only "Unreleased"
+//   --strict          require a CHANGELOG.md section for this version, not only "Unreleased",
+//                     and a README.md and SECURITY.md that no longer say nothing is released
 //   --signed          leave out the paragraph that says the builds are not signed
 //   --expect-repository <url>   fail unless Cargo.toml's repository is this address (the release
 //                     workflow passes the repository it runs in, so the app's links are right)
@@ -37,6 +38,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   PRODUCT,
+  UNRELEASED_TEXTS,
   VERSION_FILES,
   aurRecipe,
   cargoChecksums,
@@ -47,6 +49,7 @@ import {
   parseSha256sums,
   pnpmIntegrities,
   tomlString,
+  unreleasedProblems,
   versionProblems,
   versionsFrom,
 } from "./lib/release.mjs";
@@ -100,6 +103,9 @@ const changelog = problems.length === 0 ? changelogSection(readFileSync(join(roo
 if (problems.length === 0 && !changelog) problems.push(`CHANGELOG.md has no section for ${version} and no "Unreleased" section to take the notes from.`);
 if (problems.length === 0 && changelog.unreleased && flag("--strict")) {
   problems.push(`CHANGELOG.md has no section for ${version}. Rename "Unreleased" to "[${version}] - <date>" before releasing.`);
+}
+if (flag("--strict")) {
+  problems.push(...unreleasedProblems(Object.fromEntries(Object.keys(UNRELEASED_TEXTS).map((file) => [file, readFileSync(join(root, file), "utf8")]))));
 }
 if (problems.length > 0) fail(`not releasing.\n  - ${problems.join("\n  - ")}`);
 if (changelog.unreleased) console.warn(`note: CHANGELOG.md has no section for ${version} yet; the notes come from "Unreleased".`);
@@ -340,6 +346,8 @@ const notes = [
   ...(extras.length ? ["| `PKGBUILD` | Arch Linux: put it in an empty folder and run `makepkg -Csi` |"] : []),
   "",
   `\`SHA256SUMS\` lists the SHA-256 checksum of every file here. To check a download, compare its checksum with the list: \`Get-FileHash <file>\` in PowerShell, \`shasum -a 256 <file>\` on macOS, or \`sha256sum --ignore-missing -c SHA256SUMS\` on Linux.`,
+  "",
+  `The checksums come from this page too. To check that a file was built by this project's release workflow, use the GitHub command line tool: \`gh attestation verify <file> --repo ${new URL(repository).pathname.slice(1)}\`.`,
   "",
   `\`THIRD_PARTY_NOTICES.txt\` lists the open-source software inside the app with its licenses. \`${sbomName}\` is the same list as a CycloneDX software bill of materials.`,
   ...(flag("--signed")
