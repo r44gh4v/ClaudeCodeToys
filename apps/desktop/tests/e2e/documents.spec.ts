@@ -104,6 +104,17 @@ test("export a command, then import it under another name", async ({ app, backen
   }
 });
 
+test("an imported file with a credential left out says so before it is created", async ({ app, backend }) => {
+  await openPage(app, "Skills and commands");
+  const chooser = app.waitForEvent("filechooser");
+  await app.getByRole("navigation", { name: "Skills and commands" }).getByRole("button", { name: "Import command from a file" }).click();
+  const text = "---\ndescription: Deploy\n---\nSend `Authorization: Bearer ••••••••`\n";
+  await (await chooser).setFiles({ name: "deploy-copy.md", mimeType: "text/markdown", buffer: Buffer.from(text) });
+  await app.getByRole("dialog", { name: "Import command" }).getByRole("button", { name: "Continue" }).click();
+  await expect(app.getByRole("main")).toContainText("a password or key was left out of an export");
+  expect((await backend.call<{ exists: boolean }>("config_read", { environment: "host", path: "/home/me/.claude/commands/deploy-copy.md" })).exists).toBe(false);
+});
+
 test("a plugin's skill is listed and cannot be changed", async ({ app }) => {
   await openPage(app, "Skills and commands");
   await app.getByRole("navigation", { name: "Skills and commands" }).getByRole("button", { name: /formatter:format/ }).click();

@@ -139,7 +139,7 @@ Failures are shown as a toast. Closing the save dialog writes nothing and says n
 | 9 | `feature_tests::an_export_is_written_only_where_the_dialog_says`, with a fake saver. The real dialog was tried by hand on Windows 11 |
 | 10 | `infrastructure/src/sqlite.rs::profiles_round_trip` |
 | 11 | Journeys "apply a profile: only what it names changes, after a review" and "share a profile: export it to a file, undo a delete, and import a file without its credential" (browser download path) |
-| 12 | No test through the page. The New profile form is in the dialog accessibility audit |
+| 12 | Journey "a profile is made from the current settings, duplicated, renamed and deleted" |
 
 ## Not built
 

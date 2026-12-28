@@ -107,10 +107,10 @@ Environments (path style, home folder, reachability). Settings, Permissions, Hoo
 | 6 | `pipeline_tests::settings_overview_reports_provenance` (settings refuses an unregistered root) |
 | 7 | `application/src/policy.rs::projects_expose_only_claude_configuration`, `traversal_and_lookalikes_are_refused` |
 | 8 | `infrastructure/src/sqlite.rs::projects_upsert_list_and_remove` |
-| 9 | Journey "rename a project: only the name shown in the app changes". The remove and rename dialogs are opened in the dialog accessibility audit, and the page is in the page audit with a project selected. Add, use, favourite and reveal have no journey |
+| 9 | Journeys "a project is added by its path, made a favourite, used and shown in the file manager" and "rename a project: only the name shown in the app changes". The remove and rename dialogs are opened in the dialog accessibility audit |
 | 10 | Journey "put the projects in an order of your own, and go back to the automatic one" (`preferences.spec.ts`); `lib/ordering.test.ts`; `stores/preferences.test.ts` |
 
-Case-insensitive comparison of Windows paths, the folder picker, and the refresh of facts for reachable environments only have no test.
+Windows paths that differ only in case or slashes count as one folder (`windows.spec.ts`); `lib/native.test.ts` covers the call to the folder picker, not the system's dialog. `projects.rs::listing_looks_at_folders_it_can_reach_and_keeps_what_is_stored_for_the_others` covers the refresh of facts.
 
 ## Not built
 

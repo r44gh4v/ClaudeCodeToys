@@ -632,6 +632,21 @@ fn redacted_diff(
     after_value: Option<&serde_json::Value>,
 ) -> TextDiffResult {
     let mut diff = diff_text(before.unwrap_or(""), after.unwrap_or(""));
+    if kind == FileKind::Text {
+        // A command can go on over several lines, so the whole text is judged.
+        fn shown_lines(text: &str) -> Vec<(&str, String)> {
+            let shown = redact_text(text);
+            // A masked value may have held a line break: then nothing lines up.
+            if shown.lines().count() == text.lines().count() { text.lines().zip(shown.lines().map(str::to_owned)).collect() } else { Vec::new() }
+        }
+        let (before, after) = (shown_lines(before.unwrap_or("")), shown_lines(after.unwrap_or("")));
+        for line in diff.hunks.iter_mut().flat_map(|hunk| &mut hunk.lines) {
+            let (lines, number) = if line.new_line.is_some() { (&after, line.new_line) } else { (&before, line.old_line) };
+            let known = number.and_then(|number| lines.get((number as usize).checked_sub(1)?)).filter(|(raw, _)| *raw == line.text);
+            line.text = redact_text(known.map_or(line.text.as_str(), |(_, shown)| shown));
+        }
+        return diff;
+    }
     let mut secrets: Vec<String> = Vec::new();
     // Text inside a JSON string is escaped in the file, a line break as `\n`
     // among others, so each string is also judged as what it says.
@@ -648,12 +663,8 @@ fn redacted_diff(
         for line in &mut hunk.lines {
             // A JSON value can hold free text with a credential inside it, such
             // as a hook's command line, so those lines get both treatments.
-            line.text = if kind == FileKind::Text {
-                redact_text(&line.text)
-            } else {
-                let masked = rewritten.iter().fold(mask_secrets_in_line(&line.text, &secrets), |line, (written, shown)| line.replace(written, shown));
-                redact_text(&masked)
-            };
+            let masked = rewritten.iter().fold(mask_secrets_in_line(&line.text, &secrets), |line, (written, shown)| line.replace(written, shown));
+            line.text = redact_text(&masked);
         }
     }
     diff

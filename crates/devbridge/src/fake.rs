@@ -1,9 +1,11 @@
 //! Sample data for `--fake` mode: a complete backend that touches nothing
-//! on the real machine. UI tests run against it on every platform.
+//! on the real machine. UI tests run against it on every platform. The
+//! computer it pretends to be runs Linux; `windows` holds a Windows one.
 
 use std::path::Path;
 use std::sync::Arc;
 
+use cct_application::ports::Clock as _;
 use cct_application::testing::{
     FakeFetcher, FakeStore, FixedProbe, MemoryAppFiles, MemoryFs, MemoryHistory, MemoryPrefs, MemoryProfiles, MemoryProjects, MemoryRegistry, RecordingOpener,
     RecordingSaver, ScriptedRunner, SequentialIds, linux_env,
@@ -11,6 +13,7 @@ use cct_application::testing::{
 use cct_application::{AppApi, Ports};
 use cct_contracts::ApiHandler;
 use cct_contracts::dto::{AddProjectArgs, AppInfo, EnvKind, EnvironmentId, EnvironmentInfo, WslDistro, WslState};
+use cct_domain::usage::days_before;
 
 const CLAUDE: &str = "/home/me/.local/bin/claude";
 
@@ -93,7 +96,7 @@ const FIX_ISSUE_TEMPLATE: &str = "---\nname: fix-issue\ndescription: Fix a repor
 
 /// The app's data folder as a user might have it: one theme copied in by
 /// hand that works, one that is refused, and a template of their own.
-fn app_files(repo_root: &Path) -> Arc<MemoryAppFiles> {
+pub(crate) fn app_files(repo_root: &Path) -> Arc<MemoryAppFiles> {
     let files = Arc::new(MemoryAppFiles::new());
     // Harbour is Workshop with its green accent turned blue, comments and all,
     // to show that a hand-written file is read as long as it only sets tokens.
@@ -209,16 +212,18 @@ pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
     fs.put(&host, &format!("{market}/.claude-plugin/marketplace.json"), MARKETPLACE);
     fs.put(&host, &format!("{market}/plugins/release-helper/skills/draft-notes/SKILL.md"), "---\ndescription: Draft release notes\n---\n");
 
+    // Dated back from today, so the Usage page's periods always have something in them.
+    let today: String = cct_infrastructure::system::SystemClock.now().chars().take(10).collect();
     let models = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
     for session in 0..6u64 {
         // Words that no list of conversations may show.
         let mut lines = vec![r#"{"type":"user","message":{"role":"user","content":"Please keep these words private"}}"#.to_owned()];
         for turn in 0..40u64 {
-            let day = 3 + (session * 2 + turn / 9) % 15;
+            let date = days_before(&today, 14 - ((session * 2 + turn / 9) % 15) as u32);
             let model = models[((session + turn) % 3) as usize];
             let cwd = if session % 3 == 0 { "/work/website" } else { "/work/app" };
             lines.push(format!(
-                r#"{{"type":"assistant","sessionId":"sample-{session}","timestamp":"2026-11-{day:02}T1{}:00:00.000Z","cwd":"{cwd}","message":{{"id":"msg_{session}_{turn}","model":"{model}","usage":{{"input_tokens":{},"output_tokens":{},"cache_read_input_tokens":{},"cache_creation_input_tokens":{}}}}}}}"#,
+                r#"{{"type":"assistant","sessionId":"sample-{session}","timestamp":"{date}T1{}:00:00.000Z","cwd":"{cwd}","message":{{"id":"msg_{session}_{turn}","model":"{model}","usage":{{"input_tokens":{},"output_tokens":{},"cache_read_input_tokens":{},"cache_creation_input_tokens":{}}}}}}}"#,
                 turn % 8,
                 40 + (turn * 37 + session * 11) % 400,
                 300 + (turn * 91) % 2500,
@@ -256,19 +261,33 @@ pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
         });
     }
 
+    let api = assemble(info, fs, runner, FixedProbe::new(vec![host, wsl], &[CLAUDE]), app_files(repo_root), repo_root);
+    let _ = api.projects_add(AddProjectArgs { environment: EnvironmentId::host(), path: "/work/app".to_owned(), name: Some("App".to_owned()) }).await;
+    api
+}
+
+/// The backend around sample files and scripted programs.
+pub(crate) fn assemble(
+    info: AppInfo,
+    fs: Arc<MemoryFs>,
+    runner: Arc<ScriptedRunner>,
+    probe: FixedProbe,
+    files: Arc<MemoryAppFiles>,
+    repo_root: &Path,
+) -> AppApi {
     let api = AppApi::new(
         info,
         Ports {
             fs,
             runner,
-            probe: Arc::new(FixedProbe::new(vec![host, wsl], &[CLAUDE])),
+            probe: Arc::new(probe),
             // Real time, so "5 minutes ago" reads correctly in the UI.
             clock: Arc::new(cct_infrastructure::system::SystemClock),
             ids: Arc::new(SequentialIds::default()),
             opener: Arc::new(RecordingOpener::default()),
             saver: Arc::new(RecordingSaver::default()),
             window: Arc::new(cct_application::testing::RecordingWindow::default()),
-            app_files: app_files(repo_root),
+            app_files: files,
             store: Arc::new(FakeStore::default()),
             fetcher: Arc::new(FakeFetcher::sample(&repo_root.to_string_lossy())),
             history: Arc::new(MemoryHistory::default()),
@@ -280,6 +299,5 @@ pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
     );
     let api = api.with_host(Arc::new(SampleHost));
     api.reference.accept_short_pages();
-    let _ = api.projects_add(AddProjectArgs { environment: EnvironmentId::host(), path: "/work/app".to_owned(), name: Some("App".to_owned()) }).await;
     api
 }

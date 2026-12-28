@@ -84,7 +84,7 @@ Run from the repository root.
 | Check that no reference wording is in the repository | `pnpm reference:check` |
 | Regenerate design-system index | `node apps/desktop/scripts/gen-design-index.mjs` |
 | Desktop app (dev) | `pnpm dev` |
-| UI in a browser, sample data | `cargo run -p cct-devbridge -- --fake` then `pnpm dev:web` |
+| UI in a browser, sample data | `cargo run -p cct-devbridge -- --fake` (add `--windows` for a sample Windows computer) then `pnpm dev:web` |
 | UI in a browser, this machine | `pnpm dev:bridge` then `pnpm dev:web` |
 
 Windows needs the Visual Studio C++ Build Tools. Linux needs the Tauri WebKitGTK packages.

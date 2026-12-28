@@ -4,6 +4,20 @@
  */
 import { USER_SETTINGS, expect, openPage, reviewDialog, test, writeOutside } from "./fixtures";
 
+test("Diagnostics checks again when it is opened, whatever the Overview found before", async ({ app, backend }) => {
+  const checked = app.waitForResponse((response) => (response.request().postDataJSON() as { cmd?: string } | null)?.cmd === "diagnostics_run");
+  await openPage(app, "Overview");
+  await checked;
+  const original = await backend.file(USER_SETTINGS);
+  try {
+    await writeOutside(backend, USER_SETTINGS, JSON.stringify({ ...(JSON.parse(original) as object), skipDangerousModePermissionPrompt: true }, null, 2));
+    await openPage(app, "Diagnostics");
+    await expect(app.getByRole("main").getByText("The warning before bypass mode is turned off")).toBeVisible();
+  } finally {
+    await writeOutside(backend, USER_SETTINGS, original);
+  }
+});
+
 test("fix a finding: it leads to the setting, and is gone afterwards", async ({ app, backend }) => {
   const original = await backend.file(USER_SETTINGS);
   await writeOutside(backend, USER_SETTINGS, JSON.stringify({ ...(JSON.parse(original) as object), skipDangerousModePermissionPrompt: true }, null, 2));

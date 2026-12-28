@@ -82,12 +82,15 @@
     }
   }
 
-  // One that is closing stays in the page while it fades out; it no longer counts.
-  const OVERLAYS = ["dialog", "alertdialog", "menu", "listbox"].map((role) => `[role="${role}"]:not([data-state="closed"])`).join(", ");
+  const OVERLAYS = ["dialog", "alertdialog", "menu", "listbox"].map((role) => `[role="${role}"]`).join(", ");
 
-  /** A dialog, menu or list other than search is open: shortcuts would act behind it. */
+  /**
+   * A dialog, menu or list other than search is open: shortcuts would act
+   * behind it. One that is closing stays in the page while it fades out,
+   * with the list inside it, and no longer counts.
+   */
   function overlayOpen(): boolean {
-    return document.querySelector(OVERLAYS) !== null;
+    return Array.from(document.querySelectorAll(OVERLAYS)).some((overlay) => overlay.closest('[data-state="closed"]') === null);
   }
 
   // Shortcuts from the registry, with the user's changes. A key that a

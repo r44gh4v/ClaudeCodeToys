@@ -64,7 +64,7 @@ impl Found<'_> {
             if self.handler.contains_key("args") && line.contains(char::is_whitespace) && !line.contains('"') {
                 line = format!("\"{line}\"");
             }
-            for arg in redact_args(&self.args()) {
+            for arg in redact_args(text, &self.args()) {
                 line.push(' ');
                 if arg.is_empty() || arg.contains(char::is_whitespace) {
                     line.push_str(&format!("{arg:?}"));

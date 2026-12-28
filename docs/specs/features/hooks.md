@@ -90,7 +90,7 @@ Settings (layers), Projects, the capability registry (event names and descriptio
 - A position that no longer exists leaves the list unchanged.
 - A group without a `hooks` list is skipped when listing and kept when the event is saved. A value under `hooks.<event>` that is not a list is not shown, and adding a hook to that event replaces it.
 - With more than 500 distinct texts, the ones beyond the limit show a placeholder instead of their text.
-- In the Managed and In effect views, two managed files with a hook at the same position under one event share a row key. This case has no test.
+- In the Managed and In effect views, hooks from several organisation files are listed together, each from its own file (journey "hooks from two organisation files are both shown").
 - If the registry cannot be loaded, a warning says so with a Try again button. Hooks are still listed, no event is marked unknown, and the event list in the dialog stays empty until the registry loads.
 
 ## Error handling
@@ -129,8 +129,8 @@ Requirements 12 to 15 are criteria of their own, numbered as in the table below.
 | 5 | `feature_tests::destructive_hook_commands_are_flagged_wherever_they_already_exist` |
 | 6 | `pipeline_tests::a_credential_inside_a_command_is_masked_in_previews_and_history` |
 | 7 | Journey "manage hooks: change one, duplicate it, and never show a token typed into a command" |
-| 8 | Diagnostics reports the same condition (`feature_tests::diagnostics_find_real_problems_and_stay_quiet_otherwise`). The chip on this page has no test |
-| 9 | No test |
+| 8 | `feature_tests::diagnostics_find_real_problems_and_stay_quiet_otherwise`; journey "a hook under a misspelled event is marked" |
+| 9 | Journeys "the Run hooks switch turns every hook off and back on" and "a hook under a misspelled event is marked, and one the form cannot hold is not offered for editing"; the In effect view in `windows.spec.ts` |
 | 12, 13 | `tests_mcp_hooks::hooks_are_listed_from_every_place_and_broken_entries_are_reported` |
 | 14 | `features/hooks/templates.test.ts`; journey "a ready-made hook is shown in full, reviewed and added". No ready-made hook has been fired by Claude Code itself. The sound command was run by hand on Windows (Git Bash, PowerShell) and WSL, and the Linux notification command on a Linux desktop computer; the macOS one has not been run |
 | 15 | `tests_mcp_hooks` (adding, export and import); journey "hooks go to a file and come back" |

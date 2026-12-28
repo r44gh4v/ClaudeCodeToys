@@ -43,6 +43,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - Anything you cannot change (built in, from a plugin, set by your organisation, kept by Claude Code) is marked as such and says why.
 - Projects can be renamed in the app; the folder is not touched.
 - All hooks can be switched off and on from the Hooks page.
+- The Hooks page lists the hooks of every organisation settings file. Two files with a hook in the same place used to leave the list empty.
 - About shows where your data is, opens that folder, and can remove all of the app's data (never Claude Code's files). It also shows the licences and links to the privacy page.
 - Installers for x64 and ARM64: one Windows installer for both, a universal macOS disk image (macOS 13.3 or later), `.deb` and `.rpm` packages and an Arch `PKGBUILD`. All of the app's own data is in one folder per system.
 - "Remove app data" asks about unsaved text first, is not offered when a folder overlaps one of Claude Code's, and shows a message naming what is left if something cannot be deleted.
@@ -97,6 +98,8 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - Changes made by other programs show when you switch back to the window.
 - A project whose folder was moved or deleted cannot be chosen from the top bar, and nothing is saved into it, so its folders are not created again at the old place. Choosing a project from the top bar now counts it as opened.
 - Choosing a launch option in search while Launch options is already open now filters the page.
+- Ctrl+K closes search as well as opening it, and opens it again at once after it was closed. It was sometimes ignored.
+- Diagnostics checks again whenever you open it, instead of showing what the Overview found up to half a minute before.
 - Undo shows first what else it would take back when the file changed after that change.
 - A value typed for one level of settings can no longer be saved into another, and a list holding the same entry twice opens normally.
 - "Skip to content" moves to the page instead of showing "That page does not exist".
@@ -115,6 +118,8 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - A credential typed inside a hook command is masked in the list of hooks, in the review before saving and in History. The forms for changing a hook or the status line hide such a command until you ask to see it. A password or token inside a web address is masked too, including the address and arguments of an MCP server.
 - A credential typed inside any setting, such as the status line command or a permission rule, is hidden on the Settings and Permissions pages until you ask to see it, and the Settings JSON view and the project's `.mcp.json` opened as text ask before showing a file that holds one, also when it is only in a comment. Showing it in the "In effect" view holds for that project only.
 - A credential written in backticks, brackets or bold, as in instruction files, is masked too.
+- A password given with a one-letter option, as in `mysql -pVALUE`, `sshpass -p VALUE`, `docker login -p VALUE` or `curl -u name:VALUE`, is masked too, also when a hook or MCP server gives its arguments as a list. The same letters after other programs, as in `mkdir -p`, are left alone.
+- A skill, command or instruction file that was exported with a credential masked says so when it is opened again, so the dots are not mistaken for the value.
 - A user theme can only set design tokens. It cannot import style sheets, load web addresses, style elements directly or run anything. The app reads and writes its own files only inside its data folder and does not follow links or junctions there.
 - A shortcut that comes from an imported file or a hand-edited value cannot take keys that this computer keeps for editing text or for the system (for example Ctrl+Y or Ctrl+C); such shortcuts are left out and shown as left out in the import preview.
 

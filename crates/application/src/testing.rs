@@ -75,6 +75,8 @@ pub struct MemoryFs {
     /// the same instant still differ.
     written_at: Mutex<HashMap<(String, String), u64>>,
     writes: AtomicU64,
+    /// Sizes `stat` reports in place of the real one, keyed like files.
+    sizes: Mutex<BTreeMap<(String, String), u64>>,
     /// Makes `stat` call every file writable, as the WSL share does.
     share_hides_permissions: AtomicBool,
 }
@@ -138,6 +140,11 @@ impl MemoryFs {
     /// Gives a file permission bits, as `chmod` would.
     pub fn set_mode(&self, env: &EnvironmentInfo, path: &str, mode: u32) {
         self.modes.lock().expect("lock").insert(Self::key(env, path), mode);
+    }
+
+    /// Makes `stat` report this size, to stand for a file too large to hold here.
+    pub fn report_size(&self, env: &EnvironmentInfo, path: &str, size: u64) {
+        self.sizes.lock().expect("lock").insert(Self::key(env, path), size);
     }
 
     /// From now on only `mode` tells the permissions, as for a WSL file.
@@ -341,7 +348,7 @@ impl EnvFs for MemoryFs {
                 exists: true,
                 is_dir: false,
                 is_file,
-                size: bytes.len() as u64,
+                size: self.sizes.lock().expect("lock").get(&key).copied().unwrap_or(bytes.len() as u64),
                 read_only,
                 modified,
                 is_link: self.links.lock().expect("lock").contains_key(&normalize(env.path_style, path)),

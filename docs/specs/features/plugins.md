@@ -137,8 +137,8 @@ Environments (the active installation), Settings (enablement), the change flow. 
 | 5 | `application/src/api.rs::management_allow_list` |
 | 6 | `infrastructure/src/process.rs::wsl_commands_use_exec_and_never_a_shell_string` |
 | 7 | `process.rs::streams_lines_in_order` |
-| 8 | No test of the `claude_manage` request or its working-folder check. `run_stream` is exercised for the other request, the MCP edit, by `feature_tests::a_server_claude_code_keeps_is_edited_through_its_commands_without_showing_its_credentials`, which shows the closing `exit` or `failed` event and masked output through the shared runner |
-| 9 | No test through the page; the edit itself is covered by `jsondoc.rs` |
+| 8 | `tests_processes::a_command_ends_with_one_last_word_and_runs_only_in_a_registered_project` |
+| 9 | Journey "turning a plugin off for this project writes the project's settings only" (`plugins.spec.ts`); `jsondoc.rs` |
 | 10 | The uninstall dialog is opened in the dialog accessibility audit; `tests/e2e/plugins.spec.ts` confirms it before the command runs |
 | 11 | `features/plugins/model.test.ts`; `application/src/tests_plugins.rs`; `tests/e2e/plugins.spec.ts` |
 | 12 | `application/src/tests_plugins.rs`; `domain/src/plugins.rs` tests |
