@@ -88,15 +88,16 @@ test("settings say when the installed version could not be read, and try again",
     // The files answer last, so the failure is there before the page first draws its rows.
     if (command(route) === "settings_overview" && failing) await new Promise((resolve) => setTimeout(resolve, 3000));
     if (command(route) !== "registry_get" || !failing) return route.fallback();
-    await route.fulfill({ status: 400, json: { err: { code: "ENV_UNAVAILABLE", retryable: true, message: "Ubuntu could not be reached." } } });
+    await route.fulfill({ json: { error: { code: "ENV_UNAVAILABLE", retryable: true, message: "Ubuntu could not be reached." } } });
   });
   await app.reload();
   await openPage(app, "Claude settings");
-  await expect(app.getByText("Some descriptions could not be loaded.")).toBeVisible();
+  await expect(app.getByText("The installed version could not be read")).toBeVisible();
+  await expect(app.getByText("Ubuntu could not be reached. What is shown comes from the list this app ships with and from your files.")).toBeVisible();
   await expect(modelControl(app)).toBeVisible();
   failing = false;
   await app.getByRole("button", { name: "Try again" }).click();
-  await expect(app.getByText("Some descriptions could not be loaded.")).toBeHidden();
+  await expect(app.getByText("The installed version could not be read")).toBeHidden();
 });
 
 test("duplicating a skill says it is done before the views are read again", async ({ app }) => {

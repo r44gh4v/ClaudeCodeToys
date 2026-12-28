@@ -25,6 +25,8 @@
 
   let { options, value, fallback, none, label, disabled = false, onchange }: Props = $props();
 
+  const id = $props.id();
+
   const UNSET = "\u0000unset";
   const OTHER = "\u0000other";
 
@@ -63,28 +65,29 @@
 </script>
 
 {#if typing}
-  <Input
-    bind:ref={field}
-    type="text"
-    aria-label={label}
-    class="w-field"
-    spellcheck={false}
-    autocomplete="off"
-    placeholder={fallback}
-    value={value ?? ""}
-    {disabled}
-    onkeydown={keys}
-    onblur={(event) => void done((event.currentTarget as HTMLInputElement).value, false)}
-  />
+  <div class="flex w-field flex-col gap-1">
+    <Input
+      bind:ref={field}
+      type="text"
+      aria-label={label}
+      aria-describedby={`${id}-keys`}
+      spellcheck={false}
+      autocomplete="off"
+      placeholder={fallback}
+      value={value ?? ""}
+      {disabled}
+      onkeydown={keys}
+      onblur={(event) => void done((event.currentTarget as HTMLInputElement).value, false)}
+    />
+    <p id={`${id}-keys`} class="text-fg-muted text-caption">Press Enter to save, Esc to cancel.</p>
+  </div>
 {:else}
   <Select type="single" bind:value={() => value ?? UNSET, (next) => void choose(next)} {disabled}>
     <SelectTrigger bind:ref={trigger} aria-label={label} class="w-field">
       <span class={value === undefined ? "text-fg-subtle truncate" : "truncate"}>{said}</span>
     </SelectTrigger>
     <SelectContent class="max-w-96">
-      <SelectItem value={UNSET} label={none}>
-        <span class="text-fg-muted">{none}</span>
-      </SelectItem>
+      <SelectItem value={UNSET} label={none}>{none}</SelectItem>
       {#each options as option (option.value)}
         <SelectItem value={option.value} label={valueWords(option.value)}>{valueWords(option.value)}</SelectItem>
       {/each}

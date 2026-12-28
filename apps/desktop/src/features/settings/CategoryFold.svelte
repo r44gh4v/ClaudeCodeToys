@@ -26,6 +26,7 @@
   let { title, count, changed = 0, open, ontoggle, note, menu, children }: Props = $props();
 
   const id = $props.id();
+  const size = $derived(`${count} ${count === 1 ? "setting" : "settings"}`);
 </script>
 
 <div data-category>
@@ -42,14 +43,18 @@
         >
           <span class="wrap-anywhere">{title}</span>
           {#if changed > 0}<span class="text-fg-muted text-caption font-normal">{changed} changed</span>{/if}
-          <span class="text-fg-muted ml-auto pl-2 text-xs font-normal tabular-nums">{count} {count === 1 ? "setting" : "settings"}</span>
+          <span class="sr-only">{size}</span>
         </button>
       </h3>
-      <!-- The menu's room is kept in every heading, so that the counts stand in one line. -->
-      <span class="size-control-sm flex shrink-0 items-center justify-center">{#if open}{@render menu?.()}{/if}</span>
-      <!-- For the pointer. It takes no focus and says nothing: the name does both. -->
-      <span class="text-fg-icon size-control-sm -mr-1.75 flex shrink-0 items-center justify-center" aria-hidden="true" onmousedown={(event) => event.preventDefault()} onclick={ontoggle}>
-        <ChevronRight class={cn("size-icon transition-transform", open && "rotate-90")} />
+      {#if open}{@render menu?.()}{/if}
+      <!--
+        The count and the arrow end where the rows' controls and arrows end, so
+        the menu stands before them. For the pointer: they take no focus and say
+        nothing, the button does both.
+      -->
+      <span class="-mr-1.75 flex shrink-0 items-center gap-2 self-stretch" aria-hidden="true" onmousedown={(event) => event.preventDefault()} onclick={ontoggle}>
+        <span class="text-fg-muted text-xs font-normal tabular-nums">{size}</span>
+        <span class="text-fg-icon size-control-sm flex items-center justify-center"><ChevronRight class={cn("size-icon transition-transform", open && "rotate-90")} /></span>
       </span>
     </div>
     {#if open && note}<p class="text-fg-muted px-row-x -mt-1 pb-3 text-xs font-normal">{note}</p>{/if}

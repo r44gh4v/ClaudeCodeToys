@@ -229,11 +229,11 @@
    * Several removals or moves in one file, shown together and saved as one
    * change. A reset names what it does, also when it lowers protection.
    */
-  function batch(edits: JsonEdit[], summary: string, confirmLabel: string, question?: string) {
+  function batch(edits: JsonEdit[], summary: string, confirmLabel: string, question?: string, under?: string) {
     if (!layer || edits.length === 0) return;
     void changes.apply(
       { file: layer.file, baseRevision: layer.revision ?? null, change: { kind: "jsonEdits", edits } },
-      { feature: "settings", summary, review: true, confirmLabel, question, under: summary },
+      { feature: "settings", summary, review: true, confirmLabel, question, under },
     );
   }
 
@@ -263,8 +263,10 @@
         label: "Reset this file…",
         danger: true,
         unavailable: noReset,
-        onselect: () =>
-          batch(resetEdits(items), `Reset ${ownWords(scope as "user", project?.name ?? null)}`, "Reset file", "Reset this file and lower protection?"),
+        onselect: () => {
+          const file = ownWords(scope as "user", project?.name ?? null);
+          batch(resetEdits(items), `Reset ${file}`, "Reset file", "Reset this file and lower protection?", `Removes every recognised setting from ${file}.`);
+        },
       });
     }
     return menu;
@@ -285,10 +287,10 @@
 
   const levelNote = $derived.by(() => {
     // The order in which files win is in each row's details.
-    if (scope === "effective") return "Read only. All your files together. Choose a level above to change a value.";
+    if (scope === "effective") return "All your files together. Choose a level above to change a value.";
     if (scope === "managed") {
       return managedFiles.length > 0
-        ? "Read only. These are set by your organisation and override everything else."
+        ? "Read only. These override your own settings."
         : "Read only. No managed settings are installed on this computer.";
     }
     // The text view says it beside the text.
@@ -305,7 +307,20 @@
     {const title = $derived(categoryTitle(category))}
     <RowMenu
       label={`More for ${title}`}
-      items={[{ label: `Reset ${title}…`, danger: true, onselect: () => batch(resetEdits(all), `Reset "${title}" settings`, "Reset", `Reset ${title} and lower protection?`) }]}
+      items={[
+        {
+          label: `Reset ${title}…`,
+          danger: true,
+          onselect: () =>
+            batch(
+              resetEdits(all),
+              `Reset "${title}" settings`,
+              "Reset",
+              `Reset ${title} and lower protection?`,
+              `Removes every setting under ${title} from ${ownWords(scope as "user", project?.name ?? null)}.`,
+            ),
+        },
+      ]}
     />
   {/if}
 {/snippet}
@@ -401,9 +416,18 @@
   {:else}
     {#if registry.error}
       <!-- Nothing is blocked: the list the app ships with and the files are shown. -->
-      <div class="px-row-x flex flex-wrap items-center gap-3">
-        <Chip tone="warning" title={registry.error.message}>Some descriptions could not be loaded.</Chip>
-        <Button variant="outline" size="sm" class="aria-disabled:text-fg-muted ml-auto" aria-disabled={registry.isFetching} onclick={() => !registry.isFetching && registry.refetch()}>Try again</Button>
+      <div class="px-row-x flex flex-wrap items-start gap-3">
+        <div class="min-w-0 flex-1 basis-80">
+          <Chip tone="warning">The installed version could not be read</Chip>
+          <p class="text-fg-muted pl-3.75 text-xs wrap-anywhere">{registry.error.message} What is shown comes from the list this app ships with and from your files.</p>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          class="aria-disabled:pointer-events-none aria-disabled:opacity-50 ml-auto"
+          aria-disabled={registry.isFetching}
+          onclick={() => !registry.isFetching && registry.refetch()}>Try again</Button
+        >
       </div>
     {/if}
     {#if comparing && overview.data}
@@ -497,7 +521,7 @@
                 title={categoryTitle(category)}
                 note={organisationNote(members)}
                 count={members.length}
-                changed={members.filter(isSet).length}
+                changed={scope === "effective" ? undefined : members.filter(isSet).length}
                 open={isOpen(category)}
                 ontoggle={() => toggle(category)}
               >

@@ -110,20 +110,30 @@
     }}
   />
 {:else if kind === "string-map"}
-  <KeyValueList
-        {suggestions}
-    entries={stringMap}
-    {label}
-    {disabled}
-    {secretKeys}
-    bind:pending
-    onchange={(entries) => {
-      // Members that are not plain strings are kept exactly as they were.
-      const untouched = Object.fromEntries(Object.entries(map).filter(([, member]) => typeof member !== "string"));
-      const next = { ...untouched, ...entries };
-      return onchange(Object.keys(next).length === 0 ? undefined : next);
-    }}
-  />
+  <!--
+    Where one row has the button that shows a credential, the others keep its
+    room, so that all the value fields and remove buttons stand in one line.
+  -->
+  <div
+    class={secretKeys.length > 0
+      ? "[&_li>input+button[aria-label^=Remove]]:ml-[calc(var(--size-control-sm)+var(--spacing)*2)] [&_li>input:last-child]:mr-[calc(var(--size-control-sm)+var(--spacing)*2)]"
+      : undefined}
+  >
+    <KeyValueList
+      {suggestions}
+      entries={stringMap}
+      {label}
+      {disabled}
+      {secretKeys}
+      bind:pending
+      onchange={(entries) => {
+        // Members that are not plain strings are kept exactly as they were.
+        const untouched = Object.fromEntries(Object.entries(map).filter(([, member]) => typeof member !== "string"));
+        const next = { ...untouched, ...entries };
+        return onchange(Object.keys(next).length === 0 ? undefined : next);
+      }}
+    />
+  </div>
 {:else if kind === "boolean-map"}
   {const keys = $derived(Object.keys(map))}
   {#if keys.length === 0}

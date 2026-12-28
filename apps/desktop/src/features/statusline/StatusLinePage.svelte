@@ -86,6 +86,13 @@
       false,
   );
   const managedOnly = $derived(merged.allowManagedHooksOnly === true);
+  // Neither stops the organisation's own line, unless the organisation turned hooks off.
+  const organisationLine = $derived(scope === "managed" || (scope === "effective" && winner === "managed"));
+  const stopped = $derived(
+    organisationLine ? (hooksOffByOrganisation ? "Off" : null) : hooksOff ? "Off" : managedOnly ? "Not used" : null,
+  );
+  // A file that cannot be read says nothing about a status line, so the page does not either.
+  const unreadable = $derived(scope !== "effective" && scope !== "managed" && !!layer?.parseProblem);
 
   let setUp = $state<HTMLElement | null>(null);
 
@@ -176,16 +183,15 @@
   const savedTo = $derived(scope === "effective" ? "" : ownWords(scope, project?.name ?? null));
 
   const levelNote = $derived.by(() => {
-    // The sentence says what is true of the combined view itself.
-    if (scope === "effective") return undefined;
-    if (scope === "managed") return layer?.exists ? "Read only. This level is set by your organisation." : "Read only. No managed settings are installed on this computer.";
+    if (scope === "effective") return "All your files together. Choose a level above to change a value.";
+    if (scope === "managed") return layer?.exists ? "Read only. These override your own settings." : "Read only. No managed settings are installed on this computer.";
     if (layer && !layer.writable && !layer.parseProblem) return `Read only. ${layer.readOnlyReason ?? "This file cannot be changed here."}`;
     return false;
   });
 
   const nothing = $derived(
     scope === "effective"
-      ? { title: "No custom status line", text: "Claude Code shows its own information under the prompt. Choose a level above to add a line of your own." }
+      ? { title: "No custom status line", text: "Claude Code shows its own information under the prompt." }
       : scope === "managed"
         ? { title: "Your organisation sets no status line", text: "Claude Code uses what your own settings say." }
         : {
@@ -195,6 +201,10 @@
           },
   );
 </script>
+
+{#snippet openHooks()}
+  <Button variant="outline" size="sm" href="#/hooks">Open Hooks</Button>
+{/snippet}
 
 <Page title="Status line" description="A line of your own under Claude Code's prompt, printed by a command you choose.">
   {#snippet level()}
@@ -214,11 +224,11 @@
     {:else if !known}
       <div class="px-row-x text-xs">
         <Chip tone="warning">This version of Claude Code does not list a status line setting</Chip>
-        <p class="text-fg-muted">It is shown as it is stored, but it may have no effect.</p>
+        <p class="text-fg-muted pl-3.75">It is shown as it is stored, but it may have no effect.</p>
       </div>
     {/if}
     {#if hooksOff}
-      <Notice tone="warning" title="The status line is turned off">
+      <Notice tone="warning" title="The status line is turned off" actions={hooksOffByOrganisation ? undefined : openHooks}>
         {hooksOffByOrganisation
           ? "Your organisation has turned hooks off, and with them every custom status line."
           : "Hooks are turned off (\"disableAllHooks\"), which also hides your status line. Only one set by your organisation can still show. Turn hooks back on from the Hooks page."}
@@ -226,8 +236,13 @@
     {:else if managedOnly}
       <Notice tone="info" title="Only your organisation's status line is shown">Your organisation allows only its own hooks, so Claude Code ignores a status line set anywhere else.</Notice>
     {/if}
-    {#if scope !== "effective" && scope !== "managed" && layer?.parseProblem}
-      <Notice tone="danger" title="This settings file is not valid JSON">Fix it on the Claude settings page (Edit as text) before changing the status line here.</Notice>
+    {#if unreadable}
+      <Notice tone="danger" title="This settings file is not valid JSON">
+        Fix it on the Claude settings page (Edit as text) before changing the status line here.
+        {#snippet actions()}
+          <Button variant="outline" size="sm" href={`#/settings?${new URLSearchParams(scope === "user" ? { view: "raw" } : { scope, view: "raw" })}`}>Fix it as text</Button>
+        {/snippet}
+      </Notice>
     {/if}
 
     {#if assessed.error}
@@ -237,11 +252,14 @@
       </Notice>
     {/if}
 
-    {#if command}
+    {#if unreadable}
+      <!-- The notice above stands in for the line. -->
+    {:else if command}
       <Section>
         <Row title="Command">
           {#snippet meta()}
             <code class="text-fg-muted block basis-full text-xs break-all whitespace-pre-wrap" data-testid="statusline-command">{assessment?.shown ?? "…"}</code>
+            {#if stopped}<Chip tone="warning">{stopped}</Chip>{/if}
             {#if scope === "effective" && winner}<span class="text-fg-muted text-xs">{fromWords(winner, project?.name ?? null)}</span>{/if}
             {#each extras as extra (extra)}<Chip>{extra}</Chip>{/each}
             {#if scope !== "effective" && winner && winner !== scope}
@@ -256,7 +274,7 @@
           {/snippet}
           {#snippet control()}
             {#if editable}<!-- Not `disabled`: it keeps the focus while the page reads or saves. -->
-              <Button variant="outline" size="sm" class="aria-disabled:text-fg-muted" aria-disabled={changes.busy || !formReady} onclick={openForm}>Change</Button>{/if}
+              <Button variant="outline" size="sm" class="aria-disabled:pointer-events-none aria-disabled:opacity-50" aria-disabled={changes.busy || !formReady} onclick={openForm}>Change</Button>{/if}
           {/snippet}
           {#snippet menu()}
             {#if editable}
@@ -269,7 +287,7 @@
       <Section>
         <Row title={nothing.title} description={nothing.text}>
           {#snippet control()}
-            {#if editable}<Button bind:ref={setUp} class="aria-disabled:opacity-50" onclick={openForm} aria-disabled={!formReady || changes.busy}>Set up a status line</Button>{/if}
+            {#if editable}<Button bind:ref={setUp} class="aria-disabled:pointer-events-none aria-disabled:opacity-50" onclick={openForm} aria-disabled={!formReady || changes.busy}>Set up a status line</Button>{/if}
           {/snippet}
         </Row>
       </Section>

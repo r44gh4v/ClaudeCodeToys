@@ -16,17 +16,21 @@
 
   let onlyDifferent = $state(false);
   const scopes = $derived(scopeOrder.filter((scope) => overview.layers.some((layer) => layer.scope === scope && layer.exists)));
-  const rows = $derived(compareRows(entries, overview).filter((row) => !onlyDifferent || row.differs));
+  const all = $derived(compareRows(entries, overview));
+  const rows = $derived(all.filter((row) => !onlyDifferent || row.differs));
   const settings = $derived(new Map(entries.filter((entry) => entry.kind === "setting").map((entry) => [entry.name, entry])));
   /** The plain title, where something describes the key; its own name is the only other. */
   const title = (entry: CapabilityEntry | undefined) => (entry ? (entry.title ?? (entry.status === "undocumented" ? null : titleFromKey(entry.name))) : null);
 </script>
 
-<Section title="Compare files" count={rows.length} plain>
-  <label class="text-fg-muted px-row-x flex w-fit items-center gap-2 whitespace-nowrap">
-    Only where files disagree
-    <Switch checked={onlyDifferent} onCheckedChange={(checked) => (onlyDifferent = checked)} />
-  </label>
+<!-- With nothing to compare there is nothing to count or to narrow down. -->
+<Section title="Compare files" count={all.length > 0 ? rows.length : undefined} plain>
+  {#if all.length > 0}
+    <label class="text-fg-muted px-row-x flex w-fit items-center gap-2 whitespace-nowrap">
+      Only where files disagree
+      <Switch checked={onlyDifferent} onCheckedChange={(checked) => (onlyDifferent = checked)} />
+    </label>
+  {/if}
   {#if rows.length === 0}
     <Card><EmptyState title="Nothing to compare" description={onlyDifferent ? "No setting has different values in different files." : "No settings file holds anything yet."} /></Card>
   {:else}

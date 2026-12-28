@@ -626,6 +626,39 @@ test("set up a status line, see the warning for a risky command, and turn it off
   expect(await backend.file(USER_SETTINGS)).toBe(original);
 });
 
+test("the status line says what stops it, and guesses nothing about a file it cannot read", async ({ app, backend }) => {
+  const before = await backend.file(USER_SETTINGS);
+  const withLine = { ...(JSON.parse(before) as object), disableAllHooks: true, statusLine: { type: "command", command: "~/.claude/line.sh" } };
+  await writeOutside(backend, USER_SETTINGS, `${JSON.stringify(withLine, null, 2)}\n`);
+  await app.reload();
+  await openPage(app, "Status line");
+  const main = app.getByRole("main");
+  await expect(main.getByText("Off", { exact: true })).toBeVisible();
+  await expect(main.getByRole("link", { name: "Open Hooks" })).toBeVisible();
+
+  // The sample backend refuses to save a broken file, so the answer is changed on the way.
+  await app.route("**/__cct/call", async (route) => {
+    const { cmd } = route.request().postDataJSON() as { cmd: string };
+    const response = await route.fetch();
+    if (cmd !== "settings_overview") return route.fulfill({ response });
+    const reply = (await response.json()) as { ok: { layers: Record<string, unknown>[] } };
+    for (const layer of reply.ok.layers) {
+      if ((layer.file as { path: string }).path !== USER_SETTINGS) continue;
+      layer.parseProblem = { line: 4, column: 5, message: "expected a comma" };
+      layer.value = {};
+    }
+    return route.fulfill({ response, json: reply });
+  });
+  await app.reload();
+  await openPage(app, "Status line");
+  await expect(app.getByRole("alert").filter({ hasText: "This settings file is not valid JSON" })).toBeVisible();
+  await expect(main).not.toContainText("No status line set here");
+  await main.getByRole("link", { name: "Fix it as text" }).click();
+  await expect(app.getByRole("heading", { level: 1, name: "Claude settings" })).toBeVisible();
+  await expect(main.getByRole("heading", { name: "Edit as text" })).toBeVisible();
+  await writeOutside(backend, USER_SETTINGS, before);
+});
+
 test("check MCP connections: the servers are named first, then each shows its result", async ({ app, backend }) => {
   // With the project chosen, its servers are listed too.
   const projects = await backend.call<{ id: string }[]>("projects_list", { environment: "host" });

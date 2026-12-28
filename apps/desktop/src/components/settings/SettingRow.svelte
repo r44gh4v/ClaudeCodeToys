@@ -10,7 +10,7 @@
   import HiddenCredential from "@/components/HiddenCredential.svelte";
   import ComplexValue from "@/components/value/ComplexValue.svelte";
   import InlineValue from "@/components/value/InlineValue.svelte";
-  import { editorKind, isInline } from "@/components/value/describe";
+  import { editorKind, isInline, memberNoun } from "@/components/value/describe";
   import { Button, Chip, CodeText, DetailList, Row } from "@/design-system";
   import { cn } from "@/lib/cn";
   import type { ConfigScope, FileRef, JsonValue } from "@/lib/ipc";
@@ -20,7 +20,7 @@
   import KeyFact from "./KeyFact.svelte";
   import { type LevelValue, type ScopeView, type SettingItem, isOrganisationOnly, isUnknown, valueText } from "./model";
   import Prose from "./Prose.svelte";
-  import { fileWords, fromWords, levelWords, winsWords } from "./words";
+  import { fileWords, fromWords, levelWords, reasonWords, winsWords } from "./words";
 
   interface Props {
     item: SettingItem;
@@ -113,6 +113,9 @@
       entry?.status === "experimental",
   );
 
+  // What the members of a list are called: "Add a rule", "Folders in other files apply too."
+  const [noun, nouns] = $derived(memberNoun(item.key));
+
   // Text typed for this row and not saved brings its editor back into view.
   let open = $state(untrack(() => !inline && drafts.get(place) !== undefined));
   let element = $state<HTMLElement | null>(null);
@@ -148,7 +151,7 @@
   /** What one file's value means for the value in effect. */
   function role(level: LevelValue): string {
     if (ignoredScopes.includes(level.scope)) return "Ignored";
-    if (joined) return "Added up";
+    if (joined) return "Included";
     return winner === null || winner === level.scope ? "In use" : "Not used";
   }
 </script>
@@ -170,7 +173,11 @@
   {:else if elsewhere}
     <span class="text-fg-muted basis-full text-xs">{elsewhere}</span>
   {/if}
-  {#if item.ignoredReason}<p class="text-warning-fg basis-full text-xs"><CodeText text={item.ignoredReason} /></p>{/if}
+  {#if item.ignoredReason}
+    <!-- The combined view has no "here": the chip says that a file holds a value that is not used. -->
+    {#if item.state !== "ignored"}<Chip tone="warning">A value is ignored</Chip>{/if}
+    <p class="text-fg-muted basis-full pl-3.75 text-xs"><CodeText text={reasonWords(item.ignoredReason)} /></p>
+  {/if}
   {#if item.needs}
     <p class="text-fg-muted basis-full text-xs">
       Has no effect while
@@ -242,13 +249,14 @@
             draftKey={place}
             disabled={!editable || !allowedHere || scope === "effective"}
             secretKeys={revealed === place ? [] : credentials}
+            placeholder={kind === "string-list" ? `Add ${/^[aeiou]/.test(noun) ? "an" : "a"} ${noun}` : undefined}
             {suggestions}
             onchange={(value) => onchange(item, value)}
           />
         {/if}
         {#if details}<div class="mt-2"><Prose text={details} /></div>{/if}
         {#if scope !== "effective" && item.state === "combined"}
-          <p class="text-fg-muted mt-2 text-xs">Entries in other files apply as well. Choose "what applies now" to see the combined list.</p>
+          <p class="text-fg-muted mt-2 text-xs">{nouns.charAt(0).toUpperCase() + nouns.slice(1)} in other files apply too.</p>
         {/if}
       </div>
     {/if}
@@ -269,7 +277,7 @@
                 <span class="wrap-anywhere">
                   {level.hidden && typeof level.value !== "object" ? MASK : valueText(level.value, entry, item.key)}
                 </span>
-                <span class={cn(used === "In use" || used === "Added up" ? "text-fg font-medium" : "text-fg-subtle")}>{used}</span>
+                <span class={cn(used === "In use" || used === "Included" ? "text-fg font-medium" : "text-fg-subtle")}>{used}</span>
               </li>
             {/each}
           </ul>
@@ -335,7 +343,6 @@
     mono={unknown}
     description={item.description}
     code={session.advanced && !unknown ? item.key : undefined}
-    muted={item.state === "overridden" || item.state === "ignored"}
     titleAside={changed ? changedWord : undefined}
     meta={notes ? notesContent : undefined}
     {control}

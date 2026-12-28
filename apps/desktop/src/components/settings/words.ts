@@ -3,6 +3,7 @@
  * headings of Claude settings and Status line. File names such as "user" and
  * "local" are not words a person chose.
  */
+import { valueWords } from "@/components/value/describe";
 import { scopeSentence } from "@/design-system";
 import type { ConfigScope } from "@/lib/ipc";
 
@@ -26,14 +27,19 @@ export function fromWords(scope: ConfigScope, project: string | null): string {
 export function winsWords(scope: ConfigScope, project: string | null): string {
   switch (scope) {
     case "user":
-      return "The value from your settings wins";
+      return "Your own value is used instead";
     case "project":
-      return `The value of ${named(project)} wins`;
+      return `${project ?? "This project"}'s own value is used instead`;
     case "local":
-      return `Your value for ${named(project)} wins`;
+      return `Your value for ${named(project)} is used instead`;
     case "managed":
-      return "The value of your organisation wins";
+      return "Your organisation's value is used instead";
   }
+}
+
+/** Why a value is not used, with the choice it quotes in the words that the lists show. */
+export function reasonWords(reason: string): string {
+  return reason.replace(/^"([^"]+)"/, (_, value: string) => `"${valueWords(value)}"`);
 }
 
 /** Whose file it is, to follow "Remove from" and "saved to". */

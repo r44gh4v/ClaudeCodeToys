@@ -104,9 +104,7 @@
       {/if}
     </SelectTrigger>
     <SelectContent class="max-w-96">
-      <SelectItem value={UNSET} label={none}>
-        <span class="text-fg-muted">{none}</span>
-      </SelectItem>
+      <SelectItem value={UNSET} label={none}>{none}</SelectItem>
       {#each options as option (option.value)}
         <SelectItem value={option.value} label={said(option.value)}>
           <div class="min-w-0">

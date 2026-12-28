@@ -115,7 +115,7 @@
     <Textarea
       bind:ref={textBox}
       aria-label={`Contents of ${loaded.data.file.path}`}
-      class="font-mono text-xs leading-5"
+      class="read-only:bg-sunken! font-mono text-xs leading-5"
       {rows}
       spellcheck={false}
       value={text}
