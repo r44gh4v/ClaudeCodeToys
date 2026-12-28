@@ -546,6 +546,19 @@ mod tests {
     }
 
     #[test]
+    fn replacing_a_list_entry_changes_only_that_entry() {
+        let index = |list: &str, at: usize| vec![PathSeg::from("permissions"), PathSeg::from(list), PathSeg::Index(at)];
+        for at in 0..2 {
+            let old = ["\"Bash(npm run *)\"", "\"Read(~/.zshrc)\""][at];
+            let out = edit(SAMPLE, &[JsonEdit::Set { path: index("allow", at), value: json!("Bash(git status)") }]);
+            assert!(!out.reformatted, "{}", out.text);
+            assert_eq!(out.text, SAMPLE.replace(old, "\"Bash(git status)\""));
+        }
+        let out = edit(SAMPLE, &[JsonEdit::Set { path: index("deny", 0), value: json!("Read(a \"b\" \\ c)") }]);
+        assert_eq!(out.text, SAMPLE.replace("\"Read(./.env)\"", r#""Read(a \"b\" \\ c)""#));
+    }
+
+    #[test]
     fn array_add_creates_missing_array() {
         let out = edit("{}", &[JsonEdit::ArrayAdd { path: key_path(&["permissions", "ask"]), value: json!("Bash(rm *)") }]);
         assert_eq!(out.value, json!({"permissions": {"ask": ["Bash(rm *)"]}}));

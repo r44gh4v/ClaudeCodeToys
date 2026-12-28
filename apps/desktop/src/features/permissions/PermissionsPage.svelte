@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import Pencil from "@lucide/svelte/icons/pencil";
   import Plus from "@lucide/svelte/icons/plus";
   import ShieldAlert from "@lucide/svelte/icons/shield-alert";
   import X from "@lucide/svelte/icons/x";
@@ -15,6 +16,8 @@
   import { session } from "@/stores/session.svelte";
   import SettingRow from "@/components/settings/SettingRow.svelte";
   import { type SettingItem, buildItems, layerFor } from "@/components/settings/model";
+  import ChangeRuleDialog from "./ChangeRuleDialog.svelte";
+  import { type RuleTarget, lists, removeEdit, rulesByPlace, rulesIn } from "./rules";
 
   const projects = useProjects();
   const environments = useEnvironments();
@@ -23,6 +26,12 @@
 
   const overview = useCommand(
     "settings_overview",
+    () => ({ environment: session.environment, projectRoot: project?.path ?? null }),
+    { enabled: () => !projects.isPending },
+  );
+  // Whether a sandbox that is on can run at all. Programs are looked for, never run.
+  const sandboxProblems = useCommand(
+    "sandbox_check",
     () => ({ environment: session.environment, projectRoot: project?.path ?? null }),
     { enabled: () => !projects.isPending },
   );
@@ -39,19 +48,8 @@
     scopes: ConfigScope[];
     /** It holds a credential. */
     hidden: boolean;
-  }
-
-  const lists: { list: RuleList; title: string; description: string; empty: string }[] = [
-    { list: "deny", title: "Blocked", description: "Claude cannot do these, even if another rule allows them. Blocks win over everything else.", empty: "Nothing is blocked at this level." },
-    { list: "ask", title: "Always ask", description: "Claude stops and asks every time, even if another rule would allow it.", empty: "No always-ask rules at this level." },
-    { list: "allow", title: "Allowed without asking", description: "Claude does these without stopping to ask.", empty: "Nothing is pre-approved at this level." },
-  ];
-
-  /** The rules of one list, each with its place in the file. */
-  function rulesIn(value: JsonValue | undefined, list: RuleList): { rule: string; index: number }[] {
-    const permissions = typeof value === "object" && value !== null && !Array.isArray(value) ? value.permissions : undefined;
-    const rules = typeof permissions === "object" && permissions !== null && !Array.isArray(permissions) ? permissions[list] : undefined;
-    return Array.isArray(rules) ? rules.flatMap((rule, index) => (typeof rule === "string" ? [{ rule, index }] : [])) : [];
+    /** Its place in the file, in the view of one level. */
+    index?: number;
   }
 
   const shown = $derived.by((): ShownRule[] => {
@@ -62,11 +60,12 @@
       for (const item of layers) {
         for (const { rule, index } of rulesIn(item.value, list)) {
           const hidden = item.secretKeys.includes(`permissions.${list}[${index}]`);
-          const existing = result.find((entry) => entry.rule === rule && entry.list === list);
+          // One level shows every entry, also one written twice; the combined view names each rule once.
+          const existing = scope === "effective" ? result.find((entry) => entry.rule === rule && entry.list === list) : undefined;
           if (existing) {
             if (!existing.scopes.includes(item.scope)) existing.scopes.push(item.scope);
           } else {
-            result.push({ rule, list, scopes: [item.scope], hidden });
+            result.push({ rule, list, scopes: [item.scope], hidden, ...(scope === "effective" ? {} : { index }) });
           }
         }
       }
@@ -118,10 +117,29 @@
     if (saved) setRule("");
   }
 
+  // The rule being changed, held as it was when it was chosen.
+  let changing = $state.raw<RuleTarget | null>(null);
+  // It belongs to the file it was chosen in.
+  const target = $derived(changing && changing.file.path === layer?.file.path && changing.file.environment === layer.file.environment ? changing : null);
+
+  function choose(entry: ShownRule, masked: boolean) {
+    if (!layer || entry.index === undefined) return;
+    changing = {
+      file: layer.file,
+      revision: layer.revision ?? null,
+      list: entry.list,
+      index: entry.index,
+      rule: entry.rule,
+      secret: entry.hidden,
+      masked,
+      rules: rulesByPlace(layer.value),
+    };
+  }
+
   async function remove(entry: ShownRule) {
-    if (!layer) return;
+    if (!layer || entry.index === undefined) return;
     await changes.apply(
-      { file: layer.file, baseRevision: layer.revision ?? null, change: { kind: "jsonEdits", edits: [{ op: "arrayRemove", path: ["permissions", entry.list], value: entry.rule }] } },
+      { file: layer.file, baseRevision: layer.revision ?? null, change: { kind: "jsonEdits", edits: [removeEdit(layer.value, entry.list, entry.index, entry.rule)] } },
       // The summary is shown on screen, so it never names a rule that was hidden.
       { feature: "permissions", summary: entry.hidden ? `Removed ${entry.list === "deny" ? "a" : "an"} ${entry.list} rule that holds a credential` : `Removed the ${entry.list} rule ${entry.rule}` },
     );
@@ -222,7 +240,7 @@
         {#if members.length === 0}
           <p class="text-fg-subtle px-4 py-3">{scope === "effective" ? group.empty.replace(" at this level", "") : group.empty}</p>
         {/if}
-        {#each members as entry (entry.rule)}
+        {#each members as entry (`${entry.index ?? ""}:${entry.rule}`)}
           {const id = $derived(`${place}:${entry.list}:${entry.rule}`)}
           {const hidden = $derived(entry.hidden && !revealedRules.includes(id))}
           {const report = $derived(hidden ? undefined : reportFor(entry))}
@@ -247,6 +265,7 @@
               </div>
             </div>
             {#if editable}
+              <Button variant="ghost" size="icon-sm" aria-label={hidden ? "Change the hidden rule" : `Change the rule ${entry.rule}`} disabled={changes.busy} onclick={() => choose(entry, hidden)}><Pencil /></Button>
               <Button variant="ghost" size="icon-sm" aria-label={hidden ? "Remove the hidden rule" : `Remove the rule ${entry.rule}`} disabled={changes.busy} onclick={() => remove(entry)}><X /></Button>
             {/if}
           </div>
@@ -271,6 +290,16 @@
           </Notice>
         </div>
       {/if}
+      {#each sandboxProblems.data ?? [] as problem (problem.id)}
+        <div class="p-4">
+          <Notice tone="warning" title={problem.title}>{problem.detail}</Notice>
+        </div>
+      {/each}
+      {#if sandboxProblems.error}
+        <div class="p-4">
+          <Notice tone="warning" failed title="The sandbox was not checked">Whether it can run here could not be found out. {sandboxProblems.error.message}</Notice>
+        </div>
+      {/if}
       {#if sandboxItems.length === 0}
         <EmptyState title="No sandbox settings found" description="Your version of Claude Code does not report any." />
       {/if}
@@ -280,3 +309,7 @@
     </Section>
   {/if}
 </Page>
+
+{#if target}
+  <ChangeRuleDialog {target} revision={layer?.revision ?? null} onclose={() => (changing = null)} />
+{/if}
