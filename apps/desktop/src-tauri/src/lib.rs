@@ -6,6 +6,7 @@
 
 mod address;
 mod close;
+mod menu;
 
 use std::sync::Arc;
 
@@ -425,6 +426,8 @@ pub fn run() {
     }
     cct_infrastructure::crash::record_panics(&LOG_DIR, env!("CARGO_PKG_VERSION"));
     let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    // Elsewhere the app has no menu bar, as before.
+    let builder = if cfg!(target_os = "macos") { builder.menu(menu::build).on_menu_event(menu::chosen) } else { builder };
     // Not on macOS, which brings an open app forward itself. The plugin would
     // find the running copy through a socket in the shared /tmp folder, where
     // another account could answer and keep the app from ever opening.

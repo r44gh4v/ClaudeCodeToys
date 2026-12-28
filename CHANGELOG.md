@@ -124,6 +124,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - A linked or junctioned Claude Code folder or project (also a mapped drive, or a folder under `/tmp` on macOS) works. A single linked file that leads outside those places opens read-only and says why. A link to a session, password or token file is not opened at all.
 - Applying a profile never empties a list or a group of settings because the profile holds an empty one.
 - Text you have typed is kept when the file changes underneath it: you can compare the two, keep yours or take the new one. Leaving an editor, a form, a project or an environment, or closing the window, asks before anything unsaved is thrown away, as does closing a filled-in form with Escape or a click beside it. In a text editor or an "add" box, a save that you cancel or that fails leaves what you typed; a box that saves a single value shows the stored value again.
+- While something is unsaved, F5 and Ctrl+R (Cmd+R) no longer reload the desktop window and throw it away, and the right-click menu that offers Reload opens only in text boxes. On macOS, Cmd+Q and Quit in the app's menu now ask about unsaved text, as closing the window does.
 - A form that is open while another program changes the same file does not undo that change: a hook is found again where it moved to, and you are asked what to do when what you are changing is no longer as it was.
 - Changes made by other programs show when you switch back to the window.
 - A project whose folder was moved or deleted cannot be chosen from the top bar, and nothing is saved into it, so its folders are not created again at the old place. Choosing a project from the top bar now counts it as opened.
@@ -184,6 +185,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 
 - The desktop app has been used by hand on Windows only. No installer has been published.
 - Nobody has used the app on a Mac or a Linux desktop yet. Automated runs have tried its real window on Linux, and on macOS only started and quit it. Saving into WSL and following its links have been tried against Ubuntu without the desktop window.
+- On macOS, Quit from the Dock and logging out do not ask about unsaved text.
 - The MCP connection check has been tested only against made-up `claude mcp list` output.
 - There is no updater. The installers have been installed, started and removed by automated runs on throwaway machines; by hand, only the Windows installer and a Microsoft Store test package have been tried, in Windows Sandbox.
 - A skill folder holding a file that is not text, a file over 4 MB, a link, a key file or JSON with comments, or more than 200 files, 8 levels or 8 MB, cannot be renamed or duplicated in the app.

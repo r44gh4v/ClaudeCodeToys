@@ -3,6 +3,7 @@
  * In a plain browser (development, UI tests) they degrade gracefully.
  */
 import { backend } from "@/lib/ipc";
+import { isTypingTarget } from "@/lib/keys";
 
 export function inDesktopApp(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -52,6 +53,35 @@ export function reportUnsaved(unsaved: boolean): void {
   if (inDesktopApp()) void backend.call("window_report", { kind: "unsaved", unsaved });
 }
 
+/** F5 and Ctrl or Cmd with R, with or without Shift: the web view loads the page anew. */
+export function isReloadKey(event: KeyboardEvent): boolean {
+  if (event.key === "F5") return true;
+  // A keyboard layout without Latin letters types something else on the R key.
+  const r = event.key.toLowerCase() === "r" || (event.code === "KeyR" && !/^[a-z]$/i.test(event.key));
+  return r && (event.ctrlKey || event.metaKey) && !event.altKey;
+}
+
+/**
+ * Reloading the page throws away what was typed, and the web view asks nobody.
+ * While something is unsaved, its reload keys do nothing, and its own menu,
+ * which offers Reload, opens only in text fields, for copy and paste.
+ */
+function guardReload(blocks: () => boolean): () => void {
+  const onKey = (event: KeyboardEvent) => {
+    if (isReloadKey(event) && blocks()) event.preventDefault();
+  };
+  const onMenu = (event: MouseEvent) => {
+    if (!isTypingTarget(event.target) && blocks()) event.preventDefault();
+  };
+  // Capture, so that nothing on the page can keep the event from here.
+  window.addEventListener("keydown", onKey, true);
+  window.addEventListener("contextmenu", onMenu, true);
+  return () => {
+    window.removeEventListener("keydown", onKey, true);
+    window.removeEventListener("contextmenu", onMenu, true);
+  };
+}
+
 /**
  * Asks before the window closes while something is unsaved. The desktop host
  * sends the request here, and expects to hear at once that it arrived; a
@@ -66,6 +96,7 @@ export function guardWindowClose(blocks: () => boolean, confirm: () => Promise<b
     window.addEventListener("beforeunload", ask);
     return () => window.removeEventListener("beforeunload", ask);
   }
+  const stopGuardingReload = guardReload(blocks);
   let stopped = false;
   let stop: (() => void) | undefined;
   let asking = false;
@@ -87,5 +118,6 @@ export function guardWindowClose(blocks: () => boolean, confirm: () => Promise<b
   return () => {
     stopped = true;
     stop?.();
+    stopGuardingReload();
   };
 }

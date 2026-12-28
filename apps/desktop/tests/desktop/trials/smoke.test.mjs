@@ -34,6 +34,17 @@ trial("the app starts, shows its window, closes and leaves nothing running", asy
   await app.nothingLeft(started);
 });
 
+trial("Quit in the app's own menu closes the app", { skip: !mac && "only macOS has a menu bar" }, async (t) => {
+  const earlier = new Set((await webKit()).map((each) => each.pid));
+  const app = await launch(t, sandbox("menu"), { page: false });
+  await app.mainWindow();
+  await sleep(8000);
+  const started = [...(await app.started()), ...(await webKit()).filter((each) => !earlier.has(each.pid))];
+  await system.quitFromMenu(app.pid);
+  await app.exited();
+  await app.nothingLeft(started);
+});
+
 trial("closing while the app is still starting leaves no process behind", { skip: mac && "quitting needs a finished start on macOS" }, async (t) => {
   const app = await launch(t, sandbox("early"), { page: false });
   await app.mainWindow();

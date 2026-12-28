@@ -8,7 +8,7 @@ These start the built application (real window, real backend, real files), not t
 |---|---|---|
 | Windows | The web view's DevTools port (`CCT_WEBVIEW_DEBUG_PORT`, debug builds only), with Playwright; windows and the system's dialogs by window messages | All of `trials/`, then `ci-only/` |
 | Linux | `WebKitWebDriver` on a virtual screen with the fluxbox window manager; `xdotool` for dialogs | All of `trials/`, then the two of `ci-only/` about removing the app's data |
-| macOS | No driver reaches this web view | `trials/smoke.test.mjs`: the app starts, shows a window (screenshot kept), quits and leaves nothing running, its web view's processes included. `trials/performance.test.mjs`, without the Overview figure |
+| macOS | No driver reaches this web view | `trials/smoke.test.mjs`: the app starts, shows a window (screenshot kept), quits and leaves nothing running, its web view's processes included; Quit in its menu bar is pressed too. `trials/performance.test.mjs`, without the Overview figure |
 
 Every trial has its own `CLAUDE_CONFIG_DIR`, `CCT_DATA_DIR` and project folder, and a small stand-in (`stand-in/claude.mjs`) answers where `claude` would; the real Claude Code meets the app's backend in [trials of its own](claude-code.md). Screenshots are kept as artifacts of the run.
 
@@ -41,7 +41,8 @@ The windows appear on your screen, and on Windows the app must not already be ru
 
 ## Not covered
 
-- macOS beyond starting and quitting: no page, save or dialog.
+- macOS beyond starting and quitting: no page, save or dialog, so Quit with unsaved text is not tried there.
+- The reload keys and the web view's own menu in a real window: they are tried in the frontend's tests only.
 - Installing, updating and removing a plugin through the window: the app's backend does it in the [trials with the real Claude Code](claude-code.md).
 - Linux: choosing a folder in the folder dialog (cancelling it is tried), and 200% zoom.
 - 200% zoom is emulated in the page on Windows. The app has no zoom keys of its own, so this stands for the system's display scaling.
