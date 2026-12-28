@@ -1,4 +1,11 @@
-import type { ConfigScope, JsonEdit, SettingsLayerInfo } from "@/lib/ipc";
+import { scopeMeta } from "@/design-system";
+import type { ConfigScope, DocKind, DocWinner, JsonEdit, SettingsLayerInfo } from "@/lib/ipc";
+
+/** The words on a skill, command or agent that another one is used in place of. */
+export function replacedBy(kind: DocKind, winner: DocWinner): string {
+  // Across kinds the level says nothing: a skill beats a command anywhere.
+  return winner.kind === kind ? `Replaced by "${scopeMeta[winner.scope].label}"` : "Replaced by a skill";
+}
 
 /** A name for an imported file: the one written inside it, else the file's own. */
 export function suggestName(fileName: string, text: string): string {

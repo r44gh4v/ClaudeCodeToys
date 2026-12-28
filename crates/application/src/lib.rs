@@ -58,6 +58,10 @@ mod tests_listing;
 #[cfg(test)]
 mod tests_mcp_hooks;
 #[cfg(test)]
+mod tests_memory;
+#[cfg(test)]
+mod tests_names;
+#[cfg(test)]
 mod tests_plugins;
 #[cfg(test)]
 mod tests_processes;

@@ -25,6 +25,7 @@
   import { toast } from "svelte-sonner";
   import {
     Button,
+    Chip,
     Dialog,
     DialogContent,
     DialogDescription,
@@ -50,7 +51,8 @@
   import { useProjects } from "@/stores/context.svelte";
   import { session } from "@/stores/session.svelte";
   import DocumentEditor from "./DocumentEditor.svelte";
-  import { suggestName } from "./model";
+  import { replacedBy, suggestName } from "./model";
+  import NameWarnings from "./NameWarnings.svelte";
   import SaveTemplateDialog from "./SaveTemplateDialog.svelte";
   import TemplatePicker, { STARTER_KEY, templateKey } from "./TemplatePicker.svelte";
 
@@ -329,13 +331,26 @@
                         <CircleAlert class="text-danger mt-0.5 size-4 shrink-0" aria-label={`${errors} ${errors === 1 ? "problem" : "problems"}`} />
                       {/if}
                     </button>
+                    {#if item.shadowedBy}
+                      {const winner = $derived(item.shadowedBy)}
+                      {const used = $derived(items.find((other) => other.file.path === winner.path))}
+                      <div class="flex flex-col items-start gap-1 pr-3 pb-2 pl-[1.625rem]">
+                        <Chip tone="warning" title={winner.why}>{replacedBy(item.kind, winner)}</Chip>
+                        <p class="text-fg-muted text-xs">{winner.why}</p>
+                        {#if used}
+                          <button type="button" class="text-brand-fg text-left text-xs font-medium hover:underline" aria-label={`Open ${used.name}, used instead of this ${label?.noun}`} onclick={() => select(used)}>
+                            Open the one that is used
+                          </button>
+                        {/if}
+                      </div>
+                    {/if}
                   </li>
                 {/each}
               </ul>
             {/if}
           </div>
         {/each}
-        {#each docs.data?.notes ?? [] as note (note)}<p class="text-fg-muted px-1 text-xs">{note}</p>{/each}
+        {#each docs.data?.notes ?? [] as note (note)}<p class="text-fg-muted px-1 text-xs break-words">{note}</p>{/each}
       </nav>
 
       <div class="min-w-0 flex-1">
@@ -432,6 +447,7 @@
           <Label for="new-doc-name">Name</Label>
           <Input id="new-doc-name" bind:value={newName} placeholder="lowercase-with-hyphens" spellcheck={false} autocomplete="off" class="font-mono" />
           <p class="text-fg-muted text-xs">Lowercase letters, digits, hyphens and underscores. This becomes the file name.</p>
+          {#if dialogOpen && scopesFor.length > 0}<NameWarnings kind={newKind} scope={newScope} name={newName} projectRoot={project?.path ?? null} />{/if}
         </div>
       {/if}
       {#if !imported}
@@ -491,6 +507,17 @@
           <Label for="doc-action-name">{acting.mode === "duplicate" ? "Name of the copy" : "New name"}</Label>
           <Input id="doc-action-name" bind:value={actingName} placeholder="lowercase-with-hyphens" spellcheck={false} autocomplete="off" class="font-mono" />
           <p class="text-fg-muted text-xs">Lowercase letters, digits, hyphens and underscores. This becomes the file name.</p>
+          <!-- A rename that keeps the name changes nothing; a copy under it makes a second one. -->
+          {#if acting.mode === "duplicate" || actingName.trim() !== diskName(acting.item)}
+            <NameWarnings
+              kind={acting.item.kind}
+              scope={acting.mode === "duplicate" ? actingScope : acting.item.scope}
+              name={actingName}
+              projectRoot={project?.path ?? null}
+              source={acting.item.file.path}
+              renaming={acting.mode === "rename"}
+            />
+          {/if}
         </div>
         <DialogFooter>
           <Button type="button" variant="outline" onclick={() => (acting = null)}>Cancel</Button>

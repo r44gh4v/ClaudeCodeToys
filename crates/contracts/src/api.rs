@@ -217,6 +217,9 @@ define_api! {
     docs_search => DocsSearch(SearchDocsArgs) -> Vec<String>;
     /// The files in a skill's folder besides its main file.
     docs_skill_files => DocsSkillFiles(DocFileArgs) -> SkillFiles;
+    /// What a name for a skill, command or agent would run into: whether
+    /// Claude Code would pass it over, or take it in place of another.
+    docs_check_name => DocsCheckName(DocNameArgs) -> Vec<String>;
     /// The templates a new document of these kinds can start from: the one
     /// that ships with the app and the user's own.
     templates_list => TemplatesList(TemplatesQuery) -> Vec<DocTemplate>;
