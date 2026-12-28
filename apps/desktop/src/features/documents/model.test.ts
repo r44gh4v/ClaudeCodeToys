@@ -7,6 +7,7 @@ const layer = (scope: ConfigScope, overrides?: Record<string, string>, more: Par
   owner: "user",
   file: { environment: "host", path: `/${scope}.json` },
   exists: true,
+  elsewhere: false,
   value: overrides ? { skillOverrides: overrides } : {},
   lenient: false,
   writable: scope !== "managed",

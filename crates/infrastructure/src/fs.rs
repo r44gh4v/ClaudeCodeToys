@@ -6,12 +6,12 @@
 //! permissions and atomic rename follow Linux rules.
 
 use std::io::{ErrorKind, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use async_trait::async_trait;
 use cct_application::ports::{DirEntry, EnvFs, FileStat, PortError, PortResult};
 use cct_contracts::dto::EnvironmentInfo;
-use cct_domain::pathutil::{PathStyle, normalize, parent, wsl_to_unc};
+use cct_domain::pathutil::{PathStyle, is_network, normalize, parent, wsl_to_unc};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 use crate::process::{SystemRunner, helper};
@@ -77,6 +77,58 @@ fn resolve_host(style: PathStyle, path: &str) -> String {
         existing = parent(style, &candidate);
     }
     normal
+}
+
+/// The first link on the way to `path` that leads to another computer, with
+/// where it points. Only links are read, so the other side is never asked.
+fn first_network_link(path: &Path) -> Option<(PathBuf, String)> {
+    let mut pending = path.to_path_buf();
+    // More links than this cannot be followed anyway.
+    for _ in 0..40 {
+        let mut seen = PathBuf::new();
+        let mut parts = pending.components();
+        let mut next = None;
+        while let Some(part) = parts.next() {
+            seen.push(part);
+            if !matches!(part, Component::Normal(_)) {
+                continue;
+            }
+            let metadata = std::fs::symlink_metadata(&seen).ok()?;
+            if !metadata.is_symlink() {
+                continue;
+            }
+            let target = std::fs::read_link(&seen).ok()?;
+            let text = strip_verbatim(&target);
+            if is_network(PathStyle::Windows, &text) {
+                return Some((seen, text));
+            }
+            // A link to a place on this computer: go on from there.
+            let mut full = if target.has_root() { target } else { seen.parent()?.join(target) };
+            full.push(parts.as_path());
+            next = Some(full);
+            break;
+        }
+        pending = next?;
+    }
+    None
+}
+
+/// Whether a folder entry is a link to another computer, and if so whether it
+/// is a link to a folder. Says it without following it.
+fn network_entry(path: &Path) -> Option<bool> {
+    let target = std::fs::read_link(path).ok()?;
+    is_network(PathStyle::Windows, &strip_verbatim(&target)).then(|| is_folder_link(path))
+}
+
+#[cfg(windows)]
+fn is_folder_link(path: &Path) -> bool {
+    use std::os::windows::fs::FileTypeExt;
+    std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink_dir())
+}
+
+#[cfg(not(windows))]
+fn is_folder_link(_path: &Path) -> bool {
+    false
 }
 
 /// The file is no longer what the caller read.
@@ -439,8 +491,13 @@ impl EnvFs for SystemFs {
         };
         let mut entries = Vec::new();
         while let Ok(Some(entry)) = reader.next_entry().await {
-            // Follow links so a linked skill folder counts as a folder.
-            let is_dir = tokio::fs::metadata(entry.path()).await.map(|m| m.is_dir()).unwrap_or(false);
+            // Follow links so a linked skill folder counts as a folder, but
+            // not one that would take Windows to another computer.
+            let elsewhere = (env.path_style == PathStyle::Windows).then(|| network_entry(&entry.path())).flatten();
+            let is_dir = match elsewhere {
+                Some(is_dir) => is_dir,
+                None => tokio::fs::metadata(entry.path()).await.map(|m| m.is_dir()).unwrap_or(false),
+            };
             entries.push(DirEntry { name: entry.file_name().to_string_lossy().into_owned(), is_dir });
         }
         entries.sort_by(|a, b| a.name.cmp(&b.name));
@@ -461,6 +518,15 @@ impl EnvFs for SystemFs {
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(FileStat::default()),
             Err(error) => Err(map_io(env, path, &error)),
         }
+    }
+
+    async fn network_link(&self, env: &EnvironmentInfo, path: &str) -> PortResult<Option<(String, String)>> {
+        if env.id.wsl_distro().is_some() || env.path_style != PathStyle::Windows {
+            return Ok(None);
+        }
+        let path = PathBuf::from(path);
+        let found = tokio::task::spawn_blocking(move || first_network_link(&path)).await.map_err(|e| PortError::Io(e.to_string()))?;
+        Ok(found.map(|(link, target)| (link.to_string_lossy().into_owned(), target)))
     }
 
     async fn resolve(&self, env: &EnvironmentInfo, path: &str) -> PortResult<String> {
@@ -602,6 +668,24 @@ mod tests {
         std::fs::write(&plain, "text").expect("write");
         assert!(!fs.stat(&env, &pipe).await.expect("stat").is_file);
         assert!(fs.stat(&env, &plain).await.expect("stat").is_file);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_another_computer_is_found_without_being_followed() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let base = dir.path().canonicalize().expect("canonical");
+        std::os::unix::fs::symlink(r"\\evil\share", base.join("away")).expect("symlink");
+        std::os::unix::fs::symlink("away", base.join("first")).expect("symlink");
+        std::fs::write(base.join("here.txt"), "x").expect("write");
+        std::os::unix::fs::symlink("here.txt", base.join("near")).expect("symlink");
+        // Directly, through another link, and as a folder on the way.
+        for name in ["away", "first", "first/deeper/file.md"] {
+            let (link, target) = first_network_link(&base.join(name)).expect(name);
+            assert_eq!((link, target.as_str()), (base.join("away"), r"\\evil\share"), "{name}");
+        }
+        assert_eq!(first_network_link(&base.join("near")), None);
+        assert_eq!(first_network_link(&base.join("missing/x")), None);
     }
 
     #[cfg(unix)]

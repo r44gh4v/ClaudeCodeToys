@@ -65,6 +65,20 @@ fn split_root(style: PathStyle, path: &str) -> (String, &str) {
     }
 }
 
+/// True for a Windows path that names another computer or a device
+/// (`\\server\share`, `\\?\...`, `\\.\...`, `\??\...`), in either slash
+/// style. Merely looking at such a path makes Windows connect to that
+/// computer and sign in to it, so a path a file names is checked with this
+/// before anything touches it. Elsewhere two leading slashes are an ordinary
+/// path.
+pub fn is_network(style: PathStyle, path: &str) -> bool {
+    if style != PathStyle::Windows {
+        return false;
+    }
+    let lead: Vec<char> = path.chars().take(4).map(|c| if c == '/' { '\\' } else { c }).collect();
+    lead.starts_with(&['\\', '\\']) || lead == ['\\', '?', '?', '\\']
+}
+
 pub fn is_absolute(style: PathStyle, path: &str) -> bool {
     let (root, _) = split_root(style, path);
     match style {
@@ -248,6 +262,19 @@ mod tests {
         assert!(!same_path(Posix, "/a/c/d", "/a/c"));
         assert!(same_path(Windows, "c:\\Users\\ME\\x", "C:/users/me/X"));
         assert!(!same_path(Windows, "C:\\a\\b", "C:\\a"));
+    }
+
+    #[test]
+    fn knows_a_path_on_another_computer() {
+        for path in
+            [r"\\server\share\x", "//server/share/x", r"\/server\share", r"\\?\UNC\server\share", r"\\.\pipe\x", r"\??\UNC\server\share", r"\\host@80\x"]
+        {
+            assert!(is_network(Windows, path), "{path}");
+            assert!(!is_network(Posix, path), "{path}");
+        }
+        for path in [r"C:\x", r"\x\y", "x/y", "", r"\?x"] {
+            assert!(!is_network(Windows, path), "{path}");
+        }
     }
 
     #[test]

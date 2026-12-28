@@ -4,7 +4,7 @@ This describes what ClaudeCodeToys does with your data as the software is writte
 
 ## Summary
 
-ClaudeCodeToys runs on your computer and keeps everything there. It has no accounts, no telemetry, no analytics and no crash reporting. The app makes no network request unless you turn on downloading reference information and ask it to (see below). The people who make it receive nothing from your use of it.
+ClaudeCodeToys runs on your computer and keeps everything there. It has no accounts, no telemetry, no analytics and no crash reporting. The app makes no network request unless you turn on downloading reference information and ask it to (see below). The people who make it receive nothing from your use of it. A file in a project cannot change that: on Windows, a path it names on another computer (a network share) is not looked at, because looking would sign you in to that computer.
 
 ## What the app reads
 

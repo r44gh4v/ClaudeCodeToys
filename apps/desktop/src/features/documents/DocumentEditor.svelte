@@ -277,7 +277,7 @@
               {#if imported.openable}
                 <Button variant="outline" size="sm" aria-label={`Open ${imported.raw}`} onclick={() => onopen(imported.resolved)}>Open</Button>
               {/if}
-              {#if imported.exists}<Chip tone="success">Found</Chip>{:else}<Chip tone="danger" title={`Looked for ${imported.resolved}`}>Not found</Chip>{/if}
+              {#if imported.elsewhere}<Chip tone="warning" title="This names another computer. Looking would sign you in there, so ClaudeCodeToys does not.">On another computer, not checked</Chip>{:else if imported.exists}<Chip tone="success">Found</Chip>{:else}<Chip tone="danger" title={`Looked for ${imported.resolved}`}>Not found</Chip>{/if}
             </li>
           {/each}
         </ul>

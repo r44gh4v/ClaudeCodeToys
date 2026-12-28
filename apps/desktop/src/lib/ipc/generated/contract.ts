@@ -463,6 +463,11 @@ raw: string,
  */
 resolved: string, exists: boolean, 
 /**
+ * It names another computer, so nothing was looked at and `exists` says
+ * nothing.
+ */
+elsewhere: boolean, 
+/**
  * The app may read it, and it is in the list to be opened.
  */
 openable: boolean, line: number, };

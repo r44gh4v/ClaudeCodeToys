@@ -36,6 +36,9 @@ pub struct DocImport {
     /// Where it points, resolved against the importing file.
     pub resolved: String,
     pub exists: bool,
+    /// It names another computer, so nothing was looked at and `exists` says
+    /// nothing.
+    pub elsewhere: bool,
     /// The app may read it, and it is in the list to be opened.
     pub openable: bool,
     pub line: u32,

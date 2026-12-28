@@ -26,6 +26,9 @@ pub enum PortError {
     Cancelled,
     #[error("the file changed on disk")]
     Changed,
+    /// A path a file names leads to another computer, so it was not touched.
+    #[error("{0} is on another computer, so it was not opened")]
+    Elsewhere(String),
     #[error("{0}")]
     NotFound(String),
     #[error("{0}")]
@@ -48,6 +51,9 @@ impl From<PortError> for ApiError {
             PortError::Timeout => ApiError::new(ErrorCode::Timeout, "The operation took too long and was stopped."),
             PortError::Cancelled => ApiError::new(ErrorCode::Cancelled, "The operation was cancelled."),
             PortError::Changed => ApiError::new(ErrorCode::Conflict, CHANGED_ON_DISK),
+            PortError::Elsewhere(path) => ApiError::blocked(format!(
+                "\"{path}\" is on another computer. ClaudeCodeToys does not open it, because merely looking would sign you in there."
+            )),
             PortError::NotFound(message) => ApiError::new(ErrorCode::NotFound, message),
             PortError::Io(detail) => ApiError::new(ErrorCode::Internal, "A file operation failed.").with_detail(detail),
             PortError::Storage(detail) => ApiError::new(ErrorCode::Internal, "The application database reported an error.").with_detail(detail),
@@ -122,6 +128,13 @@ pub trait EnvFs: Send + Sync {
     /// that does not exist yet, the nearest existing ancestor is resolved and
     /// the rest appended.
     async fn resolve(&self, env: &EnvironmentInfo, path: &str) -> PortResult<String>;
+    /// The first link on the way to `path` that leads to another computer, as
+    /// (the link, where it points). Found by reading links only: nothing on
+    /// the other side is touched.
+    async fn network_link(&self, env: &EnvironmentInfo, path: &str) -> PortResult<Option<(String, String)>> {
+        let _ = (env, path);
+        Ok(None)
+    }
 }
 
 // ---------------------------------------------------------------------------

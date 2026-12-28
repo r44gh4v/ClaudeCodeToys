@@ -344,6 +344,18 @@ impl EnvFs for MemoryFs {
         Ok(FileStat { exists: is_dir, is_dir, is_file: false, size: 0, read_only: false, modified: None })
     }
 
+    async fn network_link(&self, env: &EnvironmentInfo, path: &str) -> PortResult<Option<(String, String)>> {
+        let links = self.links.lock().expect("lock");
+        let mut current = Some(normalize(env.path_style, path));
+        while let Some(candidate) = current {
+            if let Some(target) = links.get(&candidate).filter(|target| cct_domain::pathutil::is_network(env.path_style, target)) {
+                return Ok(Some((candidate, target.clone())));
+            }
+            current = parent(env.path_style, &candidate);
+        }
+        Ok(None)
+    }
+
     async fn resolve(&self, env: &EnvironmentInfo, path: &str) -> PortResult<String> {
         let (target, linked) = self.target(env, path);
         if linked {

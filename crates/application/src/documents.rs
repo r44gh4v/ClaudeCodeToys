@@ -23,7 +23,7 @@ use crate::config::{ConfigService, MAX_FILE_BYTES};
 use crate::environments::EnvironmentService;
 use crate::plugins::PluginService;
 use crate::policy::check_access;
-use crate::ports::{EnvFs, ProjectRepo};
+use crate::ports::{EnvFs, PortError, ProjectRepo};
 use crate::projects::registered_root;
 
 pub(crate) mod sharing;
@@ -308,8 +308,11 @@ impl DocumentService {
                 } else {
                     join(env.path_style, &base, &[&import.raw])
                 };
-                let exists = self.fs.stat(env, &resolved).await.map(|s| s.exists).unwrap_or(false);
-                item.imports.push(DocImport { raw: import.raw, resolved, exists, openable: false, line: import.line });
+                let (exists, elsewhere) = match self.fs.stat(env, &resolved).await {
+                    Ok(stat) => (stat.exists, false),
+                    Err(error) => (false, matches!(error, PortError::Elsewhere(_))),
+                };
+                item.imports.push(DocImport { raw: import.raw, resolved, exists, elsewhere, openable: false, line: import.line });
             }
             return Some(item);
         }
