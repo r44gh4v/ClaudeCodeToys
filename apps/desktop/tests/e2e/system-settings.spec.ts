@@ -18,6 +18,9 @@ test("under the system's own colours, switch states, chosen entries and focus st
 
   const current = app.getByRole("navigation", { name: "Main" }).locator('[aria-current="page"]');
   expect(await styleOf(current, "outline-style")).toEqual(["solid"]);
+  // The chosen page is a link like the others: its words must not turn link blue.
+  const unchosen = app.getByRole("navigation", { name: "Main" }).locator("a:not([aria-current])").first();
+  expect(await styleOf(current, "color")).toEqual(await styleOf(unchosen, "color"));
 
   const toggle = app.getByRole("main").getByRole("switch").first();
   await expect(toggle).toHaveAttribute("aria-checked", "false");
@@ -35,6 +38,19 @@ test("under the system's own colours, switch states, chosen entries and focus st
   await app.keyboard.press("Tab");
   await expect(toggle).toBeFocused();
   expect(await styleOf(toggle, "outline-style", "outline-width")).toEqual(["solid", "2px"]);
+
+  // The mark of the levels is made of fills alone: a level that sets the value still looks different.
+  await app.evaluate(() => {
+    window.location.hash = "#/settings";
+  });
+  const stack = app
+    .locator("[data-scope-stack]")
+    .filter({ has: app.locator("[data-set]") })
+    .first();
+  const [set] = await styleOf(stack.locator("[data-set]").first(), "background-color");
+  const [unset] = await styleOf(stack.locator("span:not([data-set])").first(), "background-color");
+  expect(set).not.toBe(unset);
+  expect(set).not.toBe("rgba(0, 0, 0, 0)");
 
   // The chosen entry of a list, which only a fill set apart, has a ring and the others have none.
   await app.evaluate(() => {

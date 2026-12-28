@@ -57,6 +57,25 @@ test("in a narrow window the pages are a drawer that keeps the focus and gives i
   await expect(app.getByRole("heading", { level: 1, name: "Permissions" })).toBeVisible();
 });
 
+test("actions with no room beside the title go below the sentence", async ({ app }) => {
+  await app.evaluate(() => {
+    window.location.hash = "#/mcp";
+  });
+  const main = app.getByRole("main");
+  const action = main.getByRole("button", { name: "Add server" }).first();
+  const sentence = main.locator("[data-page-body] header p");
+  /** How far the top of the button is below the foot of the sentence. */
+  const below = async () => {
+    const [button, text] = [await action.boundingBox(), await sentence.boundingBox()];
+    return button!.y - (text!.y + text!.height);
+  };
+
+  await app.setViewportSize({ width: 800, height: 900 });
+  await expect.poll(below).toBeGreaterThan(0);
+  await app.setViewportSize({ width: 1440, height: 900 });
+  await expect.poll(below).toBeLessThan(0);
+});
+
 // The same check as the desktop trial at 200% zoom, which only runs on Windows.
 test("at 640 by 410, a window at 200% zoom, every control of three pages can be reached", async ({ app }) => {
   await app.setViewportSize({ width: 640, height: 410 });

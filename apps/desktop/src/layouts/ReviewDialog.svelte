@@ -63,7 +63,8 @@
       <DialogFooter>
         <Button variant="outline" onclick={() => changes.settle(false)}>{blocked ? "Close" : "Cancel"}</Button>
         {#if !blocked}
-          <Button variant={hasDanger ? "destructive" : "default"} disabled={hasDanger && !acknowledged} onclick={() => changes.settle(true)}>
+          <!-- The notice and the box above carry the warning; a risky save is not a removal. -->
+          <Button disabled={hasDanger && !acknowledged} onclick={() => changes.settle(true)}>
             {pending.confirmLabel}
           </Button>
         {/if}

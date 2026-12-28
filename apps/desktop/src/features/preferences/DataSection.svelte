@@ -30,6 +30,7 @@
   import { preferences } from "@/stores/preferences.svelte";
   import { appearance } from "@/themes/appearance.svelte";
   import { DEFAULT_LOOK, describeImport } from "./model";
+  import PathText from "./PathText.svelte";
 
   /**
    * What the app keeps for itself: the preferences as a file, the way back to
@@ -153,7 +154,7 @@
     {const found = $derived(data.data)}
     <Row title="Data folder" description="History, backups, preferences and your own templates are stored here, on this computer only.">
       {#snippet meta()}
-        <code class="text-fg-muted text-xs break-all">{found.folder}</code>
+        <PathText path={found.folder} class="text-fg-muted text-xs" />
       {/snippet}
       {#snippet control()}
         <CopyButton text={found.folder} ariaLabel="Copy the data folder path" />
@@ -198,7 +199,7 @@
     </AlertDialogHeader>
     <ul aria-label="What is deleted" class="text-fg-muted flex flex-col gap-1 text-xs">
       {#each data.data?.removes ?? [] as place (place)}
-        <li><code class="break-all">{place}</code></li>
+        <li><PathText path={place} /></li>
       {/each}
     </ul>
     <AlertDialogFooter>

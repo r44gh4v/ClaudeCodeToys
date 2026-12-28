@@ -6,6 +6,7 @@
   import { useCommand } from "@/lib/query";
   import { welcome } from "@/stores/welcome.svelte";
   import { issuesUrl } from "./model";
+  import PathText from "./PathText.svelte";
 
   const info = useCommand("app_info", () => null, { staleTime: Infinity });
   const licenses = useCommand("app_licenses", () => null, { staleTime: Infinity });
@@ -55,7 +56,7 @@
   {#if info.data}
     <Row title="Logs" description="Useful when reporting a problem. Logs never contain file contents or secrets.">
       {#snippet meta()}
-        <code class="text-fg-muted text-xs break-all">{info.data.logDir}</code>
+        <PathText path={info.data.logDir} class="text-fg-muted text-xs" />
       {/snippet}
       {#snippet control()}
         <CopyButton text={info.data.logDir} ariaLabel="Copy the log folder path" />
@@ -87,7 +88,7 @@
         </DialogDescription>
       </DialogHeader>
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-      <pre tabindex="0" aria-label="Licence texts" class="text-fg-muted max-h-[60vh] overflow-auto font-mono text-xs whitespace-pre-wrap">{[texts.notice, texts.license, texts.thirdParty].filter(Boolean).join("\n\n")}</pre>
+      <pre tabindex="0" aria-label="Licence texts" class="bg-sunken rounded-control text-fg-muted max-h-[60vh] overflow-auto border-[length:var(--border-w)] px-4 py-3 font-mono text-xs whitespace-pre-wrap">{[texts.notice, texts.license, texts.thirdParty].filter(Boolean).join("\n\n")}</pre>
     </DialogContent>
   </Dialog>
 {/if}

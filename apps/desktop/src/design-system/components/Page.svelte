@@ -25,6 +25,33 @@
   /** Room the scrollbar takes on each side, which the slim bar leaves free. */
   let gutter = $state(0);
 
+  let line = $state<HTMLElement>();
+  let buttons = $state<HTMLElement>();
+  /** True when the actions have no room beside the title. */
+  let wrapped = $state(false);
+
+  // Actions that do not fit beside the title go below the sentence, so that the
+  // title stays with it. Widths decide, which the move itself does not change.
+  $effect(() => {
+    if (!line || !heading || !buttons || typeof ResizeObserver === "undefined") return;
+    const [row, title, box] = [line, heading, buttons];
+    let frame = 0;
+    const measure = () => {
+      const needed = title.getBoundingClientRect().width + (parseFloat(getComputedStyle(row).columnGap) || 0) + box.getBoundingClientRect().width;
+      wrapped = needed > row.getBoundingClientRect().width + 0.05;
+    };
+    // A frame later: moving the actions changes the row's height, which an observer may not do to what it watches.
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    });
+    for (const part of [row, title, box]) observer.observe(part);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  });
+
   function onscroll() {
     if (!body || !heading || !bar) return;
     gutter = (body.offsetWidth - body.clientWidth) / 2;
@@ -68,16 +95,20 @@
   <div bind:this={body} {onscroll} class="h-full overflow-y-auto px-6 pb-6" data-page-body data-slim={slim || undefined}>
     <div class={cn(column, "gap-section flex flex-col pt-6 pb-12")}>
       <header class={cn("flex flex-col", inset)}>
-        <!-- With too little room the actions go below the title, so that the title is never broken. -->
-        <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <h1 bind:this={heading} class="text-fg mr-auto text-2xl">{title}</h1>
+        <!-- The sentence takes a line of its own; wrapped actions are ordered after it. -->
+        <div bind:this={line} class="flex flex-wrap items-center gap-x-4">
+          <h1 bind:this={heading} class="text-fg mr-auto text-2xl tracking-(--tracking-title)">{title}</h1>
           {#if actions}
-            <div class="ml-auto flex flex-wrap items-center justify-end gap-2">{@render actions()}</div>
+            <div bind:this={buttons} class={cn("flex max-w-full flex-wrap items-center gap-2", wrapped ? "order-2 mt-2" : "ml-auto justify-end")}>
+              {@render actions()}
+            </div>
+          {/if}
+          {#if description}
+            <div class="order-1 mt-1 basis-full">
+              <p class="text-fg-muted max-w-[60ch]">{description}</p>
+            </div>
           {/if}
         </div>
-        {#if description}
-          <p class="text-fg-muted mt-1 max-w-[60ch]">{description}</p>
-        {/if}
         {#if toolbar}
           <div class="mt-3 flex flex-wrap items-center gap-3">{@render toolbar()}</div>
         {/if}
