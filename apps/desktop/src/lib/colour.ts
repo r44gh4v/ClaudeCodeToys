@@ -196,9 +196,3 @@ export function contrastRatio(first: Rgba, second: Rgba): number {
   const [light, dark] = [luminance(first), luminance(second)].sort((a, b) => b - a) as [number, number];
   return (light + 0.05) / (dark + 0.05);
 }
-
-/** `#rrggbb`, without transparency. */
-export function toHex(colour: Rgba): string {
-  const byte = (channel: number) => Math.round(clamp(channel) * 255).toString(16).padStart(2, "0");
-  return `#${byte(colour.r)}${byte(colour.g)}${byte(colour.b)}`;
-}

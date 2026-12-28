@@ -1,5 +1,7 @@
-import { contrastRatio, over, parseColour, toHex } from "./colour";
+import { type Rgba, contrastRatio, over, parseColour } from "./colour";
 
+/** `#rrggbb`, without transparency: the form the expected values are written in. */
+const toHex = ({ r, g, b }: Rgba) => `#${[r, g, b].map((channel) => Math.round(channel * 255).toString(16).padStart(2, "0")).join("")}`;
 const close = (actual: number, expected: number, digits = 2) => expect(actual).toBeCloseTo(expected, digits);
 
 describe("reading colours", () => {

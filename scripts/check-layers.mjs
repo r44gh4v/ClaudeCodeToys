@@ -172,7 +172,7 @@ for (const { file, text } of files) {
       if (/\b(?:bg|text|border|ring|outline|fill|stroke|from|via|to|divide|shadow|decoration|accent|caret)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|black|white)(?:-\d{2,3})?\b/.test(line)) {
         report("no-palette-utilities", at, line.trim().slice(0, 120));
       }
-      // A theme id written out. `data-theme={theme.id}` in the theme picker is fine: it names no theme.
+      // A theme id written out, as an attribute or a selector.
       if (/data-theme\s*=\s*["']|\[data-theme/.test(line)) report("no-theme-names", at, line.trim().slice(0, 120));
     });
   }
