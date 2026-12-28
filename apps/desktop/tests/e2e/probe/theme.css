@@ -139,4 +139,5 @@
   --layout-frame-gap: 4px;
   --layout-column: 760px;
   --layout-content-max: 760px;
+  --layout-sidebar-w-narrow: 210px;
 }

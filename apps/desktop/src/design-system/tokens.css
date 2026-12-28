@@ -310,6 +310,7 @@
   --layout-frame-gap: 0.5rem; /* 8px: the sheet's distance from the window */
   --layout-column: 50rem; /* 800px: the reading width */
   --layout-content-max: var(--layout-column);
+  --layout-sidebar-w-narrow: 14.25rem; /* 228px: the sidebar in a narrower window */
 }
 
 /*
