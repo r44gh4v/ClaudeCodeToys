@@ -4,11 +4,13 @@
   import CircleCheck from "@lucide/svelte/icons/circle-check";
   import LayoutList from "@lucide/svelte/icons/layout-list";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
+  import History from "@lucide/svelte/icons/history";
   import Undo2 from "@lucide/svelte/icons/undo-2";
   import { toast } from "svelte-sonner";
   import { Button, Chip, EmptyState, ErrorState, LoadingRows, Notice, Page, Row, ScopeStack, Section, scopeMeta } from "@/design-system";
   import { type CapabilityKind, type ConfigScope, backend } from "@/lib/ipc";
   import { relativeTime } from "@/lib/format";
+  import { groupHistory, stepCount } from "@/lib/history";
   import { mergeOrder } from "@/lib/ordering";
   import { refreshAll, useCommand } from "@/lib/query";
   import { overviewSections } from "@/navigation/overview";
@@ -50,7 +52,9 @@
     enabled: () => showing("registry"),
   });
   const notices = useCommand("registry_changes", () => ({ environment: session.environment, refresh: false }), { enabled: () => showing("attention") });
-  const history = useCommand("history_list", () => ({ environment: session.environment, path: null, limit: 6 }), { enabled: () => showing("history") });
+  // Steps, not rows: enough of them that the steps of one change can be shown as one.
+  const history = useCommand("history_list", () => ({ environment: session.environment, path: null, limit: 60 }), { enabled: () => showing("history") });
+  const recent = $derived(groupHistory(history.data ?? []).slice(0, 6));
 
   const scoped = () => ({ environment: session.environment, projectRoot: project?.path ?? null });
   const ready = () => !projects.isPending;
@@ -370,19 +374,33 @@
       <div class="p-4 text-fg-muted">Loading…</div>
     {:else if history.error}
       <div class="p-4"><ErrorState message={history.error.message} detail={history.error.detail} onretry={() => history.refetch()} /></div>
-    {:else if (history.data ?? []).length === 0}
+    {:else if recent.length === 0}
       <EmptyState title="No changes yet" description="When you change a setting here, it appears in this list with an Undo button." />
     {:else}
-      {#each history.data ?? [] as entry (entry.id)}
-        <Row title={entry.summary}>
-          {#snippet meta()}
-            <span class="text-fg-subtle text-xs">{relativeTime(entry.at)}</span>
-            <code class="text-fg-muted truncate text-xs" title={entry.file.path}>{entry.file.path}</code>
-          {/snippet}
-          {#snippet control()}
-            <Button variant="ghost" size="sm" disabled={changes.busy} onclick={() => changes.undo(entry.id)}><Undo2 /> Undo</Button>
-          {/snippet}
-        </Row>
+      {#each recent as item (item.kind === "single" ? item.entry.id : item.batch)}
+        {#if item.kind === "single"}
+          {const entry = $derived(item.entry)}
+          <Row title={entry.summary}>
+            {#snippet meta()}
+              <span class="text-fg-subtle text-xs">{relativeTime(entry.at)}</span>
+              <code class="text-fg-muted truncate text-xs" title={entry.file.path}>{entry.file.path}</code>
+            {/snippet}
+            {#snippet control()}
+              <Button variant="ghost" size="sm" disabled={changes.busy} onclick={() => changes.undo(entry.id)}><Undo2 /> Undo</Button>
+            {/snippet}
+          </Row>
+        {:else}
+          <!-- One change of several files. Undoing one of its steps would leave it half done, so all of it is undone in History. -->
+          <Row title={item.title}>
+            {#snippet meta()}
+              <span class="text-fg-subtle text-xs">{relativeTime(item.at)}</span>
+              <span class="text-fg-muted text-xs">{stepCount(item.steps.length)}</span>
+            {/snippet}
+            {#snippet control()}
+              <Button variant="ghost" size="sm" onclick={() => router.navigate("history", { batch: item.batch })}><History /> Open in History</Button>
+            {/snippet}
+          </Row>
+        {/if}
       {/each}
     {/if}
   </Section>
