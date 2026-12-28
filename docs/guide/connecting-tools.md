@@ -18,11 +18,13 @@ An MCP server is a program or web service that offers Claude extra tools, such a
 
 A server that a project brings along waits for your say: **Approve** it, or leave it off. On the server's card you can also use **Copy or move**, **Change** and **Remove**.
 
+A server for **Me, everywhere** or **Me, this project** is kept by Claude Code itself. Adding, changing or removing one is not recorded in **History**, so a removal cannot be undone. Before you remove one, note its address or command and any key it needs. A server under **Project (shared)** is in a file in the project, and changes to that file made here are recorded.
+
 ### Before you trust a server
 
 - A local server is a program that runs as you. It can read what you can read. Add only ones whose maker you know.
 - A remote server receives what Claude sends to it. Think about what your project holds.
-- A password or key does not belong in a file your team shares. The app refuses to write one there, or writes a placeholder such as `${API_KEY}` that each person fills in on their own computer.
+- A password or key does not belong in a file your team shares. The **Add server** and **Change** forms and **Copy or move** refuse a value there that looks like a password or key, or put a placeholder such as `${API_KEY}` in its place, which each person fills in on their own computer. **Edit as text** does not check, and no check catches everything, so look before you commit the file.
 
 ## Plugins
 
@@ -35,7 +37,7 @@ On the **Plugins** page:
 - **Install a plugin** installs one by name.
 - **Installed** shows what you have, with a switch to turn each one on or off.
 
-Installing, updating and removing are done by Claude Code itself. The app shows the command and what it prints.
+Installing, updating and removing plugins and marketplaces are done by Claude Code itself. The app shows the command and what it prints. None of this is recorded in **History**.
 
 ### Before you install a plugin
 

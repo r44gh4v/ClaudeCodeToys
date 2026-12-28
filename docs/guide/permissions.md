@@ -8,7 +8,7 @@ Claude Code asks you before it does things that could matter. Rules let you answ
 |---|---|
 | **Allowed without asking** | Claude does it without stopping to ask |
 | **Always ask** | Claude stops and asks every time |
-| **Blocked** | Claude cannot do it |
+| **Blocked** | Claude is refused |
 
 A block wins over everything. **Always ask** wins over an allow.
 
@@ -23,6 +23,8 @@ A block wins over everything. **Always ask** wins over an allow.
 
 A rule names a tool, and in brackets what it applies to. `Bash` runs commands, `Read` reads files, `Edit` changes them, `WebFetch` reads web pages. A `*` stands for anything.
 
+A block on reading a file is narrower than it sounds. It stops Claude's own file reading and search, and common commands such as `cat`. It does not stop a script or another program that opens the file, or a search run as a command, such as `grep -r`. With [the sandbox](#the-sandbox) on, the block also covers the commands inside the fence. It also helps to keep secrets out of the project folder.
+
 ## Add a rule
 
 1. Open **Permissions** and choose where the rule belongs, as on the [Settings page](changing-settings.md#where-a-setting-can-be-kept).
@@ -36,9 +38,23 @@ A rule is not a lock. A blocked command is matched by how it is written, and ano
 
 ## The sandbox
 
-The sandbox is a fence around the commands Claude runs: they can only reach the files and addresses you let them. A mistake then does less damage. You switch it on in the **Sandbox** part of the page.
+The sandbox is a fence around the commands Claude runs, so that a mistake does less damage. You switch it on in the **Sandbox** part of the page.
 
-The sandbox does not work on Windows outside WSL, and the page says so there. Anthropic explains [how the sandbox works](https://code.claude.com/docs/en/sandboxing) and what your system needs.
+Unless you change its settings, the fence has limits you should know:
+
+- It limits where commands can write: mainly to the folder Claude works in and a temporary folder.
+- A command that wants to reach a new web address usually needs permission first. A session that skips all permission checks lets it through.
+- It does not limit what commands can read. That includes files that hold keys and passwords, unless you block them.
+- When the fence stops a command, Claude can try it again outside. Your rules and how much the session asks decide whether you see a question.
+- If the sandbox cannot start, for example because a program it needs is missing, commands run without it.
+
+To tighten this, turn on **Show advanced**. The **Sandbox** part then lists the other settings, among them:
+
+- `sandbox.filesystem.denyRead`: files that commands may not read.
+- `sandbox.allowUnsandboxedCommands`: turn it off to stop the second try outside.
+- `sandbox.failIfUnavailable`: turn it on so that Claude Code does not run without the sandbox.
+
+The sandbox works on macOS, Linux and WSL 2, the newer kind of WSL. It does not work on Windows itself, and the page says so there. Anthropic explains [how the sandbox works](https://code.claude.com/docs/en/sandboxing) and what your system needs.
 
 ## How sessions start
 

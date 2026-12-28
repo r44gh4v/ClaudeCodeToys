@@ -46,7 +46,7 @@ Some changes can reduce your protection, for example allowing Claude to run any 
 
 ## Undo and History
 
-Every change to a configuration file is kept on the **History** page, with the file as it was before.
+Every change the app makes to a configuration file is kept on the **History** page, with the file as it was before.
 
 - **Restore the version before this** puts a file back. The page shows what that would change before you press it. Putting a file back is recorded too, so you can take that back as well.
 - A change that touched several files is one entry. **Undo all** puts them all back, and **Restore this file only** puts back one.
@@ -54,4 +54,4 @@ Every change to a configuration file is kept on the **History** page, with the f
 
 History stays on your computer until you delete it, with **Delete history…**, or choose under **Keep changes** how long it is kept. It can hold anything your settings files held, including passwords.
 
-Some things are done by Claude Code itself at your request, such as installing a plugin or changing a server that Claude Code keeps in its own file. Those are not in History.
+Some things are done by Claude Code itself at your request, such as installing or removing a plugin or a marketplace, or adding, changing or removing a server that Claude Code keeps in its own file. Those are not in History.

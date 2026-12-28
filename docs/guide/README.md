@@ -51,7 +51,7 @@ The bar at the top says what you are looking at:
 1. The first time, a welcome window says whether Claude Code was found. Press **Check my setup** to see if anything needs attention, or **Look around**. If Claude Code was not found, **How to install Claude Code** takes you to the instructions.
 2. Open **Overview**. It shows what was found, what needs a look and the last changes made here.
 3. Open **Settings** and choose **In effect**. This is what Claude Code ends up using, with where each value comes from. Looking changes nothing.
-4. Before you change something, read [Changing a setting safely](changing-settings.md). The short version: changes are recorded, and you can undo them.
+4. Before you change something, read [Changing a setting safely](changing-settings.md). The short version: changes the app makes to configuration files are recorded, and you can undo them. What Claude Code does for you, such as installing a plugin or changing your own MCP servers, is not.
 
 ## Where to go next
 

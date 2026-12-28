@@ -18,7 +18,7 @@ The **Environments** page shows what was found in each: where Claude Code is and
 
 - Folders: for a project inside WSL, type its folder as Linux writes it, such as `/home/you/project`.
 - Terminals: a command you copy from the app is at first written for PowerShell on Windows and for Bash inside WSL. Paste it into the matching terminal.
-- The sandbox works inside WSL and not on Windows itself.
+- The sandbox works inside WSL 2, the newer kind of WSL, and not on Windows itself.
 - Ready-made hooks are written for the environment you are in.
 
 Which of this has been tried on a real system is listed in the README under [Platforms](../../README.md#platforms).
