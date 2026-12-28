@@ -531,13 +531,15 @@ fn claude_scope(scope: McpScope) -> Option<&'static str> {
 
 impl AppApi {
     /// Runs `claude mcp list` and reads its answer into a status per
-    /// server. It goes through the same allow-list as every command run
-    /// for the user, in the chosen project's folder so that project servers
-    /// are included. What has been printed when the time limit is reached
-    /// is still read.
+    /// server, in the chosen project's folder so that project servers are
+    /// included. The command starts every local server, so it runs only when
+    /// the request says the user agreed, and no other request runs it. What
+    /// has been printed when the time limit is reached is still read.
     async fn check_connections(&self, query: &McpConnectionArgs) -> ApiResult<McpConnectionReport> {
+        if !query.confirmed {
+            return Err(ApiError::new(ErrorCode::ConfirmationRequired, "Checking connections starts your local servers, so it needs your agreement first."));
+        }
         let args = vec!["mcp".to_owned(), "list".to_owned()];
-        check_manage_args(&args)?;
         let (env, installation) = self.environments.active_claude(&query.environment).await?;
         let root = match &query.project_root {
             Some(root) => Some(registered_root(&*self.ports.projects, &env, root).await?),
@@ -607,15 +609,15 @@ pub fn check_manage_args(args: &[String]) -> ApiResult<()> {
             *action,
             "install" | "i" | "uninstall" | "remove" | "enable" | "disable" | "update" | "list" | "details" | "validate" | "prune" | "autoremove"
         ),
-        ["mcp", action, ..] => {
-            matches!(*action, "add" | "add-json" | "remove" | "get" | "list" | "logout" | "reset-project-choices" | "add-from-claude-desktop")
-        }
+        // Not `get` or `list`: they start the project's local servers. The
+        // connection check runs `list` itself, once the user has agreed.
+        ["mcp", action, ..] => matches!(*action, "add" | "add-json" | "remove" | "logout" | "reset-project-choices" | "add-from-claude-desktop"),
         _ => false,
     };
     if !allowed {
         return Err(refuse());
     }
-    if let ["mcp", action @ ("add-json" | "remove" | "get" | "logout"), ..] = words.as_slice() {
+    if let ["mcp", action @ ("add-json" | "remove" | "logout"), ..] = words.as_slice() {
         if let Some(name) = args.get(2) {
             check_server_name(name)?;
         }
@@ -640,10 +642,7 @@ fn check_server_name(name: &str) -> ApiResult<()> {
 /// True for the commands of [`check_manage_args`] that only look.
 fn only_reads(args: &[String]) -> bool {
     let words: Vec<&str> = args.iter().map(String::as_str).take_while(|a| !a.starts_with('-')).collect();
-    matches!(
-        words.as_slice(),
-        ["plugin" | "plugins", "marketplace", "list", ..] | ["plugin" | "plugins", "list" | "details" | "validate", ..] | ["mcp", "get" | "list", ..]
-    )
+    matches!(words.as_slice(), ["plugin" | "plugins", "marketplace", "list", ..] | ["plugin" | "plugins", "list" | "details" | "validate", ..])
 }
 
 /// A plugin command for a project or local level acts on the folder it runs
@@ -1180,6 +1179,10 @@ mod tests {
             &["mcp", "logout", "-x"],
             &["mcp", "remove", "--all", "-s", "user"],
             &["mcp", "add-json", "-x", "{}"],
+            // These start the project's local servers, so only the connection
+            // check runs one, and only after the user agreed.
+            &["mcp", "list"],
+            &["mcp", "get", "srv"],
             // Signing out takes one server and nothing else.
             &["mcp", "logout"],
             &["mcp", "logout", "srv", "--all"],

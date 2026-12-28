@@ -144,7 +144,11 @@ async fn a_hidden_value_that_is_also_a_servers_name_leaves_the_name() {
         "report": {"command": "run", "env": {"DB": "postgres"}}}}"#;
     let h = harness_on(linux_env(), servers);
     h.runner.respond(CLAUDE, &["mcp", "list"], "postgres: pg --user postgres - Connected\nreport: run postgres - Connected\n");
-    let report = h.api.mcp_check_connections(McpConnectionArgs { environment: EnvironmentId::host(), project_root: None, run_id: None }).await.expect("check");
+    let report = h
+        .api
+        .mcp_check_connections(McpConnectionArgs { environment: EnvironmentId::host(), project_root: None, run_id: None, confirmed: true })
+        .await
+        .expect("check");
     let names: Vec<&str> = report.servers.iter().map(|server| server.name.as_str()).collect();
     assert_eq!(names, ["postgres", "report"]);
     assert!(report.servers.iter().all(|server| !server.endpoint.contains("postgres")), "{:?}", report.servers);
@@ -173,7 +177,11 @@ async fn a_hidden_value_printed_only_in_part_is_masked_too() {
     assert!(shown.contains("adding with team ") && !shown.contains("9f8e7d"), "{shown}");
 
     h.runner.respond(CLAUDE, &["mcp", "list"], "a: npx - Connected\nstill asking with 9f8e7d6c5b4a");
-    let report = h.api.mcp_check_connections(McpConnectionArgs { environment: EnvironmentId::host(), project_root: None, run_id: None }).await.expect("check");
+    let report = h
+        .api
+        .mcp_check_connections(McpConnectionArgs { environment: EnvironmentId::host(), project_root: None, run_id: None, confirmed: true })
+        .await
+        .expect("check");
     let shown = serde_json::to_string(&report).expect("json");
     assert!(shown.contains("still asking with ") && !shown.contains("9f8e7d"), "{shown}");
 }
@@ -184,7 +192,11 @@ async fn a_connection_check_shows_no_value_the_server_list_hides() {
         "b": {"command": "run", "args": ["-e", "DB_DSN=pg-5a4b3c2d"]}}}"#;
     let h = harness_on(linux_env(), servers);
     h.runner.respond(CLAUDE, &["mcp", "list"], "a: npx x --header X-Team-Key: 9f8e7d6c - Connected\nb: run -e DB_DSN=pg-5a4b3c2d - Connected\n");
-    let report = h.api.mcp_check_connections(McpConnectionArgs { environment: EnvironmentId::host(), project_root: None, run_id: None }).await.expect("check");
+    let report = h
+        .api
+        .mcp_check_connections(McpConnectionArgs { environment: EnvironmentId::host(), project_root: None, run_id: None, confirmed: true })
+        .await
+        .expect("check");
     let shown = serde_json::to_string(&report).expect("json");
     assert_eq!(report.servers.len(), 2, "{shown}");
     assert!(!shown.contains("9f8e7d6c") && !shown.contains("5a4b3c2d"), "{shown}");

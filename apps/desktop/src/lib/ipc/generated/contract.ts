@@ -1078,7 +1078,12 @@ export type McpConnectionArgs = { environment: EnvironmentId, projectRoot?: stri
 /**
  * The caller's name for this check, to cancel it with `run_cancel`.
  */
-runId?: string | null, };
+runId?: string | null, 
+/**
+ * The user was told that this starts the local servers and contacts the
+ * remote ones, and agreed.
+ */
+confirmed: boolean, };
 
 /**
  * The result of asking Claude Code to connect to every server.
