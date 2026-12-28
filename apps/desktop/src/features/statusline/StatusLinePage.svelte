@@ -144,6 +144,7 @@
   const hidden = $derived(!revealed && command !== null && draft[COMMAND] === command && assessment?.shown !== command);
 
   function openForm() {
+    if (!formReady || changes.busy) return;
     revealed = false;
     openedValue = value;
     draft = draftFrom(value, shape);
@@ -254,7 +255,8 @@
             {/if}
           {/snippet}
           {#snippet control()}
-            {#if editable}<Button variant="outline" size="sm" disabled={changes.busy || !formReady} onclick={openForm}>Change</Button>{/if}
+            {#if editable}<!-- Not `disabled`: it keeps the focus while the page reads or saves. -->
+              <Button variant="outline" size="sm" class="aria-disabled:text-fg-muted" aria-disabled={changes.busy || !formReady} onclick={openForm}>Change</Button>{/if}
           {/snippet}
           {#snippet menu()}
             {#if editable}
@@ -267,7 +269,7 @@
       <Section>
         <Row title={nothing.title} description={nothing.text}>
           {#snippet control()}
-            {#if editable}<Button bind:ref={setUp} onclick={openForm} disabled={!formReady}>Set up a status line</Button>{/if}
+            {#if editable}<Button bind:ref={setUp} class="aria-disabled:opacity-50" onclick={openForm} aria-disabled={!formReady || changes.busy}>Set up a status line</Button>{/if}
           {/snippet}
         </Row>
       </Section>

@@ -343,7 +343,7 @@
     {#if registry.error}
       <Notice tone="warning" title="The installed version could not be read">
         <p>{registry.error.message} What is shown comes from the list this app ships with and from your files.</p>
-        <Button variant="outline" size="sm" class="mt-2" disabled={registry.isFetching} onclick={() => registry.refetch()}>Try again</Button>
+        <Button variant="outline" size="sm" class="aria-disabled:text-fg-muted mt-2" aria-disabled={registry.isFetching} onclick={() => !registry.isFetching && registry.refetch()}>Try again</Button>
       </Notice>
     {/if}
     {#if comparing && overview.data}
