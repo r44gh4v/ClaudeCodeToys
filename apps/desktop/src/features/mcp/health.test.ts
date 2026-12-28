@@ -51,7 +51,7 @@ describe("a check's result on each server card", () => {
     expect(explain(result("a", "connected"))).toBeNull();
     expect(explain(result("a", "failed", "refused"))).toBe("Claude Code said: refused");
     expect(explain(result("a", "failed"))).toBe("Claude Code gave no reason.");
-    expect(explain(result("wiki", "needsAuth"))).toContain("claude mcp login wiki");
+    expect(explain(result("wiki", "needsAuth"))).toContain("needs you to sign in");
     expect(explain(result("a", "notChecked", "Pending approval"))).toContain("Pending approval");
     expect(explain(result("a", "unknown", "??"))).toContain("did not recognise");
   });

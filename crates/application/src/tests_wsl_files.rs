@@ -15,7 +15,14 @@ const ROOT: &str = "/work/app";
 async fn harness() -> (AppApi, Arc<MemoryFs>, EnvironmentInfo) {
     let env = linux_env();
     let fs = Arc::new(MemoryFs::new());
-    let api = AppApi::new(
+    let api = api_over(fs.clone(), vec![env.clone()]);
+    fs.put(&env, "/work/app/.claude/settings.json", "{}");
+    api.projects_add(AddProjectArgs { environment: env.id.clone(), path: ROOT.into(), name: None }).await.expect("add");
+    (api, fs, env)
+}
+
+fn api_over(fs: Arc<MemoryFs>, environments: Vec<EnvironmentInfo>) -> AppApi {
+    AppApi::new(
         AppInfo {
             name: "ClaudeCodeToys".into(),
             version: "0.0.0-test".into(),
@@ -27,9 +34,9 @@ async fn harness() -> (AppApi, Arc<MemoryFs>, EnvironmentInfo) {
             install: InstallInfo::from_channel(InstallChannel::Dev),
         },
         Ports {
-            fs: fs.clone(),
+            fs,
             runner: Arc::new(ScriptedRunner::new()),
-            probe: Arc::new(FixedProbe::new(vec![env.clone()], &[])),
+            probe: Arc::new(FixedProbe::new(environments, &[])),
             clock: Arc::new(StepClock::default()),
             ids: Arc::new(SequentialIds::default()),
             opener: Arc::new(RecordingOpener::default()),
@@ -44,10 +51,63 @@ async fn harness() -> (AppApi, Arc<MemoryFs>, EnvironmentInfo) {
             app_files: Arc::new(MemoryAppFiles::new()),
             fetcher: Arc::new(FakeFetcher::default()),
         },
-    );
-    fs.put(&env, "/work/app/.claude/settings.json", "{}");
-    api.projects_add(AddProjectArgs { environment: env.id.clone(), path: ROOT.into(), name: None }).await.expect("add");
-    (api, fs, env)
+    )
+}
+
+fn distribution(name: &str) -> EnvironmentInfo {
+    EnvironmentInfo {
+        id: EnvironmentId::wsl(name),
+        kind: EnvKind::Wsl,
+        label: format!("{name} (WSL)"),
+        home: "/home/dev".into(),
+        config_dir: "/home/dev/.claude".into(),
+        ..linux_env()
+    }
+}
+
+#[tokio::test]
+async fn a_folder_chosen_for_a_distribution_is_registered_by_its_linux_path() {
+    let ubuntu = distribution("Ubuntu");
+    let fs = Arc::new(MemoryFs::new());
+    fs.put(&ubuntu, "/home/dev/app/.claude/settings.json", "{}");
+    fs.put(&ubuntu, "/mnt/d/My code/site/.claude/settings.json", "{}");
+    let api = api_over(fs, vec![linux_env(), ubuntu.clone(), distribution("Debian")]);
+    let add = |path: &str| api.projects_add(AddProjectArgs { environment: ubuntu.id.clone(), path: path.into(), name: None });
+
+    let project = add(r"\\wsl.localhost\Ubuntu\home\dev\app").await.expect("share");
+    assert_eq!((project.path.as_str(), project.name.as_str()), ("/home/dev/app", "app"));
+    for spelling in [r"\\WSL.LOCALHOST\ubuntu\home\dev\app\", "//wsl$/Ubuntu/home/dev/app", "/home/dev/app"] {
+        assert_eq!(add(spelling).await.expect(spelling).id, project.id, "{spelling}");
+    }
+    assert_eq!(add(r"D:\My code\site").await.expect("drive").path, "/mnt/d/My code/site");
+
+    let other = add(r"\\wsl$\Debian\home\dev\app").await.expect_err("another distribution");
+    assert_eq!(other.code, cct_contracts::error::ErrorCode::InvalidInput);
+    assert!(other.message.contains(r#"Choose "Debian (WSL)""#), "{other:?}");
+    let network = add(r"\\nas\code\app").await.expect_err("another computer");
+    assert!(network.message.contains("on the network, so it cannot be used from Ubuntu"), "{network:?}");
+    for whole in [r"C:\", r"\\wsl.localhost\Ubuntu"] {
+        assert!(add(whole).await.expect_err(whole).message.contains("cannot be registered"), "{whole}");
+    }
+}
+
+#[tokio::test]
+async fn a_distributions_folder_is_not_registered_as_a_windows_one() {
+    let windows = EnvironmentInfo {
+        os: OsFamily::Windows,
+        path_style: cct_domain::pathutil::PathStyle::Windows,
+        home: r"C:\home\me".into(),
+        config_dir: r"C:\home\me\.claude".into(),
+        ..linux_env()
+    };
+    let fs = Arc::new(MemoryFs::new());
+    fs.put(&windows, r"\\wsl.localhost\Ubuntu\home\dev\app\.claude\settings.json", "{}");
+    let api = api_over(fs, vec![windows.clone(), distribution("Ubuntu")]);
+    let refused = api
+        .projects_add(AddProjectArgs { environment: windows.id.clone(), path: r"\\wsl.localhost\Ubuntu\home\dev\app".into(), name: None })
+        .await
+        .expect_err("a share path");
+    assert!(refused.message.contains(r#"Choose "Ubuntu (WSL)""#), "{refused:?}");
 }
 
 fn memory() -> DocsQuery {

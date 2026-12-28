@@ -39,6 +39,15 @@ export interface SettingItem {
   ignoredReason: string | null;
   /** Other words that should find the row, such as the variables it can hold. */
   alsoFoundBy?: readonly string[];
+  /** The other setting that, as things stand, leaves this one without effect. */
+  needs: UnmetNeed | null;
+}
+
+export interface UnmetNeed {
+  setting: string;
+  title: string;
+  /** What is wrong with it, to follow the title: "is off". */
+  condition: string;
 }
 
 const OTHER = "Other";
@@ -123,6 +132,34 @@ export function listedSettings(entries: readonly CapabilityEntry[]): CapabilityE
   return settings.filter((entry) => entry.value?.valueType.type !== "object" || !settings.some((other) => other.name.startsWith(`${entry.name}.`)));
 }
 
+/**
+ * Judged from the value in effect, so it does not matter which file sets the
+ * other setting. A launch option or variable can still change it, which is why
+ * the row speaks of these settings files only.
+ */
+function unmetNeed(entry: CapabilityEntry, entries: readonly CapabilityEntry[], overview: SettingsOverview, scope: ScopeView, here: JsonValue | undefined): UnmetNeed | null {
+  const required = entry.requires;
+  if (!required) return null;
+  const other = entries.find((candidate) => candidate.kind === "setting" && candidate.name === required.setting);
+  if (!other) return null;
+  const current = valueAt(overview.effective.merged, required.setting.split(".")) ?? other.value?.default ?? false;
+  if (current === required.value) return null;
+
+  if (required.sparesManaged) {
+    const from = (key: string) => overview.effective.resolutions.find((resolution) => resolution.key === key);
+    // What the organisation sets still runs unless it also turned this off.
+    // A member of a group goes with the group: any part of the organisation's status line makes it run.
+    const group = entry.name.split(".")[0] ?? entry.name;
+    const organisations =
+      scope === "managed" || ((scope === "effective" || here === undefined) && (from(group)?.contributions.some((each) => each.scope === "managed") ?? false));
+    if (organisations && from(required.setting)?.winner !== "managed") return null;
+  }
+
+  const condition = required.value === true ? "is off" : required.value === false ? "is on" : `is not "${String(required.value)}"`;
+  // Named with its group: a row title such as "Enabled" says nothing on its own.
+  return { setting: required.setting, title: other.title ?? titleFromKey(other.name.replaceAll(".", " ")), condition };
+}
+
 export function buildItems(entries: readonly CapabilityEntry[], overview: SettingsOverview, scope: ScopeView): SettingItem[] {
   const settings = listedSettings(entries);
   const names = new Set(settings.map((entry) => entry.name));
@@ -147,6 +184,7 @@ export function buildItems(entries: readonly CapabilityEntry[], overview: Settin
       state: stateOf(scope, here, effective, resolution),
       credentials: credentialsOf(overview, scope, entry.name),
       ignoredReason: resolution?.ignored.find((ignored) => scope === "effective" || ignored.scope === scope)?.reason ?? null,
+      needs: unmetNeed(entry, entries, overview, scope, here),
     });
   }
 
@@ -175,6 +213,7 @@ export function buildItems(entries: readonly CapabilityEntry[], overview: Settin
         state: stateOf(scope, here, effective, resolution),
         credentials: credentialsOf(overview, scope, key),
         ignoredReason: null,
+        needs: null,
       });
     }
   }

@@ -14,7 +14,7 @@ pub use cct_domain::ownership::Owner;
 pub use cct_domain::pathutil::PathStyle;
 pub use cct_domain::registry::{
     AcceptedValue, CapabilityEntry, CapabilityKind, ChangeKind, Confidence, DiscoveryNote, NoteLevel, Positional, RegistryChange, RegistryDiff,
-    RegistrySnapshot, SourceKind, SourceRef, SupportStatus, ValueSpec, ValueType,
+    RegistrySnapshot, Requirement, SourceKind, SourceRef, SupportStatus, ValueSpec, ValueType,
 };
 pub use cct_domain::scope::ConfigScope;
 pub use cct_domain::settings::{Contribution, EffectiveSettings, IgnoredValue, MergeKind, Resolution};
@@ -238,6 +238,8 @@ pub struct EnvironmentStatus {
     /// `installMethod` recorded by Claude Code itself, when present.
     #[ts(optional = nullable)]
     pub recorded_install_method: Option<String>,
+    /// Usual install folders looked in besides those on PATH.
+    pub searched: Vec<String>,
     /// RFC 3339 time of the probe.
     pub checked_at: String,
 }

@@ -30,6 +30,8 @@ What you type when you start Claude Code can change things for that one session.
 3. Change it. Most changes are saved straight away, and a small message offers **Undo**.
 4. To remove a value from a file, open the menu at the end of its row. Claude Code then uses the value from elsewhere, or its own default.
 
+Some settings do nothing until another one is on, such as the options of the sandbox. Their row says so and links to the other setting.
+
 If you prefer the file itself, choose **JSON**. Edit the text, then press **Review and save**, or **Discard changes**.
 
 ## The look before saving

@@ -77,6 +77,9 @@
   // A map masks its own entries, each with a button to show it.
   const concealEditor = $derived(concealed && (kind !== "string-map" || credentials.includes("")));
 
+  // Opens the other setting at the same level, where it can be changed.
+  const needsLink = $derived(item.needs ? `#/settings?${new URLSearchParams(scope === "user" ? { key: item.needs.setting } : { scope, key: item.needs.setting })}` : "");
+
   // The longer explanation from the documentation, shown with the editor.
   const details = $derived.by(() => {
     const raw = entry?.raw;
@@ -88,6 +91,13 @@
 {#snippet belowContent()}
     {#if item.ignoredReason}
       <Notice tone="warning">{item.ignoredReason}</Notice>
+    {/if}
+    {#if item.needs}
+      <p class="text-fg-muted text-xs">
+        Has no effect while
+        <a class="text-fg font-medium underline underline-offset-2" href={needsLink}>{item.needs.title}</a>
+        {item.needs.condition} in these settings files.
+      </p>
     {/if}
     {#if !inline && expanded}
       <div class="bg-sunken rounded-control mt-1 p-3">
@@ -118,7 +128,7 @@
     title={item.title}
     description={item.description}
     muted={item.state === "overridden" || item.state === "ignored"}
-    below={item.ignoredReason || (!inline && expanded) ? belowContent : undefined}
+    below={item.ignoredReason || item.needs || (!inline && expanded) ? belowContent : undefined}
   >
     {#snippet leading()}
       <ScopeStack {contributors} winner={item.resolution?.winner ?? null} ignored={ignoredScopes} combined={item.resolution?.merge === "concat"} />

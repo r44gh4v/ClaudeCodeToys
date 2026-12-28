@@ -7,6 +7,7 @@
   import History from "@lucide/svelte/icons/history";
   import Undo2 from "@lucide/svelte/icons/undo-2";
   import { toast } from "svelte-sonner";
+  import InstallSteps from "@/components/InstallSteps.svelte";
   import { Button, Chip, EmptyState, ErrorState, LoadingRows, Notice, Page, Row, ScopeStack, Section, scopeMeta } from "@/design-system";
   import { type CapabilityKind, type ConfigScope, backend } from "@/lib/ipc";
   import { relativeTime } from "@/lib/format";
@@ -93,15 +94,29 @@
       .then(() => refreshAll())
       .catch(() => toast.error("That could not be marked as read."));
 
+  let checkingInstall = $state(false);
+  async function checkInstall() {
+    checkingInstall = true;
+    try {
+      const found = await backend.call("environment_status", { environment: session.environment, refresh: true });
+      await refreshAll();
+      if (found.installations.length === 0) toast.info("Claude Code was not found yet.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "The check could not be run.");
+    } finally {
+      checkingInstall = false;
+    }
+  }
+
   // Things worth the user's attention, most serious first.
   const attention = $derived.by(() => {
-    const items: { tone: "danger" | "warning" | "info"; title: string; body: string; action?: { label: string; run: () => void } }[] = [];
+    const items: { tone: "danger" | "warning" | "info"; title: string; body: string; action?: { label: string; run: () => void }; install?: boolean }[] = [];
     if (status.data && status.data.installations.length === 0) {
       items.push({
         tone: "warning",
         title: "Claude Code is not installed in this environment",
-        body: "You can still view and edit settings. Installation steps are on the Environments page.",
-        action: { label: "Show how to install", run: () => router.navigate("environments") },
+        body: "You can still view and edit settings. To install it, follow the steps below.",
+        install: true,
       });
     }
     for (const layer of settings.data?.layers ?? []) {
@@ -272,6 +287,12 @@
               {#if item.action}<Button variant="outline" size="sm" onclick={item.action.run}>{item.action.label}</Button>{/if}
             {/snippet}
           </Notice>
+          <!-- Below the notice, not in it: a warning is read out whole when it appears. -->
+          {#if item.install && env}
+            <div class="bg-surface rounded-surface border-[length:var(--border-w)] px-4 py-3">
+              <InstallSteps {env} checking={checkingInstall} oncheck={checkInstall} />
+            </div>
+          {/if}
         {/each}
       </div>
     </Section>
