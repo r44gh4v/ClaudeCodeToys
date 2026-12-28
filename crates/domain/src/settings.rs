@@ -250,7 +250,7 @@ fn ignored_paths(layer: &SettingsLayer, rules: &ScopeRules) -> Vec<(JsonPath, St
         if let Some(mode) = get_path(&layer.value, &path).and_then(Json::as_str)
             && USER_ONLY_MODES.contains(&mode)
         {
-            found.push((path, format!("\"{mode}\" only takes effect from user or managed settings, so Claude Code ignores it here.")));
+            found.push((path, format!("Only your own settings or your organisation can turn on \"{mode}\".")));
         }
     }
     for (key, allowed) in &rules.allowed {
@@ -259,17 +259,27 @@ fn ignored_paths(layer: &SettingsLayer, rules: &ScopeRules) -> Vec<(JsonPath, St
         }
         let path = crate::jsondoc::dotted_path(key);
         if get_path(&layer.value, &path).is_some() && !found.iter().any(|(p, _)| *p == path) {
-            let names: Vec<&str> = allowed.iter().map(|s| s.label()).collect();
-            found.push((path, format!("This key is only honoured in {} settings.", join_names(&names).to_lowercase())));
+            let names: Vec<&str> = allowed.iter().map(|scope| whose(*scope)).collect();
+            found.push((path, format!("Only {} can set this.", join_names(&names))));
         }
     }
     for key in &rules.global_config_keys {
         let path = crate::jsondoc::dotted_path(key);
         if get_path(&layer.value, &path).is_some() {
-            found.push((path, "This key belongs in ~/.claude.json and is ignored in settings files.".to_owned()));
+            found.push((path, "It belongs in ~/.claude.json. In a settings file it is ignored.".to_owned()));
         }
     }
     found
+}
+
+/// Who a level belongs to, in the words the interface uses for it.
+fn whose(scope: ConfigScope) -> &'static str {
+    match scope {
+        ConfigScope::User => "your own settings",
+        ConfigScope::Project => "a project's shared settings",
+        ConfigScope::Local => "your own settings for a project",
+        ConfigScope::Managed => "your organisation",
+    }
 }
 
 fn join_names(names: &[&str]) -> String {
@@ -375,7 +385,7 @@ mod tests {
         assert_eq!(effective.merged, json!({"model": "opus"}));
         let picker = resolution(&effective, "modelPicker");
         assert!(picker.effective.is_none());
-        assert_eq!(picker.ignored[0].reason, "This key is only honoured in user or managed settings.");
+        assert_eq!(picker.ignored[0].reason, "Only your own settings or your organisation can set this.");
         assert!(resolution(&effective, "autoConnectIde").ignored[0].reason.contains("~/.claude.json"));
     }
 

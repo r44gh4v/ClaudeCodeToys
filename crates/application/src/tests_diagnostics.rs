@@ -157,7 +157,7 @@ async fn programs_that_could_not_be_looked_for_are_not_counted_as_found() {
     let unsure = report(&h).await;
     assert!(!ran(&unsure, programs) && !ran(&unsure, "Git is installed"), "{:?}", unsure.checks);
     assert!(found(&unsure, "programs.missing").is_empty() && found(&unsure, "programs.git-missing").is_empty());
-    assert_eq!(titles(&unsure, "diagnostics.check-failed"), vec!["Some checks for missing programs could not run"]);
+    assert_eq!(titles(&unsure, "diagnostics.check-failed"), vec!["Programs could not be looked for"]);
     assert_eq!(found(&unsure, "diagnostics.check-failed")[0].route.as_deref(), Some("environments"));
 }
 
@@ -199,6 +199,27 @@ async fn a_version_outside_what_settings_require_is_reported() {
 }
 
 #[tokio::test]
+async fn a_broad_allow_rule_is_said_in_plain_words_with_the_rule_below() {
+    let h = harness().await;
+    h.fs.put(&h.env, USER, r#"{"permissions":{"allow":["Bash(docker compose *)"]}}"#);
+    let report = report(&h).await;
+    let finding = found(&report, "permissions.broad-allow")[0];
+    assert_eq!(finding.title, "Claude may run any \"docker compose\" command without asking");
+    assert_eq!(finding.detail, "`Bash(docker compose *)` · It can delete files or send data.");
+}
+
+#[tokio::test]
+async fn a_settings_file_that_does_not_parse_is_named_in_plain_words() {
+    let h = harness().await;
+    h.fs.put(&h.env, USER, "{\n  \"model\": \"opus\"\n  oops\n}");
+    let report = report(&h).await;
+    let finding = found(&report, "settings.invalid-json")[0];
+    assert!(finding.title.starts_with("Your settings file has a mistake on line "), "{}", finding.title);
+    assert_eq!(finding.detail, "Claude Code ignores the file until it is fixed.");
+    assert_eq!(finding.action_label.as_deref(), Some("Edit as text"));
+}
+
+#[tokio::test]
 async fn a_rule_newer_than_the_installed_version_is_reported_as_skipped() {
     let rules = r#"{"permissions":{"deny":["mcp__db__query(mode:write)"]}}"#;
 
@@ -206,7 +227,9 @@ async fn a_rule_newer_than_the_installed_version_is_reported_as_skipped() {
     let h = harness().await;
     h.fs.put(&h.env, USER, rules);
     let old = report(&h).await;
-    assert_eq!(titles(&old, "permissions.invalid-rule"), vec!["The deny rule `mcp__db__query(mode:write)` needs a newer Claude Code"]);
+    assert_eq!(titles(&old, "permissions.invalid-rule"), vec!["A rule that blocks needs a newer Claude Code"]);
+    let detail = &found(&old, "permissions.invalid-rule")[0].detail;
+    assert!(detail.starts_with("`mcp__db__query(mode:write)` · "), "{detail}");
 
     let h = harness().await;
     h.runner.respond(CLAUDE, &["--version"], "2.1.352 (Claude Code)\n");
@@ -369,8 +392,8 @@ async fn a_setting_ignored_where_it_stands_is_named_in_plain_words_with_its_key_
     h.fs.put(&h.env, PROJECT, r#"{"permissions":{"defaultMode":"bypassPermissions"}}"#);
     let report = report(&h).await;
     let finding = found(&report, "settings.ignored-here")[0];
-    assert_eq!(finding.title, "“How much Claude asks” has no effect in project settings");
-    assert!(finding.detail.starts_with("`permissions.defaultMode`: "), "{}", finding.detail);
+    assert_eq!(finding.title, "“How much Claude asks” has no effect for this project");
+    assert_eq!(finding.detail, "Only your own settings or your organisation can turn on \"bypassPermissions\".");
 }
 
 #[tokio::test]

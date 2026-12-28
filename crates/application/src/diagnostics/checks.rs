@@ -7,7 +7,7 @@ use cct_domain::redaction::secret_paths;
 use serde_json::{Value as Json, json};
 
 use super::programs::{Lookup, first_program, look_up, shell_brings};
-use super::{DiagnosticsService, Report, open_label, route_to, scope_name};
+use super::{DiagnosticsService, Report, open_label, route_to, scope_name, settings_file, settings_file_title};
 use crate::documents::{BROKEN_LINK, NOT_OPENED};
 
 pub(super) const PROGRAMS: &str = "Programs named by hooks, the status line and MCP servers can be found";
@@ -48,8 +48,7 @@ impl DiagnosticsService {
                 if message.contains("cleanupPeriodDays") && layer.value.get("cleanupPeriodDays").and_then(Json::as_u64) == Some(0) {
                     continue;
                 }
-                let file =
-                    format!("In the {} settings file ({}). Claude Code may ignore the value or the whole file.", scope_name(layer.scope), layer.file.path);
+                let file = format!("In {}. Claude Code may ignore the value or the file.", settings_file(layer.scope));
                 report.add(id, severity, "Settings", message, file, route_to("settings", &[("scope", scope_name(layer.scope))]), Some("Open settings"));
             }
         }
@@ -76,7 +75,7 @@ impl DiagnosticsService {
                 Severity::Warning,
                 "Installation",
                 format!("Claude Code {} is {why}", installed.as_deref().unwrap_or_default()),
-                "Claude Code refuses to start outside the allowed versions. Install an allowed version, or ask whoever manages this computer.",
+                "It will not start. Install an allowed version, or ask your administrator.",
                 route_to("settings", &[("scope", "effective"), ("key", key)]),
                 Some("Show the setting"),
             );
@@ -103,7 +102,7 @@ impl DiagnosticsService {
                         Severity::Warning,
                         "Settings",
                         format!("The variable {name} is outdated"),
-                        format!("It is set in the {} settings file. {why}", scope_name(layer.scope)),
+                        format!("Set in {}. {why}", settings_file(layer.scope)),
                         route(layer.scope, "env"),
                         Some("Show the variables"),
                     );
@@ -118,10 +117,7 @@ impl DiagnosticsService {
                     Severity::Warning,
                     "Settings",
                     "A password or key is stored in the shared project settings",
-                    format!(
-                        "{} holds a credential. That file is usually committed with the project, so others can read it. Move it to the local settings file, which stays on this computer.",
-                        secret.join(", ")
-                    ),
+                    format!("Others can read {}. Keep it in your own settings for this project.", secret.join(", ")),
                     route(layer.scope, "env"),
                     Some("Show the variables"),
                 );
@@ -136,7 +132,7 @@ impl DiagnosticsService {
                 "settings.read-only",
                 Severity::Info,
                 "Settings",
-                format!("The {} settings file cannot be changed", scope_name(layer.scope)),
+                format!("{} cannot be changed", settings_file_title(layer.scope)),
                 layer.read_only_reason.clone().unwrap_or_else(|| "The file is read-only, so changes cannot be saved.".to_owned()),
                 route_to("settings", &[("scope", scope_name(layer.scope))]),
                 Some("Open settings"),
@@ -204,13 +200,14 @@ impl DiagnosticsService {
                     Severity::Info,
                     "Missing programs",
                     "Git was not found",
-                    "Claude Code works without it, but uses it to follow the changes in a project. Installing Git is recommended.",
+                    "Claude Code works without it. Installing it is recommended.",
                     None,
                     None,
                 );
             }
             if unsure {
-                let why = if path.is_none() { "The PATH could not be read." } else { "Some folders of your PATH could not be opened." };
+                let why =
+                    if path.is_none() { "The list of program folders (PATH) could not be read." } else { "Some folders on your PATH could not be opened." };
                 report.could_not_run("Missing programs", &[PROGRAMS], &ApiError::unsupported(why));
             }
             ApiResult::Ok(())
@@ -268,7 +265,7 @@ impl DiagnosticsService {
                             Severity::Warning,
                             "Skills and agents",
                             format!("The skill \"{}\" points to a file that does not exist", item.name),
-                            format!("It links to {link}, which is not in the skill's folder. Claude cannot read what the skill refers to."),
+                            format!("It links to {link}, which is not there."),
                             route_to("skills", &[("file", &item.file.path)]),
                             Some(open_label("skills")),
                         );
@@ -318,7 +315,7 @@ impl DiagnosticsService {
                 Severity::Danger,
                 "This app",
                 "The app's database cannot be used",
-                "Changes are blocked until this is solved. The notice at the top of the window says what to do.",
+                "Changes are blocked. The notice at the top of the window says what to do.",
                 None,
                 None,
             );
