@@ -186,6 +186,42 @@ impl Places {
         first_failure.map_or(Ok(()), Err)
     }
 
+    /// [`remove_app_data`](Self::remove_app_data), repeated for as long as the
+    /// web view's processes make it necessary: they end a little later than the
+    /// app. On Windows they hold their files until then; elsewhere they can
+    /// write some of them once more, although the folder has been removed.
+    /// `pause` waits a quarter of a second.
+    pub fn remove_app_data_patiently(&self, mut pause: impl FnMut()) -> io::Result<()> {
+        let mut held = 40;
+        // WebKit gives its processes on macOS ten seconds to end by themselves.
+        let mut watched = match self.os {
+            Os::Windows => 0,
+            Os::Linux => 20,
+            Os::MacOs => 60,
+        };
+        let mut outcome = self.remove_app_data();
+        loop {
+            let looks = if outcome.is_ok() { &mut watched } else { &mut held };
+            if *looks == 0 {
+                return outcome;
+            }
+            *looks -= 1;
+            pause();
+            if outcome.is_err() || self.came_back() {
+                outcome = self.remove_app_data();
+            }
+        }
+    }
+
+    /// Whether something is there again after everything had been removed. Not
+    /// when the app itself has been started again: the first things it makes are
+    /// its logs and its database, which the web view never does.
+    fn came_back(&self) -> bool {
+        let folder = self.data_folder();
+        let started_again = [folder.join("logs"), folder.join(crate::DATABASE_FILE)].iter().any(|path| path.exists());
+        !started_again && self.removal_list().iter().any(|place| place.symlink_metadata().is_ok())
+    }
+
     /// Moves what an earlier build left in another folder into the data folder,
     /// and says which folder to use. The old files are removed only after all
     /// of them have been copied; when that cannot be done (a link among them,
@@ -423,6 +459,65 @@ mod tests {
             assert!(neighbour.exists(), "{os:?}");
             places.remove_app_data().expect("nothing left is not a failure");
         }
+    }
+
+    #[test]
+    fn what_the_web_view_writes_while_it_ends_is_removed_too() {
+        for os in [Os::MacOs, Os::Linux] {
+            let root = tempfile::tempdir().expect("tempdir");
+            let places = places(os, root.path());
+            write(&places.data_folder().join(crate::DATABASE_FILE), "ours");
+            let mut looks = 0;
+            let outcome = places.remove_app_data_patiently(|| {
+                looks += 1;
+                if looks <= 3 {
+                    for place in places.removal_list() {
+                        write(&place.join("storage").join("origin"), "written again");
+                    }
+                }
+            });
+            outcome.expect("removed");
+            assert!(places.removal_list().iter().all(|place| !place.exists()), "{os:?}");
+        }
+    }
+
+    #[test]
+    fn an_app_started_again_meanwhile_keeps_its_new_data() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let places = places(Os::Linux, root.path());
+        let folder = places.data_folder();
+        write(&folder.join(crate::DATABASE_FILE), "old");
+        let mut new = [folder.join("logs").join("today.log"), folder.join(crate::DATABASE_FILE), folder.join("storage").join("origin")].into_iter();
+        places
+            .remove_app_data_patiently(|| {
+                if let Some(file) = new.next() {
+                    write(&file, "new");
+                }
+            })
+            .expect("removed");
+        assert_eq!(std::fs::read_to_string(folder.join(crate::DATABASE_FILE)).expect("database"), "new");
+        assert!(folder.join("logs").join("today.log").exists() && folder.join("storage").join("origin").exists());
+    }
+
+    #[test]
+    fn what_cannot_be_removed_at_first_is_tried_again_for_a_while() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let places = places(Os::Windows, root.path());
+        write(&places.data_folder().join("file"), "ours");
+        // Refused for as long as a folder of Claude Code's leads into the app's.
+        let link = places.home.join(".local").join("bin");
+        link_folder(&places.data_folder(), &link);
+        assert!(places.remove_app_data_patiently(|| {}).is_err());
+        let mut looks = 0;
+        let outcome = places.remove_app_data_patiently(|| {
+            looks += 1;
+            if looks == 3 {
+                remove(&link).expect("unlink");
+            }
+        });
+        outcome.expect("removed");
+        assert_eq!(looks, 3, "nothing is waited for once Windows has let go of every file");
+        assert!(!places.data_folder().exists());
     }
 
     #[test]

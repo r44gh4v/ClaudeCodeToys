@@ -118,7 +118,8 @@ trial("Remove app data removes everything of the app's and nothing of Claude Cod
   await removeAppData(app);
   // A second run of the program does the removing, after the first has ended.
   await until(async () => (await appProcesses()).length === 0, "the removal to finish", 30_000);
-  for (const folder of [current, earlier, cache]) if (folder) assert.ok(!fs.existsSync(folder), `${folder} is still there`);
+  const left = [current, earlier, cache].filter((folder) => folder && fs.existsSync(folder));
+  assert.deepEqual(left.map((folder) => [folder, ...contents(folder)]), []);
   assert.deepEqual(contents(claude), before);
 });
 
