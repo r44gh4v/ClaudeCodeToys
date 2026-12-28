@@ -86,6 +86,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - No shortcut runs while a dialog or menu is open. In a text box, only shortcuts that use Ctrl or Cmd run.
 - A setting of the wrong type, or a number outside its limits, is refused before a save, from the form, the JSON view and the launch command builder.
 - A running plugin or MCP command, and a running connection check, can be cancelled. Cancelling, running out of time and quitting the app also end the processes the command started, inside WSL too. A change to an existing MCP server is the exception: it is allowed to finish, and quitting waits for it.
+- A command that prints thousands of lines at once no longer stops the window while its output is shown.
 - The app runs the `claude` your terminal runs, with your shell's `PATH` and configuration folder, on Linux and WSL, including installations made with a Node version manager. macOS is handled the same way but has not been run.
 - When the app's database cannot be used (damaged, written by a newer version, or not writable), a notice says so, and until it is solved no configuration file is saved and no Claude Code command that changes something is run. A database that is damaged, newer or cannot be upgraded can be set aside, kept, and a fresh one started.
 - The welcome stays closed while the database cannot be used, so it does not cover the notice that explains why.
@@ -131,7 +132,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 ### Known limitations
 
 - The desktop app has run on Windows only: a development build has loaded its pages, except Status line and Preferences, and a save and an undo were performed there against trial folders. A Microsoft Store test package of the release build installs and starts in Windows Sandbox. No installer has been published.
-- The app has not been opened on macOS or native Linux yet. It builds and passes its automated tests there. Writing into WSL is implemented but unverified.
+- The app has not been opened on macOS or native Linux yet. It builds and passes its automated tests there. Saving into WSL and following its links have been tried against Ubuntu without the desktop window.
 - The MCP connection check has been tested only against made-up `claude mcp list` output.
 - There is no updater. The Windows installer has been tried only in Windows Sandbox, and no macOS or Linux installer has been built. The automated interface tests run in a browser against sample data, not yet against the desktop window.
 - A skill folder holding a file that is not text, a file over 4 MB, a link, a key file or JSON with comments, or more than 200 files, 8 levels or 8 MB, cannot be renamed or duplicated in the app.

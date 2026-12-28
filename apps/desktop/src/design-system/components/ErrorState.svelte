@@ -14,7 +14,7 @@
   let showDetail = $state(false);
 </script>
 
-<Notice tone="danger" title={message}>
+<Notice tone="danger" title={message} failed>
   {#snippet actions()}
     {#if onretry}<Button variant="outline" size="sm" onclick={onretry}>Try again</Button>{/if}
   {/snippet}

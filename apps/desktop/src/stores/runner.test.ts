@@ -57,9 +57,10 @@ describe("running a command", () => {
     const held = openStream();
     const finished = runner.run("Updating", ["plugin", "update", "x"]);
     call.mockRejectedValueOnce(new Error("no answer"));
+    held.send({ type: "stdout", line: "printed before" });
     await runner.cancel();
     expect(runner.current?.cancelling).toBe(false);
-    expect(runner.current?.lines.at(-1)?.text).toBe("The command could not be stopped.");
+    expect(runner.current?.lines.map((line) => line.text)).toEqual(["printed before", "The command could not be stopped."]);
     held.send({ type: "exit", code: 0, success: true });
     held.end();
     expect(await finished).toBe(true);
@@ -76,5 +77,25 @@ describe("running a command", () => {
     held.send({ type: "exit", code: 0, success: true });
     held.end();
     expect(await finished).toBe(true);
+  });
+
+  it("adds a burst of output in one go, and all of it before the run ends", async () => {
+    vi.useFakeTimers();
+    try {
+      const held = openStream();
+      const finished = runner.run("Adding", ["plugin", "marketplace", "add", "example/x"]);
+      for (let line = 1; line <= 1000; line++) held.send({ type: "stdout", line: `line ${line}` });
+      expect(runner.current?.lines.length, "each line was drawn by itself").toBe(0);
+      vi.advanceTimersByTime(50);
+      expect(runner.current?.lines.length).toBe(1000);
+
+      held.send({ type: "stderr", line: "last words" });
+      held.send({ type: "exit", code: 0, success: true });
+      expect(runner.current?.lines.at(-1)?.text).toBe("last words");
+      held.end();
+      expect(await finished).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
