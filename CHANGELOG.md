@@ -47,6 +47,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - About shows where your data is, opens that folder, and can remove all of the app's data (never Claude Code's files). It also shows the licences and links to the privacy page.
 - Installers for x64 and ARM64: one Windows installer for both, a universal macOS disk image (macOS 13.3 or later), `.deb` and `.rpm` packages and an Arch `PKGBUILD`. All of the app's own data is in one folder per system.
 - "Remove app data" asks about unsaved text first, is not offered when a folder overlaps one of Claude Code's, and shows a message naming what is left if something cannot be deleted.
+- "Delete the application data" in the Windows uninstaller removes the data the same way: it closes the app first, removes a link and never what it points to, and says what is left if something cannot be deleted. A silent uninstall never waits for an answer.
 - Ready-made hooks: a notification or sound when Claude Code is waiting for you, and formatting changed files with the project's Prettier. You see the command before adding it.
 - The Hooks page also lists the hooks that plugins, skills and agents bring, and says which entries Claude Code cannot use.
 - A welcome on first run that says what the app is, what it found on this computer and why it is safe to try.

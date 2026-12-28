@@ -57,10 +57,12 @@ Every release also carries `SHA256SUMS`, one CycloneDX SBOM and `THIRD_PARTY_NOT
 
 | Platform | Data folder | "Remove app data" also deletes | Uninstall |
 |---|---|---|---|
-| Windows installer | `%LOCALAPPDATA%\io.github.r44gh4v.claudecodetoys` | The `%APPDATA%` folder of earlier builds | Removes the program, shortcuts and registry keys; "Delete the application data" removes the folder |
+| Windows installer | `%LOCALAPPDATA%\io.github.r44gh4v.claudecodetoys` | The `%APPDATA%` folder of earlier builds | Removes the program, shortcuts and registry keys; "Delete the application data" does what "Remove app data" does (below) |
 | Microsoft Store | the package's `LocalState` | Not offered | Windows removes everything |
 | Linux | `~/.local/share/io.github.r44gh4v.claudecodetoys` | `~/.cache/...` of the same name | `apt remove` or `dnf remove` removes the program |
 | macOS | `~/Library/Application Support/io.github.r44gh4v.claudecodetoys` | The web view's and system's folders under `~/Library` (Logs, Caches, WebKit, HTTPStorages, Preferences, Saved Application State) | Drag to the Bin; `brew uninstall --zap` |
+
+**The box in the Windows uninstaller.** The installer's template would delete the two data folders with a removal that goes through folder links and deletes what they lead to. So when the box is ticked (or `/DELETEAPPDATA` is given) and this is not an update, `windows/installer-hooks.nsh` first makes sure the app is not running, asking before it closes it unless the uninstall is silent, then runs the installed program with `--purge-data` and waits for it, and turns the template's own removal off. The same rules as for "Remove app data" then apply. If something cannot be removed, the program says what is left and the uninstall still finishes; a silent or passive uninstall adds `--quiet`, shows nothing and never waits.
 
 A Windows folder from an earlier build (`%APPDATA%`) is copied into the data folder at start, and removed only once all of it is there; a link in it, or a failed copy, leaves the old folder in use. The removal deletes only places named after the app, never follows a link, and refuses any place that overlaps `~/.claude`, `~/.claude.json`, `CLAUDE_CONFIG_DIR`, `~/.local/bin/claude`, `~/.local/share` or `state/claude`, `~/.cache/claude` or `/usr/bin/claude`. A copy running with `CCT_DATA_DIR` offers no removal. The app closes its database on exit and deletes the copy taken before an upgrade after the next successful start.
 

@@ -103,10 +103,20 @@ const NOTICES: &str = "THIRD_PARTY_NOTICES.txt";
 
 /// Started with this argument, the program only removes the app's data.
 const PURGE_ARG: &str = "--purge-data";
+/// Added by an uninstaller with nobody at the screen: a failure is then told by
+/// the exit code alone, without a message somebody would have to close.
+const QUIET_ARG: &str = "--quiet";
 
-/// Waits for the app that started this run to end, then removes its data. The
-/// places are worked out here; none is taken from the command line. Returns
-/// what to tell the user when something could not be removed.
+/// Whether this start only removes the data, and if so whether it stays quiet.
+fn removal_run(mut arguments: impl Iterator<Item = std::ffi::OsString>) -> Option<bool> {
+    (arguments.next()? == PURGE_ARG).then(|| arguments.any(|argument| argument == QUIET_ARG))
+}
+
+/// Waits for the app that started this run to end, then removes its data. (The
+/// Windows uninstaller also runs this; it has closed the app already, and gives
+/// no input to wait for.) The places are worked out here; none is taken from the
+/// command line. Returns what to tell the user when something could not be
+/// removed.
 fn purge_data() -> Option<String> {
     let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
     let places = match DesktopHost::places() {
@@ -389,10 +399,12 @@ fn explain_startup_failure(handle: &tauri::AppHandle, error: &str) {
 }
 
 pub fn run() {
-    if std::env::args_os().nth(1).is_some_and(|arg| arg == PURGE_ARG) {
+    if let Some(quiet) = removal_run(std::env::args_os().skip(1)) {
         if let Some(message) = purge_data() {
             eprintln!("{message}");
-            report_failed_removal(message);
+            if !quiet {
+                report_failed_removal(message);
+            }
             std::process::exit(1);
         }
         return;
@@ -461,9 +473,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_a_removal_run_can_be_asked_to_stay_quiet() {
+        let run = |arguments: &[&str]| removal_run(arguments.iter().map(Into::into));
+        assert_eq!(run(&[]), None);
+        assert_eq!(run(&["--quiet"]), None);
+        assert_eq!(run(&["--purge-data"]), Some(false));
+        assert_eq!(run(&["--purge-data", "--quiet"]), Some(true));
+    }
+
+    #[test]
     fn the_license_texts_are_installed_in_a_folder_of_their_own() {
-        let release: serde_json::Value = serde_json::from_str(include_str!("../tauri.release.conf.json")).unwrap();
-        let installed: Vec<&str> = release["bundle"]["resources"].as_object().unwrap().values().map(|to| to.as_str().unwrap()).collect();
+        let release: serde_json::Value = serde_json::from_str(include_str!("../tauri.release.conf.json")).expect("JSON");
+        let resources = release["bundle"]["resources"].as_object().expect("a map of resources");
+        let installed: Vec<&str> = resources.values().filter_map(serde_json::Value::as_str).collect();
         assert!(installed.iter().all(|to| to.starts_with(&format!("{LICENCES}/"))), "{installed:?}");
         assert!(installed.contains(&format!("{LICENCES}/{NOTICES}").as_str()), "{installed:?}");
     }

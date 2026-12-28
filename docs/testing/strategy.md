@@ -19,6 +19,7 @@ What is tested at each layer, with what, and how to run it.
 | Release scripts | One version everywhere, notes taken from the changelog, artifact names, `SHA256SUMS`, the SBOM, filled templates. Pure helpers, text in and text out | Node's test runner | `scripts/lib/release.test.mjs` | `pnpm test:scripts` |
 | The real app | The window on each system against throwaway folders: saves and their undo, unsaved text, running commands, dialogs, data folders | `node:test`, driving the web view | `apps/desktop/tests/desktop/` | The Desktop workflow ([details](desktop.md)) |
 | Windows installer | A silent per-user install, the app starting and reporting its install channel, a second install over the first, a silent uninstall and what it leaves, inside Windows Sandbox | A script | `scripts/try-installer-in-sandbox.mjs` | `pnpm release:try` after `pnpm build` (Windows, by hand) |
+| Installers on GitHub | Each installer installs, starts and removes on its system, and puts the license texts in their folder. On Windows also: the uninstaller's "Delete the application data" with its window and silently, with folder links in the data, the app running and a file that cannot be removed; and an installation into a folder that holds other files | Scripts | `.github/workflows/installers.yml`, `scripts/ci/` | On pull requests that touch packaging, and as part of a release |
 
 `pnpm verify` runs the Rust and frontend checks and the release script tests. `pnpm e2e` is separate because it starts servers and takes about four minutes.
 
@@ -56,7 +57,7 @@ A debug build also opens a console window; a tool that picks a window by process
 | macOS and native Linux | CI runs the Rust tests on every pull request, the Unix-only ones included, and the [desktop trials](desktop.md) start the app. Nothing has been run by hand |
 | Frontend components in isolation | Where a journey cannot reach a state cheaply: for example the shortcut editor, the list and value editors, the database notice and the shared pieces for copying, errors, differences and ordering. The pages are covered by the journeys |
 | Expanded rows, tooltips and hover states under axe | Not automated; pages, dialogs, menus and late-opening forms are. Button hover contrast has its own browser test |
-| Installers | The Windows installer and the Microsoft Store test package are tried in Windows Sandbox by hand (`pnpm release:try`, `pnpm package:msix:try`). A trial of the release workflow built the macOS and Linux packages; they have not been installed |
+| Installers | The Microsoft Store test package is tried only in Windows Sandbox, by hand (`pnpm package:msix:try`). Nobody has installed the macOS or Linux packages by hand. Installing on a computer without the WebView2 runtime has never been tried |
 | Performance | Not measured |
 
 ## Tests against a real WSL distribution
