@@ -876,6 +876,19 @@ async fn copying_a_loose_skill_to_another_level_asks_before_anything_is_written(
 }
 
 #[tokio::test]
+async fn what_two_files_of_a_copied_skill_let_happen_alike_is_said_once() {
+    let h = harness().await;
+    let mut tree = sample_skill();
+    tree.insert("SKILL.md".into(), loose_skill("review").into_bytes());
+    tree.insert("examples/SKILL.md".into(), loose_skill("review").into_bytes());
+    put_tree(&h, &skill("review"), &tree);
+
+    let refused = h.api.docs_copy_folder(copy_args(&skill("review"), ConfigScope::Project, "shared")).await.expect_err("asks first");
+    let detail = refused.detail.expect("what is asked");
+    assert_eq!(detail.matches("`Bash`").count(), 1, "{detail}");
+}
+
+#[tokio::test]
 async fn bringing_back_a_deleted_loose_skill_is_asked_about() {
     let h = harness().await;
     let path = format!("{}/SKILL.md", skill("loose"));

@@ -219,7 +219,9 @@ test("copying a skill that may run any command into a project is asked about fir
   const files = ["SKILL.md", "notes.md"];
   const exists = async (path: string) => (await backend.call<{ exists: boolean }>("config_read", { environment: "host", path })).exists;
   try {
-    await create(backend, `${folder}/SKILL.md`, "---\nname: runs-anything\ndescription: Runs things\nallowed-tools: Bash\n---\n\nSee notes.md.\n");
+    // A block with two equal lines: the warning about it runs over several.
+    const block = "```!\necho one\n\n\necho one\n```";
+    await create(backend, `${folder}/SKILL.md`, `---\nname: runs-anything\ndescription: Runs things\nallowed-tools: Bash\n---\n\nSee notes.md.\n\n${block}\n`);
     await create(backend, `${folder}/notes.md`, "Notes.\n");
     await chooseProject(app, backend);
     await openPage(app, "Skills and commands");
@@ -227,11 +229,22 @@ test("copying a skill that may run any command into a project is asked about fir
     await app.getByRole("button", { name: "Duplicate this skill" }).click();
     const dialog = app.getByRole("dialog");
     await dialog.getByRole("radio", { name: "Project" }).click();
+    // The folder cannot be copied the first time: what was typed stays.
+    let fail = true;
+    await app.route("**/__cct/call", async (route) => {
+      if (!fail || route.request().postDataJSON()?.cmd !== "docs_copy_folder") return route.fallback();
+      fail = false;
+      await route.fulfill({ json: { error: { code: "UNSUPPORTED", message: "A file in this folder cannot be copied." } } });
+    });
     await dialog.getByRole("textbox", { name: "Name of the copy" }).fill("shared-runner");
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    await expect(app.getByText("A file in this folder cannot be copied.")).toBeVisible();
+    await expect(dialog.getByRole("textbox", { name: "Name of the copy" })).toHaveValue("shared-runner");
     await dialog.getByRole("button", { name: "Continue" }).click();
 
     const question = app.getByRole("alertdialog", { name: 'Copy the skill "shared-runner"?' });
     await expect(question).toContainText("without asking");
+    await expect(question).toContainText("echo one");
     expect(await exists(`${copy}/SKILL.md`)).toBe(false);
     await question.getByRole("button", { name: "Copy anyway" }).click();
     await expect(app.getByRole("heading", { level: 2, name: "shared-runner" })).toBeVisible();

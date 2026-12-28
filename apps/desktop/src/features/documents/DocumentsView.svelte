@@ -237,9 +237,10 @@
   }
 
   /** A folder copy that waits for a yes, with what the copy would let happen. */
-  let copyAsks = $state<{ request: CopyDocArgs; lines: string[] } | null>(null);
+  let copyAsks = $state<{ request: CopyDocArgs; warnings: string } | null>(null);
 
-  async function copyFolder(request: CopyDocArgs) {
+  /** False when nothing was copied or asked, so what was typed is kept. */
+  async function copyFolder(request: CopyDocArgs): Promise<boolean> {
     const notice = toast.loading("Copying…");
     try {
       const copied = await backend.call("docs_copy_folder", request);
@@ -251,13 +252,16 @@
       // Said as soon as it is written: reading everything again takes longer
       // in WSL, so it is not waited for.
       void refreshAll().then(() => router.replaceQuery({ file: copied.file.path }));
+      return true;
     } catch (error) {
       if (error instanceof BackendError && error.code === "CONFIRMATION_REQUIRED" && !request.confirmed) {
         toast.dismiss(notice);
-        copyAsks = { request: { ...request, confirmed: true }, lines: (error.detail ?? error.message).split("\n") };
-        return;
+        // Kept whole: one warning can run over several lines.
+        copyAsks = { request: { ...request, confirmed: true }, warnings: error.detail ?? error.message };
+        return true;
       }
       toast.error(error instanceof BackendError ? error.message : "That could not be copied.", { id: notice });
+      return false;
     }
   }
 
@@ -283,7 +287,7 @@
           router.replaceQuery({ file: undefined });
         } else {
           // A skill with other files in its folder is copied whole, at once.
-          await copyFolder({ ...target, scope: actingScope });
+          if (!(await copyFolder({ ...target, scope: actingScope }))) return;
         }
       } else {
         notice = toast.loading("Renaming…");
@@ -566,9 +570,7 @@
     <AlertDialogHeader>
       <AlertDialogTitle>Copy the skill "{copyAsks?.request.name}"?</AlertDialogTitle>
       <AlertDialogDescription>
-        {#each copyAsks?.lines ?? [] as line (line)}
-          <span class="mb-2 block break-words">{showHidden(line)}</span>
-        {/each}
+        <span class="block whitespace-pre-wrap break-words">{showHidden(copyAsks?.warnings ?? "")}</span>
       </AlertDialogDescription>
     </AlertDialogHeader>
     <AlertDialogFooter>

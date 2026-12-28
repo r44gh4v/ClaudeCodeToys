@@ -703,7 +703,8 @@ impl DocumentService {
         // lets happen is asked about before anything is written.
         let (mut files, asks) = self.checked_folder(env, &old_folder, &new_folder, name, COPY, args.scope == located.scope).await?;
         if !asks.is_empty() && args.confirmed != Some(true) {
-            return Err(ApiError::new(ErrorCode::ConfirmationRequired, "This copy needs your confirmation before it is made.").with_detail(asks.join("\n")));
+            // A warning can run over several lines, so a blank one parts them.
+            return Err(ApiError::new(ErrorCode::ConfirmationRequired, "This copy needs your confirmation before it is made.").with_detail(asks.join("\n\n")));
         }
         // A copy is the user's to edit, also when the original is read-only.
         for file in &mut files {
@@ -991,7 +992,12 @@ impl DocumentService {
                 Ok(preview) if preview.problems.is_empty() && !preview.requires_confirmation => {}
                 // What a skill, command or agent file lets happen can be confirmed.
                 Ok(preview) if preview.problems.is_empty() && loaded => {
-                    asks.extend(preview.warnings.into_iter().map(|warning| warning.message));
+                    // Two files that let the same happen are one thing to agree to.
+                    for warning in preview.warnings {
+                        if !asks.contains(&warning.message) {
+                            asks.push(warning.message);
+                        }
+                    }
                 }
                 Ok(_) => obstacles.push((file.relative.clone(), Obstacle::FailsChecks)),
                 Err(error) if error.code == ErrorCode::SecurityBlocked => obstacles.push((file.relative.clone(), Obstacle::Protected)),
