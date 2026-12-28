@@ -22,7 +22,7 @@ use serde_json::Value as Json;
 use crate::config::{ConfigService, MAX_FILE_BYTES};
 use crate::environments::EnvironmentService;
 use crate::plugins::PluginService;
-use crate::policy::{check_access, check_file};
+use crate::policy::{Checked, check_access, read_checked};
 use crate::ports::{EnvFs, PortError, ProjectRepo};
 use crate::projects::registered_root;
 
@@ -311,17 +311,21 @@ impl DocumentService {
             item.note = Some(BROKEN_LINK.to_owned());
             return Some(item);
         }
-        // A link can lead to a file that is never opened, such as a key.
-        if stat.is_link && check_file(self.fs.as_ref(), env, projects, path, &self.fs.resolve(env, path).await.ok()?).await.is_err() {
-            item.writable = false;
-            item.note = Some(NOT_OPENED.to_owned());
-            return Some(item);
-        }
-        if stat.size > MAX_DOC_BYTES {
-            item.note = Some("Too large to analyse here".to_owned());
-            return Some(item);
-        }
-        let bytes = self.fs.read(env, path).await.ok()??;
+        // A link, on the file or on a folder above it, can lead to a file
+        // that is never opened, such as a key.
+        let bytes = match read_checked(self.fs.as_ref(), env, projects, path, MAX_DOC_BYTES).await {
+            Checked::Content(bytes) => bytes,
+            Checked::Refused | Checked::NotAFile => {
+                item.writable = false;
+                item.note = Some(NOT_OPENED.to_owned());
+                return Some(item);
+            }
+            Checked::TooLarge => {
+                item.note = Some("Too large to analyse here".to_owned());
+                return Some(item);
+            }
+            Checked::Missing => return None,
+        };
         let text = String::from_utf8_lossy(&bytes);
         item.approx_tokens = approx_tokens(&text);
 
@@ -366,6 +370,15 @@ impl DocumentService {
         }
         item.frontmatter = Json::Object(parsed.fields);
         Some(item)
+    }
+
+    /// The text of a listed document, when it may be read.
+    pub(crate) async fn text_of(&self, env: &EnvironmentInfo, path: &str) -> Option<String> {
+        let projects = self.projects.list(Some(&env.id)).await.ok()?;
+        match read_checked(self.fs.as_ref(), env, &projects, path, MAX_DOC_BYTES).await {
+            Checked::Content(bytes) => Some(String::from_utf8_lossy(&bytes).into_owned()),
+            _ => None,
+        }
     }
 
     pub async fn overview(&self, query: &DocsQuery) -> ApiResult<DocsOverview> {
@@ -689,6 +702,13 @@ impl DocumentService {
         }
         if args.kind == DocKind::Skill {
             return self.rename_skill(&located, name).await;
+        }
+        // Asked before the new file is written, which removing the old would
+        // refuse afterwards.
+        if self.fs.stat(env, &located.path).await?.is_link {
+            return Err(ApiError::unsupported(format!(
+                "This {what} is a link to a file somewhere else. Renaming it here would move that file, so rename the link in your file manager instead."
+            )));
         }
         let target = FileRef { environment: env.id.clone(), path: path_for(env, args.kind, &located.container, name) };
         self.ensure_free(env, &target.path, name).await?;

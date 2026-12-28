@@ -72,6 +72,10 @@ The check runs on the path as given and again on the path after links are resolv
 
 On Windows, a path on another computer (`\\server\share`, `\\?\...`, `\\.\...`) is never touched because a file names it: merely looking would connect to that computer and sign in to it. Every service reads through one guard (`cct_application::elsewhere`), which refuses such a path, and a link that leads to one, before anything is asked. The guard finds links by reading them, without following them. It allows the path when it lies in the configuration folder, the home folder or a registered project that is itself on that share, and follows a link you made yourself in the configuration folder (not one inside `plugins/`). An import or program on another computer is reported as not checked. A folder you choose to add as a project may be on a share. The `\\wsl.localhost` paths the app builds for a distribution are not affected.
 
+Listing, searching and checking documents go through the same rules (`policy::read_checked`): where the file really is has to be allowed, it has to be a plain file and no larger than the limit for its kind. The file adapter opens no pipe or device at all.
+
+Deleting or renaming through a link is refused, since it would take the file the link leads to. A change that goes through a link to a file of another owner (a project's link to your own settings, say) needs confirmation.
+
 ## Saving a file
 
 - The size and kind of a file are checked before it is read. Anything that is not a plain file, or is over 4 MB, is not opened, and a result over 4 MB is not saved. A file set to read-only is reported as not writable.

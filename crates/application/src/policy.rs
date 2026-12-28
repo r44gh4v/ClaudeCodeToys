@@ -9,7 +9,7 @@
 
 use cct_contracts::dto::{EnvironmentInfo, Project};
 use cct_contracts::error::{ApiError, ApiResult};
-use cct_domain::pathutil::{file_name, is_within, relative_to, same_path};
+use cct_domain::pathutil::{file_name, is_within, normalize, parent, relative_to, same_path};
 use cct_domain::scope::ClaudePaths;
 
 use crate::ports::EnvFs;
@@ -161,6 +161,92 @@ fn may_hold_secrets(path: &str) -> bool {
         || name.contains("secret")
         || name.starts_with(".env")
         || is_credential_file(name)
+}
+
+/// Whose a path is: the configuration folder's (`""`) or a project's, the
+/// nearest one when they are nested.
+fn place<'a>(env: &EnvironmentInfo, projects: &'a [Project], path: &str) -> Option<&'a str> {
+    let style = env.path_style;
+    if !env.config_dir.is_empty() && is_within(style, path, &env.config_dir) {
+        return Some("");
+    }
+    projects
+        .iter()
+        .filter(|project| project.environment == env.id && is_within(style, path, &project.path))
+        .max_by_key(|project| project.path.len())
+        .map(|project| project.id.as_str())
+}
+
+/// Whether the file a link at `asked` leads to belongs to somebody else than
+/// the link does: a project's link to your own settings, say, or to a file of
+/// another project.
+pub async fn leads_to_another_owner(fs: &dyn EnvFs, env: &EnvironmentInfo, projects: &[Project], asked: &str, resolved: &str) -> ApiResult<bool> {
+    let (real, roots) = resolved_roots(fs, env, projects).await?;
+    let from = place(env, projects, asked).or_else(|| place(&real, &roots, asked));
+    Ok(from != place(&real, &roots, resolved))
+}
+
+/// What reading a listed file came to.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Checked {
+    Content(Vec<u8>),
+    /// It leads somewhere this app does not open.
+    Refused,
+    /// A pipe, a device or the like: reading one can go on for ever.
+    NotAFile,
+    TooLarge,
+    Missing,
+}
+
+/// Whether no part of `path` below the configuration folder or the project it
+/// lies in is a link, so that it is where it says it is. Finding that out costs
+/// no process in a WSL distribution, which resolving a linked folder does.
+async fn without_links(fs: &dyn EnvFs, env: &EnvironmentInfo, projects: &[Project], path: &str) -> bool {
+    let style = env.path_style;
+    let roots = projects.iter().filter(|project| project.environment == env.id).map(|project| project.path.as_str());
+    let config = Some(env.config_dir.as_str()).filter(|dir| !dir.is_empty());
+    let Some(root) = roots.chain(config).filter(|root| is_within(style, path, root)).max_by_key(|root| root.len()) else {
+        return false;
+    };
+    let mut current = normalize(style, path);
+    while !same_path(style, &current, root) {
+        if !fs.stat(env, &current).await.is_ok_and(|stat| !stat.is_link) {
+            return false;
+        }
+        let Some(folder) = parent(style, &current) else { return false };
+        current = folder;
+    }
+    true
+}
+
+/// The one way the app reads a file it found while listing a folder: where it
+/// really is has to be allowed, and it has to be a plain file of at most
+/// `limit` bytes.
+pub async fn read_checked(fs: &dyn EnvFs, env: &EnvironmentInfo, projects: &[Project], path: &str, limit: u64) -> Checked {
+    let real = if check_access(env, projects, path).is_ok() && without_links(fs, env, projects, path).await {
+        path.to_owned()
+    } else {
+        let Ok(real) = fs.resolve(env, path).await else { return Checked::Refused };
+        if check_file(fs, env, projects, path, &real).await.is_err() {
+            return Checked::Refused;
+        }
+        real
+    };
+    let Ok(stat) = fs.stat(env, &real).await else { return Checked::Missing };
+    if !stat.exists {
+        return Checked::Missing;
+    }
+    if !stat.is_file {
+        return Checked::NotAFile;
+    }
+    if stat.size > limit {
+        return Checked::TooLarge;
+    }
+    match fs.read(env, &real).await {
+        Ok(Some(bytes)) if bytes.len() as u64 <= limit => Checked::Content(bytes),
+        Ok(Some(_)) => Checked::TooLarge,
+        _ => Checked::Missing,
+    }
 }
 
 fn extension(path: &str) -> Option<String> {

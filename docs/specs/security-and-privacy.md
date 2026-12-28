@@ -29,6 +29,7 @@ The app edits files that can run code (hooks, MCP server commands, status lines)
 | S17 | No network or device path that a file names is touched, so reading a project never makes Windows sign in to another computer | One guard in front of every file read and look-up, and links are read, not followed; allowed only in the configuration folder, the home folder or a registered project that is itself on the share | `tests_elsewhere` and the link test in `cct_infrastructure::fs` |
 | S18 | The app's data folder is private to its owner | On macOS and Linux it is created with, or tightened to, owner-only access; on Windows it lies in the user's profile | `cct_infrastructure::crash` tests |
 | S19 | A downloaded schema cannot expand without limit | Reading stops at a fixed number of settings and amount of text, and such a download is refused | `cct_domain::schema` and `tests_reference` |
+| S20 | Only plain files of a sensible size are read, also when listing or searching, and a link never hides what is changed or removed | `policy::read_checked`; the file adapter refuses pipes and devices; delete and rename through a link are refused and a change across owners asks first | `tests_listing` and `cct_infrastructure::fs` |
 
 ## Data inventory
 

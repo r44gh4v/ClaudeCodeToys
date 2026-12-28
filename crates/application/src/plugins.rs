@@ -22,8 +22,12 @@ use cct_domain::scope::ClaudePaths;
 use serde_json::Value as Json;
 
 use crate::environments::EnvironmentService;
+use crate::policy::{Checked, read_checked};
 use crate::ports::{EnvFs, ProjectRepo};
 use crate::settings::SettingsService;
+
+/// Claude Code's lists of plugins and marketplaces.
+const MAX_RECORD_BYTES: u64 = 4 * 1024 * 1024;
 
 pub struct PluginService {
     environments: Arc<EnvironmentService>,
@@ -82,8 +86,10 @@ impl PluginService {
         Self { environments, fs, settings, projects }
     }
 
+    /// One of Claude Code's own records about plugins.
     async fn read_json(&self, env: &EnvironmentInfo, path: &str) -> Option<Result<Json, String>> {
-        let bytes = self.fs.read(env, path).await.ok()??;
+        let projects = self.projects.list(Some(&env.id)).await.ok()?;
+        let Checked::Content(bytes) = read_checked(self.fs.as_ref(), env, &projects, path, MAX_RECORD_BYTES).await else { return None };
         Some(parse_json(&String::from_utf8_lossy(&bytes)).map(|parsed| parsed.value).map_err(|e| e.to_string()))
     }
 
@@ -177,8 +183,12 @@ impl PluginService {
             let (name, marketplace) = id.rsplit_once('@').unwrap_or((id.as_str(), ""));
             let install_path = text(record, "installPath").unwrap_or_default();
             let present = !install_path.is_empty() && self.exists(&env, &install_path).await;
-            let manifest =
-                if present { self.read_json(&env, &join(style, &install_path, &[".claude-plugin", "plugin.json"])).await.and_then(Result::ok) } else { None };
+            let manifest = if present {
+                let path = join(style, &install_path, &[".claude-plugin", "plugin.json"]);
+                self.manifest(&env, &install_path, &path).await.and_then(Result::ok).and_then(|text| parse_json(&text).ok()).map(|parsed| parsed.value)
+            } else {
+                None
+            };
 
             let enablement: Vec<PluginEnablement> = settings
                 .layers

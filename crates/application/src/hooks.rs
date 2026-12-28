@@ -212,6 +212,9 @@ pub struct HookService {
     plugins: Arc<PluginService>,
 }
 
+/// A plugin's hook files and skills.
+const MAX_PLUGIN_FILE_BYTES: u64 = 1024 * 1024;
+
 impl HookService {
     pub fn new(
         environments: Arc<EnvironmentService>,
@@ -311,6 +314,9 @@ impl HookService {
         let real = self.fs.resolve(env, &path).await.ok()?;
         let real_root = self.fs.resolve(env, root).await.ok()?;
         cct_domain::pathutil::is_within(env.path_style, &real, &real_root).then_some(())?;
+        // A pipe or an endless device is never read.
+        let stat = self.fs.stat(env, &real).await.ok()?;
+        (stat.is_file && stat.size <= MAX_PLUGIN_FILE_BYTES).then_some(())?;
         Some((path.clone(), self.read_text(env, &path).await?))
     }
 

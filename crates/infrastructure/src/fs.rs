@@ -135,6 +135,15 @@ fn is_folder_link(_path: &Path) -> bool {
     false
 }
 
+/// No file the app reads is larger: the longest are conversation records.
+const MAX_READ: u64 = 256 * 1024 * 1024;
+
+/// Fails for a pipe, a device and the like, before they are opened: opening a
+/// pipe can wait for ever, and a device can go on for ever.
+async fn plain_file(path: &Path) -> std::io::Result<()> {
+    if tokio::fs::metadata(path).await?.is_file() { Ok(()) } else { Err(std::io::Error::other("not a plain file")) }
+}
+
 /// The file is no longer what the caller read.
 #[derive(Debug, thiserror::Error)]
 #[error("the file changed on disk")]
@@ -353,11 +362,18 @@ pub(crate) fn is_reparse_point(_metadata: &std::fs::Metadata) -> bool {
 impl EnvFs for SystemFs {
     async fn read(&self, env: &EnvironmentInfo, path: &str) -> PortResult<Option<Vec<u8>>> {
         let target = self.reach(env, path).await?;
-        match tokio::fs::read(&target).await {
-            Ok(bytes) => Ok(Some(bytes)),
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(map_io(env, path, &error)),
+        let failed = |error: std::io::Error| map_io(env, path, &error);
+        match plain_file(&target).await {
+            Ok(()) => {}
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(failed(error)),
         }
+        let mut bytes = Vec::new();
+        tokio::fs::File::open(&target).await.map_err(failed)?.take(MAX_READ + 1).read_to_end(&mut bytes).await.map_err(failed)?;
+        if bytes.len() as u64 > MAX_READ {
+            return Err(PortError::Io(format!("{path}: the file is too large to open")));
+        }
+        Ok(Some(bytes))
     }
 
     async fn write_atomic(&self, env: &EnvironmentInfo, path: &str, content: &[u8]) -> PortResult<()> {
@@ -370,7 +386,9 @@ impl EnvFs for SystemFs {
 
     async fn read_ends(&self, env: &EnvironmentInfo, path: &str, head: usize, tail: usize) -> PortResult<(Vec<u8>, Vec<u8>)> {
         let failed = |error: std::io::Error| map_io(env, path, &error);
-        let mut file = tokio::fs::File::open(self.reach(env, path).await?).await.map_err(failed)?;
+        let target = self.reach(env, path).await?;
+        plain_file(&target).await.map_err(failed)?;
+        let mut file = tokio::fs::File::open(&target).await.map_err(failed)?;
         let length = file.metadata().await.map_err(failed)?.len();
         let mut start = Vec::new();
         (&mut file).take(head as u64).read_to_end(&mut start).await.map_err(failed)?;
@@ -669,6 +687,18 @@ mod tests {
         }
         assert_eq!(first_network_link(&base.join("near")), None);
         assert_eq!(first_network_link(&base.join("missing/x")), None);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_endless_device_is_not_read() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let link = path_in(&dir, &["SKILL.md"]);
+        std::os::unix::fs::symlink("/dev/zero", &link).expect("symlink");
+        let (fs, env) = (SystemFs::new(), env());
+        let limit = std::time::Duration::from_secs(5);
+        assert!(tokio::time::timeout(limit, fs.read(&env, &link)).await.expect("ends").is_err());
+        assert!(tokio::time::timeout(limit, fs.read_ends(&env, &link, 8, 8)).await.expect("ends").is_err());
     }
 
     #[cfg(unix)]

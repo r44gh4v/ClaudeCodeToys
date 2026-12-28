@@ -53,6 +53,8 @@ mod tests_elsewhere;
 #[cfg(test)]
 mod tests_history_search;
 #[cfg(test)]
+mod tests_listing;
+#[cfg(test)]
 mod tests_mcp_hooks;
 #[cfg(test)]
 mod tests_plugins;
