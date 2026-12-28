@@ -25,7 +25,7 @@ enum Kind {
 
 /// Variables that move traffic although their names do not end in one of the
 /// usual ways, and the last of them only while switched on.
-const REDIRECTS: &[&str] = &["ANTHROPIC_FOUNDRY_RESOURCE", "CLAUDE_CODE_IDE_HOST_OVERRIDE"];
+const REDIRECTS: &[&str] = &["ANTHROPIC_FOUNDRY_RESOURCE", "CLAUDE_CODE_GOOGLE_CREDENTIAL_HOSTS", "CLAUDE_CODE_IDE_HOST_OVERRIDE"];
 const REDIRECTS_WHEN_ON: &[&str] = &[
     "CLAUDE_CODE_PROXY_RESOLVES_HOSTS",
     "CLAUDE_CODE_USE_ANTHROPIC_AWS",
@@ -42,6 +42,7 @@ const LOGS_CONTENT: &[&str] =
 
 /// Credentials, or which one to use, under names that do not look secret.
 const CREDENTIALS: &[&str] = &[
+    "ANTHROPIC_CONFIG_DIR",
     "ANTHROPIC_CUSTOM_HEADERS",
     "ANTHROPIC_FEDERATION_RULE_ID",
     "ANTHROPIC_PROFILE",
