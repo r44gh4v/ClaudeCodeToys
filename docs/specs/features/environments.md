@@ -127,7 +127,7 @@ The page shows a failed check per environment with a retry.
 | 11 | No test. Writes into WSL are implemented and have not been tried for real |
 | 12 | Journey "each WSL distribution has its own settings, and a stopped one is left alone until asked" (`windows.spec.ts`) |
 
-The Unix-only tests run in CI. The app itself has not been opened on macOS or native Linux.
+The Unix-only tests run in CI. Nobody has used the app on a Mac or a Linux desktop; what automated runs try there is in [desktop.md](../../testing/desktop.md).
 
 ## Not built
 

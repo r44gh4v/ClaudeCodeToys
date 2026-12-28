@@ -36,6 +36,7 @@ On Windows, stop the bridge before rebuilding it; a running program cannot be re
 - Write for all four platforms (Windows, macOS, Linux, WSL) and say in the pull request which ones you ran.
 - Add tests for behaviour you add or change. Tests use real fixtures where they exist.
 - Update the documents your change makes untrue, in the same pull request.
+- A change of the interface updates the [user guide](docs/guide/README.md) too. `pnpm test:scripts` checks that the links in the documents lead somewhere and that the names the guide writes in bold are still in the interface.
 
 ## Check it
 
@@ -44,7 +45,7 @@ cargo fmt --all
 pnpm verify
 ```
 
-`pnpm verify` runs the format check, Clippy, the Rust and frontend tests, the type-check, the linter, the architecture rules and the release script tests.
+`pnpm verify` runs the format check, Clippy, the Rust and frontend tests, the type-check, the linter, the architecture rules and the release script tests. A pull request runs them too: Clippy and the Rust tests on Windows, macOS and Linux, the rest on Linux. It also gets the browser journeys, dependency and secret checks, and CodeQL code scanning.
 
 If you changed the interface, look at it, and run `pnpm e2e`: it drives the user journeys in a browser against sample data and checks every page for accessibility in every theme. The first time, install its browser: `pnpm --filter @cct/desktop exec playwright install chromium`. Say in the pull request what you looked at.
 
