@@ -3,9 +3,10 @@
 use std::sync::Arc;
 
 use cct_contracts::ApiHandler;
-use cct_contracts::dto::{AppInfo, OsFamily, PrefEntry};
+use cct_contracts::dto::{AppInfo, CapabilityKind, EnvironmentId, OsFamily, PrefEntry, RegistryQuery};
 use cct_contracts::error::ErrorCode;
 
+use crate::knowledge::setting_texts;
 use crate::ports::{AppFiles, PortError};
 use crate::testing::*;
 use crate::{AppApi, Ports};
@@ -95,6 +96,21 @@ async fn a_download_is_used_kept_as_facts_and_dropped_when_turned_off() {
     let status = f.api.reference_status(()).await.expect("status");
     assert!(!status.downloaded && !status.allowed);
     assert!(!stored(&f.files).await);
+}
+
+#[tokio::test]
+async fn a_download_keeps_the_titles_and_summaries_of_settings() {
+    let f = fixture_app();
+    f.api.reference.accept_short_pages();
+    allow(&f.api, true).await;
+    f.api.reference_update(()).await.expect("update");
+
+    let query = RegistryQuery { environment: EnvironmentId::host(), kinds: vec![CapabilityKind::Setting] };
+    let view = f.api.registry_get(query).await.expect("list");
+    let model = view.entries.iter().find(|entry| entry.name == "model").expect("model");
+    let text = setting_texts().get("model").expect("text");
+    assert_eq!(model.title.as_deref(), Some(text.title.as_str()));
+    assert_eq!(model.summary.as_deref(), Some(text.summary.as_str()));
 }
 
 #[tokio::test]

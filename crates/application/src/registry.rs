@@ -2,8 +2,9 @@
 //!
 //! Builds the registry for an environment from independent providers:
 //! the installed CLI's own help (crawled command by command), Anthropic's
-//! reference pages, the published settings schema, and the keys present in
-//! the user's settings. The result is cached per environment and rebuilt
+//! reference pages, the published settings schema, the keys present in
+//! the user's settings, and this project's titles and summaries for the
+//! settings. The result is cached per environment and rebuilt
 //! when the installed Claude Code version changes, at which point the
 //! difference is recorded as a change notice.
 
@@ -24,7 +25,7 @@ use tokio::sync::{Mutex, RwLock};
 use tokio::time::Instant;
 
 use crate::environments::EnvironmentService;
-use crate::knowledge::{Knowledge, ReferenceData};
+use crate::knowledge::{Knowledge, ReferenceData, setting_texts};
 use crate::ports::{Clock, EnvFs, IdGen, ProcessRunner, ProcessSpec, RegistryRepo};
 
 const HELP_TIMEOUT: Duration = Duration::from_secs(30);
@@ -102,7 +103,7 @@ impl RegistryService {
         let known = self.cache.read().await.get(&query.environment).map(|hit| hit.snapshot.clone());
         let known = match known {
             Some(snapshot) => Some(snapshot),
-            None => self.repo.latest(&query.environment).await?.map(Arc::new),
+            None => self.stored(&query.environment).await?,
         };
         if let Some(snapshot) = known {
             return Ok(self.view(&snapshot, &query.kinds));
@@ -131,6 +132,15 @@ impl RegistryService {
     /// One entry by id, for services that act on registry metadata.
     pub async fn entries(&self, environment: &EnvironmentId) -> ApiResult<Arc<RegistrySnapshot>> {
         self.snapshot(environment, false).await
+    }
+
+    /// The list kept from last time. It may have been stored before a setting
+    /// had its title and summary, so they are added again.
+    async fn stored(&self, environment: &EnvironmentId) -> ApiResult<Option<Arc<RegistrySnapshot>>> {
+        Ok(self.repo.latest(environment).await?.map(|mut snapshot| {
+            setting_texts().annotate(&mut snapshot.entries);
+            Arc::new(snapshot)
+        }))
     }
 
     fn view(&self, snapshot: &RegistrySnapshot, kinds: &[CapabilityKind]) -> RegistryView {
@@ -190,7 +200,7 @@ impl RegistryService {
         let settled = self.cache.read().await.get(environment).filter(|hit| hit.retry_at.is_none()).map(|hit| hit.snapshot.clone());
         let previous = match settled {
             Some(snapshot) => Some(snapshot),
-            None => self.repo.latest(environment).await?.map(Arc::new),
+            None => self.stored(environment).await?,
         };
         if !force
             && let Some(existing) = &previous
@@ -335,7 +345,9 @@ impl RegistryService {
             groups.push(entries_from_observed(&parsed.value, "your user settings", &now));
         }
 
-        let snapshot = RegistrySnapshot { cli_version: version, data_stamp: knowledge.stamp.clone(), created_at: now, entries: merge_entries(groups), notes };
+        let mut entries = merge_entries(groups);
+        setting_texts().annotate(&mut entries);
+        let snapshot = RegistrySnapshot { cli_version: version, data_stamp: knowledge.stamp.clone(), created_at: now, entries, notes };
         (snapshot, failed)
     }
 

@@ -59,6 +59,7 @@ impl DocumentedCapabilities {
 pub fn strip_wording(entry: &mut CapabilityEntry) {
     entry.description.clear();
     entry.title = None;
+    entry.summary = None;
     // Holds the source text the entry was read from.
     entry.raw = None;
     if entry.deprecated.is_some() {
