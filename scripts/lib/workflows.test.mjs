@@ -148,3 +148,39 @@ test("cargo-deny is a named release file, checked against its checksum before it
   // The rules of main wait for this job by its name.
   assert.match(ci, /^ {4}name: Dependency licenses and advisories$/m);
 });
+
+const repository = (path) => readFileSync(fileURLToPath(new URL(`../../${path}`, import.meta.url)), "utf8").replace(/\r\n/g, "\n");
+
+test("code scanning leaves out tests and developer scripts, and nothing that builds or publishes a release", () => {
+  const ignored = [...repository(".github/codeql/config.yml").split(/^paths-ignore:\n/m)[1].matchAll(/^ {2}- "?([^"\n]+)"?$/gm)].map(([, glob]) => {
+    const pattern = glob.replace(/[.]/g, "\\.").replace(/\*\*\/|\/\*\*|\*/g, (part) => ({ "**/": "(.*/)?", "/**": "/.*", "*": "[^/]*" })[part]);
+    return new RegExp(`^${pattern}$`);
+  });
+  const scanned = (path) => !ignored.some((pattern) => pattern.test(path));
+
+  // Every script a release runs, and what those scripts import from beside them.
+  const run = [release, installers, repository("apps/desktop/src-tauri/tauri.release.conf.json")].flatMap((text) => [...text.matchAll(/node (?:\.\.\/\.\.\/)?(scripts\/[\w./-]+\.mjs)/g)].map((match) => match[1]));
+  const building = new Set([...run, "scripts/fill-package-manifests.mjs", "apps/desktop/vite.config.ts", "apps/desktop/src-tauri/build.rs"]);
+  for (const script of [...building].filter((path) => path.startsWith("scripts/"))) {
+    for (const [, name] of repository(script).matchAll(/from "\.\/(lib\/[\w.-]+\.mjs)"/g)) building.add(`scripts/${name}`);
+  }
+  assert.ok(building.has("scripts/release-commit.mjs") && building.has("scripts/lib/release-commit.mjs"), [...building].join(", "));
+  for (const path of building) {
+    repository(path);
+    assert.ok(scanned(path), `${path} is left out of code scanning`);
+  }
+
+  for (const path of ["apps/desktop/src-tauri/src/lib.rs", "apps/desktop/src/main.ts", "crates/application/src/policy.rs", "crates/devbridge/src/main.rs"]) assert.ok(scanned(path), path);
+  for (const path of ["apps/desktop/tests/desktop/lib/app.mjs", "apps/desktop/src/themes/contrast.test.ts", "crates/application/src/tests_secrets.rs", "crates/application/src/pipeline_tests.rs", "crates/application/src/testing.rs", "crates/infrastructure/tests/panic_hook.rs", "scripts/try-installer-in-sandbox.mjs"]) {
+    repository(path);
+    assert.ok(!scanned(path), `${path} is scanned`);
+  }
+});
+
+test("code scanning may write results only in its own job, with pinned actions", () => {
+  const codeql = workflow("codeql.yml");
+  assert.match(codeql, /^permissions:\n {2}contents: read\n\n/m);
+  assert.match(codeql, /^ {4}permissions:\n {6}contents: read\n {6}security-events: write\n/m);
+  assert.match(codeql, /language: \[actions, javascript-typescript, rust\]/);
+  for (const [, action] of codeql.matchAll(/uses: (\S+)/g)) assert.match(action, /@[0-9a-f]{40}$/);
+});
