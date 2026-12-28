@@ -4,7 +4,7 @@
  * Program Files and two WSL distributions, one of them stopped.
  */
 import { type Page } from "@playwright/test";
-import { type Backend, chooseLevel, expect, openPage, test } from "./fixtures";
+import { type Backend, chooseLevel, expect, openPage, openRowMenu, test } from "./fixtures";
 
 const SETTINGS = "C:\\home\\me\\.claude\\settings.json";
 
@@ -78,7 +78,8 @@ test("organisation settings list every file they come from, and offer no change"
   const main = app.getByRole("main");
   await expect(main).toContainText("C:\\Program Files\\ClaudeCode\\managed-settings.json");
   await expect(main).toContainText("C:\\Program Files\\ClaudeCode\\managed-settings.d\\10-team.json");
-  await expect(app.getByRole("button", { name: /^Reset this file/ })).toHaveCount(0);
+  const menu = await openRowMenu(app, "More for this file");
+  await expect(menu.getByRole("menuitem", { name: /^Reset this file/ })).toHaveAttribute("aria-disabled", "true");
 });
 
 test("each WSL distribution has its own settings, and a stopped one is left alone until asked", async ({ app }) => {

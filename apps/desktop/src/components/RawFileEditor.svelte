@@ -3,9 +3,10 @@
   review dialog, so the exact diff is seen before anything is written.
 -->
 <script lang="ts">
+  import Lock from "@lucide/svelte/icons/lock";
   import { tick } from "svelte";
   import ChangedOnDisk from "@/components/ChangedOnDisk.svelte";
-  import { Button, ErrorState, Notice, Textarea } from "@/design-system";
+  import { Button, Chip, ErrorState, Notice, Textarea } from "@/design-system";
   import type { FileRef } from "@/lib/ipc";
   import { useCommand } from "@/lib/query";
   import { changes } from "@/stores/changes.svelte";
@@ -92,12 +93,19 @@
         file until this is fixed.
       </Notice>
     {:else if loaded.data.lenient}
-      <Notice tone="warning" title="This file has comments or trailing commas">Claude Code requires strict JSON and may reject it.</Notice>
+      <p class="px-row-x text-xs" role="alert">
+        <Chip tone="warning">This file has comments or trailing commas</Chip>
+        <span class="text-fg-muted block">Claude Code requires strict JSON and may reject it.</span>
+      </p>
     {/if}
+    <!-- Neither stops anything, so both are a quiet line. -->
     {#if !loaded.data.writable}
-      <Notice tone="info" title="Read-only">{loaded.data.readOnlyReason ?? "This file cannot be changed here."}</Notice>
+      <p class="text-fg-muted px-row-x flex items-start gap-2 text-xs" role="status">
+        <Lock class="text-fg-subtle size-icon-sm mt-0.5 shrink-0" aria-hidden="true" />
+        Read only. {loaded.data.readOnlyReason ?? "This file cannot be changed here."}
+      </p>
     {:else if !loaded.data.exists}
-      <Notice tone="info">This file does not exist yet. It is created when you save.</Notice>
+      <p class="text-fg-muted px-row-x text-xs" role="status">This file does not exist yet. It is created when you save.</p>
     {/if}
     {#if changed}
       <ChangedOnDisk current={saved} onkeep={() => drafts.rebase(key, saved)} onreload={() => drafts.delete(key)} />
@@ -112,11 +120,11 @@
       readonly={!loaded.data.writable}
       oninput={(event) => drafts.set(key, (event.currentTarget as HTMLTextAreaElement).value, saved, `the text of ${file.path}`)}
     />
-    <div class="flex items-center gap-2">
-      <code class="text-fg-subtle min-w-0 flex-1 truncate text-xs" title={loaded.data.file.path}>{loaded.data.file.path}</code>
+    <div class="flex flex-wrap items-center justify-end gap-2">
+      <code class="text-fg-subtle px-row-x min-w-48 flex-1 text-xs wrap-anywhere">{loaded.data.file.path}</code>
       {#if loaded.data.writable}
-        <Button variant="ghost" size="sm" disabled={!dirty} onclick={() => drafts.delete(key)}>Discard changes</Button>
-        <Button size="sm" disabled={!dirty || changed || changes.busy} onclick={save}>Review and save</Button>
+        <Button variant="ghost" disabled={!dirty} onclick={() => drafts.delete(key)}>Discard changes</Button>
+        <Button disabled={!dirty || changed || changes.busy} onclick={save}>Review and save</Button>
       {/if}
     </div>
   </div>

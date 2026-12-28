@@ -3,7 +3,7 @@
  * interface and checked against what the backend actually holds afterwards.
  */
 import fs from "node:fs";
-import { type Backend, SAMPLE_SECRET, USER_SETTINGS, chooseLevel, closeText, expect, filterSettings, openAsText, openPage, reviewDialog, test, writeOutside } from "./fixtures";
+import { type Backend, SAMPLE_SECRET, USER_SETTINGS, chooseLevel, closeText, expect, filterSettings, openAsText, openPage, openRowMenu, reviewDialog, test, writeOutside } from "./fixtures";
 
 test("understand a setting: search, see its value, and find its documentation", async ({ app }) => {
   await openPage(app, "Claude settings");
@@ -12,15 +12,14 @@ test("understand a setting: search, see its value, and find its documentation", 
   const model = app.getByRole("textbox", { name: "Default model", exact: true });
   await expect(model).toHaveValue("opus");
 
-  // One plain sentence on the row, with the longer description a choice in its menu.
+  // One plain sentence on the row, with the longer description, the key and the documentation in its details.
   const row = app.locator('[data-setting="model"]');
   await expect(row).toContainText("The model Claude Code uses unless you choose another.");
   const paragraphs = await row.getByRole("paragraph").count();
 
-  await app.getByRole("button", { name: "More actions for Default model", exact: true }).click();
-  await expect(app.getByRole("menuitem", { name: "Open the documentation" })).toBeVisible();
-  await expect(app.getByRole("menuitem", { name: "Copy the key" })).toBeVisible();
-  await app.getByRole("menuitem", { name: "Show the full description" }).click();
+  await row.getByRole("button", { name: "Default model", exact: true }).click();
+  await expect(row.getByRole("button", { name: "Documentation" })).toBeVisible();
+  await expect(row.getByRole("button", { name: "Copy the key" })).toBeVisible();
   await expect(row.getByRole("paragraph")).toHaveCount(paragraphs + 1);
 });
 
@@ -536,7 +535,7 @@ test("set up a status line, see the warning for a risky command, and turn it off
 
   await openPage(app, "Status line");
   const main = app.getByRole("main");
-  await expect(main).toContainText("No status line at the user level");
+  await expect(main).toContainText("No status line for you, in every project");
   await expect(main).toContainText("None are offered here");
 
   // Set one up: what is written is shown first.
@@ -570,9 +569,10 @@ test("set up a status line, see the warning for a risky command, and turn it off
   await expect(main).not.toContainText(token);
 
   // Turn it off: the setting is removed and nothing else changes.
-  await app.getByRole("button", { name: "Turn off" }).click();
+  const more = await openRowMenu(app, "More for the status line");
+  await more.getByRole("menuitem", { name: "Turn off" }).click();
   await expect.poll(statusLine).toBeUndefined();
-  await expect(main).toContainText("No status line at the user level");
+  await expect(main).toContainText("No status line for you, in every project");
   expect(await backend.file(USER_SETTINGS)).toBe(original);
 });
 
@@ -646,7 +646,7 @@ test("a credential in the settings never appears on screen", async ({ app }) => 
   await loaded();
   await expect(app.getByRole("main").getByRole("searchbox", { name: "Filter settings" })).toBeVisible();
 
-  // The JSON view cannot mask, so it asks first and shows nothing of the file until then.
+  // The text view cannot mask, so it asks first and shows nothing of the file until then.
   await openAsText(app);
   await expect(app.getByRole("alert").filter({ hasText: "This file holds credentials" })).toContainText("env.GITHUB_TOKEN");
   await expect(app.getByRole("main")).not.toContainText(SAMPLE_SECRET);
@@ -676,7 +676,7 @@ test("a credential in the settings never appears on screen", async ({ app }) => 
   expect((await fieldValues()).filter((value) => value.includes(SAMPLE_SECRET))).toEqual([]);
 });
 
-test("a credential typed into the JSON view stays on screen once it is saved", async ({ app, backend }) => {
+test("a credential typed into the text view stays on screen once it is saved", async ({ app, backend }) => {
   const before = await backend.file(USER_SETTINGS);
   await writeOutside(backend, USER_SETTINGS, "{}\n");
   await openPage(app, "Claude settings");
@@ -702,7 +702,7 @@ test("a credential typed into the JSON view stays on screen once it is saved", a
   await writeOutside(backend, USER_SETTINGS, before);
 });
 
-test("a settings file that does not parse still asks before the JSON view shows its credentials", async ({ app }) => {
+test("a settings file that does not parse still asks before the text view shows its credentials", async ({ app }) => {
   // The sample backend cannot be made to hold a broken file (a save of one is refused), so the
   // overview is answered the way the backend answers for one: a parse problem, and no known
   // credentials, because they are found in the parsed value.
@@ -724,7 +724,7 @@ test("a settings file that does not parse still asks before the JSON view shows 
   await expect(app.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
   await openPage(app, "Claude settings");
   await expect(app.getByRole("alert").filter({ hasText: "This file is not valid JSON" })).toBeVisible();
-  await app.getByRole("button", { name: "Fix it as JSON" }).click();
+  await app.getByRole("button", { name: "Fix it as text" }).click();
 
   // The app cannot find credentials in text it cannot read, so it asks as if there were some.
   await expect(app.getByRole("alert").filter({ hasText: "This file may hold credentials" })).toBeVisible();

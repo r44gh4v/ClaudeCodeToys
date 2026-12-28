@@ -14,7 +14,7 @@ export type RowState = "default" | "set-here" | "inherited" | "overridden" | "ig
  * Shown for a setting no source the app may quote describes. Anthropic's
  * documentation does describe it; the row's menu opens that page.
  */
-export const UNDESCRIBED = "Explained in Claude Code's documentation. Open it from the menu on this row.";
+export const UNDESCRIBED = "Explained in Claude Code's documentation. The link is in this row's details.";
 
 export interface SettingItem {
   key: string;
@@ -44,6 +44,15 @@ export interface SettingItem {
   alsoFoundBy?: readonly string[];
   /** The other setting that, as things stand, leaves this one without effect. */
   needs: UnmetNeed | null;
+  /** What each file that sets it says, the one that takes precedence first. */
+  levels: LevelValue[];
+}
+
+export interface LevelValue {
+  scope: ConfigScope;
+  value: JsonValue;
+  /** The value holds a credential, so it is only marked. */
+  hidden: boolean;
 }
 
 export interface UnmetNeed {
@@ -55,6 +64,12 @@ export interface UnmetNeed {
 
 const OTHER = "Other";
 const UNRECOGNISED = "Unrecognised keys";
+
+/** Highest precedence first. */
+const LEVELS: readonly ConfigScope[] = ["managed", "local", "project", "user"];
+
+/** The topics shown open. The rest wait, folded, under "More categories". */
+const EVERYDAY = ["Model and responses", "Sandbox settings", UNRECOGNISED];
 
 /** Topics in a deliberate order: everyday first, administrative last. */
 const CATEGORY_ORDER = [
@@ -82,6 +97,27 @@ export function compareCategories(a: string, b: string): number {
     return index === -1 ? 500 : index;
   };
   return rank(a) - rank(b) || a.localeCompare(b);
+}
+
+/** A category as a word of the address and as a part of an element's id. */
+export function categorySlug(category: string): string {
+  return category.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+}
+
+/** A setting the app knows nothing about: its key is its only name. */
+export function isUnknown(item: SettingItem): boolean {
+  return item.entry === null || (item.entry.status === "undocumented" && !item.entry.title);
+}
+
+/**
+ * Splits the categories on screen into the ones shown open and the folded
+ * ones, both in their order. A key of the user's own that the app does not know
+ * is never folded away. Where nothing is to be shown open, the first one is.
+ */
+export function splitCategories<T extends readonly SettingItem[]>(groups: readonly (readonly [string, T])[]) {
+  const everyday = groups.filter(([category, items]) => EVERYDAY.includes(category) || items.some((item) => isUnknown(item) && item.levels.length > 0));
+  const open = everyday.length > 0 ? everyday : groups.slice(0, 1);
+  return { open, folded: groups.filter((group) => !open.includes(group)) };
 }
 
 /** The layer edited in a scope view. Managed has no editable layer. */
@@ -112,6 +148,13 @@ function credentialsOf(overview: SettingsOverview, scope: ScopeView, key: string
   // Managed settings can be several files.
   const here = overview.layers.filter((layer) => layer.scope === scope).flatMap((layer) => layer.secretKeys);
   return { here: below(here, key), effective: below(overview.effectiveSecretKeys, key) };
+}
+
+function levelsOf(overview: SettingsOverview, path: string[], key: string, resolution: Resolution | undefined): LevelValue[] {
+  return LEVELS.flatMap((scope) => {
+    const value = valueInScope(overview, scope, path, resolution);
+    return value === undefined ? [] : [{ scope, value, hidden: credentialsOf(overview, scope, key).here.length > 0 }];
+  });
 }
 
 function stateOf(scope: ScopeView, here: JsonValue | undefined, effective: JsonValue | undefined, resolution: Resolution | undefined): RowState {
@@ -194,6 +237,7 @@ export function buildItems(entries: readonly CapabilityEntry[], overview: Settin
       credentials: credentialsOf(overview, scope, entry.name),
       ignoredReason: resolution?.ignored.find((ignored) => scope === "effective" || ignored.scope === scope)?.reason ?? null,
       needs: unmetNeed(entry, entries, overview, scope, here),
+      levels: levelsOf(overview, path, entry.name, resolution),
     });
   }
 
@@ -224,6 +268,7 @@ export function buildItems(entries: readonly CapabilityEntry[], overview: Settin
         credentials: credentialsOf(overview, scope, key),
         ignoredReason: null,
         needs: null,
+        levels: levelsOf(overview, [key], key, resolution),
       });
     }
   }

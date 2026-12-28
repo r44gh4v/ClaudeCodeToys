@@ -8,7 +8,7 @@
  * that has started to grow badly, not a slow machine.
  */
 import type { Page } from "@playwright/test";
-import { expect, sidebarLink, test } from "./fixtures";
+import { expect, openAllCategories, sidebarLink, test } from "./fixtures";
 
 const LIMIT_MS = 20_000;
 test.setTimeout(90_000);
@@ -140,7 +140,8 @@ test("every advanced setting and 400 variables", async ({ app, backend }) => {
     ),
   }));
   await app.reload();
-  await timed(app, "Claude settings, everything shown", await open(app, "Claude settings"), () => expect(app.getByText("perfSetting199").first()).toBeAttached({ timeout: LIMIT_MS }));
+  const openSettings = await open(app, "Claude settings");
+  await timed(app, "Claude settings, everything shown", async () => (await openSettings(), await openAllCategories(app)), () => expect(app.getByText("perfSetting199").first()).toBeAttached({ timeout: LIMIT_MS }));
   const filter = app.getByRole("searchbox", { name: "Filter settings" });
   await timed(app, "Claude settings, filter typed", () => filter.fill("perfSetting19"), () => expect(app.getByText("perfSetting20", { exact: true })).toHaveCount(0, { timeout: LIMIT_MS }));
   await timed(app, "Claude settings, filter cleared", () => filter.fill(""), () => expect(app.getByText("perfSetting20").first()).toBeAttached({ timeout: LIMIT_MS }));
@@ -154,14 +155,14 @@ test("every advanced setting and 400 variables", async ({ app, backend }) => {
   });
   await backend.call("prefs_set", { key: "session", value: { environment: "host", projects: {}, advanced: false } });
   await app.reload();
-  await expect(app.getByText("perfSetting199")).toHaveCount(0);
+  await expect(app.locator('[data-setting="perfSetting199"]')).toHaveCount(0);
   await app.evaluate(() => {
     (window as unknown as { blocked: number }).blocked = 0;
     new PerformanceObserver((list) => {
       for (const entry of list.getEntries()) (window as unknown as { blocked: number }).blocked += entry.duration;
     }).observe({ type: "longtask" });
   });
-  await timed(app, "Claude settings, typed letter by letter", () => filter.pressSequentially("perfSetting1", { delay: 40 }), () => expect(app.getByText("perfSetting199").first()).toBeAttached({ timeout: LIMIT_MS }));
+  await timed(app, "Claude settings, typed letter by letter", () => filter.pressSequentially("perfSetting1", { delay: 40 }), () => expect(app.locator('[data-setting="perfSetting199"]')).toBeAttached({ timeout: LIMIT_MS }));
   const blocked = await app.evaluate(() => Math.round((window as unknown as { blocked: number }).blocked));
   process.stdout.write(`[performance] Claude settings, page blocked while typing: ${blocked} ms\n`);
 });

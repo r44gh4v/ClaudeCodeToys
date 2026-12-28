@@ -27,13 +27,20 @@ What you type when you start Claude Code can change things for that one session.
 ## Make a change
 
 1. Open **Claude settings** and choose whom the change is for. **you, in every project** is a good first choice.
-2. Find the setting. You can type in the filter box. Turn on **Only what is set** to see just what is already in that file. Each row has a plain title, one sentence and the name Claude Code uses in the file. For the longer explanation, open the menu at the end of the row and choose **Show the full description**.
-3. Change it. Most changes are saved straight away, and a small message offers **Undo**.
-4. To remove a value from a file, open the menu at the end of its row. Claude Code then uses the value from elsewhere, or its own default.
+2. Find the setting. The everyday ones are open. The others are under **More categories** at the end: press a category to open it. You can also type in the search box, or turn on **Only what is set** to see just what is already in that file.
+3. Each row has a plain title, one sentence and the control. **Changed** after the title means a settings file sets it. Press the title, or the arrow at the end of the row, for the longer explanation, the name Claude Code uses in the file, what each file says and which one wins.
+4. Change it. Most changes are saved straight away, and a small message offers **Undo**.
+5. To remove a value from a file, open the row and press **Remove from** that file's settings, or use the small button with the turning arrow beside the control. Claude Code then uses the value from elsewhere, or its own default.
 
 Some settings do nothing until another one is on, such as the options of the sandbox. Their row says so and links to the other setting.
 
-If you prefer the file itself, choose **JSON**. Edit the text, then press **Review and save**, or **Discard changes**.
+The "..." button beside the search box holds what concerns the whole file:
+
+- **Edit as text** shows the file itself. Edit the text, then press **Review and save**, or **Discard changes**.
+- **Compare files** shows every value that is set, file by file.
+- **Reset this file** removes the settings the app knows from the file, after showing you what would change. Each open category has its own "..." button that resets only that group.
+
+**Back to the list** returns to the settings.
 
 ## The look before saving
 

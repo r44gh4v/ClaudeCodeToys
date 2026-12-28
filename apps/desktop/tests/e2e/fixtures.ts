@@ -108,11 +108,26 @@ export async function chooseLevel(page: Page, level: Level): Promise<void> {
 
 /** Claude settings: shows the file of the level as text, and goes back to the list. */
 export async function openAsText(page: Page): Promise<void> {
-  await page.getByRole("radio", { name: "JSON", exact: true }).click();
+  const menu = await openRowMenu(page, "More for this file");
+  await menu.getByRole("menuitem", { name: "Edit as text" }).click();
+  await expect(menu).toBeHidden();
 }
 
 export async function closeText(page: Page): Promise<void> {
-  await page.getByRole("radio", { name: "Form", exact: true }).click();
+  await page.getByRole("button", { name: "Back to the list" }).click();
+}
+
+/** Claude settings: opens one of the categories folded under "More categories". */
+export async function openCategory(page: Page, name: string): Promise<void> {
+  await page.getByRole("main").getByRole("button", { name: new RegExp(`^${name}`), expanded: false }).click();
+}
+
+/** Claude settings: opens every folded category, so that every listed setting has its row. */
+export async function openAllCategories(page: Page): Promise<void> {
+  const categories = page.locator("[data-category] h3 > button");
+  await expect(categories.first()).toBeVisible();
+  const folded = categories.and(page.locator('[aria-expanded="false"]'));
+  while ((await folded.count()) > 0) await folded.first().click();
 }
 
 /** Opens a "..." menu by the name of its button, and returns the menu. */

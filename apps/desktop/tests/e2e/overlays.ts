@@ -5,7 +5,7 @@
  * that reads the code fails when something that opens is missing from it.
  */
 import type { Locator, Page } from "@playwright/test";
-import { type Backend, createFile, expect, filterSettings, openPage, removeFile, USER_SETTINGS, writeOutside } from "./fixtures";
+import { type Backend, createFile, expect, filterSettings, openCategory, openPage, removeFile, USER_SETTINGS, writeOutside } from "./fixtures";
 
 export interface Overlay {
   name: string;
@@ -32,6 +32,9 @@ export interface Overlay {
 
 /** A window too narrow for the sidebar. */
 export const NARROW = { width: 960, height: 820 };
+
+/** The settings file as it was before an entry gave it a status line. */
+let statusLineBefore = "";
 
 const button = (app: Page, name: string | RegExp) => app.getByRole("button", { name, exact: typeof name === "string" });
 const inDialog = (app: Page, name: string | RegExp) => app.getByRole("dialog").getByRole("button", { name, exact: typeof name === "string" });
@@ -246,13 +249,19 @@ export const overlays: Overlay[] = [
     },
   },
   {
-    name: "the menu on a setting",
-    source: "components/settings/SettingRow.svelte DropdownMenu 1",
+    name: "the menu of the Claude settings page",
+    source: "features/settings/SettingsPage.svelte RowMenu 2",
+    part: "menu",
+    opener: async (app) => (await openPage(app, "Claude settings"), button(app, "More for this file")),
+  },
+  {
+    name: "the menu of a category of settings",
+    source: "features/settings/SettingsPage.svelte RowMenu 1",
     part: "menu",
     opener: async (app) => {
       await openPage(app, "Claude settings");
-      await filterSettings(app, "model");
-      return button(app, "More actions for Default model");
+      await openCategory(app, "Permission settings");
+      return button(app, "More for Permission settings");
     },
   },
   {
@@ -501,6 +510,18 @@ export const overlays: Overlay[] = [
       const exported = await backend.call<{ text: string }>("mcp_export", { environment: "host", projectRoot: null, scope: "user" });
       return json("servers.json", exported.text);
     },
+  },
+  {
+    name: "the menu of the status line",
+    source: "features/statusline/StatusLinePage.svelte RowMenu 1",
+    part: "menu",
+    opener: async (app, backend) => {
+      statusLineBefore = await backend.file(USER_SETTINGS);
+      await writeOutside(backend, USER_SETTINGS, JSON.stringify({ ...JSON.parse(statusLineBefore), statusLine: { type: "command", command: "~/.claude/statusline.sh" } }, null, 2));
+      await openPage(app, "Status line");
+      return button(app, "More for the status line");
+    },
+    restore: async (_, backend) => writeOutside(backend, USER_SETTINGS, statusLineBefore),
   },
   {
     name: "setting up a status line",

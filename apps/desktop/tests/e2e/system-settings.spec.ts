@@ -43,6 +43,8 @@ test("under the system's own colours, switch states, chosen entries and focus st
   await app.evaluate(() => {
     window.location.hash = "#/settings";
   });
+  // The mark stands in a setting's details.
+  await app.locator('[data-setting="model"]').getByRole("button", { name: "Default model", exact: true }).click();
   const stack = app
     .locator("[data-scope-stack]")
     .filter({ has: app.locator("[data-set]") })

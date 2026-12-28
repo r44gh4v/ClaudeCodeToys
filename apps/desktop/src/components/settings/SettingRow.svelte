@@ -1,29 +1,24 @@
+<!--
+  One setting: its plain title and sentence, "Changed" when this file sets it,
+  the control, and an arrow that opens the rest. What is wrong with the value
+  stays on the closed row. Where it is set, its key, default, variable,
+  documentation and removal are in the details.
+-->
 <script lang="ts">
-  import ChevronDown from "@lucide/svelte/icons/chevron-down";
-  import Ellipsis from "@lucide/svelte/icons/ellipsis";
-  import ExternalLink from "@lucide/svelte/icons/external-link";
-  import { toast } from "svelte-sonner";
+  import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
+  import { tick, untrack } from "svelte";
   import HiddenCredential from "@/components/HiddenCredential.svelte";
   import ComplexValue from "@/components/value/ComplexValue.svelte";
   import InlineValue from "@/components/value/InlineValue.svelte";
   import { editorKind, isInline, summarise } from "@/components/value/describe";
-  import {
-    Button,
-    Chip,
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuSeparator,
-    DropdownMenuTrigger,
-    Notice,
-    Row,
-    ScopeStack,
-    scopeMeta,
-  } from "@/design-system";
+  import { Button, Chip, DetailList, Row, ScopeStack, scopeMeta } from "@/design-system";
   import { cn } from "@/lib/cn";
-  import { type ConfigScope, type FileRef, type JsonValue, backend } from "@/lib/ipc";
+  import type { ConfigScope, FileRef, JsonValue } from "@/lib/ipc";
+  import { drafts } from "@/stores/drafts.svelte";
   import { session } from "@/stores/session.svelte";
-  import type { ScopeView, SettingItem } from "./model";
+  import DocLink from "./DocLink.svelte";
+  import KeyFact from "./KeyFact.svelte";
+  import { type LevelValue, type ScopeView, type SettingItem, isUnknown } from "./model";
 
   interface Props {
     item: SettingItem;
@@ -43,6 +38,9 @@
   let { item, scope, file, editable, highlighted = false, suggestions, onchange }: Props = $props();
 
   const entry = $derived(item.entry);
+  // A key nothing describes has no plain name: its own is the honest one.
+  const unknown = $derived(isUnknown(item));
+  const name = $derived(unknown ? item.key : item.title);
   const kind = $derived(editorKind(entry?.value, entry?.understood ?? false));
   const inline = $derived(isInline(kind));
   const defaultValue = $derived(entry?.value?.default ?? undefined);
@@ -50,21 +48,12 @@
   const fallback = $derived(item.effective !== undefined ? item.effective : defaultValue);
   const shownValue = $derived(scope === "effective" ? item.effective : item.here);
   const allowedHere = $derived(scope === "effective" || !entry || entry.scopes.length === 0 || entry.scopes.includes(scope as ConfigScope));
-
-  let expanded = $state(false);
-  // The long description, shown under the row when asked for from its menu.
-  let about = $state(false);
-  let element = $state<HTMLElement | null>(null);
-
-  $effect(() => {
-    if (highlighted && element) {
-      element.scrollIntoView({ block: "center" });
-      if (!inline) expanded = true;
-    }
-  });
+  const changed = $derived(shownValue !== undefined);
 
   const contributors = $derived([...new Set((item.resolution?.contributions ?? []).map((contribution) => contribution.scope))]);
   const ignoredScopes = $derived((item.resolution?.ignored ?? []).map((ignored) => ignored.scope));
+  const winner = $derived(item.resolution?.winner ?? null);
+  const joined = $derived(item.resolution?.merge === "concat");
 
   // A value holding a credential stays hidden until asked for, one file (or
   // one project's combined view) at a time.
@@ -88,31 +77,126 @@
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
     return typeof raw.details === "string" && raw.details !== (item.longDescription ?? item.description) ? raw.details : null;
   });
+
+  const inherited = $derived(item.state === "inherited" && !inline);
+  const notes = $derived(
+    item.state === "overridden" ||
+      item.state === "ignored" ||
+      item.state === "combined" ||
+      inherited ||
+      (scope === "effective" && winner !== null) ||
+      item.ignoredReason !== null ||
+      item.needs !== null ||
+      !allowedHere ||
+      !!entry?.deprecated ||
+      entry?.status === "experimental",
+  );
+
+  // Text typed for this row and not saved brings its editor back into view.
+  let open = $state(untrack(() => !inline && drafts.get(place) !== undefined));
+  let element = $state<HTMLElement | null>(null);
+  const focusTitle = () => element?.querySelector<HTMLElement>("[data-row-title]")?.focus({ preventScroll: true });
+
+  $effect(() => {
+    if (highlighted && element) {
+      element.scrollIntoView({ block: "center" });
+      untrack(focusTitle);
+      if (!inline) open = true;
+    }
+  });
+
+  /** Takes the value out of this file. The button that did it goes with the value. */
+  async function remove() {
+    await onchange(item, undefined);
+    await tick();
+    if (!document.activeElement || document.activeElement === document.body) focusTitle();
+  }
+
+  const removeWords = $derived(scope === "effective" ? "this file" : `${scopeMeta[scope].label.toLowerCase()} settings`);
+  const removable = $derived(editable && item.here !== undefined);
+
+  /** What one file's value means for the value in effect. */
+  function role(level: LevelValue): string {
+    if (ignoredScopes.includes(level.scope)) return "Ignored";
+    if (joined) return "Joined";
+    return winner === null || winner === level.scope ? "In use" : "Not used";
+  }
 </script>
 
-{#snippet belowContent()}
-    {#if about && item.longDescription}
-      <p class="text-fg-muted max-w-[70ch] text-xs break-words">{item.longDescription}</p>
+{#snippet notesContent()}
+  {#if item.state === "overridden" && winner}
+    <Chip tone="warning" title="A higher-precedence file sets this too, so the value here is not used">Overridden by {scopeMeta[winner].label}</Chip>
+  {:else if item.state === "ignored"}
+    <Chip tone="warning">Ignored here</Chip>
+  {:else if item.state === "combined"}
+    <Chip title="Lists from every file are joined together">Combined from {contributors.length} files</Chip>
+  {:else if inherited}
+    <Chip>{winner ? `From ${scopeMeta[winner].label}` : "Set in other files"}</Chip>
+  {/if}
+  {#if scope === "effective" && winner}<Chip>From {scopeMeta[winner].label}</Chip>{/if}
+  {#if entry?.deprecated}<Chip tone="warning" title={entry.deprecated}>Deprecated</Chip>{/if}
+  {#if entry?.status === "experimental"}<Chip>Experimental</Chip>{/if}
+  {#if entry && !allowedHere}
+    <Chip tone="warning" title="Claude Code only honours this key in the files listed">
+      Only works in {entry.scopes.map((allowed) => scopeMeta[allowed].label.toLowerCase()).join(" or ")} settings
+    </Chip>
+  {/if}
+  {#if item.ignoredReason}<p class="text-warning-fg basis-full text-xs">{item.ignoredReason}</p>{/if}
+  {#if item.needs}
+    <p class="text-fg-muted basis-full text-xs">
+      Has no effect while
+      <a class="text-fg font-medium underline underline-offset-2" href={needsLink}>{item.needs.title}</a>
+      {item.needs.condition} in these settings files.
+    </p>
+  {/if}
+{/snippet}
+
+{#snippet valueControl()}
+  {#if inline && concealed}
+    <span class="text-fg-muted">{MASK}</span>
+    <Button variant="outline" size="sm" aria-label={`Show ${name}, including the credential`} onclick={() => (revealed = place)}>Show</Button>
+  {:else if inline}
+    {#if editable && allowedHere}
+      <InlineValue {kind} spec={entry?.value} value={item.here} fallback={fallbackHidden && typeof fallback === "string" ? MASK : fallback} label={name} onchange={(value) => onchange(item, value)} />
+    {:else}
+      {const text = $derived(shownValue === undefined ? fallbackText : summarise(shownValue))}
+      <span class="text-fg-muted max-w-56 truncate tabular-nums" title={text}>{text}</span>
     {/if}
-    {#if item.ignoredReason}
-      <Notice tone="warning">{item.ignoredReason}</Notice>
-    {/if}
-    {#if item.needs}
-      <p class="text-fg-muted text-xs">
-        Has no effect while
-        <a class="text-fg font-medium underline underline-offset-2" href={needsLink}>{item.needs.title}</a>
-        {item.needs.condition} in these settings files.
-      </p>
-    {/if}
-    {#if !inline && expanded}
-      <div class="bg-sunken rounded-control mt-1 p-3">
+  {:else}
+    <Button variant="outline" size="sm" aria-expanded={open} onclick={() => (open = !open)}>
+      {shownValue === undefined ? (scope === "effective" || !editable ? "Not set" : "Add") : concealed && typeof shownValue === "string" ? MASK : summarise(shownValue)}
+    </Button>
+  {/if}
+{/snippet}
+
+{#snippet control()}
+  {#if removable}
+    <!-- Takes no width of its own: it shows in the gap while the row is pointed at or holds the focus. -->
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      class="-ml-control-sm opacity-0 focus-visible:opacity-100 [[data-row]:focus-within_&]:opacity-100 [[data-row]:hover_&]:opacity-100"
+      aria-label={`Remove ${name} from ${removeWords}`}
+      title={`Remove from ${removeWords}`}
+      onclick={remove}
+    >
+      <RotateCcw />
+    </Button>
+  {/if}
+  {@render valueControl()}
+{/snippet}
+
+{#snippet more()}
+  <div class="flex flex-col gap-3">
+    {#if !inline}
+      <div class="min-w-0">
         {#if concealEditor}
           <HiddenCredential shown={MASK} onreveal={() => (revealed = place)} />
         {:else}
           <ComplexValue
             {kind}
             value={shownValue}
-            label={item.title}
+            label={name}
             draftKey={place}
             disabled={!editable || !allowedHere || scope === "effective"}
             secretKeys={revealed === place ? [] : credentials}
@@ -120,100 +204,93 @@
             onchange={(value) => onchange(item, value)}
           />
         {/if}
-        {#if details}<p class="text-fg-muted mt-2 max-w-[70ch] text-xs">{details}</p>{/if}
+        {#if details}<p class="text-fg-muted mt-2 max-w-[68ch] text-xs">{details}</p>{/if}
         {#if scope !== "effective" && item.state === "combined"}
           <p class="text-fg-muted mt-2 text-xs">Entries in other files apply as well. Choose "what applies now" to see the combined list.</p>
         {/if}
       </div>
     {/if}
+    {#if item.longDescription}<p class="max-w-[68ch] text-xs wrap-break-word">{item.longDescription}</p>{/if}
+    <DetailList compact>
+      <KeyFact name={item.key} />
+      <dt>Set in</dt>
+      <dd>
+        {#if item.levels.length === 0}
+          No settings file
+        {:else}
+          <div class="flex items-start gap-3">
+            <ScopeStack {contributors} {winner} ignored={ignoredScopes} combined={joined} class="shrink-0" />
+            <ul class="min-w-0 flex-1" aria-label={`Where ${name} is set`}>
+              {#each item.levels as level (level.scope)}
+                {const used = $derived(role(level))}
+                <li class="flex flex-wrap gap-x-2">
+                  <span class="text-fg-muted">{scopeMeta[level.scope].affects}:</span>
+                  <span class="wrap-anywhere">{level.hidden ? MASK : summarise(level.value)}</span>
+                  <span class={cn(used === "In use" || used === "Joined" ? "text-fg font-medium" : "text-fg-subtle")}>{used}</span>
+                </li>
+              {/each}
+            </ul>
+          </div>
+        {/if}
+      </dd>
+      {#if file}
+        <dt>{item.here !== undefined ? "Saved in" : "File"}</dt>
+        <dd><code class="wrap-anywhere">{file.path}</code></dd>
+      {/if}
+      {#if item.here === undefined && scope !== "effective"}
+        <dt>Now</dt>
+        <dd>
+          {#if item.levels.length > 0}
+            Not set here. Another file's value applies.
+          {:else}
+            Not set. Claude Code uses its default.
+          {/if}
+        </dd>
+      {/if}
+      {#if defaultValue !== undefined}
+        <dt>Default</dt>
+        <dd class="wrap-anywhere">{summarise(defaultValue)}</dd>
+      {/if}
+      {#if entry?.envVar}
+        <dt>Variable</dt>
+        <dd>
+          <code class="wrap-anywhere">{entry.envVar}</code>
+          <span class="text-fg-muted">takes precedence when set</span>
+        </dd>
+      {/if}
+      {#if entry && entry.scopes.length > 0 && entry.scopes.length < 4}
+        <dt>Works in</dt>
+        <dd>{entry.scopes.map((allowed) => scopeMeta[allowed].label).join(", ")} settings only</dd>
+      {/if}
+      {#if entry?.deprecated}
+        <dt>Deprecated</dt>
+        <dd class="wrap-anywhere">{entry.deprecated}</dd>
+      {/if}
+    </DetailList>
+    {#if entry?.docUrl || removable}
+      <div class="flex flex-wrap items-center gap-3">
+        {#if entry?.docUrl}<DocLink url={entry.docUrl} />{/if}
+        {#if removable}
+          <Button variant="ghost" size="sm" class="text-danger-fg ml-auto" onclick={remove}>Remove from {removeWords}</Button>
+        {/if}
+      </div>
+    {/if}
+  </div>
 {/snippet}
 
 <div bind:this={element} class={cn("transition-colors duration-700", highlighted && "bg-brand-subtle")} data-setting={item.key}>
   <Row
-    title={item.title}
+    title={name}
+    mono={unknown}
     description={item.description}
+    code={session.advanced && !unknown ? item.key : undefined}
     muted={item.state === "overridden" || item.state === "ignored"}
-    below={(about && item.longDescription) || item.ignoredReason || item.needs || (!inline && expanded) ? belowContent : undefined}
-  >
-    {#snippet leading()}
-      <ScopeStack {contributors} winner={item.resolution?.winner ?? null} ignored={ignoredScopes} combined={item.resolution?.merge === "concat"} />
-    {/snippet}
-
-    {#snippet meta()}
-      <code class="text-fg-subtle text-xs">{item.key}</code>
-      {#if item.state === "default"}
-        <Chip>{defaultValue !== undefined ? `Default: ${summarise(defaultValue)}` : "Not set"}</Chip>
-      {:else if item.state === "inherited" && item.resolution?.winner}
-        <Chip title={`In effect from the ${scopeMeta[item.resolution.winner].label.toLowerCase()} settings`}>
-          From {scopeMeta[item.resolution.winner].label}{inline ? `: ${fallbackHidden ? "••••" : summarise(item.effective)}` : ""}
-        </Chip>
-      {:else if item.state === "inherited"}
-        <Chip>Set in other files</Chip>
-      {:else if item.state === "overridden" && item.resolution?.winner}
-        <Chip tone="warning" title="A higher-precedence file sets this too, so the value here is not used">
-          Overridden by {scopeMeta[item.resolution.winner].label}
-        </Chip>
-      {:else if item.state === "combined"}
-        <Chip tone="info" title="Lists from every file are joined together">Combined from {contributors.length} files</Chip>
-      {:else if item.state === "ignored"}
-        <Chip tone="warning">Ignored here</Chip>
-      {/if}
-      {#if scope === "effective" && item.resolution?.winner}
-        <Chip class={scopeMeta[item.resolution.winner].text}>{scopeMeta[item.resolution.winner].label}</Chip>
-      {/if}
-      {#if entry?.deprecated}<Chip tone="warning" title={entry.deprecated}>Deprecated</Chip>{/if}
-      {#if entry?.status === "experimental"}<Chip tone="info">Experimental</Chip>{/if}
-      {#if entry && !allowedHere}
-        <Chip tone="warning" title="Claude Code only honours this key in the files listed">
-          Only works in {entry.scopes.map((allowed) => scopeMeta[allowed].label.toLowerCase()).join(" or ")} settings
-        </Chip>
-      {/if}
-      {#if entry?.envVar}<Chip mono title="This environment variable takes precedence when set">{entry.envVar}</Chip>{/if}
-    {/snippet}
-
-    {#snippet control()}
-      {#if inline && concealed}
-        <span class="text-fg-muted">{MASK}</span>
-        <Button variant="outline" size="sm" aria-label={`Show ${item.title}, including the credential`} onclick={() => (revealed = place)}>Show</Button>
-      {:else if inline}
-        {#if editable && allowedHere}
-          <InlineValue {kind} spec={entry?.value} value={item.here} fallback={fallbackHidden && typeof fallback === "string" ? MASK : fallback} label={item.title} onchange={(value) => onchange(item, value)} />
-        {:else}
-          {const text = $derived(shownValue === undefined ? fallbackText : summarise(shownValue))}
-          <span class="text-fg-muted max-w-56 truncate tabular-nums" title={text}>{text}</span>
-        {/if}
-      {:else}
-        <Button variant="outline" size="sm" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>
-          {shownValue === undefined ? (scope === "effective" || !editable ? "Not set" : "Add") : concealed && typeof shownValue === "string" ? MASK : summarise(shownValue)}
-          <ChevronDown class={cn("transition-transform", expanded && "rotate-180")} />
-        </Button>
-      {/if}
-      <DropdownMenu>
-        <DropdownMenuTrigger>
-          {#snippet child({ props })}
-            <Button {...props} variant="ghost" size="icon-sm" aria-label={`More actions for ${item.title}`}><Ellipsis /></Button>
-          {/snippet}
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" class="w-60">
-          {#if item.longDescription}
-            <DropdownMenuItem onSelect={() => (about = !about)}>{about ? "Hide the full description" : "Show the full description"}</DropdownMenuItem>
-          {/if}
-          <DropdownMenuItem onSelect={() => void navigator.clipboard.writeText(item.key).catch(() => toast.error("The key could not be copied."))}>Copy the key</DropdownMenuItem>
-          {#if entry?.docUrl}
-            {const url = $derived(entry.docUrl)}
-            <DropdownMenuItem onSelect={() => void backend.call("open_external", { url }).catch(() => toast.error("The browser could not be opened.", { description: url }))}>
-              Open the documentation <ExternalLink class="ml-auto" />
-            </DropdownMenuItem>
-          {/if}
-          {#if editable && item.here !== undefined}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" onSelect={() => onchange(item, undefined)}>
-              Remove from {scope === "effective" ? "this file" : `${scopeMeta[scope as ConfigScope].label.toLowerCase()} settings`}
-            </DropdownMenuItem>
-          {/if}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    {/snippet}
-
-  </Row>
+    titleAside={changed ? changedWord : undefined}
+    meta={notes ? notesContent : undefined}
+    {control}
+    details={more}
+    bind:open
+  />
 </div>
+
+{#snippet changedWord()}<span title={scope === "effective" ? "Set in a settings file" : "Set in this file"}>Changed</span>{/snippet}
