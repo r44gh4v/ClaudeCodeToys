@@ -12,7 +12,7 @@ Status, 2026-12-28: the release workflow ran from `main` as a trial. It tried th
 
    Both say `https://github.com/r44gh4v/ClaudeCodeToys`. If the repository gets another name, change both before building. The release workflow refuses to make a draft when they differ from the repository it runs in.
 2. **Let CI run once** on the repository. The actions in the workflows are pinned to commit hashes.
-3. **Turn on the protections** in the repository settings: private vulnerability reporting, secret scanning with push protection, and branch protection for `main`. The status checks that rule requires are the ones a release asks for, so keep the list complete. Then check that the [reporting form](https://github.com/r44gh4v/ClaudeCodeToys/security/advisories/new) opens: the security policy, the code of conduct and the issue form point there.
+3. **Turn on the protections** in the repository settings: private vulnerability reporting, secret scanning with push protection, and a branch ruleset for `main` (Settings, Rules, Rulesets) with required status checks. The checks that ruleset requires are the ones a release asks for, so keep the list complete. A release does not read a classic branch protection rule (Settings, Branches), and refuses when no ruleset requires a check. Then check that the [reporting form](https://github.com/r44gh4v/ClaudeCodeToys/security/advisories/new) opens: the security policy, the code of conduct and the issue form point there.
 4. **Turn on immutable releases** (Settings, General, Releases): a published release can then not be changed by anyone, so check the draft well before publishing it.
 5. **Add a tag ruleset for `v*`** that forbids updating and deleting (Settings, Rules, Rulesets): a version's tag then keeps naming the commit it was built from.
 6. **Turn off CodeQL's default setup** (Settings, Advanced Security): the repository scans with [its own workflow](../../.github/workflows/codeql.yml), and GitHub refuses that workflow's results while the default setup is on.
@@ -79,7 +79,7 @@ When the first job refuses, its message says which of these it is:
 | A check did not pass | Fix it in a new commit and release that one. If it failed by chance, re-run it in CI, then re-run the release |
 | A check has not run on the commit | CI runs on the newest commit of a push to `main`; release that one |
 | A check was skipped and another job did not pass | Fix the job it names; the skipped check may not have had its turn |
-| The rules of `main` require no check | Add the required status checks to the rules |
+| The rules of `main` require no check | Require the status checks in a branch ruleset for `main`; a classic branch protection rule is not read |
 | The commit could not be checked | GitHub did not answer; re-run the release |
 
 The same question can be asked beforehand, with GitHub's `gh` program signed in: `GITHUB_REPOSITORY=r44gh4v/ClaudeCodeToys GITHUB_SHA=$(git rev-parse HEAD) node scripts/release-commit.mjs`.

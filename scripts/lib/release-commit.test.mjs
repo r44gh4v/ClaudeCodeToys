@@ -114,6 +114,13 @@ test("rules that require no check are not taken as nothing to pass", () => {
   }
 });
 
+// GitHub's answer about the rules of a branch holds rulesets only, so whoever set the other kind has to be told.
+test("the refusal for no required check says where the checks have to be set", () => {
+  const said = judge(passed(), { required: [] }).problems.join("\n");
+  assert.match(said, /ruleset for main/);
+  assert.match(said, /classic branch protection rule is not read/);
+});
+
 test("GitHub is asked for every page of the rules and the check runs", () => {
   const asked = [];
   const many = Array.from({ length: 130 }, (_, at) => run(`Check ${at}`));

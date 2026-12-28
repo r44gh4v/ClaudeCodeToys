@@ -59,7 +59,7 @@ export function judgeCommit({ comparison, rules, checkRuns }) {
     for (const check of rule.parameters?.required_status_checks ?? []) required.set(`${check.integration_id} ${check.context}`, check);
   }
   if (required.size === 0) {
-    return { problems: ["The rules of main require no check, so nothing shows that this commit was checked. Add the required checks to the rules of main."], notes: [] };
+    return { problems: ["The rules of main require no check, so nothing shows that this commit was checked. Require them in a branch ruleset for main (Settings, Rules, Rulesets): a classic branch protection rule is not read."], notes: [] };
   }
 
   const problems = [];
