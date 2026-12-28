@@ -34,6 +34,9 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - The Instructions, Skills and commands, and Agents lists can be searched, by name and by what is written in the files.
 - Instruction files in a project's subfolders are listed, and a file that an instruction file imports can be opened when it is one the app may read.
 - The skills, commands, agents and output styles that your plugins bring are listed, read-only.
+- When two skills, commands or agents share a name, the list says which one Claude Code does not use, why, and opens the one it does. Creating, duplicating and renaming warn before you make such a pair.
+- Auto memory is read from the folder Claude Code uses: the one of the project's git repository, shared by its subfolders and worktrees, or the folder that your own or your organisation's `autoMemoryDirectory` names. The page says which folder that is. A project's own settings never open a folder, and a home folder, a drive or a folder of keys is never opened.
+- A document that holds what looks like a credential is shown with it masked until you ask to see it. A copy or a save keeps the real text.
 - A skill can be turned off, or limited, from its page without editing it, and the page lists the other files in its folder. Your choice is never written into the settings file a project shares with its team.
 - A skill, command, agent, output style, rule or instruction file can be exported to a file, with anything that looks like a credential masked, and imported again. An import opens for checking and is written only when you save it.
 - A hook can be changed and duplicated, not only added and removed. Changing one keeps everything about it that the form does not show.
