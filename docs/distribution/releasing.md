@@ -23,8 +23,9 @@ Status, 2026-12-28: the release workflow ran from `main` as a trial. It tried th
 
 1. Choose the version. One number for every channel: set it in `Cargo.toml` (`[workspace.package] version`), `package.json`, `apps/desktop/package.json` and `apps/desktop/src-tauri/tauri.conf.json`, then run `cargo check` so `Cargo.lock` follows. `pnpm release:artifacts` refuses to run while they differ.
 2. In `CHANGELOG.md`, rename "Unreleased" to `[<version>] - <date>` and start a new, empty "Unreleased" above it. Check the text: the release notes are made from that section, word for word. Before the first release, read it against what the app does on that day: it is the first thing people read about the app. A release started by a tag is refused while the version has no section of its own.
-3. Run the checks: `pnpm verify`, `pnpm e2e`, `pnpm reference:check`, `pnpm deps:check`.
-4. Commit.
+3. In `README.md`, replace the status sentence, the start of "Install" and "What has been tried so far" with what is true for this release, and in `SECURITY.md` the first sentences of "Supported versions". A release started by a tag is refused while either file still says that nothing has been released.
+4. Run the checks: `pnpm verify`, `pnpm e2e`, `pnpm reference:check`, `pnpm deps:check`.
+5. Commit.
 
 ### 2. Build and try it on Windows
 
@@ -42,7 +43,7 @@ Status, 2026-12-28: the release workflow ran from `main` as a trial. It tried th
 | `PKGBUILD` | The Arch recipe, filled from the `.deb` files, when there are any |
 | `THIRD_PARTY_NOTICES.txt` | License texts of everything that ships, for every platform in the release |
 | `ClaudeCodeToys_<version>.cdx.json` | The same as a CycloneDX software bill of materials, with checksums and dependencies |
-| `RELEASE_NOTES.md` | The independence disclaimer, the changelog section, a table of the downloads, how to check a download, and a paragraph saying the builds are not signed |
+| `RELEASE_NOTES.md` | The independence disclaimer, the changelog section, a table of the downloads, how to check a download and where it was built, and a paragraph saying the builds are not signed |
 | `SHA256SUMS` | Checksums of every file above except the notes |
 
 Read `RELEASE_NOTES.md`; it becomes the text of the release. On one machine this covers that machine's platform only; the release workflow gathers all of them.

@@ -94,6 +94,9 @@ App-owned settings are stored through the existing preferences repository (`pref
 | `sidebar` | Order and hidden page ids | Built |
 | `dashboard` | Order and hidden section ids | Built |
 | `projects.order` | Environment id to the project ids in the user's order | Built |
+| `launch.setups` | Saved launch commands | Built |
+| `history` | How long History is kept | Built |
+| `reference.download` | Whether newer reference information may be downloaded | Built |
 | `updates` | Update-check choice, see [update-management.md](update-management.md) | With the updater |
 
 Rules for shortcuts: actions are registered once with an id, a title and a default combination; the command palette and the shortcut editor both read that registry. A combination that is already taken is refused with the name of the action that holds it. Keys the system or text boxes keep for themselves are refused in the editor and also left out when they arrive another way (an imported file, a hand-edited value). "Reset" removes the key from preferences.
@@ -106,7 +109,7 @@ Preferences as built (full detail in [features/app-settings.md](features/app-set
 - The registry (`apps/desktop/src/navigation/shortcuts.ts`) holds search, the light and dark switch, and a "Go to" action for every page. Combinations are stored as `Mod+Shift+K`, where `Mod` is Ctrl on Windows and Linux and Cmd on macOS (from `app_info.os`). The recorder also refuses keys kept for editing text or by the system, plain keys, the Windows or Super key and AltGr, saying why. In a text box only shortcuts with the command key run.
 - The user's choices win over a default that wants the same keys, such as one added by an update; that action is left without keys and the page says why.
 - The project order is a preference rather than a field of the project records: it is how the app arranges its own list, like the sidebar, needs no migration or contract change, and resets the same way.
-- The backend checks the shape of the four keys in `prefs_set` (`cct_domain::preferences`) and accepts fields it does not know. A stored value the interface cannot read is ignored for that key, reported once, and kept until the user changes that part.
+- The backend checks the shape of these keys, except `history`, in `prefs_set` (`cct_domain::preferences`) and accepts fields it does not know. A stored value the interface cannot read is ignored for that key, reported once, and kept until the user changes that part.
 - The preferences file is `{ "kind": "claudecodetoys.preferences", "formatVersion": 1, "preferences": { "shortcuts", "sidebar", "dashboard" } }`, each value or `null` for the defaults, built by `prefs_export` and read by `prefs_import`, which stores nothing. The page shows what applying would change, area by area, and applying can be undone. The project order is not in it: project ids belong to one computer. Fields inside a known key's value are kept as they are; preference keys and file fields this version does not know are named in a note and left out, as for profiles, because storing them would let a file set any preference.
 
 **User templates** are files in the app's data folder rather than preferences, so that a user can copy one in by hand or keep a copy; they are described below. The app ships one theme ([theme-and-design-system.md](theme-and-design-system.md)); making themes is not offered.
@@ -124,7 +127,7 @@ A template is the text of a document of a known kind kept in the app's data fold
 
 - An export is a single file the user chooses the location for, through the system dialog. It contains only what the user selected.
 - Exports pass through redaction. A value that looks like a credential is left out, and the export says how many were left out. There is no "include secrets" switch.
-- An import is never executed, and what it holds is checked. What you see before it is saved depends on the kind: a profile opens as an unsaved draft, and applying it shows the diff; a skill, agent, command, output style, rule or instruction file opens unsaved in the editor, and saving it shows the diff; hooks are listed, and adding one shows the diff; MCP servers are listed with each entry as JSON, and adding one to a project shows the diff, while one for yourself is added with `claude mcp add-json` and no diff; preferences are compared area by area, and applying them can be undone. A theme, which holds design values only, is added to your themes at once and used only when you choose it. Commands inside imported hooks, MCP servers or status lines are flagged the same way as hand-written ones.
+- An import is never executed, and what it holds is checked. What you see before it is saved depends on the kind: a profile opens as an unsaved draft, and applying it shows the diff; a skill, agent, command, output style, rule or instruction file opens unsaved in the editor, and saving it shows the diff; hooks are listed, and adding one shows the diff; MCP servers are listed with each entry as JSON, and adding one to a project shows the diff, while one for yourself is added with `claude mcp add-json` and no diff; preferences are compared area by area, and applying them can be undone. Commands inside imported hooks, MCP servers or status lines are flagged the same way as hand-written ones.
 - File format: JSON with a `kind`, a `formatVersion` and the payload.
 
 As built for profiles:

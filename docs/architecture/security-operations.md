@@ -6,7 +6,7 @@ These hold for all of them:
 
 - Only the app's main window may send a request (`only_the_main_window_may_use_the_apps_commands`), and a request the contract does not know is refused (`unknown_commands_are_rejected`).
 - A request that reads or changes a project's files, or runs a command in its folder, is refused unless you added that folder to the app (`settings_overview_reports_provenance`, `a_command_ends_with_one_last_word_and_runs_only_in_a_registered_project`, `a_connection_check_runs_only_in_a_registered_project`).
-- Each of your files the interface asks to read, save or show is checked against the list of files the app may open (`file_policy_is_enforced`, `links_cannot_escape_the_allowed_folders`). The app's own themes and templates, and an export, have rules of their own, in their rows.
+- Each of your files the interface asks to read, save or show is checked against the list of files the app may open (`file_policy_is_enforced`, `links_cannot_escape_the_allowed_folders`). The app's own templates, and an export, have rules of their own, in their rows.
 - Two things the interface names are not checked against that list. A folder to add as a project must be the full path of a folder that exists, and not a whole drive, the filesystem root or your home folder (`projects_are_registered_discovered_and_validated`, `a_project_that_is_a_link_to_the_home_folder_is_refused`). The words of a `claude` command, a folder of a plugin or marketplace among them, go to Claude Code once the command is on the list of those the app runs (`management_allow_list`).
 
 "Backend" under "Asks first" means the request is refused unless it says you agreed. "Page" means the page asks before it sends the request, and the request itself carries no answer.

@@ -20,3 +20,7 @@ The app should be offered in as few forms as possible, for both common chip fami
 - Installers for ARM64 and macOS are proven only on GitHub's machines ([`installers.yml`](../../.github/workflows/installers.yml)).
 - `.deb`, `.rpm`, disk image and installer copies are updated by hand; About says so and links to the releases page.
 - macOS keeps the web view's own storage in folders of its own, which "Remove app data" also clears.
+
+## Later: no themes folder
+
+The app no longer keeps themes of the user's own in the data folder: [decision 0017](0017-one-theme.md). The decision above otherwise stands.

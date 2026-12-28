@@ -54,12 +54,14 @@ Strings and values in, values out. No I/O.
 | `textdiff`, `usage` | Line diffs; digesting session records into token totals |
 | `appdata` | Which paths inside the app's data folder are acceptable |
 | `ownership` | Who a listed thing belongs to, and what that allows |
+| `distribution` | The install channel and what it allows |
+| `preferences`, `history`, `skill_files` | The shapes of stored preferences, history retention, and what may move with a skill folder |
 
 ### 2.2 Application
 
 **Ports** (traits implemented outside): `EnvFs`, `ProcessRunner` with `OutputSink`, `EnvironmentProbe`, `Clock`, `IdGen`, `SystemOpener`, `FileSaver` (the system's save dialog, for exports), `AppFiles` (the app's own files in its data folder: list, read, write, remove, by relative path only), and the repositories `HistoryRepo`, `PrefRepo`, `ProjectRepo`, `RegistryRepo`, `ProfileRepo`.
 
-**Services**: `environments`, `config` (the write path), `history`, `policy` (file access), `settings`, `registry`, `projects`, `cli` (command composer), `documents`, `mcp`, `plugins`, `usage`, `profiles`, `diagnostics`, `templates` (document templates). `api::AppApi` implements the contract's `ApiHandler` by delegating to them, and holds the allow-list for `claude` management commands.
+**Services**: `environments`, `config` (the write path), `history`, `policy` (file access), `settings`, `registry`, `projects`, `cli` (command composer), `documents`, `hooks`, `mcp`, `plugins`, `usage`, `conversations`, `profiles`, `preferences`, `reference` (the downloaded reference information), `diagnostics`, `templates` (document templates). `api::AppApi` implements the contract's `ApiHandler` by delegating to them, and holds the allow-list for `claude` management commands.
 
 The app's data folder holds the database and the app's own files beside it, such as `templates/<kind>/<name>.md`. Those files are not Claude Code configuration, so they do not go through `ConfigService` and its history; `AppFiles` is the only way to them.
 
@@ -160,10 +162,10 @@ What has been added across layers, and what is planned.
 | Install channel and update policy as a domain function, read by an infrastructure adapter, exposed in `app_info` | domain, infrastructure, contract | Done. So no update code can exist without it ([decision 0011](../decisions/0011-install-channel-aware-updates.md)) |
 | An `Ownership` value on every listed entity | contract, application | Done, except for plugins. One model for "whose is this and may I change it" ([extensibility spec](../specs/extensibility-and-customization.md)) |
 | Delete, rename and duplicate as operations of the write path | application | Done, skill folders included. The write path handles edits only; removing or moving a file must get the same history and review |
-| Import and export as preview-then-commit operations with redaction | application | Done for profiles and preferences. Reuses the review flow or a preview; nothing imported is applied directly |
+| Import and export as preview-then-commit operations with redaction | application | Done for profiles, preferences, documents, hooks and MCP servers. Reuses the review flow or a preview; nothing imported is applied directly |
 | An action registry in the frontend, read by the command palette and the shortcut editor | frontend | Done: `navigation/shortcuts.ts`; the shell runs it, search and the Settings page read it |
 | Preference keys for shortcuts, sidebar and dashboard | frontend, existing repository | Done, with `projects.order`; their shape is checked in the domain when stored ([settings spec](../specs/features/app-settings.md)) |
-| A network port, added only with the first feature that needs it, with its setting | application, infrastructure | [Decision 0012](../decisions/0012-local-first-no-telemetry.md) |
+| A network port, added only with the first feature that needs it, with its setting | application, infrastructure | Not built: the one kind of request the app makes itself runs `curl` ([decisions 0012](../decisions/0012-local-first-no-telemetry.md) and [0015](../decisions/0015-reference-download-with-curl.md)) |
 | Layer check script and CI | tooling | Done: the script runs locally and in CI, on every pull request |
 | Shipped reference data kept apart from test fixtures | application | Done: `crates/application/data/` holds the settings schema and the facts read from the reference pages |
 
@@ -177,8 +179,8 @@ What each layer covers and how to run it: [testing strategy](../testing/strategy
 |---|---|---|
 | Domain | `cargo test`, fixtures written for the project | In place |
 | Application | `cargo test`, in-memory ports | In place |
-| Infrastructure | `cargo test`, temporary folders, a real SQLite file | Run on Windows |
+| Infrastructure | `cargo test`, temporary folders, a real SQLite file | In place |
 | Contract | Regenerate and compare | In place |
-| Frontend unit | Vitest, Testing Library | In place. One component covered so far, the shortcut editor |
+| Frontend unit | Vitest, Testing Library | In place |
 | Browser journeys | Playwright against the sample-data bridge | In place, with the accessibility audit of every page and dialog in light and dark (`pnpm e2e`) |
-| Desktop end to end | Playwright attached to the web view on Windows; the WebDriver route on macOS and Linux | Not written |
+| Desktop end to end | `node:test`; Playwright attached to the web view on Windows, WebDriver on Linux ([details](../testing/desktop.md)) | In place on Windows and Linux; on macOS only start and quit |

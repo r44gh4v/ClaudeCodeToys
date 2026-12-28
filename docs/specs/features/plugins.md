@@ -157,3 +157,4 @@ Cancelling is covered by `application/src/tests_processes.rs`, `stores/runner.te
 
 - Setting a plugin's own options.
 - Checking that a dependency is available before installing.
+- Warning that a plugin does not fit the installed Claude Code: a plugin's manifest has no field the app knows of that says which versions it needs.
