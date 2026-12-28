@@ -93,18 +93,18 @@ for (const overlay of overlays) {
 test("focus comes back after a change that was confirmed, once the page is idle again", async ({ app, backend }) => {
   const before = await backend.file(USER_SETTINGS);
   try {
-    await openPage(app, "Hooks");
-    await app.getByRole("button", { name: "Ready-made hooks" }).focus();
-    await app.keyboard.press("Enter");
-    const add = app.getByRole("dialog", { name: "Ready-made hooks" }).getByRole("button", { name: /^Add: (Show a notification|Play a sound)$/ });
-    await add.focus();
+    await openPage(app, "Profiles");
+    // Busy while the change is saved, so it cannot take focus back at once.
+    const apply = app.getByRole("button", { name: "Review and apply" });
+    await apply.focus();
     await app.keyboard.press("Enter");
     const review = app.getByRole("dialog", { name: "Review before saving" });
-    await review.getByRole("button", { name: "Add hook" }).focus();
+    const confirm = review.getByRole("button", { name: /^(Save|Apply)/ });
+    await confirm.focus();
     await app.keyboard.press("Enter");
     await expect(review).toBeHidden();
-    await expect.poll(() => backend.file(USER_SETTINGS)).toContain('"Notification"');
-    await expect.poll(() => focused(app), "focus is not lost to the page").not.toBeNull();
+    await expect.poll(() => backend.file(USER_SETTINGS)).not.toBe(before);
+    await expect(apply).toBeFocused();
   } finally {
     await writeOutside(backend, USER_SETTINGS, before);
   }
