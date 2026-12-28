@@ -5,13 +5,13 @@
 -->
 <script lang="ts">
   import Undo2 from "@lucide/svelte/icons/undo-2";
-  import { Button, Card, Chip, ErrorState, LoadingRows, Notice, Row } from "@/design-system";
+  import { Button, Card, Chip, ErrorState, LoadingRows, Row, Section } from "@/design-system";
   import { dateTime } from "@/lib/format";
   import { batchTitle, stepCount, stepLabel } from "@/lib/history";
   import { useCommand } from "@/lib/query";
   import { router } from "@/navigation/router.svelte";
   import { changes } from "@/stores/changes.svelte";
-  import { kindMeta } from "./kinds";
+  import { kindNamed } from "./kinds";
 
   interface Props {
     batch: string;
@@ -34,8 +34,8 @@
   {const data = $derived(detail.data)}
   <div class="gap-section flex flex-col">
     <div class="flex flex-col gap-3">
-      <Card class="flex flex-col gap-3">
-        <div class="min-w-0">
+      <Card class="flex flex-wrap items-center gap-x-8 gap-y-3">
+        <div class="min-w-0 flex-1 basis-60">
           <h2 class="text-fg text-lg wrap-anywhere">{title}</h2>
           <div class="text-fg-muted mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
             <Chip>{stepCount(steps.length)}</Chip>
@@ -44,27 +44,34 @@
             {/if}
           </div>
         </div>
-        <div>
-          <Button disabled={data.undone || data.problems.length > 0 || changes.busy} onclick={() => changes.undoBatch(batch, data.state)}>
-            <Undo2 /> Undo all
-          </Button>
-        </div>
+        <Button class="ml-auto" disabled={data.undone || data.problems.length > 0 || changes.busy} onclick={() => changes.undoBatch(batch, data.state)}>
+          <Undo2 /> Undo all
+        </Button>
       </Card>
 
-      {#if data.undone}
-        <Notice tone="info">Every file already matches how it was before this change, so there is nothing to undo.</Notice>
-      {:else if changedSince > 0}
-        <Notice tone="warning" title={changedSince === 1 ? "One file was changed after this" : `${changedSince} files were changed after this`}>
-          Undo all puts {changedSince === 1 ? "it" : "them"} back as {changedSince === 1 ? "it was" : "they were"} before this change too. The later
-          {changedSince === 1 ? "version stays" : "versions stay"} in History.
-        </Notice>
-      {/if}
+      <!-- One thing to know at a time: what stands in the way comes before what Undo all would do. -->
       {#if data.problems.length > 0}
-        <Notice tone="danger" title="This change cannot be undone as a whole">
-          <ul class="list-disc pl-4">
-            {#each data.problems as problem (problem)}<li>{problem}</li>{/each}
-          </ul>
-        </Notice>
+        <Section>
+          <div role="alert" class="*:rounded-[inherit]">
+            <Row title="This change cannot be undone as a whole" description={data.problems.join(" ")} mark="danger" />
+          </div>
+        </Section>
+      {:else if data.undone}
+        <Section>
+          <div role="status" class="*:rounded-[inherit]">
+            <Row title="Nothing to undo" description="Every file already matches how it was before this change, so there is nothing to undo." />
+          </div>
+        </Section>
+      {:else if changedSince > 0}
+        <Section>
+          <div role="alert" class="*:rounded-[inherit]">
+            <Row
+              title={changedSince === 1 ? "One file was changed after this" : `${changedSince} files were changed after this`}
+              description={`Undo all puts ${changedSince === 1 ? "it back as it was" : "them back as they were"} before this change too. The later ${changedSince === 1 ? "version stays" : "versions stay"} in History.`}
+              mark="warning"
+            />
+          </div>
+        </Section>
       {/if}
     </div>
 
@@ -79,11 +86,8 @@
             <Row title={stepLabel(step.entry.summary, title)} code={step.entry.file.path} href={router.href("history", { id: step.entry.id })}>
               {#snippet control()}
                 {#if step.changedSince}<Chip tone="warning">Changed since</Chip>{/if}
-                <span class="text-fg-muted text-xs">{kindMeta[step.entry.kind].label}</span>
-                <span class="text-xs tabular-nums">
-                  <span class="text-success-fg">+{step.entry.linesAdded}</span>
-                  <span class="text-danger-fg">−{step.entry.linesRemoved}</span>
-                </span>
+                {#if kindNamed(step.entry.kind)}<span class="text-fg-muted text-xs">{kindNamed(step.entry.kind)}</span>{/if}
+                <span class="text-fg-muted text-xs tabular-nums">+{step.entry.linesAdded} −{step.entry.linesRemoved}</span>
               {/snippet}
             </Row>
           </li>

@@ -15,7 +15,7 @@
   import BatchView from "./BatchView.svelte";
   import DeleteHistoryDialog from "./DeleteHistoryDialog.svelte";
   import EntryView from "./EntryView.svelte";
-  import { kindMeta } from "./kinds";
+  import { kindNamed } from "./kinds";
   import { RETENTION_KEY, keepDaysOf, retentionChoices } from "./model";
 
   // The list grows a step at a time. Searching happens in the backend, so it
@@ -150,7 +150,7 @@
                   {#snippet meta()}
                     <!-- The row's second line, drawn up to where a description stands. -->
                     <span class="text-fg-muted -mt-0.75 min-w-0 text-xs wrap-anywhere">
-                      {relativeTime(entry.at)} · {kindMeta[entry.kind].label} · <code class="text-fg-subtle">{fileName(entry.file.path)}</code>
+                      {relativeTime(entry.at)}{kindNamed(entry.kind) ? ` · ${kindNamed(entry.kind)}` : ""} · <code class="text-fg-subtle">{fileName(entry.file.path)}</code>
                     </span>
                   {/snippet}
                   {#snippet control()}{@render lines(entry.linesAdded, entry.linesRemoved)}{/snippet}
@@ -164,7 +164,6 @@
           {/each}
         </ol>
         {#if mayHaveOlder}
-          <p class="text-fg-muted px-row-x text-xs" role="status">The newest {entries.data?.length} steps are listed. Older ones are kept.</p>
           <!-- Not disabled while it reads: that would take the keyboard off it. -->
           <Button variant="outline" class="mx-row-x self-start" aria-disabled={entries.isFetching} onclick={() => !entries.isFetching && (limit += PAGE)}>
             Show older changes
@@ -175,7 +174,7 @@
     </div>
 
     <Section>
-      <Row title="Keep changes" description={keepDays === null ? "The default: nothing is deleted unless you delete it." : "Older changes are deleted each time ClaudeCodeToys starts."}>
+      <Row title="Keep changes" description={keepDays === null ? undefined : "Older changes are deleted each time ClaudeCodeToys starts."}>
         {#snippet control()}
           <Select type="single" value={keepValue} onValueChange={setKeep}>
             <SelectTrigger aria-label="Keep changes" class="w-52">{choices.find((choice) => choice.value === keepValue)?.label}</SelectTrigger>
@@ -204,10 +203,7 @@
 {/snippet}
 
 {#snippet lines(added: number, removed: number)}
-  <span class="text-xs tabular-nums">
-    <span class="text-success-fg">+{added}</span>
-    <span class="text-danger-fg">−{removed}</span>
-  </span>
+  <span class="text-fg-muted text-xs tabular-nums">+{added} −{removed}</span>
 {/snippet}
 
 <DeleteHistoryDialog bind:open={deleting} />

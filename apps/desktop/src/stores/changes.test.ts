@@ -145,11 +145,17 @@ describe("saving changes", () => {
   it.each([
     ["the files changed since they were looked at", { state: "now" }, "Some of these files changed since you looked"],
     ["a step cannot be undone", { state: "seen", problems: ["Gone."] }, "This change cannot be undone as a whole."],
-    ["a step needs a review", { state: "seen", requiresConfirmation: true }, "This change needs a closer look before it is undone."],
+    ["a step needs a review", { state: "seen", requiresConfirmation: true }, "Undo these one at a time"],
   ])("undoes none of a batch when %s", async (_, detail, said) => {
     call.mockImplementation(async (cmd: string) => (cmd === "history_batch" ? { problems: [], ...detail } : undefined));
     expect(await changes.undoBatch("b1", "seen")).toBe(false);
     expect([...toast.warning.mock.calls, ...toast.error.mock.calls].map((args) => args[0])).toContain(said);
     expect(call.mock.calls.some(([cmd]) => cmd === "history_restore_batch")).toBe(false);
+  });
+
+  it("sends the person to History for a step that needs a review, when they are not on it", async () => {
+    call.mockImplementation(async (cmd: string) => (cmd === "history_batch" ? { problems: [], state: "now", requiresConfirmation: true } : undefined));
+    expect(await changes.undoBatch("b1")).toBe(false);
+    expect(toast.error).toHaveBeenLastCalledWith("This change needs a closer look before it is undone.", expect.anything());
   });
 });

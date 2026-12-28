@@ -22,13 +22,12 @@
     DiffView,
     ErrorState,
     LoadingRows,
-    Notice,
     Row,
     RowMenu,
     Section,
   } from "@/design-system";
   import { dateTime } from "@/lib/format";
-  import { type HistoryItem, stepCount } from "@/lib/history";
+  import { type HistoryItem, stepCount, stepLabel } from "@/lib/history";
   import { BackendError, backend } from "@/lib/ipc";
   import { useCommand } from "@/lib/query";
   import { router } from "@/navigation/router.svelte";
@@ -79,25 +78,26 @@
   <div class="gap-section flex flex-col">
     <div class="flex flex-col gap-3">
       {#if batch}
-        <Notice title="One step of a larger change">
-          {#if group}{group.title}, a change of {stepCount(group.steps.length)}.{/if}
-          Restoring here puts back this file only; the whole change has Undo all.
-          {#snippet actions()}
-            <Button variant="outline" href={router.href("history", { batch })}>See the whole change</Button>
-          {/snippet}
-        </Notice>
+        <Section>
+          <!-- Which change it is a step of stands on the page of the whole change. -->
+          <div title={group ? `${group.title}, a change of ${stepCount(group.steps.length)}` : undefined} class="*:rounded-[inherit]">
+            <Row title="One step of a larger change" description="Restoring here puts back this file only.">
+              {#snippet control()}<Button variant="outline" href={router.href("history", { batch })}>See the whole change</Button>{/snippet}
+            </Row>
+          </div>
+        </Section>
       {/if}
 
-      <Card class="flex flex-col gap-3">
-        <div class="min-w-0">
-          <h2 class="text-fg text-lg">{entry.summary}</h2>
+      <Card class="flex flex-wrap items-center gap-x-8 gap-y-3">
+        <div class="min-w-0 flex-1 basis-60">
+          <h2 class="text-fg text-lg wrap-anywhere">{group ? stepLabel(entry.summary, group.title) : entry.summary}</h2>
           <div class="text-fg-muted mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
             <Chip>{kindMeta[entry.kind].label}</Chip>
             <span title={`Made by the ${entry.feature} part of the app`}>{dateTime(entry.at)}</span>
           </div>
           <code class="text-fg-subtle mt-0.75 block text-xs wrap-anywhere">{entry.file.path}</code>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
           <Button disabled={restore.unchanged || restore.problems.length > 0 || changes.busy} onclick={() => changes.undo(entry.id, detail.data?.currentRevision ?? null)}>
             <Undo2 />
             {batch ? "Restore this file only" : "Restore the version before this"}
@@ -109,16 +109,26 @@
       </Card>
 
       {#if restore.problems.length > 0}
-        <Notice tone="warning" title="This version cannot be put back right now">{restore.problems.join(" ")}</Notice>
+        <Section>
+          <div role="alert" class="*:rounded-[inherit]">
+            <Row title="This version cannot be put back right now" description={restore.problems.join(" ")} mark="warning" />
+          </div>
+        </Section>
       {/if}
       {#if warnings.length > 0}
-        <Notice tone="warning">
-          {#each warnings as warning (warning.message)}<p>{warning.message}</p>{/each}
-        </Notice>
+        <Section>
+          <div role="alert" class="*:rounded-[inherit]">
+            <Row title="Before you restore" description={warnings.map((warning) => warning.message).join(" ")} mark="warning" />
+          </div>
+        </Section>
       {/if}
 
       {#if restore.unchanged}
-        <Notice tone="info">The file already matches the version from before this change, so there is nothing to restore.</Notice>
+        <Section>
+          <div role="status" class="*:rounded-[inherit]">
+            <Row title="Nothing to restore" description="The file already matches the version from before this change, so there is nothing to restore." />
+          </div>
+        </Section>
       {/if}
     </div>
 

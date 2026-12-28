@@ -16,7 +16,7 @@ test("an installation that reports no version is not called missing", async ({ a
   );
   await app.reload();
 
-  await expect(app.getByText("Found, but it did not report a version")).toBeVisible();
+  await expect(app.getByRole("main").getByText("No version", { exact: true })).toBeVisible();
   await expect(app.getByRole("main").getByText("Not installed", { exact: true })).toHaveCount(0);
   await app.getByRole("button", { name: "See why" }).click();
   await expect(app.getByRole("heading", { level: 1, name: "Environments" })).toBeVisible();

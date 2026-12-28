@@ -20,7 +20,7 @@ const { default: EnvironmentsPage } = await import("./EnvironmentsPage.svelte");
 describe("look again", () => {
   it("says so when the environment in use does not answer", async () => {
     render(EnvironmentsPage);
-    await fireEvent.click(screen.getByRole("button", { name: /look again/i }));
+    await fireEvent.click(screen.getByRole("button", { name: /find environments/i }));
     expect(await screen.findByText(/could not reach its backend/i)).toBeTruthy();
   });
 });

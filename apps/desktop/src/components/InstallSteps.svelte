@@ -67,12 +67,8 @@
       {/if}
     </li>
     <li>
-      <span class="text-fg font-medium">Sign in.</span> When the installer has finished, open a new terminal, run <code class="text-fg">claude</code> and follow what it says.
-      Claude Code needs a paid Claude plan or a Console account, or access through a cloud provider; the free plan does not include it.
-      <p class="mt-2">
-        If the terminal says that <code class="text-fg">claude</code> is not found, the folder it was installed in is not on your PATH, the list of folders a terminal
-        looks in. Press Check again: the Diagnostics page then says where it is, and the official setup page explains how to add the folder.
-      </p>
+      <span class="text-fg font-medium">Sign in.</span> Open a new terminal, run <code class="text-fg">claude</code> and follow it. A paid plan or Console account is needed.
+      <p class="mt-2">If <code class="text-fg">claude</code> is not found, press Check again. Diagnostics then says where it is.</p>
     </li>
   </ol>
   <div class="flex flex-wrap gap-2">

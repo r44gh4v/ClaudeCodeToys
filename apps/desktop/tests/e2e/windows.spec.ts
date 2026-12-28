@@ -111,7 +111,7 @@ test("a distribution without Claude Code is shown how to install it, on both pag
   await debian.getByRole("button", { name: "Use this" }).click();
   await openPage(app, "Overview");
   const main = app.getByRole("main");
-  await expect(main).toContainText("Claude Code is not installed in this environment");
+  await expect(main.getByText("Not installed", { exact: true })).toBeVisible();
   await main.getByRole("button", { name: "How to install" }).click();
   await expect(main).toContainText("curl -fsSL https://claude.ai/install.sh | bash");
   await main.getByRole("button", { name: "Check again" }).click();

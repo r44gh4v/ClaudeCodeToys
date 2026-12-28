@@ -272,7 +272,7 @@ test("an instruction file is opened and saved from its page", async ({ app, back
 test("Copy report puts every finding on the clipboard, without credentials", async ({ app, backend, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await openPage(app, "Diagnostics");
-  await expect(app.getByRole("heading", { name: "What was checked" })).toBeVisible();
+  await expect(app.getByRole("button", { name: "What was checked" })).toBeVisible();
   const report = await backend.call<{ findings: { title: string }[] }>("diagnostics_run", { environment: "host", projectRoot: null });
   expect(report.findings.length).toBeGreaterThan(0);
   await app.getByRole("button", { name: "Copy report" }).click();

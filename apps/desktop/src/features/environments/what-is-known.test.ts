@@ -38,7 +38,8 @@ function page(installations: Installation[], over: Partial<EnvironmentStatus> = 
 
 /** Opens the details of the first installation. */
 async function details() {
-  await fireEvent.click(screen.getByRole("button", { name: /^Claude Code / }));
+  // A copy that reports no version has none in its title.
+  await fireEvent.click(screen.getAllByRole("button", { name: /^Claude Code( |$)/ })[0]!);
   return words();
 }
 
@@ -68,7 +69,7 @@ describe("an installation", () => {
 
   it("is not said to run from a terminal when it is not on the PATH", () => {
     const said = page([copy("/home/me/.claude/local/claude", { onPath: false, active: true })]);
-    expect(said).not.toContain("Runs when you type claude");
+    expect(said).not.toContain("Used in your terminal");
     expect(said).toContain("Used by this app");
   });
 });
@@ -76,21 +77,25 @@ describe("an installation", () => {
 describe("several installations", () => {
   it("says which one runs and that the order of PATH decides, without offering a choice", () => {
     const said = page([copy("/usr/bin/claude", { active: true }), copy("/home/me/.local/bin/claude")]);
-    expect(said).toContain("Typing claude runs the one at /usr/bin/claude.");
-    expect(said).toContain("The order of the folders on your PATH decides");
+    expect(said).toContain("Your terminal runs /usr/bin/claude. Keeping only one avoids mix-ups.");
     expect(screen.queryByRole("button", { name: /use this|choose|make default/i })).toBeNull();
   });
 
-  it("tells a broken first copy, which a terminal runs, from the one the app uses", () => {
+  it("tells a broken first copy, which a terminal runs, from the one the app uses", async () => {
     const said = page([copy("/usr/bin/claude", { version: null, problem: "It did not answer." }), copy("/home/me/.local/bin/claude", { active: true })]);
-    expect(row("/usr/bin/claude")).toContain("Runs when you type claude");
+    // One state on the row, the worst first. The rest waits in its details.
+    expect(row("/usr/bin/claude")).toContain("No version");
+    expect(row("/usr/bin/claude")).not.toContain("Used in your terminal");
     expect(row("/home/me/.local/bin/claude")).toContain("Used by this app");
-    expect(said).toContain("Typing claude runs the one at /usr/bin/claude, which did not report a version. ClaudeCodeToys uses /home/me/.local/bin/claude.");
+    expect(said).toContain("Your terminal runs /usr/bin/claude, which did not report a version. This app uses /home/me/.local/bin/claude.");
+    const opened = await details();
+    expect(opened).toContain("It did not answer.");
+    expect(opened).toContain("Runs when you type claude.");
   });
 
   it("says that none runs from a terminal when none is on the PATH", () => {
     const said = page([copy("/a/claude", { onPath: false, active: true }), copy("/b/claude", { onPath: false })]);
-    expect(said).toContain("None of them is on your PATH");
+    expect(said).toContain("None is on your PATH");
   });
 });
 

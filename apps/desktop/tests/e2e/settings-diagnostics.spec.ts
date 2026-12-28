@@ -63,7 +63,7 @@ test("fix a finding: it leads to the setting, and is gone afterwards", async ({ 
   await expect(async () => expect(await backend.file(USER_SETTINGS)).not.toContain("skipDangerous")).toPass();
 
   await openPage(app, "Diagnostics");
-  await expect(main.getByRole("heading", { name: "What was checked" })).toBeVisible();
+  await expect(main.getByRole("button", { name: "What was checked" })).toBeVisible();
   await expect(finding).toBeHidden();
   await writeOutside(backend, USER_SETTINGS, original);
 });
@@ -111,7 +111,7 @@ test("sign-in and updates run only when asked, without account details", async (
 
   await main.getByRole("button", { name: "Update Claude Code…" }).first().click();
   await app.getByRole("alertdialog").getByRole("button", { name: "Update" }).click();
-  await expect(app.getByRole("dialog", { name: /^Updating Claude Code/ })).toContainText("up to date");
+  await expect(app.getByRole("dialog", { name: /^Claude Code in .+ is up to date$/ })).toContainText("up to date");
 });
 
 test("a linked setting kept by Claude Code is scrolled to", async ({ app }) => {

@@ -3,6 +3,7 @@
   import { toast } from "svelte-sonner";
   import FailedRow from "@/components/FailedRow.svelte";
   import InstallSteps from "@/components/InstallSteps.svelte";
+  import { stackedRow } from "@/components/stacked-row";
   import { Button, Chip, CopyButton, DetailList, ErrorState, LoadingRows, Page, Row, Section } from "@/design-system";
   import AccountAndUpdates from "./AccountAndUpdates.svelte";
   import { severalNote, typedCopy } from "./installations";
@@ -94,7 +95,7 @@
   {#snippet actions()}
     <Button variant="outline" aria-disabled={looking} onclick={lookEverywhere}>
       <RefreshCw class={looking ? "animate-spin" : ""} />
-      Look again
+      Find environments
     </Button>
   {/snippet}
   {#if environments.isPending}
@@ -111,16 +112,20 @@
       {const waiting = $derived(env.available && !status && !failure && (checking[env.id] || !env.wsl || env.wsl.state === "running" || active))}
       <Section title={env.label} description={status ? `${kind(env)} · checked ${relativeTime(status.checkedAt)}` : kind(env)} plain={waiting}>
         {#snippet aside()}
-          {#if active}<Chip tone="success">In use</Chip>{:else}
-            <Button variant="outline" disabled={!env.available} onclick={() => void drafts.confirmLeave().then((go) => go && session.setEnvironment(env.id))}>Use this</Button>
-          {/if}
-          <!-- Not while the install steps are open, nor beside a failed check: both have this button themselves. -->
-          {#if !(failure || (missing && howOpen[env.id]))}
-            <Button variant="outline" disabled={!env.available} aria-disabled={checking[env.id] ?? false} onclick={() => check(env, true)}>
-              <RefreshCw class={checking[env.id] ? "animate-spin" : ""} />
-              {status ? "Check again" : "Check"}
-            </Button>
-          {/if}
+          <!-- As tall as a button even without one, so that "In use" stands at one height. -->
+          <div class="flex min-h-(--size-control) items-center gap-2">
+            <!-- A place that cannot be used has nothing to press. -->
+            {#if active}<Chip tone="success">In use</Chip>{:else if env.available}
+              <Button variant="outline" onclick={() => void drafts.confirmLeave().then((go) => go && session.setEnvironment(env.id))}>Use this</Button>
+            {/if}
+            <!-- Not while the install steps are open, nor beside a failed check: both have this button themselves. -->
+            {#if env.available && !(failure || (missing && howOpen[env.id]))}
+              <Button variant="outline" aria-disabled={checking[env.id] ?? false} onclick={() => check(env, true)}>
+                <RefreshCw class={checking[env.id] ? "animate-spin" : ""} />
+                {status ? "Check again" : "Check"}
+              </Button>
+            {/if}
+          </div>
         {/snippet}
 
         {#if !env.available}
@@ -148,11 +153,7 @@
           {/if}
           {#if missing}
             <div role="alert" class="*:rounded-[inherit]">
-              <Row
-                title="Claude Code is not installed here"
-                description="Settings can still be viewed and edited. Options specific to your version appear once it is installed."
-                mark="warning"
-              >
+              <Row title="Claude Code is not installed here" description="You can still view and edit settings." mark="warning" class={stackedRow}>
                 {#snippet control()}
                   <Button
                     variant="outline"
@@ -167,6 +168,7 @@
             </div>
             {#if howOpen[env.id]}
               <div id={`${howId}-${env.id}`} class="px-row-x py-row-y flex flex-col gap-3">
+                <InstallSteps {env} checking={checking[env.id] ?? false} oncheck={() => check(env, true)} />
                 {#if status.searched.length > 0}
                   <div class="text-fg-muted text-xs">
                     Looked for in the folders on your PATH, and in:
@@ -175,18 +177,39 @@
                     </ul>
                   </div>
                 {/if}
-                <InstallSteps {env} checking={checking[env.id] ?? false} oncheck={() => check(env, true)} />
-                {#if status.recordedInstallMethod}
-                  <p class="text-fg-muted text-xs">Claude Code records its install method as "{status.recordedInstallMethod}".</p>
-                {/if}
               </div>
             {/if}
           {:else}
             {const typed = $derived(typedCopy(status.installations))}
             {const several = $derived(severalNote(status.installations))}
             {#each status.installations as installation (installation.path)}
+              <!-- One state on the row, the worst first. The rest is in its details. -->
+              {const state = $derived(
+                installation.problem ? "problem" : installation === typed ? "typed" : installation.active ? "used" : installation.onPath ? null : "off-path",
+              )}
               {#snippet facts()}
                 <DetailList compact>
+                  <dt>Path</dt>
+                  <dd class="flex items-center gap-2">
+                    <code class="min-w-0 wrap-anywhere">{installation.path}</code>
+                    <CopyButton text={installation.path} ariaLabel="Copy the executable path" />
+                  </dd>
+                  {#if installation.problem}
+                    <dt>Problem</dt>
+                    <dd class="wrap-anywhere">{installation.problem}</dd>
+                  {/if}
+                  {#if installation === typed && state !== "typed"}
+                    <dt>In your terminal</dt>
+                    <dd>Runs when you type claude.</dd>
+                  {/if}
+                  {#if installation.active && state !== "used" && state !== "typed"}
+                    <dt>In this app</dt>
+                    <dd>The version and options shown come from this one.</dd>
+                  {/if}
+                  {#if !installation.onPath}
+                    <dt>On PATH</dt>
+                    <dd>No. It was found in a well-known folder.</dd>
+                  {/if}
                   <dt>Installed with</dt>
                   <dd title={installation.method === "unknown" ? undefined : "A guess from the folder it is in"}>
                     {methodLabel[installation.method]}{installation.method === "unknown" ? "" : " (guess)"}
@@ -203,20 +226,17 @@
                   <dd><time datetime={status.checkedAt}>{dateTime(status.checkedAt)}</time></dd>
                 </DetailList>
               {/snippet}
-              {#snippet problem()}<span class="text-warning-fg -mt-0.75 text-xs">{installation.problem}</span>{/snippet}
               <Row
-                title={installation.version ? `Claude Code ${installation.version}` : "Claude Code (version unknown)"}
+                title={installation.version ? `Claude Code ${installation.version}` : "Claude Code"}
                 code={installation.path}
-                muted={!installation.active}
-                mark={installation.problem ? "warning" : undefined}
-                meta={installation.problem ? problem : undefined}
                 details={facts}
+                class={stackedRow}
               >
                 {#snippet control()}
-                  {#if installation === typed}<Chip tone="success">Runs when you type claude</Chip>{/if}
-                  {#if installation.active && installation !== typed}<Chip tone="info" title="The version and options shown in this app come from this one">Used by this app</Chip>{/if}
-                  {#if !installation.onPath}<Chip title="Found in a well-known folder, but not on your PATH">Not on PATH</Chip>{/if}
-                  <CopyButton text={installation.path} ariaLabel="Copy the executable path" />
+                  {#if state === "problem"}<Chip tone="warning">{installation.version ? "Has a problem" : "No version"}</Chip>
+                  {:else if state === "typed"}<Chip tone="success" title="Runs when you type claude in a terminal">Used in your terminal</Chip>
+                  {:else if state === "used"}<Chip title="The version and options shown in this app come from this one">Used by this app</Chip>
+                  {:else if state === "off-path"}<Chip title="Found in a well-known folder, but not on your PATH">Not on PATH</Chip>{/if}
                 {/snippet}
               </Row>
             {/each}
@@ -229,15 +249,17 @@
           {#if status.installations.some((installation) => installation.active)}
             <AccountAndUpdates environment={env} />
           {/if}
-          <Row
-            title="Configuration folder"
-            description={status.environment.configDirOverridden ? "Set by the CLAUDE_CONFIG_DIR variable." : undefined}
-            code={status.environment.configDir}
-          >
-            {#snippet control()}
-              <CopyButton text={status.environment.configDir} ariaLabel="Copy the configuration folder path" />
-            {/snippet}
-          </Row>
+          <div class="*:rounded-[inherit]">
+            <Row
+              title="Configuration folder"
+              description={status.environment.configDirOverridden ? "Set by the CLAUDE_CONFIG_DIR variable." : undefined}
+              code={status.environment.configDir}
+            >
+              {#snippet control()}
+                <CopyButton text={status.environment.configDir} ariaLabel="Copy the configuration folder path" />
+              {/snippet}
+            </Row>
+          </div>
         {/if}
       </Section>
     {/each}

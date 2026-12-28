@@ -231,7 +231,8 @@ export const overlays: Overlay[] = [
     name: "a command that worked",
     source: "layouts/RunDialog.svelte Dialog 1",
     part: "dialog",
-    title: /^Updating Claude Code in /,
+    // The title says that it is running, then that it is done.
+    title: /^(Updating Claude Code in |Claude Code in .+ is up to date$)/,
     opener: async (app) => {
       await openPage(app, "Environments");
       await button(app, "Update Claude Code…").first().click();

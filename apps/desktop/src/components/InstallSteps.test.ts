@@ -54,15 +54,14 @@ describe("the steps to install Claude Code", () => {
 
   it("says what to do when the terminal cannot find claude", () => {
     render(InstallSteps, { env: windows, checking: false, oncheck: vi.fn() });
-    expect(said()).toContain("If the terminal says that claude is not found, the folder it was installed in is not on your PATH");
-    expect(said()).toContain("Press Check again: the Diagnostics page then says where it is");
+    expect(said()).toContain("If claude is not found, press Check again. Diagnostics then says where it is.");
   });
 
   it("says what signing in needs, and opens the setup page only when asked", async () => {
     const user = userEvent.setup();
     const oncheck = vi.fn();
     render(InstallSteps, { env: linux, checking: false, oncheck });
-    expect(said()).toContain("paid Claude plan or a Console account");
+    expect(said()).toContain("A paid plan or Console account is needed.");
     expect(call).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Official setup page" }));
     expect(call).toHaveBeenCalledWith("open_external", { url: "https://code.claude.com/docs/en/setup" });

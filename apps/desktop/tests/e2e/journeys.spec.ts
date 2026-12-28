@@ -103,7 +103,7 @@ test("build a launch command from the options the installed version offers", asy
 
 test("diagnose: findings are explained and lead to the page that fixes them", async ({ app }) => {
   await openPage(app, "Diagnostics");
-  await expect(app.getByRole("heading", { name: "What was checked" })).toBeVisible();
+  await expect(app.getByRole("button", { name: "What was checked" })).toBeVisible();
   await expect(app.getByRole("heading", { level: 2 }).first()).toContainText(/Fix these|Needs a look|looks right|Nothing is wrong/);
 
   const action = app.getByRole("main").getByRole("link").first();

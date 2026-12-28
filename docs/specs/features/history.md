@@ -30,7 +30,7 @@ Record every change the app makes to a configuration file, and put any of them b
 
 ### One change
 
-6. The page shows the summary, kind, time (the part of the app on hover) and path, what the change did as a diff, and what restoring it would do to the file as it is now. When that is only the change the other way round, it waits behind its row.
+6. The page shows the summary (a step of a larger change without the words of the whole change), kind, time (the part of the app on hover) and path, what the change did as a diff, and what restoring it would do to the file as it is now. When that is only the change the other way round, it waits behind its row.
 7. "Restore the version before this" writes the earlier content back through the write path, and records that as a change too ("Undid: …"). It is reviewed first when the file changed since, when it would loosen protection, or when there is a problem to show. A change that created a file is undone by deleting it. The button is off when the file already matches, or when the version cannot be put back; the page says why.
 8. An earlier version that has a problem a new edit could not have (comments, invalid JSON, a value out of range) can be put back after a confirmation.
 9. "Save a copy of the earlier version", in the change's "..." menu, writes the content from before the change where the user chooses, exactly as it was. One that holds what looks like a password or token needs a second confirmation. It is not offered for a change that created the file.

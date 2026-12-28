@@ -56,7 +56,7 @@ test("a stopped distribution says that what it shows is from last time", async (
   await expect(app.getByText("Ubuntu is stopped", { exact: true })).toBeVisible();
   await expect(app.getByText("This is what was found last time.", { exact: false })).toBeVisible();
   await app.getByRole("button", { name: "Use this" }).click();
-  await app.getByRole("button", { name: "Look again" }).click();
+  await app.getByRole("button", { name: "Find environments" }).click();
   await expect(app.getByText("Looked again. Ubuntu is stopped, so it was not started.")).toBeVisible();
 });
 

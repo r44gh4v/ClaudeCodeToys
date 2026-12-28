@@ -14,7 +14,7 @@ Most findings have a button that takes you to the right place. **Check again** r
 
 | What you see | What to try |
 |---|---|
-| Claude Code is not found | Open **Environments**. It shows how to install it. After installing, press **Look again** |
+| Claude Code is not found | Open **Environments**. It shows how to install it. After installing, press **Find environments** |
 | A setting seems to do nothing | On **Claude settings**, choose **what applies now** in the sentence at the top. Another file may be winning |
 | The settings form cannot be used | The file is not valid JSON, often a missing comma or bracket. Choose **JSON**, fix it and save. The app will not write over it until then |
 | A hook or status line does not run | Check that hooks are not turned off, and that the program it names is installed |

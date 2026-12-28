@@ -288,10 +288,8 @@
         {const short = $derived(middle(project.path))}
         {#snippet about()}
           <DetailList compact>
-            {#if short !== project.path}
-              <dt>Folder</dt>
-              <dd><code class="wrap-anywhere">{project.path}</code></dd>
-            {/if}
+            <dt>Folder</dt>
+            <dd><code class="wrap-anywhere">{project.path}</code></dd>
             {#if held}
               <dt>Holds</dt>
               <dd>{held}</dd>
@@ -303,7 +301,8 @@
           </DetailList>
         {/snippet}
         <div title={project.path} class="*:rounded-[inherit]">
-          <Row title={project.name} code={short} details={held || project.lastOpenedAt || short !== project.path ? about : undefined}>
+          <!-- Every row has details, so that every control of the card has one right edge. -->
+          <Row title={project.name} code={short} details={about}>
             {#snippet titleAside()}{#if project.favorite}Favourite{/if}{/snippet}
             {#snippet control()}
               {#if !project.exists}<Chip tone="danger" title="The folder was moved or deleted">Folder not found</Chip>{/if}
