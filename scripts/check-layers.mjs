@@ -10,6 +10,8 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { networkProblems } from "./lib/network.mjs";
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const src = join(root, "apps", "desktop", "src");
 const violations = [];
@@ -57,33 +59,29 @@ for (const [crate, forbidden] of Object.entries(forbiddenCrateDeps)) {
 
 // ---------------------------------------------------------------------------
 // 2. The shipped app has no HTTP client or TLS library.
-//    Adding one means updating the network table in
-//    docs/specs/security-and-privacy.md and PRIVACY.md, then this list.
+//    On every system it is built for. Adding one means updating the network
+//    table in docs/specs/security-and-privacy.md and PRIVACY.md, then the
+//    list in scripts/lib/network.mjs.
 // ---------------------------------------------------------------------------
 
-const networkCrates = ["reqwest", "hyper", "ureq", "curl", "isahc", "attohttpc", "surf", "h2", "h3", "quinn", "tungstenite", "tokio-tungstenite", "native-tls", "rustls", "openssl"];
-
-function shippedCrates() {
-  try {
-    const out = execFileSync("cargo", ["tree", "-p", "cct-desktop", "-e", "normal", "--prefix", "none", "--locked"], {
-      cwd: root,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-      maxBuffer: 64 * 1024 * 1024,
-    });
-    return new Set(out.split(/\r?\n/).map((line) => line.split(" ")[0]).filter(Boolean));
-  } catch (error) {
-    report("network-crates", "cargo tree", `could not list the dependencies of cct-desktop: ${String(error.message).split("\n")[0]}`);
-    return new Set();
-  }
+function shippedCrates(target) {
+  return execFileSync("cargo", ["tree", "-p", "cct-desktop", "-e", "normal", "--prefix", "none", "--locked", "--target", target], {
+    cwd: root,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    maxBuffer: 64 * 1024 * 1024,
+  });
 }
 
 if (!process.argv.includes("--skip-cargo")) {
-  const shipped = shippedCrates();
-  for (const name of networkCrates) {
-    if (shipped.has(name)) report("network-crates", "cct-desktop", `links ${name}; the app is documented as making no network requests`);
+  try {
+    for (const { name, targets } of networkProblems(shippedCrates)) {
+      const why = name === "cct-devbridge" ? "the development bridge must never ship" : "the app is documented as making no network requests";
+      report("network-crates", "cct-desktop", `links ${name} on ${targets.join(", ")}; ${why}`);
+    }
+  } catch (error) {
+    report("network-crates", "cargo tree", `could not list the dependencies of cct-desktop: ${String(error.message).split("\n")[0]}`);
   }
-  if (shipped.has("cct-devbridge")) report("network-crates", "cct-desktop", "links the development bridge, which must never ship");
 }
 
 // ---------------------------------------------------------------------------

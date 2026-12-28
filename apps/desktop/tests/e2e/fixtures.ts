@@ -73,6 +73,18 @@ export async function openPage(page: Page, name: string): Promise<void> {
   await expect(page.getByRole("heading", { level: 1, name, exact: true })).toBeVisible();
 }
 
+/**
+ * Types into the filter on Settings and waits for the shorter list. The list follows a moment after
+ * the last key, and a menu opened before that is left behind when the rows move.
+ */
+export async function filterSettings(page: Page, text: string): Promise<void> {
+  const rows = page.locator("[data-setting]");
+  await expect(rows.first()).toBeVisible();
+  const all = await rows.count();
+  await page.getByRole("searchbox", { name: "Filter settings" }).fill(text);
+  await expect.poll(() => rows.count()).toBeLessThan(all);
+}
+
 /** The dialog that shows a change before it is saved. */
 export function reviewDialog(page: Page) {
   return page.getByRole("dialog");

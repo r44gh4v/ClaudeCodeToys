@@ -77,7 +77,7 @@ describe("MCP servers", () => {
     await app.manage(["mcp", "add-json", "trial-silent", JSON.stringify({ command: process.execPath, args: [server, "silent"] }), "-s", "user"]);
     fs.rmSync(seen, { force: true });
     const started = performance.now();
-    const report = await app.call("mcp_check_connections", { environment: ENV, projectRoot: null, runId: null });
+    const report = await app.call("mcp_check_connections", { environment: ENV, projectRoot: null, runId: null, confirmed: true });
     const took = (performance.now() - started) / 1000;
     const health = Object.fromEntries(report.servers.map((item) => [item.name, item.health]));
     const printed = report.output.map((line) => line.text).join("\n");

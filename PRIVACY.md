@@ -8,10 +8,11 @@ ClaudeCodeToys runs on your computer and keeps everything there. It has no accou
 
 ## What the app reads
 
-- Claude Code's configuration files for you and for the projects you add: settings, permissions, hooks, MCP server configuration, skills, agents, commands, output styles, rules and instruction files. Auto memory is read from the folder Claude Code keeps it in, which your own or your organisation's settings can put elsewhere. To find that folder, the app reads the small files in which git says where a project's repository is (`.git`, `commondir`).
+- Claude Code's configuration files for you, for your organisation and for the projects you add: settings, permissions, hooks, MCP server configuration, skills, agents, commands, output styles, rules and instruction files. Auto memory is read from the folder Claude Code keeps it in, which your own or your organisation's settings can put elsewhere. To find that folder, the app reads the small files in which git says where a project's repository is (`.git`, `commondir`).
+- The plugins you installed and the marketplaces Claude Code downloaded, to list them.
 - Claude Code's session records, to total up token use. It extracts token counts, dates, model names and folder paths. It does not extract what you or the model wrote. The Conversations page reads only the start and the end of recent records for the folder and model, with each file's name, size and date.
-- The installed Claude Code version and where it is installed, in each environment (for example each WSL distribution).
-- Claude Code's own state file, `~/.claude.json`, which can hold credentials. The app opens it to find how Claude Code was installed, which project folders it knows, your MCP servers, and the settings Claude Code keeps there, which the Claude settings page shows. It uses only those entries, masks credentials in them before showing them, and keeps no copy of the file. Changing an MCP server kept there records nothing in History. If such a change fails and the server cannot be put back either, its entry, credentials included, is written to a file in the app's data folder so that it is not lost.
+- The installed Claude Code version and where it is installed, in each environment (for example each WSL distribution). On macOS and Linux it asks your login shell where `claude` is, what `PATH` holds and where the configuration is, which runs your shell's startup files.
+- Claude Code's own state file, `~/.claude.json`, which can hold credentials. The app opens it to find how Claude Code was installed, which project folders it knows, your MCP servers and which of a project's servers you approved or turned off, and the settings Claude Code keeps there, which the Claude settings page shows. It uses only those entries, masks credentials in them before showing them, and keeps no copy of the file. Changing an MCP server kept there records nothing in History. If such a change fails and the server cannot be put back either, its entry, credentials included, is written to a file in the app's data folder so that it is not lost.
 
 Adding, changing or copying one of your own servers is done by running `claude` with the whole entry, credentials included, as an argument. On macOS, Linux and WSL, other accounts on the same computer can read a running program's arguments, so they could read those values for the moment it runs. The app says so before it does this. A `${NAME}` reference, with the value set in your environment, keeps the value out.
 
@@ -30,9 +31,9 @@ In its own data folder on your computer:
 - A server that a failed change could not put back, in the `recovered` folder, with its values. The message names the file. Delete it once the server is back.
 - Log files with the names of operations, error codes and messages, and file paths. Values in a message that look like credentials are masked; a message can still repeat another value you typed that was refused. No file contents and no environment variable values. If the app crashes, what went wrong and where is added to `crash.log` in the same folder, with credentials masked.
 
-The web view that shows the app is told not to keep what you type into forms as suggestions.
+On Windows, the web view that shows the app is told not to keep what you type into forms as suggestions.
 
-All of it is in one folder, which on macOS and Linux only your account can open. The Settings page shows where it and the logs are, and "Remove app data" there deletes it (on macOS also the folders the system keeps for the app); it never touches Claude Code's files. A Microsoft Store copy's data goes when you uninstall it.
+All of it is in one folder (on macOS the system also keeps a little for the web view in places of its own). On macOS and Linux only your account can open that folder; on Windows it lies in your user profile and takes its access rules. The Settings page shows where it and the logs are, and "Remove app data" there deletes it (on macOS also the folders the system keeps for the app); it never touches Claude Code's files. A Microsoft Store copy's data goes when you uninstall it.
 
 ## What leaves your computer
 
@@ -46,7 +47,7 @@ Nothing about you or your setup is sent by the app.
 - `https://code.claude.com/docs/en/hooks.md`
 - `https://www.schemastore.org/claude-code-settings.json`
 
-Those sites receive an ordinary page request: your network address, the time, and `curl`'s name and version. A proxy set in your environment variables is used, as `curl` does. Only facts from the pages (names, types, values, links) and the settings schema are kept. Turning the setting off deletes the downloaded copy.
+Those sites receive an ordinary page request: your network address, the time, and `curl`'s name and version. A proxy set in your environment variables is used, as `curl` does. The pages are kept as facts only (names, types, values, links); the settings schema, the last address, is kept whole. Both stay in the app's data folder until the next download replaces them, you turn the setting off or you remove the app's data.
 
 Some things you ask for use the network through other programs:
 
@@ -67,7 +68,7 @@ This does not exist yet. It will be off until you turn it on, and will be descri
 
 ## Exports
 
-An export is written only where you choose. A copy of an earlier version saved from History is the file exactly as it was, with nothing masked; if it looks like it holds a password or token, the app asks you to confirm before writing it. A profile you export has credential-looking values removed. A preferences file you export holds your keyboard shortcuts and the layout of the sidebar and the Overview, nothing else.
+An export is written only where you choose. A copy of an earlier version saved from History is the file exactly as it was, with nothing masked; if it looks like it holds a password or token, the app asks you to confirm before writing it. A profile you export has credential-looking values removed. A skill, command, agent, output style, rule or instruction file you export has lines that look like credentials masked, and MCP servers and hooks you export have credentials left out. A preferences file you export holds your keyboard shortcuts and the layout of the sidebar and the Overview, nothing else.
 
 ## Children, accounts, advertising, sale of data
 

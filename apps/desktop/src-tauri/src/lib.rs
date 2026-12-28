@@ -147,7 +147,7 @@ fn report_failed_removal(message: String) {
 }
 
 /// Generated once: on macOS the macro embeds a symbol that must not repeat.
-fn context() -> tauri::Context {
+fn context<R: tauri::Runtime>() -> tauri::Context<R> {
     tauri::generate_context!()
 }
 
@@ -503,6 +503,34 @@ mod tests {
         assert_eq!(run(&["--quiet"]), None);
         assert_eq!(run(&["--purge-data"]), Some(false));
         assert_eq!(run(&["--purge-data", "--quiet"]), Some(true));
+    }
+
+    /// What Tauri answers when `window`, showing `url`, asks for `cct_call`.
+    fn asked(window: &tauri::WebviewWindow<tauri::test::MockRuntime>, url: &str) -> String {
+        let request = tauri::webview::InvokeRequest {
+            cmd: "cct_call".into(),
+            callback: tauri::ipc::CallbackFn(0),
+            error: tauri::ipc::CallbackFn(1),
+            url: url.parse().expect("an address"),
+            body: tauri::ipc::InvokeBody::Json(serde_json::json!({ "request": { "cmd": "app_info" } })),
+            headers: Default::default(),
+            invoke_key: tauri::test::INVOKE_KEY.to_owned(),
+        };
+        // No state is set up, so a request that gets through fails for that.
+        tauri::test::get_ipc_response(window, request).map(|_| String::new()).unwrap_or_else(|error| error.to_string())
+    }
+
+    #[test]
+    fn only_the_main_window_may_use_the_apps_commands() {
+        let app = tauri::test::mock_builder().invoke_handler(tauri::generate_handler![cct_call, cct_stream]).build(context()).expect("an app");
+        let open = |label: &str| tauri::WebviewWindowBuilder::new(&app, label, Default::default()).build().expect("a window");
+        let (main, other) = (open("main"), open("other"));
+        let own = main.url().expect("an address").to_string();
+
+        let answer = asked(&main, &own);
+        assert!(!answer.contains("not allowed"), "{answer}");
+        assert!(asked(&other, &own).contains("not allowed"), "a second window was let through");
+        assert!(asked(&main, "https://example.com/").contains("not allowed"), "a page from elsewhere was let through");
     }
 
     #[test]

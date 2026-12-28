@@ -101,9 +101,14 @@ fn clean(value: &str) -> Option<String> {
     (!text.is_empty()).then(|| text.to_owned())
 }
 
-/// A text field fit to show: trimmed, capped and without control characters.
+/// A text field fit to show: trimmed, capped, without control characters and
+/// with anything shaped like a credential masked.
 pub fn text(value: &Json, key: &str) -> Option<String> {
-    value.get(key).and_then(Json::as_str).and_then(clean)
+    value.get(key).and_then(Json::as_str).and_then(shown)
+}
+
+fn shown(value: &str) -> Option<String> {
+    clean(value).map(|text| redact_text(&text))
 }
 
 /// The parts of a path written relative to the marketplace, or `None` when
@@ -165,7 +170,7 @@ fn entry(value: &Json, root: &[String]) -> Option<ManifestPlugin> {
         if inside { parts } else { root.iter().cloned().chain(parts).collect() }
     });
     let author = match value.get("author") {
-        Some(Json::String(author)) => clean(author),
+        Some(Json::String(author)) => shown(author),
         Some(author) => text(author, "name"),
         None => None,
     };

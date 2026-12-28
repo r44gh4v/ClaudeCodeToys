@@ -3,11 +3,11 @@
  * interface and checked against what the backend actually holds afterwards.
  */
 import fs from "node:fs";
-import { type Backend, SAMPLE_SECRET, USER_SETTINGS, expect, openPage, reviewDialog, test, writeOutside } from "./fixtures";
+import { type Backend, SAMPLE_SECRET, USER_SETTINGS, expect, filterSettings, openPage, reviewDialog, test, writeOutside } from "./fixtures";
 
 test("understand a setting: search, see its value, and find its documentation", async ({ app }) => {
   await openPage(app, "Claude settings");
-  await app.getByRole("searchbox", { name: "Filter settings" }).fill("model");
+  await filterSettings(app, "model");
 
   const model = app.getByRole("textbox", { name: "Default model", exact: true });
   await expect(model).toHaveValue("opus");

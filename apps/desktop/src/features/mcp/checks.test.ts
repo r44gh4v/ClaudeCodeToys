@@ -15,8 +15,10 @@ describe("a connection check", () => {
     let fail = (_: Error) => {};
     call.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
     const running = connectionChecks.run("host", null);
-    const { runId } = call.mock.calls[0]?.[1] as { runId: string };
+    const { runId, confirmed } = call.mock.calls[0]?.[1] as { runId: string; confirmed: boolean };
     expect(runId).toBeTruthy();
+    // The page asks first; the backend starts nothing without being told so.
+    expect(confirmed).toBe(true);
 
     call.mockResolvedValueOnce(undefined);
     await connectionChecks.cancel();

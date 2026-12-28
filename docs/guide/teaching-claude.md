@@ -44,7 +44,7 @@ A file that holds what looks like a password or key opens with it masked. Press 
 
 ## Looking after them
 
-With a file open you can export or delete it, and most kinds can also be duplicated or renamed. Deleting asks first, and History keeps the text. **Import** buttons on these pages bring in a file that somebody shared with you: it opens unsaved, so you can read it first.
+With a file open you can export or delete it, and most kinds can also be duplicated or renamed. Deleting asks first, and History keeps the text. **Import** buttons on these pages bring in a file that somebody shared with you: it opens unsaved, so you can read it first, and saving it shows you the file once more before it is written.
 
 Some skills, commands and agents do more than give instructions: they can let Claude use tools without asking, set a freer permission mode, or run commands on your computer. Saving such a file shows you what it would let happen and asks you first.
 

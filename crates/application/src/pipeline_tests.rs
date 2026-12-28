@@ -488,6 +488,19 @@ async fn file_policy_is_enforced() {
 }
 
 #[tokio::test]
+async fn only_what_the_app_may_read_can_be_shown_in_the_file_manager() {
+    let h = harness();
+    h.fs.put(&h.env, "/home/me/.claude/CLAUDE.md", "# Mine\n");
+    h.fs.put(&h.env, "/home/me/.claude/.credentials.json", "{}");
+    h.fs.put(&h.env, "/home/me/.ssh/config", "Host *");
+    h.api.reveal_path(file("/home/me/.claude/CLAUDE.md")).await.expect("a file of Claude Code's configuration");
+    for blocked in ["/home/me/.claude/.credentials.json", "/home/me/.ssh/config", "/home/me/.claude/../.ssh/config"] {
+        assert_eq!(h.api.reveal_path(file(blocked)).await.map_err(|e| e.code), Err(ErrorCode::SecurityBlocked), "{blocked}");
+    }
+    assert_eq!(h.api.app_info(()).await.expect("info").data_dir, "/data");
+}
+
+#[tokio::test]
 async fn links_cannot_escape_the_allowed_folders() {
     let h = harness();
     h.fs.put(&h.env, "/home/me/.ssh/authorized_keys", "ssh-rsa AAAA");
