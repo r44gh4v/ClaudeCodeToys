@@ -22,10 +22,12 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - A single safe path for every configuration change: preview as a diff, confirmation for changes that weaken protection, history with undo, atomic writes, conflict detection, and preservation of formatting and unknown keys.
 - Pages: Overview, Settings, Launch options, Permissions, Hooks, Instructions, Skills and commands, Agents, MCP servers, Plugins, Projects, Environments, Profiles, History, Usage, Diagnostics, Appearance, Status line, Preferences.
 - Four themes (Workshop, Toybox, Terminal, High contrast) with light and dark modes, density and reduced-motion settings.
+- With Animation set to Reduced, loading placeholders and spinners stand still instead of flickering.
 - A command palette. It also finds your skills, commands, agents, instruction files, MCP servers, hooks, plugins, projects, profiles, environment variables and advanced settings, by name and description only, and says when something could not be read.
 - A Conversations page lists your recent Claude Code conversations with the folder, date, model and size of each, and a command you can copy to continue one. What was said is not shown or kept.
 - A profile can be compared with another profile, or with what a settings file holds now, with credentials masked.
 - The Overview shows problems Diagnostics found, your MCP servers, skills and agents, and the profile applied last.
+- The Overview lists a change of several files as one row that opens in History, and says when it found Claude Code but could not read its version, instead of saying it is not installed.
 - Usage shows the fullest context a response was sent (worked out from the token counts) and can export its figures as a CSV file.
 - Skills, commands, agents, output styles and rules can be duplicated, renamed and deleted. A copy opens for checking before anything is written; a rename and a delete are both kept in History. Deleting a skill removes its folder when nothing else is in it.
 - The Instructions, Skills and commands, and Agents lists can be searched, by name and by what is written in the files.
