@@ -107,8 +107,11 @@ it("asks for a typed name and for a plugin the settings turn on", async () => {
     await user.click(within(question).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   }
+  // A name without a marketplace is asked about too.
+  await user.clear(box);
+  await user.type(box, "typed{Enter}");
+  expect((await screen.findByRole("alertdialog")).textContent).toContain("No marketplace is named");
   expect(run).not.toHaveBeenCalled();
-  expect(box).toHaveProperty("value", "typed@elsewhere");
 });
 
 it("says what a marketplace is trusted with beside the box that adds one", () => {

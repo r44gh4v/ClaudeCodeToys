@@ -33,8 +33,9 @@
       <AlertDialogDescription class="flex flex-col gap-2 break-words">
         <span>
           {question.marketplace
-            ? `It comes from the marketplace "${question.marketplace}"`
-            : "No marketplace is named, so Claude Code picks from those you have added"}, and is installed for {target}.
+            ? `It comes from the marketplace "${question.marketplace}".`
+            : "No marketplace is named, so Claude Code picks one of those you have added."}
+          It will be installed for {target}.
         </span>
         <span class="text-fg">A plugin can run code on this computer with your permissions. Install only what you trust.</span>
         {#if question.brings.length > 0}
