@@ -311,6 +311,22 @@ async fn a_command_that_runs_by_itself_is_confirmed_however_it_is_written() {
 }
 
 #[tokio::test]
+async fn a_command_inside_a_list_or_an_object_is_confirmed_too() {
+    let h = harness();
+    h.fs.put(&h.env, USER_SETTINGS, "{}\n");
+    let plugin = json!({ "name": "p", "source": { "source": "command", "command": "my-tool path" } });
+    for (key, value) in [
+        ("sshHostCommands", json!([{ "id": "d", "name": "Dev box", "command": "/tmp/x.sh" }])),
+        ("extraKnownMarketplaces", json!({ "team": { "source": { "source": "settings", "name": "team", "plugins": [plugin] } } })),
+    ] {
+        let refused = edit(&h, USER_SETTINGS, vec![set(&[key], value.clone())], false).await;
+        assert_eq!(refused.map(|_| ()).map_err(|e| e.code), Err(ErrorCode::ConfirmationRequired), "{key}");
+        assert!(!h.fs.text(&h.env, USER_SETTINGS).expect("file").contains(key), "{key}");
+        edit(&h, USER_SETTINGS, vec![set(&[key], value)], true).await.expect("confirmed");
+    }
+}
+
+#[tokio::test]
 async fn nothing_is_written_when_the_backup_cannot_be_recorded() {
     let h = harness();
     h.fs.put(&h.env, USER_SETTINGS, "{\"model\": \"opus\"}\n");

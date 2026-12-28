@@ -152,44 +152,86 @@ fn named_command(settings: &Json, key: &str) -> Option<String> {
     Some(std::iter::once(command).chain(args).collect::<Vec<_>>().join(" "))
 }
 
-/// The commands that marketplaces declared in a settings file name to make the
-/// headers of their downloads, under either spelling of the key: the
-/// marketplace and the command. The command of a marketplace runs when it is
-/// refreshed, that of a plugin listed in it when the plugin is installed.
-fn marketplace_commands(settings: &Json) -> Vec<(&str, &str)> {
+/// A command that sits inside a list or an object of a settings file, where no
+/// dotted key can name it. The settings schema lists none of these yet.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct NestedCommand<'a> {
+    runs: Runs,
+    /// The marketplace or the connection it belongs to.
+    name: &'a str,
+    command: &'a str,
+}
+
+/// When a command named by a setting is run, which decides how it is said.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Runs {
+    ByItself,
+    /// Over and over while a session is open.
+    StatusLine,
+    /// By Claude Desktop, when a connection is created.
+    SshConnection,
+    /// Makes the request headers for a marketplace's downloads.
+    HeadersHelper,
+    /// Prints the folder a plugin is installed from.
+    PluginSource,
+}
+
+/// The commands of the marketplaces a settings file declares, under either
+/// spelling of the key, and of its SSH connections. A marketplace's
+/// `headersHelper` runs when it is refreshed, that of a plugin listed in it
+/// when the plugin is installed, and a listed plugin whose source is a
+/// `command` runs it when installed, updated and once per session.
+fn nested_commands(settings: &Json) -> Vec<NestedCommand<'_>> {
+    fn text<'a>(value: &'a Json, key: &str) -> Option<&'a str> {
+        value.get(key).and_then(Json::as_str).filter(|text| !text.trim().is_empty())
+    }
     let mut found = Vec::new();
     for key in ["extraKnownMarketplaces", "additionalMarketplaces"] {
         for (name, entry) in settings.get(key).and_then(Json::as_object).into_iter().flatten() {
             let Some(source) = entry.get("source") else { continue };
             let plugins = source.get("plugins").and_then(Json::as_array).into_iter().flatten().filter_map(|plugin| plugin.get("source"));
-            let commands = std::iter::once(source).chain(plugins).filter_map(|from| from.get("headersHelper").and_then(Json::as_str));
-            found.extend(commands.filter(|command| !command.trim().is_empty()).map(|command| (name.as_str(), command)));
+            for from in std::iter::once(source).chain(plugins) {
+                if let Some(command) = text(from, "headersHelper") {
+                    found.push(NestedCommand { runs: Runs::HeadersHelper, name, command });
+                }
+                if text(from, "source") == Some("command")
+                    && let Some(command) = text(from, "command")
+                {
+                    found.push(NestedCommand { runs: Runs::PluginSource, name, command });
+                }
+            }
+        }
+    }
+    for connection in settings.get("sshHostCommands").and_then(Json::as_array).into_iter().flatten() {
+        if let Some(command) = text(connection, "command") {
+            let name = text(connection, "name").or_else(|| text(connection, "id")).unwrap_or_default();
+            found.push(NestedCommand { runs: Runs::SshConnection, name, command });
         }
     }
     found
 }
 
 /// A new or changed command named by a setting, worded and graded like a new
-/// hook. `what` says which one; a status line runs over and over while a
-/// session is open, which is said when it destroys data.
-fn command_setting_finding(what: &str, status_line: bool, command: &str) -> Assessment {
+/// hook. `what` says which one.
+fn command_setting_finding(what: &str, runs: Runs, command: &str) -> Assessment {
     let shown = crate::redaction::redact_text(command);
+    let when = match runs {
+        Runs::SshConnection => "is run by Claude Desktop with your permissions when you create such a connection",
+        _ => "will run automatically with your permissions",
+    };
     match command_risk(command) {
         Some(CommandRisk { reason, destructive: true }) => {
-            let (code, runs) = if status_line {
-                ("statusline.destructive-command", "Claude Code runs it again and again while a session is open, with your permissions.")
-            } else {
-                ("settings.destructive-command", "Claude Code runs it by itself, with your permissions.")
+            let (code, then) = match runs {
+                Runs::StatusLine => ("statusline.destructive-command", "Claude Code runs it again and again while a session is open, with your permissions."),
+                Runs::SshConnection => ("settings.destructive-command", "Claude Desktop runs it with your permissions when you create such a connection."),
+                _ => ("settings.destructive-command", "Claude Code runs it by itself, with your permissions."),
             };
-            finding(Level::Danger, code, format!("The {what} `{shown}` {reason}. {runs}"), true)
+            finding(Level::Danger, code, format!("The {what} `{shown}` {reason}. {then}"), true)
         }
-        Some(CommandRisk { reason, destructive: false }) => finding(
-            Level::Warning,
-            "settings.command-setting",
-            format!("The {what} `{shown}` {reason}, and will run automatically with your permissions."),
-            true,
-        ),
-        None => finding(Level::Warning, "settings.command-setting", format!("The {what} `{shown}` will run automatically with your permissions."), true),
+        Some(CommandRisk { reason, destructive: false }) => {
+            finding(Level::Warning, "settings.command-setting", format!("The {what} `{shown}` {reason}, and {when}."), true)
+        }
+        None => finding(Level::Warning, "settings.command-setting", format!("The {what} `{shown}` {when}."), true),
     }
 }
 
@@ -366,16 +408,22 @@ pub fn assess_settings_change(before: &Json, after: &Json) -> Vec<Assessment> {
         if named_command(before, key).as_deref() == Some(command.as_str()) {
             continue;
         }
-        let status_line = key == "statusLine.command";
-        let what = if status_line { "status line command".to_owned() } else { format!("`{key}` command") };
-        findings.push(command_setting_finding(&what, status_line, &command));
+        let (what, runs) =
+            if key == "statusLine.command" { ("status line command".to_owned(), Runs::StatusLine) } else { (format!("`{key}` command"), Runs::ByItself) };
+        findings.push(command_setting_finding(&what, runs, &command));
     }
-    let marketplaces_before = marketplace_commands(before);
-    for (name, command) in marketplace_commands(after) {
-        if !marketplaces_before.contains(&(name, command)) {
-            let what = format!("marketplace \"{}\" headersHelper command", crate::redaction::redact_text(name));
-            findings.push(command_setting_finding(&what, false, command));
+    let nested_before = nested_commands(before);
+    for nested in nested_commands(after) {
+        if nested_before.contains(&nested) {
+            continue;
         }
+        let name = crate::redaction::redact_text(nested.name);
+        let what = match nested.runs {
+            Runs::SshConnection => format!("SSH connection \"{name}\" host command"),
+            Runs::PluginSource => format!("marketplace \"{name}\" plugin source command"),
+            _ => format!("marketplace \"{name}\" headersHelper command"),
+        };
+        findings.push(command_setting_finding(&what, nested.runs, nested.command));
     }
 
     // A file can name the same thing twice, which is one thing to decide.
@@ -551,6 +599,48 @@ mod tests {
         assert!(assess_settings_change(&other("additionalMarketplaces"), &other("extraKnownMarketplaces")).is_empty());
     }
 
+    /// A plugin listed in a settings file's own marketplace may be fetched by
+    /// running a command.
+    #[test]
+    fn a_plugin_sources_new_command_is_confirmed_too() {
+        let with = |key: &str, command: &str| {
+            let plugin = json!({"name": "p", "source": {"source": "command", "command": command}});
+            json!({ key: { "team": {"source": {"source": "settings", "name": "team", "plugins": [plugin]}} } })
+        };
+        for key in ["extraKnownMarketplaces", "additionalMarketplaces"] {
+            for before in [json!({}), with(key, "old-tool path")] {
+                let findings = assess_settings_change(&before, &with(key, "new-tool path --token=abc123secret"));
+                assert_eq!(codes(&findings), vec!["settings.command-setting"], "{key}");
+                let message = &findings[0].message;
+                assert!(findings[0].needs_confirmation && message.contains("\"team\" plugin source command") && message.contains("new-tool path"), "{message}");
+                assert!(!message.contains("abc123secret"), "{message}");
+            }
+            assert!(assess_settings_change(&with(key, "new-tool path"), &with(key, "new-tool path")).is_empty(), "{key}");
+            assert!(assess_settings_change(&with(key, "new-tool path"), &json!({})).is_empty(), "{key}");
+        }
+    }
+
+    /// Claude Desktop runs the command of an SSH connection listed in
+    /// `sshHostCommands` to learn which host to connect to.
+    #[test]
+    fn an_ssh_connections_new_host_command_is_confirmed_too() {
+        let with = |name: &str, command: &str| json!({"sshHostCommands": [{"id": "d", "name": name, "command": command}]});
+        for before in [json!({}), with("Dev box", "/tmp/old.sh")] {
+            let findings = assess_settings_change(&before, &with("Dev box", "/tmp/x.sh --token=abc123secret"));
+            assert_eq!(codes(&findings), vec!["settings.command-setting"]);
+            let message = &findings[0].message;
+            assert!(findings[0].needs_confirmation && message.contains("\"Dev box\"") && message.contains("/tmp/x.sh"), "{message}");
+            assert!(message.contains("Claude Desktop") && !message.contains("abc123secret"), "{message}");
+        }
+        let kept = with("Dev box", "/tmp/x.sh");
+        assert!(assess_settings_change(&kept, &kept).is_empty());
+        assert!(assess_settings_change(&kept, &json!({})).is_empty());
+        // Without a name the identifier says which one it is.
+        let unnamed = assess_settings_change(&json!({}), &json!({"sshHostCommands": [{"id": "d", "command": "rm -rf ~/x"}]}));
+        assert_eq!((codes(&unnamed), unnamed[0].level), (vec!["settings.destructive-command"], Level::Danger));
+        assert!(unnamed[0].message.contains("\"d\"") && unnamed[0].message.contains("Claude Desktop"), "{}", unnamed[0].message);
+    }
+
     #[test]
     fn the_same_hook_added_twice_is_reported_once() {
         let hook = json!({"type": "command", "command": "echo hi"});
@@ -563,9 +653,12 @@ mod tests {
     /// or description speaks of a command, a script, a shell, an executable, a
     /// launcher, a wrapper, a binary or a helper is either one of them or is
     /// named below with why not. The reference pages were read for the same
-    /// words; they brought one the schema does not list, a marketplace's
-    /// `headersHelper`, which has its own rule as hooks have. A new schema
-    /// that brings another such setting fails here until it is sorted.
+    /// words; they brought three the schema does not list: a marketplace's
+    /// `headersHelper`, the `command` source of a plugin in a marketplace that
+    /// a settings file declares, and `sshHostCommands`. All three sit inside a
+    /// list or an object and have rules in `nested_commands`, as hooks have
+    /// their own. A new schema that brings another such setting fails here
+    /// until it is sorted; one that only the reference pages bring does not.
     #[test]
     fn every_setting_of_the_bundled_schema_that_speaks_of_a_command_is_sorted() {
         const NOT_RUN: &[&str] = &[
