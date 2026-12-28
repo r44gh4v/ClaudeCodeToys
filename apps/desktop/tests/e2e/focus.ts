@@ -29,7 +29,9 @@ export interface Focused {
  */
 export async function read(page: Page, ids: string[] = [], modes: "both" | "as it is" = "both"): Promise<{ now: Focused | null; looks: Record<string, Look> }> {
   return page.evaluate(
-    ({ ids, modes }) => {
+    async ({ ids, modes }) => {
+      // Focusing may have scrolled the page, which the slim title bar answers a frame later.
+      if (document.querySelector('[data-slim-bar="shown"]')) await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
       const transparent = (colour: string) => /(?:\/\s*0|,\s*0)\)$/.test(colour) || colour === "transparent";
       const seen = (node: Element) => {
         const style = getComputedStyle(node);
