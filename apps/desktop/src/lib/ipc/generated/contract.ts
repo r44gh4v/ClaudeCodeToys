@@ -491,7 +491,12 @@ frontmatter: JsonValue, problems: Array<DocProblem>,
 /**
  * Rough size in tokens. An estimate.
  */
-approxTokens: number, };
+approxTokens: number, 
+/**
+ * The text with what looks like a credential masked, to show in place
+ * of the text until the user asks for it. Absent when there is none.
+ */
+masked?: string | null, };
 
 export type DocItem = { kind: DocKind, scope: ConfigScope, 
 /**
@@ -513,7 +518,12 @@ approxTokens: number,
 /**
  * Extra context, such as "Auto memory".
  */
-note?: string | null, imports: Array<DocImport>, };
+note?: string | null, imports: Array<DocImport>, 
+/**
+ * Set for a skill, command or agent that Claude Code passes over,
+ * because another file of the same name comes first.
+ */
+shadowedBy?: DocWinner | null, };
 
 export type DocKind = "skill" | "command" | "agent" | "output-style" | "rule" | "memory";
 
@@ -521,6 +531,19 @@ export type DocKind = "skill" | "command" | "agent" | "output-style" | "rule" | 
  * A place a new document of a kind can be created.
  */
 export type DocLocation = { kind: DocKind, scope: ConfigScope, dir: string, };
+
+/**
+ * A name a new, copied or renamed document would get.
+ */
+export type DocNameArgs = { environment: EnvironmentId, projectRoot?: string | null, kind: DocKind, scope: ConfigScope, name: string, 
+/**
+ * The document being copied or renamed, as listed.
+ */
+source?: string | null, 
+/**
+ * The source is renamed, so it is gone afterwards.
+ */
+renaming: boolean, };
 
 export type DocProblem = { level: ProblemLevel, message: string, };
 
@@ -538,6 +561,19 @@ name: string, owner: Owner,
  * One line about what it holds.
  */
 summary: string, };
+
+/**
+ * The file Claude Code uses in place of one with the same name.
+ */
+export type DocWinner = { kind: DocKind, scope: ConfigScope, 
+/**
+ * Path of the file that is used, as listed.
+ */
+path: string, 
+/**
+ * Why it comes first, in a sentence.
+ */
+why: string, };
 
 export type DocsOverview = { items: Array<DocItem>, locations: Array<DocLocation>, 
 /**
@@ -2079,6 +2115,9 @@ export interface Commands {
   docs_search: { args: SearchDocsArgs; result: Array<string> };
   /** The files in a skill's folder besides its main file. */
   docs_skill_files: { args: DocFileArgs; result: SkillFiles };
+  /** What a name for a skill, command or agent would run into: whether */
+  /** Claude Code would pass it over, or take it in place of another. */
+  docs_check_name: { args: DocNameArgs; result: Array<string> };
   /** The templates a new document of these kinds can start from: the one */
   /** that ships with the app and the user's own. */
   templates_list: { args: TemplatesQuery; result: Array<DocTemplate> };
@@ -2233,6 +2272,7 @@ export const COMMAND_NAMES = [
   "docs_import",
   "docs_search",
   "docs_skill_files",
+  "docs_check_name",
   "templates_list",
   "templates_save",
   "templates_delete",
