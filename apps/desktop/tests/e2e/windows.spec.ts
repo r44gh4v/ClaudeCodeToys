@@ -4,7 +4,7 @@
  * Program Files and two WSL distributions, one of them stopped.
  */
 import { type Page } from "@playwright/test";
-import { type Backend, expect, openPage, test } from "./fixtures";
+import { type Backend, chooseLevel, expect, openPage, test } from "./fixtures";
 
 const SETTINGS = "C:\\home\\me\\.claude\\settings.json";
 
@@ -64,17 +64,17 @@ test("hooks from two organisation files are both shown", async ({ app }) => {
   const failures: string[] = [];
   app.on("pageerror", (error) => failures.push(error.message));
   await openPage(app, "Hooks");
-  await app.getByRole("radio", { name: "Managed" }).click();
+  await chooseLevel(app, "managed");
   await expect.poll(() => failures).toEqual([]);
   await expect.poll(() => failures).toEqual([]);
   await expect(app.getByRole("main")).toContainText("team-notes.cmd");
-  await app.getByRole("radio", { name: "In effect" }).click();
+  await chooseLevel(app, "effective");
   await expect(app.getByRole("main")).toContainText("team-notes.cmd");
 });
 
 test("organisation settings list every file they come from, and offer no change", async ({ app }) => {
   await openPage(app, "Claude settings");
-  await app.getByRole("radio", { name: "Managed" }).click();
+  await chooseLevel(app, "managed");
   const main = app.getByRole("main");
   await expect(main).toContainText("C:\\Program Files\\ClaudeCode\\managed-settings.json");
   await expect(main).toContainText("C:\\Program Files\\ClaudeCode\\managed-settings.d\\10-team.json");

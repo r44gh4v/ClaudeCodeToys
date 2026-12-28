@@ -2,7 +2,7 @@
 
 Status: describes the feature as built on 2026-12-28.
 
-Code: `apps/desktop/src/features/permissions/` (`PermissionsPage.svelte`, `ChangeRuleDialog.svelte`, `rules.ts`), `components/ScopePicker.svelte`, `components/settings/SettingRow.svelte`; `permissions_explain` and `sandbox_check` in `crates/application/src/api.rs`, `diagnostics/sandbox.rs`; `crates/domain/src/permissions.rs`, `security.rs`, `protection.rs`.
+Code: `apps/desktop/src/features/permissions/` (`PermissionsPage.svelte`, `ChangeRuleDialog.svelte`, `rules.ts`), `components/LevelSentence.svelte`, `components/settings/SettingRow.svelte`; `permissions_explain` and `sandbox_check` in `crates/application/src/api.rs`, `diagnostics/sandbox.rs`; `crates/domain/src/permissions.rs`, `security.rs`, `protection.rs`.
 
 ## Purpose
 
@@ -19,7 +19,7 @@ Show the permission rules in a settings file in plain language, let the user add
 
 ## Functional requirements
 
-1. A level picker offers User, Project, Local, Managed and In effect, kept in the address (`?scope=`). Project and Local need a chosen project.
+1. The level sentence offers the user, project, local and managed settings and the combined result ("what applies now"), kept in the address (`?scope=`). The project and local choices need a chosen project.
 2. Rules are read from `permissions.deny`, `permissions.ask` and `permissions.allow` of the chosen file and shown in that order as "Blocked", "Always ask" and "Allowed without asking", each with a count.
 3. In effect lists the rules of every existing, valid file once per list, with a chip for each level that holds the rule.
 4. Every shown rule is sent to `permissions_explain`. The page shows the returned sentence, any notes, "Not valid" when Claude Code would skip the rule, and "Very broad" for a risky allow rule.
@@ -47,7 +47,7 @@ A rule that matches a deny rule is refused, whatever else matches it; otherwise 
 
 ### What needs confirmation
 
-Decided by `assess_settings_change` on one file before and after, told whether it is your own file or one of a project's, so the same rules hold for this page, the Settings form, the JSON view, profiles and History. A change to the starting mode or to a sandbox or permission setting that lets more happen is confirmed, and so is an allow rule that is very broad or also opens the sandbox. Other allow rules are saved at once. A change that only holds more back never asks. Values named in a message are masked.
+Decided by `assess_settings_change` on one file before and after, told whether it is your own file or one of a project's, so the same rules hold for this page, the Settings form, the JSON view, profiles and History. A change to the starting mode or to a sandbox or permission setting that lets more happen is confirmed, and so is an allow rule that is very broad or also opens the sandbox. Other allow rules are saved at once. A change that only holds more back never asks. Values named in a message are masked. The preview says whether a change lets more happen (`loosensProtection`), by a setting or by a skill, command or agent: the review is then titled as a question, which the caller may word, and otherwise "Review before saving". A high-risk change also needs a box ticked.
 
 Rules:
 

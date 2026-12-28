@@ -3,7 +3,7 @@
  * holds empty entries, and putting back an earlier version that the app
  * would not accept as an edit.
  */
-import { type Backend, expect, openPage, reviewDialog, SAMPLE_SECRET, test, USER_SETTINGS } from "./fixtures";
+import { type Backend, SAMPLE_SECRET, USER_SETTINGS, chooseLevel, expect, openPage, reviewDialog, test } from "./fixtures";
 
 const WEBSITE_SETTINGS = "/work/website/.claude/settings.json";
 
@@ -80,7 +80,7 @@ test("a file set to read-only says so on every page that would change it", async
   await app.reload();
   for (const name of ["Claude settings", "Permissions", "Hooks", "Status line"]) {
     await openPage(app, name);
-    await app.getByRole("main").getByText("Local", { exact: true }).click();
+    await chooseLevel(app, "local");
     await expect(app.getByText("This file is set to read-only on disk")).toBeVisible();
   }
   await backend.call("projects_remove", { id: website.id });

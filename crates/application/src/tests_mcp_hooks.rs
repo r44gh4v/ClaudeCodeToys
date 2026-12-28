@@ -592,6 +592,26 @@ async fn a_key_written_into_the_shared_file_as_text_is_warned_about() {
         assert!(said[0].contains(named) && said[0].contains("shared with the project"), "{said:?}");
         assert!(!said[0].contains(&token), "{said:?}");
         assert!(preview.requires_confirmation, "{after}");
+        // Asked about, and yet Claude Code can do no more than before.
+        assert!(!preview.loosens_protection, "{after}");
+    }
+}
+
+#[tokio::test]
+async fn a_preview_says_whether_the_change_lets_more_happen() {
+    const SETTINGS: &str = "/home/me/.claude/settings.json";
+    let (api, _, _) = harness(&[(SETTINGS, "{}".to_owned())]).await;
+    let revision = api.config_read(file(SETTINGS)).await.expect("read").revision;
+    for (after, loosens) in [
+        (json!({ "permissions": { "allow": ["Bash"] } }), true),
+        (json!({ "permissions": { "defaultMode": "bypassPermissions" } }), true),
+        (json!({ "permissions": { "deny": ["Bash"] } }), false),
+        (json!({ "model": "opus" }), false),
+    ] {
+        let change = FileChange::ReplaceText { text: after.to_string() };
+        let request = ChangeRequest { file: file(SETTINGS), base_revision: revision.clone(), change };
+        let preview = api.config_preview(request).await.expect("preview");
+        assert_eq!(preview.loosens_protection, loosens, "{after}: {:?}", preview.warnings);
     }
 }
 

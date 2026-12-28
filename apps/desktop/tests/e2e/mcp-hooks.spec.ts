@@ -131,9 +131,8 @@ test("a removed hook is put back only after the same question as adding it", asy
     await app.getByRole("list", { name: "Changes, newest first" }).getByRole("link").first().click();
     const restore = app.getByRole("button", { name: "Restore the version before this" });
     await restore.click();
-    const question = app.getByRole("dialog", { name: "Review before saving" });
-    await expect(question).toContainText("Restore the earlier version");
-    await expect(question).toContainText("The PreToolUse hook `echo twice` (matcher `Edit`) will run automatically with your permissions.");
+    const question = app.getByRole("dialog", { name: "Restore a version with less protection?" });
+    await expect(question).toContainText("The PreToolUse hook echo twice (matcher Edit) will run automatically with your permissions.");
     await question.getByRole("button", { name: "Cancel" }).click();
     await expect(question).toBeHidden();
     expect(await hooks()).toEqual(["Bash"]);

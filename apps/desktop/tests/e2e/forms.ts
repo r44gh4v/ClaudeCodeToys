@@ -5,7 +5,7 @@
  * small-window, keyboard and less-motion checks all work through this list.
  */
 import type { Page } from "@playwright/test";
-import { type Backend, expect, openPage, USER_SETTINGS, writeOutside } from "./fixtures";
+import { type Backend, USER_SETTINGS, expect, openAsText, openPage, writeOutside } from "./fixtures";
 
 export interface Form {
   name: string;
@@ -51,7 +51,7 @@ export const forms: Form[] = [
     part: "main",
     show: async (app) => {
       await openPage(app, "Claude settings");
-      await app.getByRole("radio", { name: "JSON", exact: true }).click();
+      await openAsText(app);
       await expect(app.getByRole("button", { name: "Show the file, including credentials" })).toBeVisible();
     },
   },
@@ -221,7 +221,7 @@ export const forms: Form[] = [
     part: "main",
     show: async (app) => {
       await openPage(app, "Claude settings");
-      await app.getByRole("radio", { name: "JSON", exact: true }).click();
+      await openAsText(app);
       await app.getByRole("button", { name: "Show the file, including credentials" }).click();
       await expect(app.getByRole("textbox", { name: /^Contents of / })).toBeVisible();
     },

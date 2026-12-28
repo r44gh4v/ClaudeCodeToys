@@ -2,7 +2,7 @@
  * Credentials with no shape that gives them away: in a new server's command
  * line, and in the forms for changing a hook or the status line.
  */
-import { type Backend, USER_SETTINGS, expect, openPage, test } from "./fixtures";
+import { type Backend, USER_SETTINGS, chooseLevel, closeText, expect, openAsText, openPage, test } from "./fixtures";
 
 async function replace(backend: Backend, text: string): Promise<void> {
   const state = await backend.call<{ revision: string }>("config_read", { environment: "host", path: USER_SETTINGS });
@@ -105,17 +105,17 @@ test("the Settings and Permissions pages hide a credential typed inside a value"
   await nowhere();
 
   // The combined view hides it too, until asked.
-  await main.getByRole("radio", { name: "In effect" }).click();
+  await chooseLevel(app, "effective");
   await expect(row).toContainText("••••••••");
   await nowhere();
 
   // The JSON view asks before showing the file.
-  await main.getByRole("radio", { name: "User" }).click();
-  await main.getByRole("radio", { name: "JSON" }).click();
+  await chooseLevel(app, "user");
+  await openAsText(app);
   await expect(main).toContainText("statusLine.command");
   await expect(main.getByRole("button", { name: "Show the file, including credentials" })).toBeVisible();
   await nowhere();
-  await main.getByRole("radio", { name: "Form" }).click();
+  await closeText(app);
   await main.getByRole("searchbox", { name: "Filter settings" }).fill("statusLine.command");
 
   // Asked for, the stored text is there, and editing saves what was typed.
@@ -125,7 +125,7 @@ test("the Settings and Permissions pages hide a credential typed inside a value"
   await field.fill(`${command} --wide`);
   await field.press("Tab");
   // A command Claude Code runs by itself is confirmed first, with the password still hidden.
-  const review = app.getByRole("dialog", { name: "Review before saving" });
+  const review = app.getByRole("dialog", { name: "Save this with less protection?" });
   await expect(review).toContainText("will run automatically");
   await expect(review).not.toContainText("9f8a7b6c5d");
   await review.getByRole("button", { name: "Save change" }).click();
@@ -169,7 +169,7 @@ test("showing a credential in the combined view holds for that project only", as
     ["Permissions", "Show the rule, including the credential"],
   ] as const) {
     await openPage(app, page);
-    await main.getByRole("radio", { name: "In effect" }).click();
+    await chooseLevel(app, "effective");
     if (page === "Claude settings") await main.getByRole("searchbox", { name: "Filter settings" }).fill("statusLine.command");
     // Both projects have been looked at, so switching keeps the rows on screen.
     await expect(main).toContainText("••••••••");
@@ -195,7 +195,7 @@ test("a file is not opened as text without asking when its text holds a credenti
   await replace(backend, original.replace("{", '{\n  "note": "--password 9f8a7b6c5d",\n  "note": "",')); // gitleaks:allow (made up)
   await app.reload();
   await openPage(app, "Claude settings");
-  await main.getByRole("radio", { name: "JSON" }).click();
+  await openAsText(app);
   await expect(show).toBeVisible();
   await expect(main.locator("textarea")).toHaveCount(0);
   await show.click();

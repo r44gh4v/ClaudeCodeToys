@@ -3,7 +3,7 @@
  * interface and checked against what the backend actually holds afterwards.
  */
 import fs from "node:fs";
-import { type Backend, SAMPLE_SECRET, USER_SETTINGS, expect, filterSettings, openPage, reviewDialog, test, writeOutside } from "./fixtures";
+import { type Backend, SAMPLE_SECRET, USER_SETTINGS, chooseLevel, closeText, expect, filterSettings, openAsText, openPage, reviewDialog, test, writeOutside } from "./fixtures";
 
 test("understand a setting: search, see its value, and find its documentation", async ({ app }) => {
   await openPage(app, "Claude settings");
@@ -379,7 +379,7 @@ test("manage hooks: change one, duplicate it, and never show a token typed into 
   await dialog.getByRole("spinbutton", { name: /Stop after/ }).fill("45");
   await dialog.getByRole("button", { name: "Review and save" }).click();
   expect((await settings()).hooks.PostToolUse?.[0]?.matcher).toBe("Edit|Write");
-  await app.getByRole("dialog", { name: "Review before saving" }).getByRole("button", { name: "Save hook" }).click();
+  await app.getByRole("dialog", { name: "Save this with less protection?" }).getByRole("button", { name: "Save hook" }).click();
   await expect.poll(async () => (await settings()).hooks.PostToolUse?.[0]?.matcher).toBe("Edit|Write|MultiEdit");
   expect((await settings()).hooks.PostToolUse).toEqual([{ matcher: "Edit|Write|MultiEdit", hooks: [{ type: "command", command: 'prettier --write "$CLAUDE_FILE_PATHS"', timeout: 45 }] }]);
   await expect(main).toContainText("when Edit|Write|MultiEdit");
@@ -390,7 +390,7 @@ test("manage hooks: change one, duplicate it, and never show a token typed into 
   await copy.getByRole("textbox", { name: "Command to run" }).fill(`curl -H "Authorization: Bearer ${token}" https://example.com/done`);
   await copy.getByRole("button", { name: "Review and add" }).click();
   // The review opens over the form, so it is found by its own title.
-  const review = app.getByRole("dialog", { name: "Review before saving" });
+  const review = app.getByRole("dialog", { name: "Save this with less protection?" });
   await expect(review).toContainText("will run automatically");
   await expect(review).not.toContainText(token);
   await review.getByRole("button", { name: "Add hook" }).click();
@@ -545,7 +545,7 @@ test("set up a status line, see the warning for a risky command, and turn it off
   await form.getByRole("textbox", { name: "Command" }).fill("~/.claude/statusline.sh");
   await form.getByRole("spinbutton", { name: /Refresh status line every/ }).fill("5");
   await form.getByRole("button", { name: "Review and save" }).click();
-  await app.getByRole("dialog", { name: "Review before saving" }).getByRole("button", { name: "Save status line" }).click();
+  await app.getByRole("dialog", { name: "Save this with less protection?" }).getByRole("button", { name: "Save status line" }).click();
   await expect.poll(statusLine).toEqual({ type: "command", command: "~/.claude/statusline.sh", refreshInterval: 5 });
   await expect(app.getByTestId("statusline-command")).toHaveText("~/.claude/statusline.sh");
   await expect(main).toContainText("Refresh status line every: 5");
@@ -556,7 +556,7 @@ test("set up a status line, see the warning for a risky command, and turn it off
   await change.getByRole("textbox", { name: "Command" }).fill(`rm -rf ~/.cache/line; echo API_TOKEN=${token}`);
   await expect(change.getByRole("alert")).toContainText("deletes files");
   await change.getByRole("button", { name: "Review and save" }).click();
-  const review = app.getByRole("dialog", { name: "Review before saving" });
+  const review = app.getByRole("dialog", { name: "Save this with less protection?" });
   await expect(review).not.toContainText(token);
   const save = review.getByRole("button", { name: "Save status line" });
   await expect(save).toBeDisabled();
@@ -647,7 +647,7 @@ test("a credential in the settings never appears on screen", async ({ app }) => 
   await expect(app.getByRole("main").getByRole("searchbox", { name: "Filter settings" })).toBeVisible();
 
   // The JSON view cannot mask, so it asks first and shows nothing of the file until then.
-  await app.getByRole("radio", { name: "JSON", exact: true }).click();
+  await openAsText(app);
   await expect(app.getByRole("alert").filter({ hasText: "This file holds credentials" })).toContainText("env.GITHUB_TOKEN");
   await expect(app.getByRole("main")).not.toContainText(SAMPLE_SECRET);
   expect((await fieldValues()).filter((value) => value.includes(SAMPLE_SECRET))).toEqual([]);
@@ -658,19 +658,19 @@ test("a credential in the settings never appears on screen", async ({ app }) => 
   await expect(app.getByRole("textbox", { name: /^Contents of / })).toHaveValue(new RegExp(SAMPLE_SECRET));
 
   // Switching to the form and back asks again.
-  await app.getByRole("radio", { name: "Form", exact: true }).click();
-  await app.getByRole("radio", { name: "JSON", exact: true }).click();
+  await closeText(app);
+  await openAsText(app);
   await expect(app.getByRole("button", { name: "Show the file, including credentials" })).toBeVisible();
   expect((await fieldValues()).filter((value) => value.includes(SAMPLE_SECRET))).toEqual([]);
 
   // A file with no credentials opens straight away.
   await app.getByRole("button", { name: "Show the file, including credentials" }).click();
   await expect(app.getByRole("textbox", { name: /^Contents of / })).toHaveValue(new RegExp(SAMPLE_SECRET));
-  await app.getByRole("radio", { name: "Managed", exact: true }).click();
+  await chooseLevel(app, "managed");
   await expect(app.getByRole("textbox", { name: /^Contents of / })).toBeVisible();
 
   // Choosing another file forgets the answer too, so coming back asks again.
-  await app.getByRole("radio", { name: "User", exact: true }).click();
+  await chooseLevel(app, "user");
   await expect(app.getByRole("button", { name: "Show the file, including credentials" })).toBeVisible();
   await expect(app.getByRole("textbox", { name: /^Contents of / })).toHaveCount(0);
   expect((await fieldValues()).filter((value) => value.includes(SAMPLE_SECRET))).toEqual([]);
@@ -680,14 +680,14 @@ test("a credential typed into the JSON view stays on screen once it is saved", a
   const before = await backend.file(USER_SETTINGS);
   await writeOutside(backend, USER_SETTINGS, "{}\n");
   await openPage(app, "Claude settings");
-  await app.getByRole("radio", { name: "JSON", exact: true }).click();
+  await openAsText(app);
   const editor = app.getByRole("textbox", { name: /^Contents of / });
   const typed = JSON.stringify({ env: { GITHUB_TOKEN: SAMPLE_SECRET } }, null, 2);
   await editor.fill(typed);
   await app.getByRole("button", { name: "Review and save" }).click();
   // Saved, the page reads the settings again and learns that the file now holds a credential.
   const reread = app.waitForResponse((response) => (response.request().postData() ?? "").includes('"settings_overview"'));
-  await app.getByRole("dialog", { name: "Review before saving" }).getByRole("button", { name: "Save change" }).click();
+  await app.getByRole("dialog", { name: "Save this with less protection?" }).getByRole("button", { name: "Save change" }).click();
   await (await reread).finished();
   await app.evaluate(() => new Promise((done) => setTimeout(() => requestAnimationFrame(done), 50)));
   // What was just typed is still there.
@@ -696,8 +696,8 @@ test("a credential typed into the JSON view stays on screen once it is saved", a
   expect((await backend.file(USER_SETTINGS)).trim()).toBe(typed);
 
   // Leaving the view asks again, as for any file that holds one.
-  await app.getByRole("radio", { name: "Form", exact: true }).click();
-  await app.getByRole("radio", { name: "JSON", exact: true }).click();
+  await closeText(app);
+  await openAsText(app);
   await expect(app.getByRole("button", { name: "Show the file, including credentials" })).toBeVisible();
   await writeOutside(backend, USER_SETTINGS, before);
 });

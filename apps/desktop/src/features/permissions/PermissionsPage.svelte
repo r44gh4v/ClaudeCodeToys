@@ -4,7 +4,7 @@
   import Plus from "@lucide/svelte/icons/plus";
   import ShieldAlert from "@lucide/svelte/icons/shield-alert";
   import X from "@lucide/svelte/icons/x";
-  import ScopePicker, { scopeFromQuery } from "@/components/ScopePicker.svelte";
+  import LevelSentence, { scopeFromQuery } from "@/components/LevelSentence.svelte";
   import { Button, Chip, EmptyState, ErrorState, Input, LoadingRows, Notice, Page, Section, Segmented, scopeMeta } from "@/design-system";
   import { cn } from "@/lib/cn";
   import type { ConfigScope, JsonValue, RuleList, RuleReport } from "@/lib/ipc";
@@ -176,8 +176,8 @@
   title="Permissions"
   description="What Claude may do without asking, what it must always ask about, and what is off limits. Changes that loosen protection are shown for confirmation first."
 >
-  {#snippet toolbar()}
-    <ScopePicker value={scope} hasProject={project !== undefined} />
+  {#snippet level()}
+    <LevelSentence value={scope} note={false} />
   {/snippet}
 
   {#if overview.isPending || registry.isPending}

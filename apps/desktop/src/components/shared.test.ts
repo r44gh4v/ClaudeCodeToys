@@ -3,12 +3,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import ArrangeList from "./ArrangeList.svelte";
 import ChangedOnDisk from "./ChangedOnDisk.svelte";
 import OwnerChip from "./OwnerChip.svelte";
-import { scopeFromQuery } from "./ScopePicker.svelte";
+import { scopeFromQuery } from "./LevelSentence.svelte";
 import InlineValue from "./value/InlineValue.svelte";
 
 afterEach(cleanup);
 
-describe("ScopePicker", () => {
+describe("scopeFromQuery", () => {
   it("falls back when the address asks for a level that cannot be shown", () => {
     const allowed = ["user", "project", "local"] as const;
     expect(scopeFromQuery("local", true, allowed)).toBe("local");

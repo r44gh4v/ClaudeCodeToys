@@ -17,7 +17,7 @@ Show every setting Claude Code reads, the value each settings file holds, the va
 
 ## Functional requirements
 
-1. The page offers five views: User, Project, Local, Managed and In effect. Project and Local are disabled until a project is chosen. The view is kept in the address (`?scope=`), as are the editor (`?view=raw`) and a setting to highlight (`?key=`).
+1. The level sentence offers five views: the user, project, local and managed settings and the combined result, "what applies now" (called "In effect" below). The project and local views cannot be chosen until a project is. The view is kept in the address (`?scope=`), as are the editor (`?view=raw`) and a setting to highlight (`?key=`).
 2. Rows come from the capability registry (entries of kind `setting`). An entry marked as belonging to the global config file is left out. A group entry whose members are listed separately is shown through its members.
 3. A top-level key found in a file that the registry does not describe is listed under "Unrecognised keys" and stays editable.
 4. Each row shows its state for the view:

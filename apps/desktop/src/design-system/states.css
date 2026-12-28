@@ -29,6 +29,13 @@ svg.lucide {
   stroke-width: var(--icon-stroke);
 }
 
+/* A quiet icon or arrow is a step lighter than quiet words: nothing in it is read. */
+svg.lucide.text-fg-subtle,
+.text-fg-subtle > svg.lucide,
+.group\/button.border-border > svg.lucide {
+  color: var(--fg-icon);
+}
+
 /* --- Buttons ------------------------------------------------------------ */
 
 /* The plain (outline) and secondary buttons are the theme's control. */
@@ -83,7 +90,13 @@ svg.lucide {
 }
 
 .group\/button.h-7.px-2\.5:not([class^="pl-"], [class*=" pl-"], [class^="pr-"], [class*=" pr-"]) {
-  padding-inline: calc(var(--spacing) * 3);
+  padding-inline: calc(var(--spacing) * 2.75);
+}
+
+/* One space between an icon and its word, in both sizes. A page's own "gap-" class wins. */
+.group\/button.h-8.gap-1\.5,
+.group\/button.h-7.gap-1 {
+  gap: calc(var(--spacing) * 2);
 }
 
 .group\/button.bg-primary {
@@ -151,7 +164,7 @@ svg.lucide {
   }
 
   .group\/button.dark\:hover\:bg-muted\/50:is(.size-6, .size-7, .size-8, .size-9) {
-    color: var(--fg-subtle);
+    color: var(--fg-icon);
   }
 
   /* Fields and selects in a row share one width, so their right edges and their left ones line up. */
@@ -180,7 +193,7 @@ svg.lucide {
 }
 
 [data-slot="select-trigger"] > svg:last-child {
-  color: var(--fg-subtle);
+  color: var(--fg-icon);
 }
 
 [data-slot="select-trigger"][data-size="default"],
@@ -409,7 +422,7 @@ svg.lucide {
   font-size: var(--type-xl);
   line-height: var(--type-xl-line);
   font-weight: var(--weight-display);
-  letter-spacing: var(--tracking-display);
+  letter-spacing: var(--tracking-dialog);
 }
 
 /* --- Search ------------------------------------------------------------- */
@@ -734,3 +747,107 @@ svg.lucide {
     overflow-y: auto;
   }
 }
+
+/* --- Rows in a card ----------------------------------------------------- */
+
+/* A row's own fill under the pointer follows the card's corners. */
+[data-rows] > :first-child {
+  border-start-start-radius: calc(var(--shape-surface) - var(--border-w));
+  border-start-end-radius: calc(var(--shape-surface) - var(--border-w));
+}
+
+[data-rows] > :last-child {
+  border-end-start-radius: calc(var(--shape-surface) - var(--border-w));
+  border-end-end-radius: calc(var(--shape-surface) - var(--border-w));
+}
+
+/*
+ * Where some rows of a card end in an arrow or a "..." menu, the others keep
+ * that room, so that every control in the card has one right edge.
+ */
+[data-rows]:has(> [data-row] > [data-row-end]) > [data-row]:has(> * > [data-row-control]):not(:has(> [data-row-end])) {
+  padding-inline-end: calc(var(--row-x) + var(--size-control-sm) + var(--spacing) * 0.25);
+
+  /* What stands below the row uses its whole width again. */
+  > [data-row-below] {
+    margin-inline-end: calc((var(--size-control-sm) + var(--spacing) * 0.25) * -1);
+  }
+}
+
+@media (hover: hover) {
+  [data-row]:has(> * > [data-row-text][data-opens]:hover):not([data-open]),
+  a[data-row]:hover {
+    background-color: var(--bg-hover);
+  }
+}
+
+/* The ring of a row that is one link stays inside the card. */
+a[data-row]:focus-visible {
+  outline-offset: -2px;
+}
+
+/* --- A row's details ---------------------------------------------------- */
+
+/* A full list in a row's details starts closer under the hairline: its lines have room of their own. */
+[data-row-details] [data-detail-list=""] {
+  margin-top: calc(var(--spacing) * -2);
+}
+
+[data-detail-list] code {
+  font-size: inherit;
+}
+
+[data-detail-list] {
+  display: grid;
+  grid-template-columns: var(--size-detail-label) minmax(0, 1fr);
+  font-size: var(--type-xs);
+  line-height: var(--type-xs-line);
+
+  > :is(dt, dd) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: calc(var(--spacing) * 3);
+    min-width: 0;
+    min-height: var(--size-detail-row);
+    padding-block: var(--spacing);
+    overflow-wrap: anywhere;
+    border-bottom: var(--border-w) solid var(--line-subtle);
+  }
+
+  > dt {
+    color: var(--fg-muted);
+    padding-inline-end: calc(var(--spacing) * 3);
+  }
+
+  > :is(dt:last-of-type, dd:last-of-type) {
+    border-bottom: 0;
+  }
+}
+
+/* A short list of facts: a narrow column of names and no lines. */
+[data-detail-list="facts"] {
+  grid-template-columns: var(--size-detail-label-sm) minmax(0, 1fr);
+  column-gap: calc(var(--spacing) * 3);
+  row-gap: calc(var(--spacing) * 1.5);
+
+  > :is(dt, dd) {
+    display: block;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+  }
+}
+
+/* Where there is no room for two columns, each value stands under its name. */
+@container details (max-width: 28rem) {
+  [data-detail-list] {
+    grid-template-columns: minmax(0, 1fr);
+
+    > dt {
+      min-height: 0;
+      border-bottom: 0;
+    }
+  }
+}
+

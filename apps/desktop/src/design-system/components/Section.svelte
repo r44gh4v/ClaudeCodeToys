@@ -24,7 +24,7 @@
       <div class="min-w-0 flex-1">
         {#if title}
           <h2 class="text-fg text-lg">
-            {title}{#if count !== undefined}&nbsp;<span class="text-fg-subtle text-base font-normal tracking-normal tabular-nums">{count}</span>{/if}
+            {title} {#if count !== undefined}<span class="text-fg-subtle ml-1 text-base font-normal tracking-normal tabular-nums">{count}</span>{/if}
           </h2>
         {/if}
         {#if description}<p class="text-fg-muted mt-0.5 max-w-[68ch] text-xs">{description}</p>{/if}

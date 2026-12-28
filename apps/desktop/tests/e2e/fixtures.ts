@@ -77,15 +77,51 @@ export async function openPage(page: Page, name: string): Promise<void> {
 }
 
 /**
- * Types into the filter on Settings and waits for the shorter list. The list follows a moment after
- * the last key, and a menu opened before that is left behind when the rows move.
+ * Types into the filter on Claude settings and waits until the list shows what matches. The list
+ * follows a moment after the last key, and a menu opened before that is left behind when the rows move.
  */
 export async function filterSettings(page: Page, text: string): Promise<void> {
-  const rows = page.locator("[data-setting]");
-  await expect(rows.first()).toBeVisible();
-  const all = await rows.count();
-  await page.getByRole("searchbox", { name: "Filter settings" }).fill(text);
-  await expect.poll(() => rows.count()).toBeLessThan(all);
+  await expect(page.locator("[data-setting]").first()).toBeVisible();
+  const box = page.getByRole("searchbox", { name: "Filter settings" });
+  await box.fill(text);
+  await expect(box).toHaveAttribute("data-applied", text);
+}
+
+/** A choice of the level sentence, by how its words start. */
+const LEVELS = {
+  user: /^You, in every project/,
+  project: /^Everyone on /,
+  local: /^You, in (?!every project).+ only/,
+  managed: /^Your organisation/,
+  effective: /^What applies now/,
+};
+
+export type Level = keyof typeof LEVELS;
+
+/** Chooses, in the level sentence, whose settings a page shows. */
+export async function chooseLevel(page: Page, level: Level): Promise<void> {
+  const trigger = page.getByRole("button", { name: /^Settings for:/ });
+  await trigger.click();
+  await page.getByRole("menuitemradio", { name: LEVELS[level] }).click();
+  await expect(page.getByRole("menu")).toBeHidden();
+}
+
+/** Claude settings: shows the file of the level as text, and goes back to the list. */
+export async function openAsText(page: Page): Promise<void> {
+  await page.getByRole("radio", { name: "JSON", exact: true }).click();
+}
+
+export async function closeText(page: Page): Promise<void> {
+  await page.getByRole("radio", { name: "Form", exact: true }).click();
+}
+
+/** Opens a "..." menu by the name of its button, and returns the menu. */
+export async function openRowMenu(scope: Page | Locator, label: string | RegExp): Promise<Locator> {
+  const button = scope.getByRole("button", { name: label, exact: typeof label === "string" });
+  await button.click();
+  const menu = button.page().getByRole("menu");
+  await expect(menu).toBeVisible();
+  return menu;
 }
 
 /** The dialog that shows a change before it is saved. */

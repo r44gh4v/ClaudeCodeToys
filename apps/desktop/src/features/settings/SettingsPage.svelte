@@ -1,5 +1,6 @@
 <script lang="ts">
   import Search from "@lucide/svelte/icons/search";
+  import LevelSentence from "@/components/LevelSentence.svelte";
   import RawFileEditor from "@/components/RawFileEditor.svelte";
   import { Button, EmptyState, ErrorState, Input, LoadingRows, Notice, Page, Section, Segmented, Switch, scopeMeta } from "@/design-system";
   import { cn } from "@/lib/cn";
@@ -65,14 +66,6 @@
     return () => clearTimeout(timer);
   });
   let onlySet = $state(false);
-
-  const scopeOptions = $derived([
-    { value: "user" as const, label: "User", title: scopeMeta.user.affects },
-    { value: "project" as const, label: "Project", title: project ? scopeMeta.project.affects : "Choose a project first", disabled: !project },
-    { value: "local" as const, label: "Local", title: project ? scopeMeta.local.affects : "Choose a project first", disabled: !project },
-    { value: "managed" as const, label: "Managed", title: scopeMeta.managed.affects },
-    { value: "effective" as const, label: "In effect", title: "What Claude Code ends up using, and where each value comes from" },
-  ]);
 
   // Organisation settings can be several files, merged in order.
   const managedFiles = $derived(overview.data?.layers.filter((item) => item.scope === "managed" && item.exists) ?? []);
@@ -174,13 +167,14 @@
 </script>
 
 <Page title="Claude settings" description="Every setting Claude Code reads, with the file each value comes from. Changes are saved straight away and can be undone." wide>
-  {#snippet toolbar()}
-    <Segmented
-      label="Which settings file"
+  {#snippet level()}
+    <LevelSentence
       value={scope}
-      options={scopeOptions}
+      note={false}
       onchange={(next) => router.replaceQuery({ scope: next === "user" ? undefined : next, view: next === "effective" || comparing ? undefined : query.view })}
     />
+  {/snippet}
+  {#snippet toolbar()}
     <Button variant="outline" size="sm" aria-pressed={comparing} onclick={() => router.replaceQuery({ view: comparing ? undefined : "compare" })}>Compare files</Button>
     {#if editable && view === "form" && !comparing && resetEdits(items).length > 0}
       <Button
@@ -208,7 +202,8 @@
       </label>
       <div class="relative">
         <Search class="text-fg-subtle pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2" />
-        <Input type="search" bind:value={typed} placeholder="Filter settings" aria-label="Filter settings" class="w-56 pl-8" />
+        <!-- `data-applied` is the filter the list shows now, which follows the typing after a pause. -->
+        <Input type="search" bind:value={typed} placeholder="Filter settings" aria-label="Filter settings" class="w-56 pl-8" data-applied={search} />
       </div>
     {/if}
   {/snippet}

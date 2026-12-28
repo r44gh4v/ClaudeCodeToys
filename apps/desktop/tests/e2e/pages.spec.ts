@@ -3,7 +3,7 @@
  * that nothing else presses.
  */
 import { type Page } from "@playwright/test";
-import { SAMPLE_SECRET, USER_SETTINGS, comeBack, expect, failing, openPage, test, writeOutside } from "./fixtures";
+import { SAMPLE_SECRET, USER_SETTINGS, chooseLevel, comeBack, expect, failing, openPage, test, writeOutside } from "./fixtures";
 
 const main = (page: Page) => page.getByRole("main");
 
@@ -79,7 +79,7 @@ test("a rule is removed on its own, and the combined view names where each comes
   expect(rules(await backend.file(USER_SETTINGS))).toEqual(expected.permissions);
   await writeOutside(backend, USER_SETTINGS, before);
 
-  await app.getByRole("radio", { name: "In effect" }).click();
+  await chooseLevel(app, "effective");
   const rule = main(app).getByText("Bash(npm run *)", { exact: true });
   await expect(rule).toHaveCount(1);
   await expect(rule.locator("..")).toContainText("User");
@@ -122,7 +122,7 @@ test("a rule is changed where it stands, or moved to another list with the chang
   await app.getByRole("button", { name: "Change the rule Read(./.env)" }).click();
   await dialog.getByRole("radio", { name: "Ask" }).click();
   await save.click();
-  const review = app.getByRole("dialog", { name: "Review before saving" });
+  const review = app.getByRole("dialog", { name: "Save this with less protection?" });
   await expect(review).toContainText("lifts the block");
   await review.getByRole("button", { name: "Cancel" }).click();
   await expect(review).toHaveCount(0);
@@ -158,7 +158,7 @@ test("an exception rule is explained, keeps its place, and a rule written twice 
 
   // Without the second copy the exception reaches the block, so it is asked about.
   await app.getByRole("button", { name: "Remove the rule Read(*.env)" }).last().click();
-  const review = app.getByRole("dialog", { name: "Review before saving" });
+  const review = app.getByRole("dialog", { name: "Save this with less protection?" });
   await expect(review).toContainText("is an exception");
   await review.getByRole("button", { name: "Save change" }).click();
   await expect.poll(blocked).toEqual(["Read(*.env)", "Read(!sample.env)"]);

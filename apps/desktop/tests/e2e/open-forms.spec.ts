@@ -23,7 +23,7 @@ test("a hook being changed is followed when it moves, and never saved over anoth
   await comeBack(app);
   await expect(app.getByText("echo new")).toBeAttached();
   await form.getByRole("button", { name: "Review and save" }).click();
-  await app.getByRole("dialog", { name: "Review before saving" }).getByRole("button", { name: "Save hook" }).click();
+  await app.getByRole("dialog", { name: "Save this with less protection?" }).getByRole("button", { name: "Save hook" }).click();
   await expect.poll(commands).toEqual(["echo new", "echo one", "echo mine"]);
 
   await app.getByRole("button", { name: "Change this PreToolUse hook" }).nth(1).click();

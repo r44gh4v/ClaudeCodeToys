@@ -6,7 +6,7 @@
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import ChangedOnDisk from "@/components/ChangedOnDisk.svelte";
   import HiddenCredential from "@/components/HiddenCredential.svelte";
-  import ScopePicker, { scopeFromQuery } from "@/components/ScopePicker.svelte";
+  import LevelSentence, { scopeFromQuery } from "@/components/LevelSentence.svelte";
   import { layerFor } from "@/components/settings/model";
   import {
     Button,
@@ -176,8 +176,8 @@
   {#snippet actions()}
     {#if editable && !command}<Button onclick={openForm} disabled={!formReady}><Plus /> Set up a status line</Button>{/if}
   {/snippet}
-  {#snippet toolbar()}
-    <ScopePicker value={scope} hasProject={project !== undefined} />
+  {#snippet level()}
+    <LevelSentence value={scope} note={false} />
   {/snippet}
 
   {#if overview.isPending || registry.isPending}

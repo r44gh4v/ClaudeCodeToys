@@ -16,7 +16,7 @@ const { changes } = await import("./changes.svelte");
 const file = { environment: "host", path: "/s.json" };
 const request = (baseRevision: string, ...edits: JsonEdit[]): ChangeRequest => ({ file, baseRevision, change: { kind: "jsonEdits", edits } });
 const set = (key: string): JsonEdit => ({ op: "set", path: [key], value: true });
-const preview = { unchanged: false, problems: [], requiresConfirmation: false, reformatted: false, createsFile: false };
+const preview = { unchanged: false, problems: [], requiresConfirmation: false, loosensProtection: false, reformatted: false, createsFile: false };
 const committed = () => call.mock.calls.filter(([cmd]) => cmd === "config_commit").map(([, args]) => (args as { request: ChangeRequest }).request.baseRevision);
 
 describe("saving changes", () => {

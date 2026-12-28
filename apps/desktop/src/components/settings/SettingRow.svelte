@@ -122,7 +122,7 @@
         {/if}
         {#if details}<p class="text-fg-muted mt-2 max-w-[70ch] text-xs">{details}</p>{/if}
         {#if scope !== "effective" && item.state === "combined"}
-          <p class="text-fg-muted mt-2 text-xs">Entries in other files apply as well. Switch to "In effect" to see the combined list.</p>
+          <p class="text-fg-muted mt-2 text-xs">Entries in other files apply as well. Choose "what applies now" to see the combined list.</p>
         {/if}
       </div>
     {/if}

@@ -6,7 +6,7 @@ import { extendTailwindMerge } from "tailwind-merge";
 const twMerge = extendTailwindMerge({
   extend: {
     theme: {
-      spacing: ["icon", "icon-sm", "control", "control-sm", "nav", "row", "field", "row-x", "row-y", "section", "frame", "sidebar", "titlebar"],
+      spacing: ["icon", "icon-sm", "control", "control-sm", "nav", "row", "field", "state", "detail-label", "detail-label-sm", "detail-row", "list", "row-x", "row-y", "section", "frame", "sidebar", "titlebar"],
       text: ["caption"],
     },
   },

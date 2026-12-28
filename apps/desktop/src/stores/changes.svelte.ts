@@ -22,6 +22,12 @@ export interface ApplyOptions {
   /** Wording of the confirm button. */
   confirmLabel?: string;
   /**
+   * The title of the review when the change loosens protection, as a question
+   * about what it lets happen, such as "Allow this without asking?". It
+   * stands for the summary there.
+   */
+  question?: string;
+  /**
    * The person already read and confirmed an earlier step of the same choice,
    * so what has to be confirmed is not asked a second time. A change that
    * would be invalid, or that rewrites the file, is still shown.
@@ -52,8 +58,10 @@ function clash(a: JsonEdit, b: JsonEdit): boolean {
 
 interface PendingReview {
   preview: ChangePreview;
+  /** A line under the dialog's title, or nothing. */
   title: string;
   confirmLabel: string;
+  question?: string;
   resolve: (confirmed: boolean) => void;
 }
 
@@ -71,10 +79,10 @@ class ChangeFlow {
     return this.running > 0;
   }
 
-  private review(preview: ChangePreview, title: string, confirmLabel: string): Promise<boolean> {
+  private review(preview: ChangePreview, title: string, confirmLabel: string, question?: string): Promise<boolean> {
     this.pending?.resolve(false);
     return new Promise((resolve) => {
-      this.pending = { preview, title, confirmLabel, resolve };
+      this.pending = { preview, title, confirmLabel, question, resolve };
     });
   }
 
@@ -143,7 +151,9 @@ class ChangeFlow {
       const needsReview = options.review === true || toConfirm || blocked || preview.reformatted;
       if (needsReview) {
         toast.dismiss(notice);
-        const confirmed = await this.review(preview, options.summary ?? "Review this change", options.confirmLabel ?? "Save change");
+        // A caller's own question says what the summary would.
+        const line = preview.loosensProtection ? (options.question ? "" : (options.summary ?? "")) : (options.summary ?? "Review this change");
+        const confirmed = await this.review(preview, line, options.confirmLabel ?? "Save change", options.question);
         if (!confirmed || blocked) return false;
         notice = this.saving();
       }
@@ -196,8 +206,9 @@ class ChangeFlow {
       const moved = seen === undefined ? detail.changedSince : (detail.currentRevision ?? null) !== seen;
       // Undoing a safety improvement loosens things again, so it is reviewed.
       if (moved || preview.requiresConfirmation || preview.problems.length > 0) {
-        const title = moved ? "This file changed afterwards. Restoring takes those changes back too" : "Restore the earlier version";
-        const confirmed = await this.review(preview, title, "Restore");
+        const plain = preview.loosensProtection ? "" : "Restore the earlier version";
+        const line = moved ? "This file changed afterwards. Restoring takes those changes back too" : plain;
+        const confirmed = await this.review(preview, line, "Restore", "Restore a version with less protection?");
         if (!confirmed || preview.problems.length > 0) return false;
       }
       const notice = this.saving("Restoring…");

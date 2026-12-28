@@ -4,7 +4,7 @@
  * not happen.
  */
 import { type Page } from "@playwright/test";
-import { comeBack, expect, failing, openPage, reviewDialog, test, USER_SETTINGS, writeOutside } from "./fixtures";
+import { USER_SETTINGS, chooseLevel, comeBack, expect, failing, openPage, reviewDialog, test, writeOutside } from "./fixtures";
 
 const MEMORY = "/home/me/.claude/CLAUDE.md";
 
@@ -84,7 +84,7 @@ test("a value typed for one level stays there, and survives a cancelled save", a
   await reviewDialog(app).getByRole("button", { name: "Cancel" }).click();
   await expect(box).toHaveValue(typed);
 
-  await app.getByRole("main").getByText("Project", { exact: true }).click();
+  await chooseLevel(app, "project");
   await question(app).getByRole("button", { name: "Discard changes" }).click();
   await row.getByRole("button", { expanded: false }).first().click();
   await expect(box).not.toHaveValue(typed);

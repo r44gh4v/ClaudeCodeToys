@@ -17,7 +17,7 @@ Show the hooks set up in a settings file, say plainly what each one runs and whe
 
 ## Functional requirements
 
-1. A level picker offers User, Project, Local, Managed and In effect (`?scope=`). In effect lists the hooks of every existing, valid settings file with a chip naming the level.
+1. The level sentence offers the user, project, local and managed settings and the combined result, "what applies now" (`?scope=`, where the combined result is `effective`). That view ("In effect" below) lists the hooks of every existing, valid settings file with a chip naming the level.
 2. Hooks are read from the `hooks` key: per event, a list of groups; a group has an optional `matcher` and a list of handlers. Each handler is one row, grouped under its event.
 3. A row shows what the handler runs (its `command`, `url`, `prompt` or `tool` text), its type, its matcher ("always" when empty or `*`), and its timeout when set.
 4. What a row displays comes from `hooks_assess`: the text with anything that looks like a credential masked, and, for handlers with a `command`, a warning when the command matches a destructive pattern.

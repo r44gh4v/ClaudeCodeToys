@@ -392,6 +392,7 @@ impl ConfigService {
 
         // Security assessment of settings changes.
         let mut requires_confirmation = unsound_restore;
+        let mut loosens_protection = false;
         // Text that does not parse has no settings to compare.
         if kind == FileKind::Settings && (after.is_none() || after_value.is_some()) {
             let empty = serde_json::Value::Object(serde_json::Map::new());
@@ -426,6 +427,7 @@ impl ConfigService {
             let scope = level_of(&current.env, [&request.file.path, &current.path]);
             let assessments = assess_settings_change(before_json, after_json, scope);
             for assessment in assessments {
+                loosens_protection |= assessment.needs_confirmation;
                 requires_confirmation |= assessment.needs_confirmation;
                 warnings.push(warning_of(assessment));
             }
@@ -448,6 +450,7 @@ impl ConfigService {
         {
             let already: Vec<&str> = moved_from.iter().map(String::as_str).chain(before.as_deref()).collect();
             for assessment in assess_document(loaded, &already, text) {
+                loosens_protection |= assessment.needs_confirmation;
                 requires_confirmation |= assessment.needs_confirmation;
                 warnings.push(warning_of(assessment));
             }
@@ -478,6 +481,7 @@ impl ConfigService {
             warnings,
             problems,
             requires_confirmation,
+            loosens_protection,
             unchanged,
             creates_file: before.is_none() && after.is_some(),
             reformatted,

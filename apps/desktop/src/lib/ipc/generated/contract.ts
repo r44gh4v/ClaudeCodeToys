@@ -203,7 +203,12 @@ problems: Array<string>,
  * versions that switching the plugin on again would not bring back:
  * commit needs `confirmed`.
  */
-requiresConfirmation: boolean, unchanged: boolean, 
+requiresConfirmation: boolean, 
+/**
+ * True when Claude Code could do more after the change than before it:
+ * the review then asks about that, and not only about saving.
+ */
+loosensProtection: boolean, unchanged: boolean, 
 /**
  * The file will be created by this change.
  */

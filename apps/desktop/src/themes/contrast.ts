@@ -76,6 +76,8 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
 
 /** Controls told apart from what they sit on. `text` is the control's own colour here. */
 export const BOUNDARY_PAIRS: readonly ContrastPair[] = [
+  { text: "--fg-icon", background: "--bg-surface", label: "Icons on panels" },
+  { text: "--fg-icon", background: "--bg-app", label: "Icons on the window" },
   { text: "--toggle-off", background: "--bg-surface", label: "A switch that is off" },
   { text: "--toggle-on", background: "--bg-surface", label: "A switch that is on" },
   { text: "--thumb-off", background: "--toggle-off", label: "The knob of a switch that is off" },

@@ -134,6 +134,18 @@ export const overlays: Overlay[] = [
     opener: async (app) => button(app, /^Project:/),
   },
   {
+    name: "the levels of the level sentence",
+    source: "components/LevelSentence.svelte DropdownMenu 1",
+    part: "menu",
+    opener: async (app) => (await openPage(app, "Permissions"), button(app, /^Settings for:/)),
+  },
+  {
+    name: "the computers of the level sentence",
+    source: "components/LevelSentence.svelte DropdownMenu 2",
+    part: "menu",
+    opener: async (app) => (await openPage(app, "Permissions"), button(app, /^On computer:/)),
+  },
+  {
     // Only a narrow window has it: the sidebar takes its place in a wider one.
     name: "the pages as a drawer",
     source: "layouts/AppShell.svelte Dialog 1",
@@ -161,7 +173,7 @@ export const overlays: Overlay[] = [
     name: "the review of a risky change",
     source: "layouts/ReviewDialog.svelte Dialog 1",
     part: "dialog",
-    title: "Review before saving",
+    title: "Save this with less protection?",
     opener: async (app) => {
       await openPage(app, "Permissions");
       await app.getByRole("radio", { name: "Allow", exact: true }).click();
@@ -383,7 +395,7 @@ export const overlays: Overlay[] = [
     name: "a ready-made hook before it is added",
     source: "layouts/ReviewDialog.svelte Dialog 1",
     part: "dialog",
-    title: "Review before saving",
+    title: "Save this with less protection?",
     opener: async (app) => (await within(app, "Hooks", "Ready-made hooks")).getByRole("button", { name: /^Add: / }).first(),
   },
   {
@@ -398,7 +410,7 @@ export const overlays: Overlay[] = [
     name: "imported hooks before they are added",
     source: "layouts/ReviewDialog.svelte Dialog 1",
     part: "dialog",
-    title: "Review before saving",
+    title: "Save this with less protection?",
     opener: async (app, backend) => {
       await openPage(app, "Hooks");
       const chooser = app.waitForEvent("filechooser");

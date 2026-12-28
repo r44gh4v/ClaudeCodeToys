@@ -176,7 +176,7 @@ test("focus goes back to the box when the button that added has nothing left to 
       await add.focus();
       await app.keyboard.press("Enter");
       if (asks) {
-        const review = app.getByRole("dialog", { name: "Review before saving" });
+        const review = app.getByRole("dialog", { name: "Save this with less protection?" });
         // Every tool without a question: it has to be acknowledged before it can be saved.
         const acknowledge = review.getByRole("checkbox");
         await acknowledge.focus();

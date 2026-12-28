@@ -8,7 +8,7 @@
   import Webhook from "@lucide/svelte/icons/webhook";
   import X from "@lucide/svelte/icons/x";
   import HiddenCredential from "@/components/HiddenCredential.svelte";
-  import ScopePicker, { scopeFromQuery } from "@/components/ScopePicker.svelte";
+  import LevelSentence, { scopeFromQuery } from "@/components/LevelSentence.svelte";
   import {
     Button,
     Chip,
@@ -261,8 +261,8 @@
   {#snippet actions()}
     {#if editable}<Button onclick={openAdd}><Plus /> Add hook</Button>{/if}
   {/snippet}
-  {#snippet toolbar()}
-    <ScopePicker value={scope} hasProject={project !== undefined} />
+  {#snippet level()}
+    <LevelSentence value={scope} note={false} />
   {/snippet}
 
   {#if overview.isPending || registry.isPending}
