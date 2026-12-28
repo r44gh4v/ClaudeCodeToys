@@ -64,8 +64,8 @@ impl SettingValues {
             }
             for problem in check_value(spec, &touched) {
                 // A choice of shapes is named whole, not only the one the reference describes.
-                let message = match self.forms.get(name) {
-                    Some(forms) if problem.blocks() => format!("Each value in {name} must be {}.", choice_of(forms)),
+                let message = match self.forms.get(name).and_then(|forms| choice_of(forms)) {
+                    Some(choice) if problem.blocks() => format!("Each value in {name} must be {choice}."),
                     _ => problem.describe(name),
                 };
                 if problem.blocks() {
@@ -84,15 +84,16 @@ impl SettingValues {
     }
 }
 
-/// The shapes of an entry in plain words.
-fn choice_of(forms: &[ValueSpec]) -> String {
-    let described = forms.iter().filter_map(|form| match &form.value_type {
+/// The shapes of an entry in plain words, or `None` when one of them has no
+/// words here.
+fn choice_of(forms: &[ValueSpec]) -> Option<String> {
+    let described = forms.iter().map(|form| match &form.value_type {
         ValueType::Boolean => Some("true or false"),
         ValueType::String => Some("text"),
         ValueType::List { item } if **item == ValueType::String => Some("a list of text"),
         _ => None,
     });
-    described.collect::<Vec<_>>().join(", or ")
+    described.collect::<Option<Vec<_>>>().map(|words| words.join(", or "))
 }
 
 /// The part of `after` that a change touched, or `None` when it left the value
