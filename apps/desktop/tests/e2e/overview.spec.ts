@@ -8,13 +8,12 @@ interface Status {
   installations: { active: boolean; version: string | null; path: string; problem: string | null }[];
 }
 
-test("an installation that reports no version is not called missing", async ({ app }) => {
-  await app.route("**/__cct/call", async (route) => {
-    if ((route.request().postDataJSON() as { cmd: string }).cmd !== "environment_status") return route.fallback();
-    const reply = (await (await route.fetch()).json()) as { ok: Status };
-    reply.ok.installations = reply.ok.installations.slice(0, 1).map((found) => ({ ...found, active: false, version: null, problem: "It did not answer." }));
-    await route.fulfill({ json: reply });
-  });
+test("an installation that reports no version is not called missing", async ({ app, backend }) => {
+  const status = await backend.call<Status>("environment_status", { environment: "host", refresh: false });
+  status.installations = status.installations.slice(0, 1).map((found) => ({ ...found, active: false, version: null, problem: "It did not answer." }));
+  await app.route("**/__cct/call", (route) =>
+    (route.request().postDataJSON() as { cmd: string }).cmd === "environment_status" ? route.fulfill({ json: { ok: status } }) : route.fallback(),
+  );
   await app.reload();
 
   await expect(app.getByText("Found, but it did not report a version")).toBeVisible();
@@ -27,6 +26,9 @@ test("a change of several files is one row among the recent changes", async ({ a
   const skill = "/home/me/.claude/skills/review-pr/SKILL.md";
   const original = await backend.file(skill);
   const before = await backend.file(USER_SETTINGS);
+  // Names of this run only: what earlier journeys changed is in the list too.
+  const tag = Date.now().toString(36);
+  const [name, summary] = [`review-${tag}`, `Turned spinner tips off (${tag})`];
   // Something of one file as well, which keeps its own Undo.
   const settings = await backend.call<{ revision: string }>("config_read", { environment: "host", path: USER_SETTINGS });
   const single = await backend.call<{ historyId: string }>("config_commit", {
@@ -37,17 +39,17 @@ test("a change of several files is one row among the recent changes", async ({ a
     },
     confirmed: false,
     feature: "tests",
-    summary: "Turned spinner tips off",
+    summary,
   });
-  const renamed = await backend.call<{ batch: string }>("docs_rename", { environment: "host", kind: "skill", source: skill, name: "review-changes" });
+  const renamed = await backend.call<{ batch: string }>("docs_rename", { environment: "host", kind: "skill", source: skill, name });
 
   try {
     await app.reload();
     const recent = app.locator("section").filter({ has: app.getByRole("heading", { name: "Recent changes", exact: true }) });
-    await expect(recent.getByText("2 steps")).toBeVisible();
+    await expect(recent.getByText("2 steps").first()).toBeVisible();
     // The steps are not listed one by one, each with an Undo that would take back half the change.
-    await expect(recent.getByText(/review-changes/)).toHaveCount(1);
-    await expect(recent.getByText("Turned spinner tips off")).toBeVisible();
+    await expect(recent.getByText(new RegExp(name))).toHaveCount(1);
+    await expect(recent.getByText(summary, { exact: true })).toBeVisible();
 
     // The change of one file keeps its Undo, and it is the only Undo above the rename.
     await recent.getByRole("button", { name: "Undo" }).first().click();
