@@ -82,7 +82,7 @@ test("dialogs, menus and forms that open later pass the accessibility rules in l
   };
 
   // The first-run welcome.
-  await openPage(app, "Appearance");
+  await openPage(app, "Settings");
   await app.getByRole("button", { name: "Show it again" }).click();
   await expect(dialog).toBeVisible();
   await check("welcome", "dialog");
@@ -94,9 +94,16 @@ test("dialogs, menus and forms that open later pass the accessibility rules in l
   await check("search", "dialog");
   await escape();
 
-  // Preferences: recording a shortcut, refused and accepted, and the look at a file before it is imported.
-  await openPage(app, "Preferences");
-  await app.getByRole("button", { name: "Change the shortcut for Go to Settings" }).click();
+  // The app's Settings: each editor under its row, recording a shortcut, refused and accepted,
+  // and the look at a file before it is imported.
+  await openPage(app, "Settings");
+  await app.getByRole("button", { name: "Choose sidebar entries" }).click();
+  await check("sidebar entries", "main");
+  await app.getByRole("button", { name: "Choose Overview parts" }).click();
+  await check("Overview parts", "main");
+  await app.getByRole("button", { name: "Change keyboard shortcuts" }).click();
+  await check("keyboard shortcuts", "main");
+  await app.getByRole("button", { name: "Change the shortcut for Go to Claude settings" }).click();
   await expect(dialog).toBeVisible();
   await app.keyboard.press("Control+Shift+H");
   await check("record a shortcut that is taken", "dialog");
@@ -113,6 +120,10 @@ test("dialogs, menus and forms that open later pass the accessibility rules in l
   await expect(dialog).toBeVisible();
   await check("import preferences", "dialog");
   await escape();
+  await app.getByRole("button", { name: "Restore defaults" }).click();
+  await check("restore defaults", "alertdialog");
+  await app.keyboard.press("Escape");
+  await expect(app.getByRole("alertdialog")).toHaveCount(0);
 
   // The two menus in the top bar.
   for (const name of ["Environment", "Project"]) {
@@ -123,7 +134,7 @@ test("dialogs, menus and forms that open later pass the accessibility rules in l
   }
 
   // The menu on a setting.
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   await app.getByRole("searchbox", { name: "Filter settings" }).fill("model");
   await app.getByRole("button", { name: "More actions for Model", exact: true }).click();
   await expect(app.getByRole("menu")).toBeVisible();

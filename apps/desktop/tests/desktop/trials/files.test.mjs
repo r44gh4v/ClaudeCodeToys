@@ -54,9 +54,9 @@ trial("an export is written where the save dialog points, and not at all when ca
   const box = sandbox("export");
   const app = await launch(t, box);
   const target = box.at("exported.json");
-  await app.ui.open("Preferences");
+  await app.ui.open("Settings");
 
-  await app.ui.click(["button", "Export…"]);
+  await app.ui.click(["button", "Export"]);
   await app.dialog("the save dialog");
   await app.shot("save-dialog");
   // The place is typed first, so that a file written in spite of the cancelling is noticed.
@@ -67,7 +67,7 @@ trial("an export is written where the save dialog points, and not at all when ca
   assert.equal(await says("Saved your preferences"), false, "a cancelled export is called saved");
   assert.equal(await app.ui.count(["alert"]), 0);
 
-  await app.ui.click(["button", "Export…"]);
+  await app.ui.click(["button", "Export"]);
   await app.dialog("the save dialog");
   await answer(openDialog(app), { text: target, button: "Save" });
   await until(() => fs.existsSync(target) && JSON.parse(fs.readFileSync(target, "utf8")), "the exported file");

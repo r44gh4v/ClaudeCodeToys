@@ -692,7 +692,7 @@ test("a settings file that does not parse still asks before the JSON view shows 
 
 test("the chosen appearance applies at once and is remembered", async ({ app, backend }) => {
   const root = app.locator("html");
-  await openPage(app, "Appearance");
+  await openPage(app, "Settings");
   await expect(root).toHaveAttribute("data-theme", "standard");
 
   await app.getByRole("radio", { name: "Dark" }).click();
@@ -711,7 +711,7 @@ test("the chosen appearance applies at once and is remembered", async ({ app, ba
   await expect(root).toHaveAttribute("data-mode", "dark");
 
   // Leave the default in place for the tests that follow.
-  await app.getByRole("radio", { name: "Match system" }).click();
+  await app.getByRole("radio", { name: "System" }).click();
   await backend.call("prefs_set", { key: "appearance", value: null });
 });
 
