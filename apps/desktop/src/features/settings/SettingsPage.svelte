@@ -209,6 +209,12 @@
   {:else if !known && registry.error}
     <ErrorState message={registry.error.message} detail={registry.error.detail} onretry={() => registry.refetch()} />
   {:else}
+    {#if registry.error}
+      <Notice tone="warning" title="The installed version could not be read">
+        <p>{registry.error.message} What is shown comes from the list this app ships with and from your files.</p>
+        <Button variant="outline" size="sm" class="mt-2" disabled={registry.isFetching} onclick={() => registry.refetch()}>Try again</Button>
+      </Notice>
+    {/if}
     {#if comparing && overview.data}
       <CompareScopes overview={overview.data} entries={known?.entries ?? []} />
     {:else}

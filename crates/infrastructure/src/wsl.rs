@@ -63,12 +63,30 @@ exit 0
 const CHANGED: i32 = 93;
 const SHORT: i32 = 94;
 
-/// Prints, for each path given, one line with where it really leads (empty
-/// when that cannot be told). BusyBox has no `realpath -m`.
+/// Prints, for each path given, `real=` with where it really leads and a NUL,
+/// or `real=` alone when that cannot be told (links in a circle). It follows
+/// the links itself: BusyBox has no `realpath -m`, and its `readlink -f` gets
+/// a relative link that leads nowhere wrong.
 const RESOLVE_SCRIPT: &str = r#"
 for path in "$@"; do
-  real=$(realpath -m -- "$path" 2>/dev/null) || real=$(readlink -f -- "$path" 2>/dev/null) || real=
-  printf '%s\n' "$real"
+  rest=$path real= hops=0
+  while [ -n "$rest" ]; do
+    part=${rest%%/*}
+    case $rest in */*) rest=${rest#*/} ;; *) rest= ;; esac
+    case $part in
+      ''|.) continue ;;
+      ..) real=${real%/*}; continue ;;
+    esac
+    if [ ! -L "$real/$part" ]; then real=$real/$part; continue; fi
+    hops=$((hops + 1))
+    # The dot keeps a line break at the end of a target from being lost.
+    if [ "$hops" -gt 40 ] || ! link=$(readlink -- "$real/$part" && echo .); then real=?; break; fi
+    link=${link%??}
+    case $link in /*) real= ;; esac
+    rest=$link${rest:+/$rest}
+  done
+  case $real in '?') real= ;; '') real=/ ;; esac
+  printf 'real=%s\000' "$real"
 done
 "#;
 
@@ -133,22 +151,33 @@ pub(crate) async fn write_atomic(
     }
 }
 
-/// Where each of `paths` really leads inside the distribution.
-pub(crate) async fn resolve(distro: &dyn Distro, env: &EnvironmentInfo, paths: &[String]) -> PortResult<Vec<String>> {
+/// Where each of `paths` really leads inside the distribution. `None` when
+/// that cannot be told, or when the answer is a name this app cannot work
+/// with: one with a line break, or with a backslash, which Windows would read
+/// as a separator and so open another file than the one that was checked.
+pub(crate) async fn resolve(distro: &dyn Distro, env: &EnvironmentInfo, paths: &[String]) -> PortResult<Vec<Option<String>>> {
     let mut args = vec!["-c", RESOLVE_SCRIPT, "cct-resolve"];
     args.extend(paths.iter().map(String::as_str));
     let output = distro.run(env, "sh", &args, None).await?;
     if !output.success() {
         return Err(failure("resolving a link", &output));
     }
-    let mut lines = output.stdout.split('\n');
-    Ok(paths
-        .iter()
-        .map(|path| match lines.next() {
-            Some(real) if real.starts_with('/') => normalize(PathStyle::Posix, real),
-            _ => path.clone(),
+    let mut answers: Vec<&str> = output.stdout.split('\0').collect();
+    if answers.pop() != Some("") || answers.len() != paths.len() {
+        return Err(PortError::Io("Where the links lead could not be read from the distribution.".to_owned()));
+    }
+    Ok(answers
+        .into_iter()
+        .map(|answer| {
+            let real = answer.strip_prefix("real=")?;
+            (real.starts_with('/') && !real.contains(['\n', '\\'])).then(|| normalize(PathStyle::Posix, real))
         })
         .collect())
+}
+
+/// The error for a path whose links cannot be followed: it is left alone.
+pub(crate) fn unknown_target(path: &str) -> PortError {
+    PortError::Io(format!("Where the link at {path} leads cannot be told, so it is left alone."))
 }
 
 /// The first part of `path`, from the root down, that is a link.
@@ -157,17 +186,20 @@ pub(crate) fn first_link(path: &str, is_link: impl Fn(&str) -> bool) -> Option<&
     ends.chain([path.len()]).map(|end| &path[..end]).find(|part| is_link(part))
 }
 
+/// When a link was asked about, and where it led.
+type Remembered = (Instant, Option<String>);
+
 /// Where links lead, remembered briefly. Only reading uses the memory:
 /// safety checks and writes always ask again.
 #[derive(Debug, Default)]
-pub(crate) struct LinkMemory(Mutex<HashMap<(String, String), (Instant, String)>>);
+pub(crate) struct LinkMemory(Mutex<HashMap<(String, String), Remembered>>);
 
 impl LinkMemory {
     pub(crate) fn clear(&self) {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).clear();
     }
 
-    fn known(&self, env: &EnvironmentInfo, link: &str) -> Option<String> {
+    fn known(&self, env: &EnvironmentInfo, link: &str) -> Option<Option<String>> {
         let memory = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let (at, target) = memory.get(&(env.id.to_string(), link.to_owned()))?;
         (at.elapsed() < LINK_MEMORY).then(|| target.clone())
@@ -175,7 +207,7 @@ impl LinkMemory {
 
     /// The targets of `links`, asking the distribution once for all that are
     /// not remembered.
-    pub(crate) async fn targets(&self, distro: &dyn Distro, env: &EnvironmentInfo, links: &[String]) -> PortResult<Vec<String>> {
+    pub(crate) async fn targets(&self, distro: &dyn Distro, env: &EnvironmentInfo, links: &[String]) -> PortResult<Vec<Option<String>>> {
         let unknown: Vec<String> = links.iter().filter(|link| self.known(env, link).is_none()).cloned().collect();
         let mut found = HashMap::new();
         if !unknown.is_empty() {
@@ -186,7 +218,7 @@ impl LinkMemory {
                 found.insert(link, target);
             }
         }
-        Ok(links.iter().map(|link| found.get(link).cloned().or_else(|| self.known(env, link)).unwrap_or_else(|| link.clone())).collect())
+        Ok(links.iter().map(|link| found.get(link).cloned().or_else(|| self.known(env, link)).flatten()).collect())
     }
 
     /// `path` with every link on the way followed, for reading. Nothing is
@@ -195,7 +227,7 @@ impl LinkMemory {
         let mut current = normalize(PathStyle::Posix, path);
         for _ in 0..MAX_HOPS {
             let Some(link) = first_link(&current, &is_link).map(str::to_owned) else { break };
-            let target = self.targets(distro, env, std::slice::from_ref(&link)).await?.remove(0);
+            let target = self.targets(distro, env, std::slice::from_ref(&link)).await?.remove(0).ok_or_else(|| unknown_target(&link))?;
             if target == link {
                 break;
             }

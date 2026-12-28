@@ -31,6 +31,12 @@ pub(crate) mod sharing;
 /// Documents larger than this are listed but not parsed.
 const MAX_DOC_BYTES: u64 = 512 * 1024;
 
+/// The note of a link to a file that is never opened. What reads listed
+/// documents leaves these alone.
+pub(crate) const NOT_OPENED: &str = "A link to a file this app does not open";
+/// The note of a link that leads nowhere.
+pub(crate) const BROKEN_LINK: &str = "Broken link";
+
 pub struct DocumentService {
     environments: Arc<EnvironmentService>,
     fs: Arc<dyn EnvFs>,
@@ -229,8 +235,15 @@ impl DocumentService {
     async fn skill_files(&self, env: &EnvironmentInfo, dir: &str) -> Vec<(String, String, Option<&'static str>)> {
         let mut found = Vec::new();
         let entries = self.fs.list(env, dir).await.unwrap_or_default();
-        for entry in entries.into_iter().filter(|entry| entry.is_dir && !entry.name.starts_with('.')) {
+        for entry in entries.into_iter().filter(|entry| !entry.name.starts_with('.')) {
             let folder = join(env.path_style, dir, &[&entry.name]);
+            if !entry.is_dir {
+                // A linked skill folder that leads nowhere is not a free name.
+                if self.fs.stat(env, &folder).await.is_ok_and(|stat| stat.link_target.is_some()) {
+                    found.push((entry.name, join(env.path_style, &folder, &["SKILL.md"]), None));
+                }
+                continue;
+            }
             if entry.name == "synced" {
                 // Skills synced from a claude.ai account live one level down.
                 for synced in self.fs.list(env, &folder).await.unwrap_or_default() {
@@ -257,12 +270,23 @@ impl DocumentService {
         path: &str,
         note: Option<&'static str>,
     ) -> Option<DocItem> {
-        let stat = self.fs.stat(env, path).await.ok()?;
+        let mut stat = self.fs.stat(env, path).await.ok()?;
+        // For a skill the link can be its folder, which the file's own look
+        // does not show.
+        let mut folder_gone = false;
+        if kind == DocKind::Skill && !stat.exists && stat.link_target.is_none() {
+            stat = self.fs.stat(env, &parent(env.path_style, path)?).await.ok()?;
+            folder_gone = stat.link_target.is_some();
+            if !folder_gone {
+                return None;
+            }
+        }
         if stat.is_dir || (!stat.exists && stat.link_target.is_none()) {
             return None;
         }
         let owner = Owner::at(scope, check_access(env, projects, path).is_ok_and(|access| access.writable()));
-        let writable = owner.editable();
+        // There is nothing to change in a skill whose folder is not there.
+        let writable = owner.editable() && !folder_gone;
         let file = FileRef { environment: env.id.clone(), path: path.to_owned() };
         // Instruction files are known by their file name; everything else by its stem.
         let full_name = file_name(env.path_style, path);
@@ -284,13 +308,13 @@ impl DocumentService {
         };
         if let Some(target) = stat.link_target {
             item.problems.push(DocProblem { level: ProblemLevel::Warning, message: format!("This is a link to \"{target}\", which is not there.") });
-            item.note = Some("Broken link".to_owned());
+            item.note = Some(BROKEN_LINK.to_owned());
             return Some(item);
         }
         // A link can lead to a file that is never opened, such as a key.
         if stat.is_link && check_file(self.fs.as_ref(), env, projects, path, &self.fs.resolve(env, path).await.ok()?).await.is_err() {
             item.writable = false;
-            item.note = Some("A link to a file this app does not open".to_owned());
+            item.note = Some(NOT_OPENED.to_owned());
             return Some(item);
         }
         if stat.size > MAX_DOC_BYTES {

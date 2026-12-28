@@ -63,7 +63,7 @@ Every other command takes an `EnvironmentId`, alone or inside a `FileRef`.
 
 ## Dependencies
 
-`wsl.exe` on Windows; `sh`, `mkdir`, `cp`, `dd`, `mv`, `rm`, `realpath` and `readlink` inside a distribution. Used by every feature.
+`wsl.exe` on Windows; `sh`, `mkdir`, `cp`, `dd`, `mv`, `rm` and `readlink` inside a distribution. Used by every feature.
 
 ## Edge cases
 

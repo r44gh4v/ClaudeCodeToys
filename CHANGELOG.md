@@ -69,6 +69,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - A marketplace that cannot be read says what to do: its list file is not valid (with where it is), or its folder on this computer is gone.
 - A skill that keeps other files in its folder can be renamed and duplicated. Every file goes with it, and a renamed, copied or restored file keeps its permissions on macOS, Linux and WSL.
 - In WSL, linked instruction files, settings files and skill folders are seen as the distribution sees them, and a link that leads nowhere is shown as broken.
+- Searching documents and Diagnostics never read a link that leads to a file the app does not open, such as a key.
 - Saving in WSL is much faster, and a message says that something is being saved while it runs.
 - Settings does not wait for Claude Code to be read before it is shown, and the Launch options page says why the first look takes a while.
 - Environments says when a distribution is stopped and that it shows what was found last time, and Check connections names where the servers are started.

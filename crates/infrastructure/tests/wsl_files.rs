@@ -125,7 +125,8 @@ printf 'rules\n' > AGENTS.md; ln -s AGENTS.md CLAUDE.md; ln -s "$PWD/AGENTS.md" 
 printf '{"model":"opus"}\n' > ../out/settings.json; ln -s ../../out/settings.json .claude/settings.json
 ln -s nowhere.json .claude/settings.local.json
 printf '%s\n' --- 'name: outside' 'description: Lives elsewhere' --- > ../out/skill/SKILL.md
-ln -s ../../../out/skill ../home/.claude/skills/outside"#,
+ln -s ../../../out/skill ../home/.claude/skills/outside
+ln -s ../../../out/moved ../home/.claude/skills/gone"#,
     );
     let api = trial.api();
     trial.project(&api, "my café").await;
@@ -133,9 +134,11 @@ ln -s ../../../out/skill ../home/.claude/skills/outside"#,
     let query = DocsQuery { environment: trial.env.id.clone(), project_root: Some(trial.file("my café").path), kinds: vec![DocKind::Memory, DocKind::Skill] };
     let overview = api.docs_list(query).await.expect("list");
     let listed: Vec<&str> = overview.items.iter().map(|item| item.name.as_str()).collect();
-    for name in ["CLAUDE.md", "CLAUDE.local.md", "outside"] {
+    for name in ["CLAUDE.md", "CLAUDE.local.md", "outside", "gone"] {
         assert!(listed.contains(&name), "{name} in {listed:?}");
     }
+    let gone = overview.items.iter().find(|item| item.name == "gone").expect("gone");
+    assert_eq!((gone.note.as_deref(), gone.writable), (Some("Broken link"), false));
 
     // A link that stays inside: the file behind it is saved, the link stays.
     for link in ["my café/CLAUDE.md", "my café/CLAUDE.local.md"] {

@@ -317,6 +317,13 @@ impl EnvFs for MemoryFs {
             let first = rest.split(['/', '\\']).next().unwrap_or(rest);
             entries.insert(first.to_owned(), true);
         }
+        // Links are entries too, also one that leads nowhere.
+        for (path, target) in self.links.lock().expect("lock").iter() {
+            if parent(env.path_style, path).as_deref() == Some(dir.as_str()) {
+                let is_dir = files.keys().any(|(e, file)| *e == env.id.to_string() && file != target && is_within(env.path_style, file, target));
+                entries.entry(path[dir.len()..].trim_start_matches(['/', '\\']).to_owned()).or_insert(is_dir);
+            }
+        }
         Ok(entries.into_iter().map(|(name, is_dir)| DirEntry { name, is_dir }).collect())
     }
 

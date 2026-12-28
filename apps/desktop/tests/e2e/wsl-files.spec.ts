@@ -81,3 +81,32 @@ test("save can be pressed while the cursor is still in a field", async ({ app })
   await app.getByRole("button", { name: "Save", exact: true }).click();
   await expect(app.getByRole("textbox", { name: "The whole file" })).toHaveValue(/description: Typed with spaces\n/);
 });
+
+test("settings say when the installed version could not be read, and try again", async ({ app }) => {
+  let failing = true;
+  await app.route("**/__cct/call", async (route) => {
+    if (command(route) !== "registry_get" || !failing) return route.fallback();
+    await route.fulfill({ status: 400, json: { err: { code: "ENV_UNAVAILABLE", retryable: true, message: "Ubuntu could not be reached." } } });
+  });
+  await app.reload();
+  await openPage(app, "Settings");
+  await expect(app.getByText("The installed version could not be read")).toBeVisible();
+  await expect(app.getByRole("textbox", { name: "Model", exact: true })).toBeVisible();
+  failing = false;
+  await app.getByRole("button", { name: "Try again" }).click();
+  await expect(app.getByText("The installed version could not be read")).toBeHidden();
+});
+
+test("duplicating a skill says it is done before the views are read again", async ({ app }) => {
+  await openPage(app, "Skills and commands");
+  await app.getByRole("navigation", { name: "Skills and commands" }).getByRole("button", { name: /release-notes/ }).click();
+  await app.getByRole("button", { name: "Duplicate this skill" }).click();
+  const dialog = app.getByRole("dialog");
+  await dialog.getByRole("textbox").fill("notes-again");
+  const reread = await hold(app, "docs_list");
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await expect(app.getByText('Copied as "notes-again"', { exact: false })).toBeVisible();
+  await expect(dialog).toBeHidden();
+  reread();
+});
+

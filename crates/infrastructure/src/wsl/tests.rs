@@ -89,7 +89,7 @@ async fn a_save_that_is_stopped_from_outside_is_tidied_up() {
 #[tokio::test]
 async fn links_are_followed_once_and_remembered_and_plain_paths_start_nothing() {
     let memory = LinkMemory::default();
-    let distro = FakeDistro { stdout: "/home/me/dotfiles/skills\n".into(), ..FakeDistro::default() };
+    let distro = FakeDistro { stdout: "real=/home/me/dotfiles/skills\0".into(), ..FakeDistro::default() };
     let linked = |part: &str| part == "/home/me/.claude/skills";
     let env = env();
     assert_eq!(memory.follow(&distro, &env, "/home/me/.claude/CLAUDE.md", linked).await.expect("plain"), "/home/me/.claude/CLAUDE.md");
@@ -102,6 +102,21 @@ async fn links_are_followed_once_and_remembered_and_plain_paths_start_nothing() 
     memory.clear();
     memory.follow(&distro, &env, "/home/me/.claude/skills", linked).await.expect("again");
     assert_eq!(distro.count(), 2);
+}
+
+#[tokio::test]
+async fn an_answer_that_cannot_be_trusted_is_not_a_path() {
+    let paths = ["/a".to_owned(), "/b".to_owned()];
+    let answering = |stdout: &str| FakeDistro { stdout: stdout.into(), ..FakeDistro::default() };
+    for bad in ["real=\0", "real=/x/a\nx\0", "real=/x/a\\..\\key\0", "/x\0"] {
+        let real = resolve(&answering(&format!("{bad}real=/b\0")), &env(), &paths).await.expect("resolve");
+        assert_eq!(real, [None, Some("/b".to_owned())], "{bad:?}");
+    }
+    for wrong in ["", "real=/a\0", "real=/a\0real=/b", "real=/a\0real=/b\0real=/c\0"] {
+        assert!(resolve(&answering(wrong), &env(), &paths).await.is_err(), "{wrong:?}");
+    }
+    let linked = |part: &str| part == "/a";
+    assert!(LinkMemory::default().follow(&answering("real=\0"), &env(), "/a/file", linked).await.is_err());
 }
 
 #[test]
@@ -244,12 +259,24 @@ mod script {
             let root = std::fs::canonicalize(dir.path()).expect("canonical");
             std::fs::create_dir_all(root.join("out")).expect("mkdir");
             std::fs::write(root.join("AGENTS.md"), "rules").expect("write");
-            std::os::unix::fs::symlink("AGENTS.md", root.join("CLAUDE.md")).expect("link");
-            std::os::unix::fs::symlink(root.join("out"), root.join("folder")).expect("link");
-            std::os::unix::fs::symlink("gone.md", root.join("dangling.md")).expect("link");
+            std::fs::create_dir_all(root.join("project/.claude")).expect("mkdir");
+            let link = |target: &str, name: &str| std::os::unix::fs::symlink(target, root.join(name)).expect("link");
+            link("AGENTS.md", "CLAUDE.md");
+            link(&root.join("out").to_string_lossy(), "folder");
+            link("gone.md", "dangling.md");
+            link("../../out", "project/.claude/away");
+            link("CLAUDE.md", "chain.md");
+            link("circle.md", "circle.md");
+            link(".claude/a\nx", "project/newline.md");
+            link("ends with a break\n", "project/break.md");
             let at = |name: &str| root.join(name).to_string_lossy().into_owned();
-            let real = resolve(&here, &env(), &[at("CLAUDE.md"), at("folder"), at("dangling.md")]).await.expect("resolve");
-            assert_eq!(real, [at("AGENTS.md"), at("out"), at("gone.md")], "{:?}", here.shell);
+            let asked = [at("CLAUDE.md"), at("folder"), at("dangling.md"), at("chain.md"), at("project/.claude/away/skills/new/SKILL.md")];
+            let real = resolve(&here, &env(), &asked).await.expect("resolve");
+            let expected = [at("AGENTS.md"), at("out"), at("gone.md"), at("AGENTS.md"), at("out/skills/new/SKILL.md")];
+            assert_eq!(real, expected.map(Some), "{:?}", here.shell);
+            let asked = [at("circle.md"), at("project/newline.md"), at("project/break.md")];
+            let real = resolve(&here, &env(), &asked).await.expect("resolve");
+            assert_eq!(real[..3], [None, None, None], "{:?}", here.shell);
         }
     }
 }

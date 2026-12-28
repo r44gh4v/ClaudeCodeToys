@@ -261,7 +261,7 @@ impl SystemFs {
         if env.id.wsl_distro().is_none() {
             return Ok(tokio::fs::read_link(host_path(env, link)).await.ok().map(|target| strip_verbatim(&target)));
         }
-        Ok(Some(self.links.targets(self, env, &[link.to_owned()]).await?.remove(0)))
+        Ok(Some(self.links.targets(self, env, &[link.to_owned()]).await?.remove(0).unwrap_or_else(|| link.to_owned())))
     }
 
     async fn write(&self, env: &EnvironmentInfo, path: &str, content: &[u8], mode: Option<u32>, expected: Option<Option<&[u8]>>) -> PortResult<()> {
@@ -406,6 +406,7 @@ impl EnvFs for SystemFs {
             let paths: Vec<String> = links.iter().map(|(_, path)| path.clone()).collect();
             let targets = self.links.targets(self, env, &paths).await?;
             for ((index, _), target) in links.iter().zip(targets) {
+                let Some(target) = target else { continue };
                 entries[*index].is_dir = tokio::fs::metadata(host_path(env, &target)).await.map(|m| m.is_dir()).unwrap_or(false);
             }
         }
@@ -449,7 +450,7 @@ impl EnvFs for SystemFs {
             return Ok(normal);
         }
         // The host cannot read Linux link targets, so ask the distribution.
-        Ok(wsl::resolve(self, env, &[normal]).await?.remove(0))
+        wsl::resolve(self, env, std::slice::from_ref(&normal)).await?.remove(0).ok_or_else(|| wsl::unknown_target(&normal))
     }
 }
 
