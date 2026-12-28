@@ -276,6 +276,10 @@ pub fn entries_from_doc_settings(settings: &[DocSetting], fetched_at: &str) -> V
             entry.sources.push(source(SourceKind::OfficialDocs, "Settings reference", fetched_at, Confidence::High));
 
             mark_notice(&mut entry, &doc.summary);
+            // The section's warning can be the only place that says it.
+            if entry.deprecated.is_none() {
+                mark_notice(&mut entry, &doc.notice);
+            }
             entry.security_sensitive = overlay::is_security_sensitive_setting(&doc.key, &doc.topic);
             entry.advanced = !overlay::is_essential_setting(&doc.key) || entry.scopes == [ConfigScope::Managed];
             if let Some(overrides) = &doc.overrides {
@@ -295,14 +299,15 @@ pub fn entries_from_doc_settings(settings: &[DocSetting], fetched_at: &str) -> V
 
 /// Marks what a page says is on its way out, or already gone: a sentence that
 /// starts with its removal, dated or by version, or one that calls it
-/// deprecated.
+/// deprecated or is tagged so.
 fn mark_notice(entry: &mut CapabilityEntry, text: &str) {
     let lower = text.to_ascii_lowercase();
     let removed = lower.starts_with("removed ");
     if removed {
         entry.removed_in = version_after(&lower, "removed in v");
     }
-    if removed || lower.starts_with("deprecated") || lower.contains("is deprecated") || lower.contains("deprecated alias") {
+    let tagged = lower.starts_with("deprecated") || lower.starts_with("[deprecated]");
+    if removed || tagged || lower.contains("is deprecated") || lower.contains("deprecated alias") {
         entry.deprecated = Some(text.to_owned());
     }
 }
@@ -811,6 +816,32 @@ mod tests {
         let default = |name: &str| by_name(&entries, name).value.as_ref().and_then(|v| v.default.clone());
         assert_eq!(default("look"), None);
         assert_eq!(default("shell"), Some(json!("bash")));
+    }
+
+    #[test]
+    fn a_warning_that_opens_a_section_marks_the_setting() {
+        let page = "| Key | Description | Topic | Scope |\n| :- | :- | :- | :- |\n\
+             | [`oldSwitch`](#oldswitch) | Turn it on the older way | Tools | Any file |\n\
+             | [`goneSize`](#gonesize) | How large it may be | Tools | Any file |\n\
+             | [`risky`](#risky) | Let it write anywhere | Tools | Any file |\n\
+             \n### `oldSwitch`\n\n> [!WARNING]\n>\n> Deprecated since v2.1.5, when `newSwitch` took over.\n\nMade up for a test.\n\n* **Type**: Boolean\n\
+             \n### `goneSize`\n\n> [!WARNING]\n>\n> Removed in v2.1.8, with what it sized.\n\nMade up for a test.\n\
+             \n### `risky`\n\n> [!WARNING]\n>\n> With this on, nothing is deprecated but much is possible.\n\nMade up for a test.\n";
+        let entries = entries_from_doc_settings(&parse_settings_reference(page), NOW);
+        assert!(by_name(&entries, "oldSwitch").deprecated.is_some());
+        assert_eq!(by_name(&entries, "oldSwitch").removed_in, None);
+        assert_eq!(by_name(&entries, "goneSize").removed_in.as_deref(), Some("2.1.8"));
+        assert!(by_name(&entries, "risky").deprecated.is_none());
+    }
+
+    #[test]
+    fn a_tag_in_front_of_a_purpose_marks_the_variable() {
+        let vars = entries_from_doc_env_vars(
+            &parse_env_vars("## Variables\n\n| Variable | Purpose |\n| :- | :- |\n| `OLD_MODEL` | \\[DEPRECATED] Name of the small model |\n"),
+            NOW,
+        );
+        assert!(by_name(&vars, "OLD_MODEL").deprecated.is_some());
+        assert_eq!(by_name(&vars, "OLD_MODEL").removed_in, None);
     }
 
     #[test]

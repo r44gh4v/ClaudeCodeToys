@@ -20,7 +20,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - Environments shows where a linked installation really is, that the way it was installed is a guess, when it was last checked and, where Claude Code is not found, which folders were searched. With several installations it says which one a terminal runs.
 - Environments can check whether you are signed in and update Claude Code, each only when you press its button.
 - Environments and the installation in use are looked at again when you return to the window, or with Look again. On Windows, a fresh installation is found without restarting the app.
-- The information about Claude Code that comes with the app is up to date as of 28 December 2026, with short descriptions of what is new. What Claude Code has removed or is retiring is marked as such.
+- The information about Claude Code that comes with the app is up to date as of 28 December 2026, with short descriptions of what is new. What its reference calls removed or deprecated is marked as such.
 - Newer reference information about Claude Code can be downloaded from Preferences. This is off until you turn it on. A download that would expand far beyond a settings schema is refused.
 - Launch options has an input for each value a command takes, such as the name and address of an MCP server, and you can save a command under a name and use it again.
 - A single safe path for every configuration change: preview as a diff, confirmation for changes that weaken protection, history with undo, atomic writes, conflict detection, and preservation of formatting and unknown keys.
