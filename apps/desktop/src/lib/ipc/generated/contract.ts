@@ -3,6 +3,9 @@
 
 export const CONTRACT_VERSION = "1.0.0";
 
+/** The `deprecated` text of an entry the reference says was removed. */
+export const REMOVED_NOTE = "Anthropic's documentation says this has been removed, so it no longer does anything.";
+
 export type AcceptedValue = { value: string, description?: string | null, };
 
 export type AddProjectArgs = { environment: EnvironmentId, path: string, name?: string | null, };
@@ -239,7 +242,12 @@ cwd?: string | null,
 /**
  * The caller's name for this run, to cancel it with `run_cancel`.
  */
-runId?: string | null, };
+runId?: string | null, 
+/**
+ * The user was told that a plugin can run code on this computer, and
+ * agreed. Only installing one asks for it.
+ */
+confirmed: boolean, };
 
 export type ClaudeUpdateArgs = { environment: EnvironmentId, };
 

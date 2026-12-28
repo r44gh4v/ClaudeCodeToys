@@ -324,7 +324,7 @@ async fn read_everything(s: &Seeded) {
         remove: Vec::new(),
     };
     s.answer("mcp_plan_edit", api.mcp_plan_edit(edit.clone()).await);
-    // A changed list of arguments is planned whole, so what was kept goes along.
+    // A changed list of arguments is planned whole, with what was kept still masked.
     let args = ["srv", "--api-key", MASK, "--quiet"].map(str::to_owned).to_vec();
     s.answer("mcp_plan_edit", api.mcp_plan_edit(McpEditArgs { command: None, args: Some(args), ..edit }).await);
     let echo: String = ["stateUser", "stateLocal", "projectMcp", "managedMcp"]
@@ -426,8 +426,6 @@ async fn a_credential_in_any_file_reaches_no_log_and_only_the_answers_that_edit_
         // The text a new document will be saved with.
         ("docs_copy", vec!["agentFile"]),
         ("docs_new_from_template", vec!["template"]),
-        // The argument list a project's server will be saved with.
-        ("mcp_plan_edit", vec!["projectMcp"]),
     ]);
     assert_eq!(held, expected);
 

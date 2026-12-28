@@ -211,5 +211,5 @@ What has run where: the browser journeys run against the sample backend, which r
 
 - Shortcuts for actions other than search, the light and dark switch and going to a page, and key sequences ("G then S").
 - Moving a page to another sidebar group, or reordering the groups.
-- Import and export of the project list, reordering profiles, and saved launch commands: the extensibility spec lists them as planned later.
+- Import and export of the project list and of saved launch commands, and reordering profiles: the extensibility spec lists them as planned later.
 - The appearance settings and the project order in the preferences file.

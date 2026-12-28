@@ -17,7 +17,7 @@ The first release. ClaudeCodeToys shows how Claude Code is set up on your comput
 
 - Every setting has a plain title and one sentence saying what it changes. You can see where its value comes from, compare your settings files, reset them, or edit a file as text.
 - The options offered follow the Claude Code you have installed, and the app tells you what an update added, removed or changed. Newer information about Claude Code can be downloaded if you turn that on.
-- Settings that your version no longer uses can be removed after you have seen the change. Settings the app does not know are kept.
+- Settings that Claude Code no longer uses can be removed after you have seen the change. Settings the app does not know are kept.
 - Build a `claude` command with its options, save it under a name and copy it.
 - A status line page sets up the command that prints your own status line.
 
@@ -59,7 +59,7 @@ The first release. ClaudeCodeToys shows how Claude Code is set up on your comput
 
 - The app works on your computer. It has no telemetry and makes no network request of its own unless you turn on downloading newer reference information. Buttons that run Claude Code, such as installing a plugin or checking connections, let Claude Code use the network. See [PRIVACY.md](https://github.com/r44gh4v/ClaudeCodeToys/blob/main/PRIVACY.md).
 - A change the app writes to a configuration file is written completely or not at all, is recorded so that it can be undone, and keeps your formatting. A file that is not valid JSON is never overwritten, and a change made by another program is not silently lost.
-- Before a change to a settings file, or to a skill, command or agent, gives Claude Code or other programs more freedom, the app explains it and asks you to confirm: a looser sandbox, starting mode or permission setting, a very broad allow rule or one that also opens the sandbox, a hook or other command that runs by itself, a risky environment variable, a plugin being switched on, or a skill or agent that may act without asking. Other allow rules are saved at once. Installing a plugin, adding a marketplace and adding an MCP server that Claude Code keeps itself are not asked about in this way: they start from their own buttons.
+- Before a change to a settings file, or to a skill, command or agent, gives Claude Code or other programs more freedom, the app explains it and asks you to confirm: a looser sandbox, starting mode or permission setting, a very broad allow rule or one that also opens the sandbox, a hook or other command that runs by itself, a risky environment variable, a plugin being switched on, or a skill or agent that may act without asking. Other allow rules are saved at once. Installing a plugin asks one short question first: which plugin it is, which marketplace it comes from, what it brings when that is known, and that it can run code on your computer. Adding a marketplace and adding an MCP server that Claude Code keeps itself are not asked about: they start from their own buttons.
 - What looks like a password or key is masked on screen, in previews, in History and in exports, and a file that holds one is shown as text only when you ask. No masking recognises everything, so check before you share a file or your screen.
 - Claude Code's sign-in file is never opened.
 - Things you cannot change, such as what your organisation or a plugin provides, are marked as such.

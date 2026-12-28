@@ -328,7 +328,11 @@ impl ConfigService {
                 if kind == FileKind::Text {
                     return Err(ApiError::invalid("Structured edits only apply to JSON files."));
                 }
-                let outcome = jsondoc::apply_edits(before.as_deref().unwrap_or(""), edits).map_err(json_error)?;
+                // A server's arguments come back from the page with what was
+                // hidden still masked. Whatever the file is called: a
+                // `.mcp.json` can be a link to another name.
+                let edits = crate::mcp::with_stored_arguments(edits, before.as_deref())?;
+                let outcome = jsondoc::apply_edits(before.as_deref().unwrap_or(""), &edits).map_err(json_error)?;
                 reformatted = outcome.reformatted;
                 Some(outcome.text)
             }

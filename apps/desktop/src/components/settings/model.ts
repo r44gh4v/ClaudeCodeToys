@@ -4,7 +4,7 @@
  */
 import { isPlainObject, valueAt } from "@/components/value/describe";
 import { titleFromKey } from "@/lib/format";
-import type { CapabilityEntry, ConfigScope, JsonEdit, JsonValue, Resolution, SettingsLayerInfo, SettingsOverview } from "@/lib/ipc";
+import { type CapabilityEntry, type ConfigScope, type JsonEdit, type JsonValue, REMOVED_NOTE, type Resolution, type SettingsLayerInfo, type SettingsOverview } from "@/lib/ipc";
 
 export type ScopeView = ConfigScope | "effective";
 
@@ -329,6 +329,15 @@ function coAuthorUpdate(item: SettingItem, others: readonly SettingsLayerInfo[])
 }
 
 /**
+ * Whether a setting no longer does anything. Where a version is given, the
+ * installed one decides; a removal known only by its date has none.
+ */
+function isGone(item: SettingItem, installed: string | null): boolean {
+  const since = item.entry?.removedIn ?? NO_EFFECT_SINCE[item.key];
+  return since ? atLeast(installed, since) : item.entry?.deprecated === REMOVED_NOTE;
+}
+
+/**
  * Settings in this file that are worth updating for the installed Claude Code:
  * those it no longer reads, and one with a replacement that says the same.
  * Other deprecated settings still work and are left alone.
@@ -341,8 +350,7 @@ export function outdatedSettings(items: readonly SettingItem[], overview: Settin
 
   return items.flatMap((item) => {
     if (item.here === undefined) return [];
-    const gone = item.entry?.removedIn ?? NO_EFFECT_SINCE[item.key];
-    if (gone && atLeast(installed, gone)) return [{ key: item.key, why: `${item.key} no longer does anything`, edits: [{ op: "remove" as const, path: item.path }] }];
+    if (isGone(item, installed)) return [{ key: item.key, why: `${item.key} no longer does anything`, edits: [{ op: "remove" as const, path: item.path }] }];
     if (item.key !== "includeCoAuthoredBy" || !atLeast(installed, ATTRIBUTION_SINCE)) return [];
     // With `attribution` already written, what it says is what counts.
     if (item.here === false && attributionSet) return [];

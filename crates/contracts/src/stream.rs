@@ -47,6 +47,9 @@ pub struct ClaudeManageArgs {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub run_id: Option<String>,
+    /// The user was told that a plugin can run code on this computer, and
+    /// agreed. Only installing one asks for it.
+    pub confirmed: bool,
 }
 
 /// One message on a stream. `Exit` or `Failed` is always the last message.

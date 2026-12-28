@@ -494,6 +494,17 @@ export const overlays: Overlay[] = [
     opener: async (app) => (await openPage(app, "Status line"), button(app, "Set up a status line").first()),
   },
   {
+    name: "installing a plugin",
+    source: "features/plugins/InstallQuestion.svelte AlertDialog 1",
+    part: "alertdialog",
+    title: /^Install "release-helper"/,
+    opener: async (app) => {
+      await openPage(app, "Plugins");
+      await app.getByRole("textbox", { name: "Plugin to install" }).fill("release-helper@claude-plugins-official");
+      return button(app, "Install");
+    },
+  },
+  {
     name: "uninstalling a plugin",
     source: "features/plugins/PluginsPage.svelte Dialog 1",
     part: "dialog",
