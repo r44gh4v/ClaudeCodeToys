@@ -4,7 +4,7 @@
   import Sparkles from "@lucide/svelte/icons/sparkles";
   import Upload from "@lucide/svelte/icons/upload";
   import { toast } from "svelte-sonner";
-  import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Notice, RowMenu, type RowMenuItem } from "@/design-system";
+  import { Button, CodeText, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Notice, RowMenu, type RowMenuItem } from "@/design-system";
   import { showHidden } from "@/lib/hidden";
   import { BackendError, type ConfigScope, type HooksImport, type JsonValue, type SettingsLayerInfo, backend } from "@/lib/ipc";
   import { saveTextFile } from "@/lib/native";
@@ -42,6 +42,9 @@
   }
 
   let choosing = $state(false);
+  // A long command is cut to two lines until it is asked for in full.
+  const LONG = 80;
+  let whole = $state<Record<string, boolean>>({});
   async function useTemplate(template: HookTemplate) {
     if (await add(hooksFor(template), `Added the ready-made hook "${template.name}"`)) choosing = false;
   }
@@ -105,8 +108,18 @@
       {#each templates as template (template.id)}
         <li class="flex flex-col gap-1.5">
           <span class="text-fg text-sm font-medium">{template.name}</span>
-          <p class="text-fg-muted text-xs">{template.description} Needs: {template.needs}</p>
-          <code class="bg-sunken rounded-control text-fg block px-3 py-2 text-xs break-all whitespace-pre-wrap">{template.command}</code>
+          <p class="text-fg-muted text-xs">{template.description} {template.needs}</p>
+          {const long = $derived(template.command.length > LONG)}
+          <div class="bg-sunken rounded-control px-3 py-2">
+            <pre class={["m-0 text-xs break-all whitespace-pre-wrap", long && !whole[template.id] ? "line-clamp-2" : "block"]}><code class="text-fg">{template.command}</code></pre>
+          </div>
+          {#if long}
+            <div>
+              <Button variant="ghost" size="sm" class="-ml-2.5" aria-expanded={whole[template.id] ?? false} aria-label={`${whole[template.id] ? "Show less of" : "Show the whole command of"} ${template.name}`} onclick={() => (whole[template.id] = !whole[template.id])}>
+                {whole[template.id] ? "Show less" : "Show the whole command"}
+              </Button>
+            </div>
+          {/if}
           <div><Button variant="outline" size="sm" disabled={changes.busy} aria-label={`Add: ${template.name}`} onclick={() => useTemplate(template)}>Add</Button></div>
         </li>
       {/each}
@@ -127,7 +140,7 @@
         <div class="flex flex-col gap-1">
           <span class="text-fg-muted text-xs">{showHidden(entry.event)}{entry.matcher ? ` when ${showHidden(entry.matcher)}` : ""}</span>
           <code class="bg-sunken rounded-control text-fg block px-3 py-2 text-xs break-all whitespace-pre-wrap">{showHidden(entry.shown)}</code>
-          {#if entry.warning}<p class="text-danger-fg text-xs">{entry.warning}</p>{/if}
+          {#if entry.warning}<p class="text-danger-fg text-xs"><CodeText text={entry.warning} /></p>{/if}
         </div>
       {/each}
     </div>

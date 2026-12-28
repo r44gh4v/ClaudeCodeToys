@@ -6,6 +6,7 @@
   import { showHidden } from "@/lib/hidden";
   import { BackendError, type JsonValue, type McpImport, type McpScope, backend } from "@/lib/ipc";
   import { saveTextFile } from "@/lib/native";
+  import { levelName } from "@/components/levels";
   import { session } from "@/stores/session.svelte";
 
   interface Props {
@@ -19,7 +20,7 @@
   const options = $derived(
     (["user", "project", "local"] as const).map((value) => ({
       value,
-      label: value === "user" ? "Me, everywhere" : value === "project" ? "Project (shared)" : "Me, this project",
+      label: levelName(value),
       disabled: value !== "user" && !projectRoot,
     })),
   );
@@ -87,7 +88,7 @@
     </DialogHeader>
     <div class="flex flex-col gap-1.5">
       <Label>Which servers</Label>
-      <Segmented label="Which servers" value={scope} {options} onchange={(next) => (scope = next)} />
+      <Segmented label="Which servers" value={scope} {options} onchange={(next) => (scope = next)} class="flex-wrap" />
     </div>
     <DialogFooter>
       <Button variant="outline" onclick={() => (exporting = false)}>Cancel</Button>
@@ -105,7 +106,7 @@
     <div class="flex min-h-0 flex-col gap-4 overflow-y-auto pr-1">
       <div class="flex flex-col gap-1.5">
         <Label>Add them for</Label>
-        <Segmented label="Add them for" value={scope} {options} onchange={(next) => (scope = next)} />
+        <Segmented label="Add them for" value={scope} {options} onchange={(next) => (scope = next)} class="flex-wrap" />
       </div>
       {#each imported?.notes ?? [] as note (note)}<Notice tone="info">{note}</Notice>{/each}
       {#each imported?.servers ?? [] as server (server.name)}

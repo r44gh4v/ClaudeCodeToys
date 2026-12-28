@@ -50,7 +50,7 @@ test("a server is copied into the project's shared file", async ({ app, backend 
     await app.getByRole("button", { name: "notion", exact: true }).click();
     await app.getByRole("button", { name: "Copy or move notion" }).click();
     const dialog = app.getByRole("dialog", { name: 'Copy the server "notion"' });
-    await dialog.getByRole("radio", { name: "Project (shared)" }).click();
+    await dialog.getByRole("radio", { name: /^Everyone on / }).click();
     await dialog.getByRole("button", { name: "Copy server" }).click();
     await review(app).getByRole("button", { name: "Copy server" }).click();
     await expect(app.getByTestId("mcp-server-project-notion")).toBeVisible();
@@ -108,7 +108,7 @@ test("servers from a file are listed without credentials and added", async ({ ap
     const dialog = app.getByRole("dialog", { name: "Import servers" });
     await expect(dialog).toContainText("${API_KEY}");
     await expect(app.locator("body")).not.toContainText("9f8a7b6c5d");
-    await dialog.getByRole("radio", { name: "Project (shared)" }).click();
+    await dialog.getByRole("radio", { name: /^Everyone on / }).click();
     await dialog.getByRole("button", { name: "Add tracker" }).click();
     await review(app).getByRole("button", { name: "Add server" }).click();
     await expect.poll(() => backend.file(path)).toContain("tracker");

@@ -65,4 +65,4 @@ The sandbox works on macOS, Linux and WSL 2, the newer kind of WSL. It does not 
 
 ## How sessions start
 
-Under **How sessions start** you choose how much Claude asks in a new session. Leaving it alone is a good choice. Settings that skip the questions altogether are shown with a warning before they are saved.
+Under **How sessions start**, the first row says what Claude may do before it asks: for example ask first, accept edits, or only plan. Leaving it alone is a good choice. Settings that skip the questions altogether are shown with a warning before they are saved. The three-dot menu of a row has **Show details**, with its key, its default and where it is set.

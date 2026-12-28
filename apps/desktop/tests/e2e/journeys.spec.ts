@@ -382,7 +382,7 @@ test("manage hooks: change one, duplicate it, and never show a token typed into 
   await app.getByRole("dialog", { name: "Save this with less protection?" }).getByRole("button", { name: "Save hook" }).click();
   await expect.poll(async () => (await settings()).hooks.PostToolUse?.[0]?.matcher).toBe("Edit|Write|MultiEdit");
   expect((await settings()).hooks.PostToolUse).toEqual([{ matcher: "Edit|Write|MultiEdit", hooks: [{ type: "command", command: 'prettier --write "$CLAUDE_FILE_PATHS"', timeout: 45 }] }]);
-  await expect(main).toContainText("when Edit|Write|MultiEdit");
+  await expect(main).toContainText("for Edit, Write or MultiEdit");
 
   // Duplicate with another command: a command that will run by itself is shown before it is saved.
   await (await openRowMenu(app, "Change, duplicate or remove this PostToolUse hook")).getByRole("menuitem", { name: "Duplicate" }).click();
@@ -609,9 +609,9 @@ test("check MCP connections: the servers are named first, then each shows its re
   await card("user", "notion").getByRole("button", { name: "Sign in to notion" }).click();
   await expect(card("user", "notion")).toContainText("claude mcp login notion");
   await expect(card("user", "notion").getByRole("button", { name: "Copy the sign-in command for notion" })).toBeVisible();
-  await expect(card("project", "github")).toContainText("Not checked");
-  // The card already says it waits for approval, so the check's reason is not repeated.
+  // A server that waits for approval is not tried. The card says that it waits, and no check state or reason besides.
   await expect(card("project", "github")).toContainText("Waiting for approval");
+  await expect(card("project", "github")).not.toContainText("Not checked");
   await expect(card("project", "github")).not.toContainText("Claude Code did not try it");
 
   // What Claude Code printed is there to read.

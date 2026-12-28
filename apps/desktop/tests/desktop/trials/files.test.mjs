@@ -40,7 +40,7 @@ trial("an MCP server is copied to the project without its credential", async (t)
   await app.ui.click(["button", "tickets"]);
   await app.ui.click(["button", "Copy or move tickets"]);
   const dialog = ["dialog", 'Copy the server "tickets"'];
-  await app.ui.click(dialog, ["radio", "Project (shared)"]);
+  await app.ui.click(dialog, ["radio", /^Everyone on /]);
   // The first press works out what the copy holds, the second goes on to the review.
   await app.ui.click(dialog, ["button", "Copy server"]);
   await app.ui.see(dialog, ["button", "Review and continue"]);

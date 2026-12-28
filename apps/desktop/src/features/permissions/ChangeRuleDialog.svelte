@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
-  import { Button, CodeText, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Label, Notice, Segmented } from "@/design-system";
+  import { Button, CodeText, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, Input, Label, Notice, Segmented } from "@/design-system";
   import { useCommand } from "@/lib/query";
   import { changes } from "@/stores/changes.svelte";
   import { drafts } from "@/stores/drafts.svelte";
-  import { type RuleTarget, changeSummary, lists, ruleEdits } from "./rules";
+  import { type RuleTarget, changeSummary, lists, loosening, ruleEdits } from "./rules";
 
   interface Props {
     /** The rule as it stood when the dialog was opened, and where. */
@@ -63,7 +63,7 @@
     saving = true;
     const saved = await changes.apply(
       { file: start.file, baseRevision: start.revision, change: { kind: "jsonEdits", edits: ruleEdits(start, list, rule) } },
-      { feature: "permissions", summary: changeSummary(start, list, rule) },
+      { feature: "permissions", summary: changeSummary(start, list, rule), ...loosening(start.list, list) },
     );
     saving = false;
     if (saved) onclose();
@@ -82,10 +82,10 @@
     >
       <DialogHeader>
         <DialogTitle>Change a rule</DialogTitle>
-        <DialogDescription>Change what the rule says, which list it is in, or both. A rule that stays in its list keeps its place.</DialogDescription>
       </DialogHeader>
 
-      <Segmented label="What the rule does" value={list} options={lists.map(({ list: value, choice }) => ({ value, label: choice }))} onchange={(next) => (list = next)} />
+      <!-- In the order of the box that adds a rule. -->
+      <Segmented label="What the rule does" value={list} options={[...lists].reverse().map(({ list: value, choice }) => ({ value, label: choice }))} onchange={(next) => (list = next)} />
 
       <div class="flex flex-col gap-1.5">
         <Label for="changed-rule">Rule</Label>

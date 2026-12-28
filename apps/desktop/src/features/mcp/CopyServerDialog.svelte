@@ -46,7 +46,8 @@
   const targets = $derived(
     (["user", "project", "local"] as const).map((scope) => ({
       value: scope,
-      label: scope === "user" ? "Me, everywhere" : scope === "project" ? "Project (shared)" : "Me, one project",
+      // The project is chosen in the box below.
+      label: scope === "user" ? "You, in every project" : scope === "project" ? "Everyone on a project" : "You, in one project",
       disabled: scope !== "user" && (projects.data?.length ?? 0) === 0,
     })),
   );
@@ -106,7 +107,7 @@
       <div class="flex min-h-0 flex-col gap-4 overflow-y-auto pr-1">
         <div class="flex flex-col gap-1.5">
           <Label>Who is the copy for</Label>
-          <Segmented label="Who is the copy for" value={toScope} options={targets} onchange={(next) => choose(() => (toScope = next))} />
+          <Segmented label="Who is the copy for" value={toScope} options={targets} onchange={(next) => choose(() => (toScope = next))} class="flex-wrap" />
         </div>
         {#if toScope !== "user"}
           <div class="flex flex-col gap-1.5">

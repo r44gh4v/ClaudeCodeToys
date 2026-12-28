@@ -86,7 +86,7 @@ test("a rule is removed on its own, and the combined view names where each comes
   await chooseLevel(app, "effective");
   const rule = main(app).getByText("Bash(npm run *)", { exact: true });
   await expect(rule).toHaveCount(1);
-  await expect(rule.locator("..")).toContainText("User");
+  await expect(rule.locator("..")).toContainText("yours");
   // The combined view is for reading: a rule is changed in the file that holds it.
   await expect(app.getByRole("button", { name: /^Change, move or remove / })).toHaveCount(0);
 });
@@ -126,7 +126,7 @@ test("a rule is changed where it stands, or moved to another list with the chang
   await ruleAction(app, "Read(./.env)", "Change");
   await dialog.getByRole("radio", { name: "Ask" }).click();
   await save.click();
-  const review = app.getByRole("dialog", { name: "Save this with less protection?" });
+  const review = app.getByRole("dialog", { name: "Stop blocking this?" });
   await expect(review).toContainText("lifts the block");
   await review.getByRole("button", { name: "Cancel" }).click();
   await expect(review).toHaveCount(0);
@@ -163,9 +163,9 @@ test("an exception rule is explained, keeps its place, and a rule written twice 
   // Without the second copy the exception reaches the block, so it is asked about.
   await app.getByRole("button", { name: "Change, move or remove Read(*.env)" }).last().click();
   await app.getByRole("menuitem", { name: "Remove" }).click();
-  const review = app.getByRole("dialog", { name: "Save this with less protection?" });
+  const review = app.getByRole("dialog", { name: "Stop blocking this?" });
   await expect(review).toContainText("is an exception");
-  await review.getByRole("button", { name: "Save change" }).click();
+  await review.getByRole("button", { name: "Stop blocking" }).click();
   await expect.poll(blocked).toEqual(["Read(*.env)", "Read(!sample.env)"]);
   // The file is written before the page has read it again.
   await expect(app.getByRole("button", { name: "Change, move or remove Read(*.env)" })).toHaveCount(1);
@@ -175,8 +175,9 @@ test("an exception rule is explained, keeps its place, and a rule written twice 
   await dialog.getByRole("textbox", { name: "Rule" }).fill("Read(*.pem)");
   await dialog.getByRole("button", { name: "Save change" }).click();
   // New text for a block lifts the old one, so it is shown first.
-  await expect(review).toContainText("lifts the block");
-  await review.getByRole("button", { name: "Save change" }).click();
+  const changing = app.getByRole("dialog", { name: "Change what is blocked?" });
+  await expect(changing).toContainText("lifts the block");
+  await changing.getByRole("button", { name: "Change the block" }).click();
   await expect.poll(blocked).toEqual(["Read(*.pem)", "Read(!sample.env)"]);
   await writeOutside(backend, USER_SETTINGS, before);
 });
@@ -207,7 +208,7 @@ test("a rule that holds a credential is moved without ever being filled in maske
   await dialog.getByRole("button", { name: "Save change" }).click();
   await expect(dialog).toHaveCount(0);
   const messages = app.locator("[data-sonner-toaster]");
-  await expect(messages).toContainText("Changed an allow rule that holds a credential");
+  await expect(messages).toContainText("Changed an Allowed rule that holds a credential");
   await expect(messages).not.toContainText("9f8a7b6c5d");
   await writeOutside(backend, USER_SETTINGS, before);
 });
@@ -218,7 +219,7 @@ test("a sandbox that is on without its programs is said not to run, on the page 
   await app.getByRole("menuitem", { name: /Ubuntu/ }).click();
   await openPage(app, "Permissions");
   // The limits of the fence, which it has by default, are said where it is switched on.
-  await expect(main(app)).toContainText("not what they can read");
+  await expect(main(app)).toContainText("It limits writing, not reading");
   await expect(main(app)).toContainText("The sandbox is turned on, but cannot run");
   await expect(main(app)).toContainText("bubblewrap and socat");
   await openPage(app, "Diagnostics");

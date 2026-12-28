@@ -17,13 +17,13 @@ export const healthLabels: Record<McpHealth, { label: string; tone: Tone }> = {
 
 /** One line under a server's name explaining its result, or null when the label says it all. */
 export function explain(health: McpServerHealth): string | null {
+  // A sign-in needs no line: the command under the server says what there is to do.
   switch (health.health) {
     case "connected":
+    case "needsAuth":
       return null;
     case "failed":
       return health.detail ? `Claude Code said: ${health.detail}` : "Claude Code gave no reason.";
-    case "needsAuth":
-      return "It needs you to sign in. Use the command below, or type /mcp in a Claude Code session.";
     case "notChecked":
       return health.detail ? `Claude Code did not try it: ${health.detail}` : "Claude Code did not try it.";
     case "unknown":

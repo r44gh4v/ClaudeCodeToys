@@ -467,6 +467,18 @@ export const overlays: Overlay[] = [
     opener: async (app) => (await within(app, "Hooks", "Add hook")).getByLabel("When"),
   },
   {
+    name: "the menu of a setting on the permissions page",
+    source: "features/permissions/PermissionSettingRow.svelte RowMenu 1",
+    part: "menu",
+    opener: async (app) => (await openPage(app, "Permissions"), button(app, "More actions for Default mode")),
+  },
+  {
+    name: "the list of permission modes",
+    source: "features/permissions/PermissionSettingRow.svelte Select 1",
+    part: "listbox",
+    opener: async (app) => (await openPage(app, "Permissions"), app.getByRole("main").getByLabel("Default mode", { exact: true })),
+  },
+  {
     name: "the menu of a permission rule",
     source: "features/permissions/PermissionsPage.svelte RowMenu 1",
     part: "menu",
@@ -544,7 +556,7 @@ export const overlays: Overlay[] = [
     opener: async (app) => {
       await (await server(app, "Copy or move notion")).click();
       const dialog = app.getByRole("dialog");
-      await dialog.getByRole("radio", { name: "Project (shared)" }).click();
+      await dialog.getByRole("radio", { name: /^Everyone on / }).click();
       return dialog.getByRole("combobox", { name: "Project" });
     },
   },
@@ -582,6 +594,7 @@ export const overlays: Overlay[] = [
     title: /^Install "release-helper"/,
     opener: async (app) => {
       await openPage(app, "Plugins");
+      await button(app, "Install by name").click();
       await app.getByRole("textbox", { name: "Plugin to install" }).fill("release-helper@claude-plugins-official");
       return button(app, "Install");
     },

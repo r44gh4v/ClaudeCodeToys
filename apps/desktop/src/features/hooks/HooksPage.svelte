@@ -2,19 +2,21 @@
   import { onMount } from "svelte";
   import { createQuery, keepPreviousData } from "@tanstack/svelte-query";
   import Plus from "@lucide/svelte/icons/plus";
-  import Webhook from "@lucide/svelte/icons/webhook";
   import HiddenCredential from "@/components/HiddenCredential.svelte";
   import LevelSentence, { scopeFromQuery } from "@/components/LevelSentence.svelte";
+  import MiddleEllipsis from "@/components/MiddleEllipsis.svelte";
+  import { levelMark, levelName } from "@/components/levels";
   import {
     Button,
     Chip,
+    CodeText,
+    DetailList,
     Dialog,
     DialogContent,
     DialogDescription,
     DialogFooter,
     DialogHeader,
     DialogTitle,
-    EmptyState,
     ErrorState,
     Input,
     Label,
@@ -32,7 +34,7 @@
     SelectTrigger,
     Switch,
     Textarea,
-    scopeMeta,
+    scopeSentence,
   } from "@/design-system";
   import { type BackendError, type CommandResult, type ConfigScope, type JsonValue, backend } from "@/lib/ipc";
   import { useCommand } from "@/lib/query";
@@ -44,7 +46,7 @@
   import { layerFor } from "@/components/settings/model";
   import HookExtras from "./HookExtras.svelte";
   import ProvidedHooks from "./ProvidedHooks.svelte";
-  import { type Handler, type HandlerKind, type HookDraft, appendHook, draftOf, isEditable, isRecord, locateHook, removeHook, replaceHook } from "./model";
+  import { type Handler, type HandlerKind, type HookDraft, appendHook, draftOf, hookTitle, isEditable, isRecord, locateHook, removeHook, replaceHook, typeLabels } from "./model";
   import { assessInBatches } from "./assess";
 
   const projects = useProjects();
@@ -55,6 +57,9 @@
     { enabled: () => !projects.isPending },
   );
   const registry = useCommand("registry_get", () => ({ environment: session.environment, kinds: ["hook-event"] }), { staleTime: 5 * 60_000 });
+  // The hooks of plugins, skills and agents. Their section reads the same answer;
+  // what is wrong with them is said at the top, where it is not missed.
+  const listed = useCommand("hooks_list", () => ({ environment: session.environment, projectRoot: project?.path ?? null }));
   const events = $derived(registry.data?.entries ?? []);
 
   const scope = $derived(scopeFromQuery(router.location.query.scope, project !== undefined, ["user", "project", "local", "managed", "effective"]));
@@ -180,14 +185,17 @@
   let newTimeout = $state<string | number | null>("");
   const selectedEvent = $derived(events.find((event) => event.name === newEvent));
 
-  const typeLabels = { command: "Shell command", prompt: "Prompt for Claude", http: "Web request" };
   const kindOf = (handler: Handler) => (typeof handler.type === "string" ? (typeLabels[handler.type as keyof typeof typeLabels] ?? handler.type) : "Unknown type");
 
-  /** When a hook runs, in a sentence: which tools or situations, and how long it may take. */
-  function when(hook: ShownHook): string {
-    const which = hook.matcher === "" || hook.matcher === "*" ? "Every time." : `Only when ${hook.matcher}.`;
-    return typeof hook.handler.timeout === "number" ? `${which} Stops after ${hook.handler.timeout} seconds.` : which;
+  const limitOf = (handler: Handler) => (typeof handler.timeout === "number" ? handler.timeout : null);
+  /** The quiet words beside a row's title: the time limit, and the level where several are shown. */
+  function asideOf(hook: ShownHook): string {
+    const limit = limitOf(hook.handler);
+    return [limit === null ? null : `${limit} s limit`, scope === "effective" ? levelMark(hook.scope, project?.name ?? null) : null].filter(Boolean).join(" · ");
   }
+  const bodyWord = (handler: Handler) => (handler.type === "http" ? "Address" : handler.type === "prompt" ? "Prompt" : "Command");
+  // Which rows show their details.
+  let expanded = $state<Record<string, boolean>>({});
   const textLabel = $derived(newType === "command" ? "Command to run" : newType === "prompt" ? "Prompt" : "Address to send to");
   const dialogTitle = $derived(editing ? "Change a hook" : copiedFrom ? "Duplicate a hook" : "Add a hook");
 
@@ -289,7 +297,18 @@
 <!-- The dot of a row that asks to be looked at. -->
 {#snippet attention()}<span class="rounded-pill bg-warning mt-1.5 size-[calc(var(--spacing)*1.75)]" aria-hidden="true"></span>{/snippet}
 
-<Page title="Hooks" description="Commands that Claude Code runs by itself at set moments of a session; ClaudeCodeToys never runs them.">
+<!-- Something about the hooks could not be read, with a way to read it again. -->
+{#snippet problem(title: string, description: string | undefined, retry: () => void, lines: readonly string[] = [])}
+  {#snippet found()}
+    {#each lines as line, index (index)}<span class="text-fg-muted block basis-full text-xs wrap-anywhere">{line}</span>{/each}
+  {/snippet}
+  {#snippet again()}<Button variant="outline" size="sm" onclick={retry}>Try again</Button>{/snippet}
+  <div role="alert">
+    <Row {title} {description} meta={lines.length > 0 ? found : undefined} leading={attention} control={again} />
+  </div>
+{/snippet}
+
+<Page title="Hooks" description="Commands Claude Code runs by itself at set moments.">
   {#snippet actions()}
     {#if editable}<Button onclick={openAdd}><Plus /> Add hook</Button>{/if}
     <HookExtras projectRoot={project?.path ?? null} {scope} target={editable ? layer : undefined} canExport={scope !== "effective" && shown.length > 0} />
@@ -303,25 +322,13 @@
   {:else if overview.error}
     <ErrorState message={overview.error.message} detail={overview.error.detail} onretry={() => overview.refetch()} />
   {:else}
-    {#if registry.error}
-      <Notice tone="warning" title="The list of hook events could not be loaded">
-        Hooks are still shown, but the app cannot tell which event names Claude Code knows, and a new hook cannot be given an event until this loads.
-        <Button variant="outline" size="sm" class="ml-2" onclick={() => registry.refetch()}>Try again</Button>
-      </Notice>
-    {/if}
-    {#if assessed.error}
-      <Notice tone="warning" title="The hook commands could not be shown">
-        {assessed.error.message}
-        <Button variant="outline" size="sm" class="ml-2" onclick={() => assessed.refetch()}>Try again</Button>
-      </Notice>
-    {/if}
     {#if scope !== "effective" && scope !== "managed" && layer?.parseProblem}
       <Notice tone="danger" title="This settings file is not valid JSON">Fix it on the Claude settings page (JSON view) before changing hooks here.</Notice>
     {/if}
     {#if editable || allDisabled}
       <Section>
         {#if editable}
-          <Row title="Run hooks" description="Off stops every hook, and the custom status line, without deleting them. Hooks set by an organisation may still run.">
+          <Row title="Run hooks" description="Off stops every hook and the custom status line, and deletes nothing. Your organisation's hooks may still run.">
             {#snippet control()}
               <span class="text-fg-muted text-xs" aria-hidden="true">{disabledHere ? "Off" : "On"}</span>
               <Switch aria-label="Run hooks" bind:checked={() => !disabledHere, (on) => void setDisabled(!on)} disabled={changes.busy} />
@@ -336,41 +343,83 @@
       </Section>
     {/if}
 
+    {#if registry.error || assessed.error || listed.error || (listed.data?.problems.length ?? 0) > 0}
+      <Section>
+        {#if registry.error}
+          {@render problem("The list of hook events could not be loaded", "Hooks are still shown, but a new hook cannot be given a moment until this loads.", () => registry.refetch())}
+        {/if}
+        {#if assessed.error}
+          {@render problem("The hook commands could not be shown", assessed.error.message, () => assessed.refetch())}
+        {/if}
+        {#if listed.error}
+          {@render problem("Hooks from plugins, skills and agents could not be listed", listed.error.message, () => listed.refetch())}
+        {/if}
+        {#if listed.data && listed.data.problems.length > 0}
+          {@render problem("Some hooks are not written in a way Claude Code can use", undefined, () => listed.refetch(), listed.data.problems)}
+        {/if}
+      </Section>
+    {/if}
+
     {#if shown.length === 0}
       <Section>
-        <EmptyState
-          icon={Webhook}
-          title={scope === "effective" ? "No hooks in your settings files" : `No hooks at the ${scope} level`}
-          description="A hook can format files after Claude edits them, block risky commands, or notify you when Claude needs input."
-        >
-          {#snippet actions()}
-            {#if editable}<Button onclick={openAdd}><Plus /> Add hook</Button>{/if}
-          {/snippet}
-        </EmptyState>
+        <p class="text-fg-muted min-h-row px-row-x py-row-y flex items-center text-xs">
+          {scope === "managed" ? "Your organisation sets no hooks." : "No hooks yet. A hook runs a command at a set moment."}
+        </p>
       </Section>
     {/if}
 
     {#each eventNames as event (event)}
       {const entry = $derived(entryOf(event))}
       {const hooks = $derived(shown.filter((hook) => hook.event === event))}
-      <Section title={eventTitle(event)} count={hooks.length} description={entry?.description || undefined}>
-        {#snippet aside()}
-          {#if entry?.title}<code class="text-fg-subtle text-xs">{event}</code>{/if}
-          {#if !entry && !registry.error && !registry.isPending}<Chip tone="warning" title="Claude Code skips hooks for events it does not know. Check the spelling.">Unknown event</Chip>{/if}
-        {/snippet}
-        {#each hooks as hook (`${hook.path}-${hook.groupIndex}-${hook.handlerIndex}`)}
-          {const warning = $derived(warningFor(hook.handler))}
-          {#snippet facts()}
-            <code class="text-fg-subtle block basis-full text-xs break-all whitespace-pre-wrap">{summary(hook.handler)}</code>
-            {#if scope === "effective"}<Chip class={scopeMeta[hook.scope].text}>{scopeMeta[hook.scope].label}</Chip>{/if}
-            {#if warning}<span class="basis-full"><Chip tone="danger" class="whitespace-normal">{warning}</Chip></span>{/if}
-          {/snippet}
-          {#snippet more()}
-            <RowMenu label={`Change, duplicate or remove this ${event} hook`} items={menuItems(hook)} disabled={changes.busy} />
-          {/snippet}
-          <Row title={kindOf(hook.handler)} description={when(hook)} meta={facts} menu={editable ? more : undefined} />
-        {/each}
-      </Section>
+      <!-- A heading of its own: the event's name stands right after the title and the count. -->
+      <div class="flex flex-col gap-3">
+        <div class="px-row-x">
+          <h2 class="text-fg flex flex-wrap items-baseline gap-x-2 text-lg">
+            {eventTitle(event)}
+            <span class="text-fg-subtle text-base font-normal tracking-normal tabular-nums">{hooks.length}</span>
+            {#if entry?.title}<code class="text-fg-subtle text-xs font-normal wrap-anywhere">{event}</code>{/if}
+            {#if !entry && !registry.error && !registry.isPending}<Chip tone="warning" title="Claude Code skips hooks for events it does not know. Check the spelling." class="self-center">Unknown event</Chip>{/if}
+          </h2>
+          <!-- A moment without a plain title is explained by what is known about it. -->
+          {#if !entry?.title && entry?.description}<p class="text-fg-muted mt-0.5 max-w-[68ch] text-xs">{entry.description}</p>{/if}
+        </div>
+        <Section>
+          {#each hooks as hook (`${hook.path}-${hook.groupIndex}-${hook.handlerIndex}`)}
+            {const key = $derived(`${hook.path}-${event}-${hook.groupIndex}-${hook.handlerIndex}`)}
+            {const warning = $derived(warningFor(hook.handler))}
+            {const aside = $derived(asideOf(hook))}
+            {#snippet quiet()}{aside}{/snippet}
+            {#snippet facts()}
+              <span class="-mt-0.75 block min-w-0 basis-full"><MiddleEllipsis text={summary(hook.handler)} class="text-fg-subtle" /></span>
+              {#if warning}<span class="basis-full"><Chip tone="danger" class="whitespace-normal"><span><CodeText text={warning} /></span></Chip></span>{/if}
+            {/snippet}
+            {#snippet full()}
+              <DetailList compact>
+                <dt>{bodyWord(hook.handler)}</dt>
+                <dd><code class="break-all whitespace-pre-wrap">{summary(hook.handler)}</code></dd>
+                <dt>Only for</dt>
+                <dd>{#if hook.matcher === "" || hook.matcher === "*"}Every time{:else}<code class="break-all">{hook.matcher}</code>{/if}</dd>
+                <dt>Time limit</dt>
+                <dd>{limitOf(hook.handler) === null ? "The usual one" : `${limitOf(hook.handler)} seconds`}</dd>
+                <dt>Who has it</dt>
+                <dd>{levelName(hook.scope, project?.name ?? null)}</dd>
+              </DetailList>
+            {/snippet}
+            {#snippet more()}
+              <RowMenu label={`Change, duplicate or remove this ${event} hook`} items={menuItems(hook)} disabled={changes.busy} />
+            {/snippet}
+            <Row
+              title={hookTitle(kindOf(hook.handler), hook.matcher)}
+              titleAside={aside ? quiet : undefined}
+              meta={facts}
+              menu={editable ? more : undefined}
+              details={full}
+              open={expanded[key] ?? false}
+              onopenchange={(open) => (expanded[key] = open)}
+            />
+          {/each}
+        </Section>
+      </div>
     {/each}
 
     <ProvidedHooks projectRoot={project?.path ?? null} />
@@ -389,7 +438,7 @@
       <DialogHeader>
         <DialogTitle>{dialogTitle}</DialogTitle>
         <DialogDescription>
-          It is saved to your {scope} settings. You will see exactly what is written before it is saved.
+          It is saved for {scope === "effective" ? "you" : scopeSentence(scope, project?.name ?? null)}. You will see exactly what is written before it is saved.
         </DialogDescription>
       </DialogHeader>
 

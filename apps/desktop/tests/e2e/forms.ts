@@ -83,7 +83,8 @@ export const forms: Form[] = [
     show: async (app) => {
       await openPage(app, "Plugins");
       await app.getByRole("searchbox", { name: "Search marketplace plugins" }).fill("release notes");
-      await expect(app.getByText("Also needs: formatter")).toBeVisible();
+      await app.getByRole("button", { name: "release-helper", exact: true }).click();
+      await expect(app.getByText("Also needs")).toBeVisible();
     },
   },
   {

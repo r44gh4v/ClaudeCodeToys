@@ -1,18 +1,17 @@
 <script lang="ts">
-  import Blocks from "@lucide/svelte/icons/blocks";
   import { tick } from "svelte";
   import LevelSentence from "@/components/LevelSentence.svelte";
+  import { shortProject } from "@/components/levels";
   import {
     Button,
-    Card,
     Chip,
+    DetailList,
     Dialog,
     DialogContent,
     DialogDescription,
     DialogFooter,
     DialogHeader,
     DialogTitle,
-    EmptyState,
     ErrorState,
     Input,
     LoadingRows,
@@ -22,7 +21,7 @@
     RowMenu,
     Section,
     Switch,
-    scopeMeta,
+    scopeSentence,
   } from "@/design-system";
   import type { MarketplaceInfo, PluginInfo, PluginInstall } from "@/lib/ipc";
   import { relativeTime } from "@/lib/format";
@@ -122,11 +121,38 @@
     if (await runner.run(`Adding the marketplace ${source}`, ["plugin", "marketplace", "add", source])) marketplaceSource = "";
   }
 
+  /** A level in the words of the level sentence, with the chosen project's name. */
+  const sentence = (scope: PluginInstall["scope"]) => scopeSentence(scope, shortProject(project?.name) ?? "this project");
+
+  // Which rows show their details, and the box for installing by name.
+  let opened = $state<Record<string, boolean>>({});
+  let byName = $state(false);
+
   let removing = $state<{ plugin: PluginInfo; install: PluginInstall } | null>(null);
   let removingMarketplace = $state<MarketplaceInfo | null>(null);
 </script>
 
-<Page title="Plugins" description="Bundles of skills, agents, hooks and MCP servers. Claude Code installs them; turning one on or off is a setting.">
+<!-- A description on one line; it stands in full in the row's details. -->
+{#snippet oneLine(text: string, muted: boolean)}
+  <span class={["-mt-0.75 block max-w-[68ch] min-w-0 basis-full truncate text-xs", muted ? "text-fg-subtle" : "text-fg-muted"]}>{text}</span>
+{/snippet}
+
+<!-- What "Install by name" opens. -->
+{#snippet installForm()}
+  <form
+    class="flex flex-wrap gap-2"
+    onsubmit={(event) => {
+      event.preventDefault();
+      installTyped();
+    }}
+  >
+    <Input bind:value={installId} placeholder="plugin-name@marketplace-name" aria-label="Plugin to install" spellcheck={false} autocomplete="off" class="min-w-52 flex-1 font-mono text-xs" />
+    <Button type="submit" variant="outline" disabled={!installId.trim() || runner.busy}>Install</Button>
+  </form>
+  <p class="text-fg-muted mt-2.5 text-xs">Plugins can run commands and add tools. Install only from sources you trust.</p>
+{/snippet}
+
+<Page title="Plugins" description="Add-on packs with skills, agents, hooks and servers.">
   {#snippet level()}
     <LevelSentence value={chosen} scopes={["user", "project", "local"]} lead="Install, and turn on or off, for" note={levelNote} onchange={(next) => (chosenLevel = next as Level)} />
   {/snippet}
@@ -149,7 +175,7 @@
         <div role="alert">
           <Row
             title={`"${missing.id}" is turned on but not installed`}
-            description={`Settings for ${levelLabels[scope]} turn it on, but there is no installed copy${project ? " for this project" : ""}, so it does nothing.`}
+            description={scope === "managed" ? "Your organisation turns it on, but it is not installed here." : `It is turned on for ${sentence(scope)}, but not installed here.`}
             control={scope !== "managed" ? install : undefined}
           >
             {#snippet leading()}<span class="rounded-pill bg-warning mt-1.5 size-[calc(var(--spacing)*1.75)]" aria-hidden="true"></span>{/snippet}
@@ -157,28 +183,26 @@
         </div>
       {/each}
       {#if plugins.data.plugins.length === 0}
-        <EmptyState icon={Blocks} title="No plugins installed" description="Install one below by its name and marketplace, for example formatter@claude-plugins-official." />
+        <p class="text-fg-muted min-h-row px-row-x py-row-y flex items-center text-xs">No plugins installed yet.</p>
       {/if}
       {#each plugins.data.plugins as plugin (plugin.id)}
         {const above = $derived(decidedAbove(plugin, chosen))}
         {const only = $derived(plugin.installs.length === 1 ? plugin.installs[0] : undefined)}
+        {const key = $derived(`installed:${plugin.id}`)}
+        {const flagged = $derived(plugin.elsewhere || !plugin.present || above !== undefined || Boolean(plugin.versions))}
         {#snippet facts()}
-          <code class="text-fg-subtle text-xs break-all">{plugin.marketplace || "no marketplace"}</code>
-          {#if plugin.version}<code class="text-fg-subtle text-xs">{plugin.version}</code>{/if}
-          {#if contents(plugin)}<span class="text-fg-muted text-xs">{contents(plugin)}</span>{/if}
-          {#if plugin.versions}
-            <span class="text-fg-muted text-xs break-all">
-              {plugin.versions.length > 0 ? `On, for these versions: ${plugin.versions.join(", ")}` : "On, with an empty list of versions"}
-            </span>
+          {#if plugin.description}{@render oneLine(plugin.description, plugin.enabled === false)}{/if}
+          {#if plugin.elsewhere}
+            <Chip tone="warning" title={`${plugin.installPath} names another computer. Looking would sign you in there, so ClaudeCodeToys does not.`}>On another computer, not checked</Chip>
+          {:else if !plugin.present}
+            <Chip tone="danger" title={`Expected at ${plugin.installPath}`}>Files missing</Chip>
           {/if}
-          {#if plugin.lastUpdated}<span class="text-fg-subtle text-xs">updated {relativeTime(plugin.lastUpdated)}</span>{/if}
-          {#if only}<span class="text-fg-subtle text-xs break-all">{installLabel(only)}</span>{/if}
-          {#if plugin.elsewhere}<Chip tone="warning" title={`${plugin.installPath} names another computer. Looking would sign you in there, so ClaudeCodeToys does not.`}>On another computer, not checked</Chip>{:else if !plugin.present}<Chip tone="danger" title={`Expected at ${plugin.installPath}`}>Files missing</Chip>{/if}
           {#if above}
             <Chip tone="warning" class="whitespace-normal" title="A higher-priority settings file decides this, so the switch here may not change the result">
-              Turned {above.enabled ? "on" : "off"} in {scopeMeta[above.scope].label.toLowerCase()} settings
+              {above.enabled ? "On" : "Off"} for {sentence(above.scope)}
             </Chip>
           {/if}
+          {#if plugin.versions}<Chip tone="warning">Only some versions</Chip>{/if}
         {/snippet}
         {#snippet toggle()}
           <span class="text-fg-muted text-xs" aria-hidden="true">{plugin.enabled !== false ? "On" : "Off"}</span>
@@ -191,44 +215,83 @@
         {#snippet more()}
           {#if only}{@render actions(plugin, only, `More for ${plugin.name}`)}{/if}
         {/snippet}
-        {#snippet copies()}
-          {#if only}
-            <p class="text-fg-muted text-xs">{lockedReason(only)}</p>
-          {:else}
-            <ul class="flex flex-col gap-1" aria-label={`Installed copies of ${plugin.name}`}>
-              {#each plugin.installs as copy (`${copy.scope} ${copy.projectPath ?? ""}`)}
-                <li class="flex items-center justify-between gap-2">
-                  <span class="text-fg-muted min-w-0 text-xs wrap-anywhere">
-                    {installLabel(copy)}{copy.version ? `, version ${copy.version}` : ""}{copy.automatic ? ", added because another plugin needs it" : ""}
-                    {#if lockedReason(copy)}<span class="block">{lockedReason(copy)}</span>{/if}
-                  </span>
-                  {#if !lockedReason(copy)}{@render actions(plugin, copy, `More for ${plugin.name}${where(copy)}`)}{/if}
-                </li>
-              {/each}
-            </ul>
-          {/if}
+        {#snippet about()}
+          <DetailList compact>
+            {#if plugin.description}
+              <dt>What it does</dt>
+              <dd class="wrap-anywhere">{plugin.description}</dd>
+            {/if}
+            <dt>Marketplace</dt>
+            <dd>{#if plugin.marketplace}<code class="break-all">{plugin.marketplace}</code>{:else}None{/if}</dd>
+            {#if plugin.version}
+              <dt>Version</dt>
+              <dd><code class="break-all">{plugin.version}</code></dd>
+            {/if}
+            {#if contents(plugin)}
+              <dt>Contains</dt>
+              <dd>{contents(plugin)}</dd>
+            {/if}
+            {#if plugin.versions}
+              <dt>Turned on for</dt>
+              <dd class="break-all">
+                {plugin.versions.length > 0 ? `On, for these versions: ${plugin.versions.join(", ")}` : "On, with an empty list of versions"}
+              </dd>
+            {/if}
+            {#if plugin.lastUpdated}
+              <dt>Updated</dt>
+              <dd>{relativeTime(plugin.lastUpdated)}</dd>
+            {/if}
+            {#if plugin.elsewhere || !plugin.present}
+              <dt>Expected at</dt>
+              <dd><code class="break-all">{plugin.installPath}</code></dd>
+            {/if}
+            <dt>{only ? "Copy" : "Copies"}</dt>
+            <dd>
+              {#if only}
+                <span class="wrap-anywhere">{installLabel(only)}</span>
+                {#if lockedReason(only)}<p class="text-fg-muted text-xs wrap-anywhere">{lockedReason(only)}</p>{/if}
+              {:else}
+                <ul class="flex flex-col gap-1" aria-label={`Installed copies of ${plugin.name}`}>
+                  {#each plugin.installs as copy (`${copy.scope} ${copy.projectPath ?? ""}`)}
+                    <li class="flex items-center justify-between gap-2">
+                      <span class="min-w-0 wrap-anywhere">
+                        {installLabel(copy)}{copy.version ? `, version ${copy.version}` : ""}{copy.automatic ? ", added because another plugin needs it" : ""}
+                        {#if lockedReason(copy)}<span class="text-fg-muted block text-xs">{lockedReason(copy)}</span>{/if}
+                      </span>
+                      {#if !lockedReason(copy)}{@render actions(plugin, copy, `More for ${plugin.name}${where(copy)}`)}{/if}
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+            </dd>
+          </DetailList>
         {/snippet}
+        {#snippet count()}{plugin.installs.length} copies{/snippet}
         <Row
           title={plugin.name}
-          description={plugin.description ?? undefined}
+          titleAside={plugin.installs.length > 1 ? count : undefined}
           muted={plugin.enabled === false}
-          meta={facts}
+          meta={plugin.description || flagged ? facts : undefined}
           control={toggle}
           menu={only && !lockedReason(only) ? more : undefined}
-          below={only && !lockedReason(only) ? undefined : copies}
+          details={about}
+          open={opened[key] ?? false}
+          onopenchange={(open) => (opened[key] = open)}
         />
       {/each}
     </Section>
 
-    <Section title="Browse marketplaces" count={catalog.data?.plugins.length ?? 0} description="What the marketplaces you added offer. Plugins can run commands and add tools, so install only what you trust.">
+    <Section title="Browse marketplaces" count={catalog.data && catalog.data.plugins.length > 0 ? catalog.data.plugins.length : undefined} description="What the marketplaces you added offer.">
       {#if catalog.isPending}
         <LoadingRows rows={2} label="Loading the marketplaces" />
       {:else if catalog.error}
         <ErrorState message={catalog.error.message} detail={catalog.error.detail} onretry={() => catalog.refetch()} />
       {:else if catalog.data}
-        <div class="px-row-x py-row-y">
-          <Input bind:value={search} type="search" placeholder="Search by name, purpose or content" aria-label="Search marketplace plugins" autocomplete="off" />
-        </div>
+        {#if catalog.data.plugins.length > 0}
+          <div class="px-row-x py-row-y">
+            <Input bind:value={search} type="search" placeholder="Search by name, purpose or content" aria-label="Search marketplace plugins" autocomplete="off" />
+          </div>
+        {/if}
         {#each catalog.data.notes as note (note)}<p class="text-fg-muted px-row-x py-row-y text-xs">{note}</p>{/each}
         {#if matches.length === 0}
           <p class="text-fg-muted min-h-row px-row-x py-row-y flex items-center text-xs">
@@ -237,14 +300,9 @@
         {/if}
         {#each matches.slice(0, shown) as entry (entry.id)}
           {const installed = $derived(isInstalledAt(plugins.data?.plugins ?? [], entry.id, chosen))}
+          {const key = $derived(`offered:${entry.id}`)}
           {#snippet facts()}
-            <code class="text-fg-subtle text-xs break-all">{entry.marketplace}</code>
-            {#if entry.version}<code class="text-fg-subtle text-xs">{entry.version}</code>{/if}
-            {#if entry.category}<span class="text-fg-subtle text-xs">{entry.category}</span>{/if}
-            {#if entry.author}<span class="text-fg-subtle text-xs">by {entry.author}</span>{/if}
-            {#if contentsSummary(entry)}<span class="text-fg-muted text-xs">{contentsSummary(entry)}</span>{/if}
-            {#if !entry.downloaded}<span class="text-fg-subtle text-xs">Downloaded when installed, so its full contents are not known yet</span>{/if}
-            {#if entry.dependencies.length > 0}<span class="text-fg-muted text-xs">Also needs: {entry.dependencies.join(", ")}</span>{/if}
+            {@render oneLine(entry.description ?? "", false)}
           {/snippet}
           {#snippet offer()}
             {#if installed}
@@ -253,28 +311,55 @@
               <Button variant="outline" size="sm" aria-label={`Install ${entry.name}`} disabled={runner.busy} onclick={() => ask(entry.id)}>Install</Button>
             {/if}
           {/snippet}
-          <Row title={entry.name} description={entry.description ?? undefined} meta={facts} control={offer} />
+          {#snippet about()}
+            <DetailList compact>
+              {#if entry.description}
+                <dt>What it does</dt>
+                <dd class="wrap-anywhere">{entry.description}</dd>
+              {/if}
+              <dt>Marketplace</dt>
+              <dd><code class="break-all">{entry.marketplace}</code></dd>
+              {#if entry.version}
+                <dt>Version</dt>
+                <dd><code class="break-all">{entry.version}</code></dd>
+              {/if}
+              {#if entry.category}
+                <dt>Category</dt>
+                <dd>{entry.category}</dd>
+              {/if}
+              {#if entry.author}
+                <dt>Author</dt>
+                <dd class="wrap-anywhere">{entry.author}</dd>
+              {/if}
+              {#if contentsSummary(entry)}
+                <dt>Contains</dt>
+                <dd class="wrap-anywhere">{contentsSummary(entry)}</dd>
+              {/if}
+              {#if entry.dependencies.length > 0}
+                <dt>Also needs</dt>
+                <dd class="wrap-anywhere">{entry.dependencies.join(", ")}</dd>
+              {/if}
+              <!-- Only said of one that is not here: an installed plugin's contents are known. -->
+              {#if !entry.downloaded && !installed}
+                <dt>Not yet known</dt>
+                <dd>Its contents are not known until it is installed.</dd>
+              {/if}
+            </DetailList>
+          {/snippet}
+          <Row
+            title={entry.name}
+            meta={entry.description ? facts : undefined}
+            control={offer}
+            details={about}
+            open={opened[key] ?? false}
+            onopenchange={(open) => (opened[key] = open)}
+          />
         {/each}
         {#if matches.length > shown}
           <p class="text-fg-muted px-row-x py-row-y text-xs">Showing {shown} of {matches.length}. Search to narrow the list.</p>
         {/if}
       {/if}
-    </Section>
-
-    <Section title="Install a plugin" description="Claude Code downloads it from a marketplace you have added. You will see the command's output." plain>
-      <Card>
-        <form
-          class="flex flex-wrap gap-2"
-          onsubmit={(event) => {
-            event.preventDefault();
-            installTyped();
-          }}
-        >
-          <Input bind:value={installId} placeholder="plugin-name@marketplace-name" aria-label="Plugin to install" spellcheck={false} autocomplete="off" class="min-w-52 flex-1 font-mono text-xs" />
-          <Button type="submit" variant="outline" disabled={!installId.trim() || runner.busy}>Install</Button>
-        </form>
-        <p class="text-fg-muted mt-2.5 text-xs">Plugins can run commands and add tools. Install only from sources you trust.</p>
-      </Card>
+      <Row title="Install by name" description="For a plugin whose name you know. Claude Code downloads it from a marketplace you added." details={installForm} bind:open={byName} />
     </Section>
 
     <Section title="Marketplaces" count={plugins.data.marketplaces.length} description="Catalogues that plugins are installed from.">

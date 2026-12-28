@@ -30,19 +30,19 @@
   }));
 </script>
 
-<div class="mt-2 flex max-w-xl flex-col gap-1">
+<div class="mt-2 flex w-full flex-col gap-1">
   {#if composed.error}
     <p class="text-warning-fg text-xs">{composed.error.message}</p>
+    <p class="text-fg-muted text-xs">You can also type /mcp in a Claude Code session.</p>
   {:else if composed.data}
     <p class="text-fg-muted text-xs">
-      To sign in, run this command in a terminal{environment?.wsl ? ` inside ${environment.wsl.name}` : ""}{folder ? ", in this folder" : ""}:
+      Run this in a terminal{environment?.wsl ? ` inside ${environment.wsl.name}` : ""}{folder ? ", in this folder" : ""}. Your browser opens to finish.
     </p>
     {#if folder}<code class="text-fg text-xs break-all">{showHidden(folder)}</code>{/if}
     <div class="bg-sunken rounded-control flex items-center gap-2 px-2 py-1">
       <code class="text-fg min-w-0 flex-1 text-xs break-all">{showHidden(composed.data.commandLine)}</code>
       <CopyButton text={composed.data.commandLine} ariaLabel={`Copy the sign-in command for ${name}`} />
     </div>
-    <p class="text-fg-muted text-xs">It opens your browser to finish. Then check the connections again.</p>
   {:else}
     <p class="text-fg-muted text-xs">Preparing the sign-in command…</p>
   {/if}

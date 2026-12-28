@@ -19,7 +19,7 @@ test("adding a server never shows its credentials in the run dialog", async ({ a
   await app.getByRole("main").getByRole("button", { name: "Add server" }).first().click();
   const form = app.getByRole("dialog");
   await form.getByRole("textbox", { name: "Name", exact: true }).fill("private");
-  await form.getByRole("radio", { name: /everywhere/ }).click();
+  await form.getByRole("radio", { name: /every project/ }).click();
   await form.getByRole("textbox", { name: "Program" }).fill("npx");
   await form.getByRole("textbox", { name: "Arguments, one per line" }).fill("server\n--api-key\n9f8a7b6c5d");
   await form.getByRole("button", { name: "Add server" }).click();
@@ -138,7 +138,7 @@ test("the Settings and Permissions pages hide a credential typed inside a value"
   await nowhere();
   // Removing a hidden rule does not name it, in the message either.
   await (await openRowMenu(main, "Change, move or remove the hidden rule")).getByRole("menuitem", { name: "Remove" }).click();
-  await expect(app.getByText("Removed an allow rule that holds a credential")).toBeVisible();
+  await expect(app.getByText("Removed an Allowed rule that holds a credential")).toBeVisible();
   await expect(app.locator("body")).not.toContainText("9f8a7b6c5d");
 
   await replace(backend, JSON.stringify(settings, null, 2));

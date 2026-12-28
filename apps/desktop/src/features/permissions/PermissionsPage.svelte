@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import LevelSentence, { scopeFromQuery } from "@/components/LevelSentence.svelte";
-  import { Button, Card, Chip, CodeText, EmptyState, ErrorState, Input, LoadingRows, Notice, Page, Row, RowMenu, type RowMenuItem, Section, Segmented, scopeMeta } from "@/design-system";
+  import { Button, Card, Chip, CodeText, ErrorState, Input, LoadingRows, Notice, Page, Row, RowMenu, type RowMenuItem, Section, Segmented } from "@/design-system";
   import type { ConfigScope, JsonValue, RuleList, RuleReport } from "@/lib/ipc";
   import { useCommand } from "@/lib/query";
   import { router } from "@/navigation/router.svelte";
@@ -9,10 +9,11 @@
   import { drafts } from "@/stores/drafts.svelte";
   import { useEnvironments, useProjects } from "@/stores/context.svelte";
   import { session } from "@/stores/session.svelte";
-  import SettingRow from "@/components/settings/SettingRow.svelte";
+  import { levelMark } from "@/components/levels";
   import { type SettingItem, buildItems, layerFor } from "@/components/settings/model";
   import ChangeRuleDialog from "./ChangeRuleDialog.svelte";
-  import { type RuleTarget, changeSummary, lists, removeEdit, ruleEdits, rulesByPlace, rulesIn } from "./rules";
+  import PermissionSettingRow from "./PermissionSettingRow.svelte";
+  import { type RuleTarget, aRule, changeSummary, lists, loosening, removeEdit, ruleEdits, rulesByPlace, rulesIn, theRule } from "./rules";
 
   const projects = useProjects();
   const environments = useEnvironments();
@@ -107,11 +108,7 @@
     if (!layer || !rule) return;
     const saved = await changes.apply(
       { file: layer.file, baseRevision: layer.revision ?? null, change: { kind: "jsonEdits", edits: [{ op: "arrayAdd", path: ["permissions", draftList], value: rule }] } },
-      {
-        feature: "permissions",
-        summary: `Added the ${draftList} rule ${rule}`,
-        ...(draftList === "allow" ? { question: "Allow this without asking?", confirmLabel: "Allow without asking" } : {}),
-      },
+      { feature: "permissions", summary: `Added ${theRule(draftList, rule)}`, ...loosening(null, draftList) },
     );
     if (saved) setRule("");
   }
@@ -138,10 +135,15 @@
   async function move(entry: ShownRule, list: RuleList) {
     const found = targetOf(entry, false);
     if (!found) return;
-    await changes.apply(
+    const moved = await changes.apply(
       { file: found.file, baseRevision: found.revision, change: { kind: "jsonEdits", edits: ruleEdits(found, list, entry.rule) } },
-      { feature: "permissions", summary: changeSummary(found, list, entry.rule) },
+      { feature: "permissions", summary: changeSummary(found, list, entry.rule), ...loosening(entry.list, list) },
     );
+    if (!moved) return;
+    // The row went to the other list: the focus goes to its menu there.
+    await tick();
+    const menus = document.querySelectorAll<HTMLElement>(`[data-rules="${list}"] [data-row-menu]`);
+    menus[menus.length - 1]?.focus();
   }
 
   async function remove(entry: ShownRule) {
@@ -150,7 +152,7 @@
     const removed = await changes.apply(
       { file: layer.file, baseRevision: layer.revision ?? null, change: { kind: "jsonEdits", edits: [removeEdit(layer.value, entry.list, entry.index, entry.rule)] } },
       // The summary is shown on screen, so it never names a rule that was hidden.
-      { feature: "permissions", summary: entry.hidden ? `Removed ${entry.list === "deny" ? "a" : "an"} ${entry.list} rule that holds a credential` : `Removed the ${entry.list} rule ${entry.rule}` },
+      { feature: "permissions", summary: entry.hidden ? `Removed ${aRule(entry.list)} that holds a credential` : `Removed ${theRule(entry.list, entry.rule)}`, ...loosening(entry.list, null) },
     );
     if (!removed) return;
     // The row went with its menu: the focus goes to the menu of the row that took its place.
@@ -177,9 +179,17 @@
 
   const items = $derived(overview.data && registry.data ? buildItems(registry.data.entries, overview.data, scope) : []);
   const ruleKeys = ["permissions.allow", "permissions.ask", "permissions.deny"];
-  const modeItems = $derived(items.filter((item) => item.key.startsWith("permissions.") && !ruleKeys.includes(item.key) && (session.advanced || !(item.entry?.advanced ?? true) || item.here !== undefined)));
+  // The mode comes first: it decides what every rule below is added to.
+  const modeItems = $derived(
+    items
+      .filter((item) => item.key.startsWith("permissions.") && !ruleKeys.includes(item.key) && (session.advanced || !(item.entry?.advanced ?? true) || item.here !== undefined))
+      .toSorted((a, b) => Number(b.key === "permissions.defaultMode") - Number(a.key === "permissions.defaultMode")),
+  );
+  // The switch itself stands first, as the starting mode does above.
   const sandboxItems = $derived(
-    items.filter((item) => item.key.startsWith("sandbox.") && (session.advanced || item.key === "sandbox.enabled" || item.here !== undefined || item.effective !== undefined)),
+    items
+      .filter((item) => item.key.startsWith("sandbox.") && (session.advanced || item.key === "sandbox.enabled" || item.here !== undefined || item.effective !== undefined))
+      .toSorted((a, b) => Number(b.key === "sandbox.enabled") - Number(a.key === "sandbox.enabled")),
   );
   const sandboxUnsupported = $derived(env?.os === "windows");
 
@@ -232,7 +242,7 @@
     {#if modeItems.length > 0}
       <Section title="How sessions start">
         {#each modeItems as item (`${layer?.file.path ?? scope}:${item.key}`)}
-          <SettingRow {item} {scope} file={layer?.file} {editable} onchange={change} />
+          <PermissionSettingRow {item} {scope} file={layer?.file} {editable} project={project?.name ?? null} onchange={change} />
         {/each}
       </Section>
     {/if}
@@ -262,7 +272,7 @@
                 </p>
               {/if}
             {:else}
-              <p class="text-fg-muted">A tool name, and in brackets what it applies to. A * matches anything.</p>
+              <p class="text-fg-muted">A tool name, such as <code>Bash</code>, or with a limit in brackets: <code class="whitespace-nowrap">Read(./.env)</code>. A <code>*</code> matches anything.</p>
             {/if}
           </div>
         </Card>
@@ -287,12 +297,10 @@
             {#snippet facts()}
               {#if invalid}<Chip tone="danger">Not valid: Claude Code skips it</Chip>{/if}
               {#if broad}<Chip tone="warning">Very broad</Chip>{/if}
-              {#if scope === "effective"}
-                {#each entry.scopes as from (from)}<Chip class={scopeMeta[from].text}>{scopeMeta[from].label}</Chip>{/each}
-              {/if}
               {#if exception}<span class="text-fg-muted basis-full text-xs"><CodeText text={report?.explanation ?? ""} /></span>{/if}
               {#each report?.analysis.notes ?? [] as note (note)}<span class="text-fg-muted basis-full text-xs"><CodeText text={note} /></span>{/each}
             {/snippet}
+            {#snippet from()}{entry.scopes.map((level) => levelMark(level, project?.name ?? null)).join(", ")}{/snippet}
             {#snippet show()}
               <Button variant="outline" size="sm" aria-label="Show the rule, including the credential" onclick={() => (revealedRules = [...revealedRules, id])}>Show</Button>
             {/snippet}
@@ -301,8 +309,9 @@
             {/snippet}
             <Row
               title={report?.title ?? (hidden ? "Hidden rule" : entry.rule)}
+              titleAside={scope === "effective" ? from : undefined}
               code={hidden ? "••••••••" : report ? entry.rule : undefined}
-              meta={invalid || broad || exception || scope === "effective" || report?.analysis.notes.length ? facts : undefined}
+              meta={invalid || broad || exception || report?.analysis.notes.length ? facts : undefined}
               control={hidden ? show : undefined}
               menu={editable ? more : undefined}
             />
@@ -311,7 +320,7 @@
       </div>
     {/each}
 
-    <Section title="Sandbox" description="A fence around the commands Claude runs, so that a mistake does less damage. By default it limits where they can write, not what they can read, and they can still run outside it: on a second try, or when the sandbox cannot start.">
+    <Section title="Sandbox" description="A fence around Claude's commands. It limits writing, not reading, and a command can still run outside it: on a second try, or if it cannot start.">
       {#if sandboxUnsupported}
         <div role="alert">
           <Row
@@ -332,10 +341,10 @@
         </div>
       {/if}
       {#if sandboxItems.length === 0}
-        <EmptyState title="No sandbox settings found" description="Your version of Claude Code does not report any." />
+        <p class="text-fg-muted min-h-row px-row-x py-row-y flex items-center text-xs">Your version of Claude Code reports no sandbox settings.</p>
       {/if}
       {#each sandboxItems as item (`${layer?.file.path ?? scope}:${item.key}`)}
-        <SettingRow {item} {scope} file={layer?.file} {editable} onchange={change} />
+        <PermissionSettingRow {item} {scope} file={layer?.file} {editable} project={project?.name ?? null} onchange={change} />
       {/each}
     </Section>
   {/if}

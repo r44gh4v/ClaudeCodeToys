@@ -10,7 +10,7 @@ An MCP server is a program or web service that offers Claude extra tools, such a
 
 1. Open **MCP servers** and press **Add server**.
 2. Give it a name.
-3. Under **Who is it for**, choose **Me, everywhere**, **Project (shared)** or **Me, this project**.
+3. Under **Who is it for**, choose **You, in every project**, everyone on the open project (shared with your team), or you in that project only.
 4. Under **Kind**, choose **A program on this computer** or **A web address**.
 5. Fill in what the server's own instructions tell you, then press **Add server**.
 
@@ -20,7 +20,7 @@ Some web services want you to sign in. After a check, the server's row says so: 
 
 A server that a project brings along waits for your say: **Approve** it, or leave it off. Open a server's row to see its details, with **Change**, **Copy or move** and **Remove**. **Import** and **Export** are in the three-dot menu at the top of the page.
 
-A server for **Me, everywhere** or **Me, this project** is kept by Claude Code itself. Adding, changing or removing one is not recorded in **History**, so a removal cannot be undone. Before you remove one, note its address or command and any key it needs. A server under **Project (shared)** is in a file in the project, and changes to that file made here are recorded.
+A server that is only yours, in every project or in one, is kept by Claude Code itself. Adding, changing or removing one is not recorded in **History**, so a removal cannot be undone. Before you remove one, note its address or command and any key it needs. A server shared with everyone on a project is in a file in the project, and changes to that file made here are recorded.
 
 ### Before you trust a server
 
@@ -37,9 +37,9 @@ On the **Plugins** page:
 - The sentence at the top says whom a change is for: you, everyone on the project, or only you in it.
 - **Marketplaces** and **Add marketplace** manage where plugins are found.
 - **Browse marketplaces** shows what they offer.
-- **Install a plugin** installs one by name.
+- **Install by name**, at the end of that list, installs a plugin whose name you know.
 - Before anything is installed, the app asks: which plugin, from which marketplace, and what it brings when that is already known. **Cancel** leaves everything as it was.
-- **Installed** shows what you have, with a switch to turn each one on or off, and **Update** and **Uninstall** in the three-dot menu of its row. Turning one on asks you first, because what it brings then runs.
+- **Installed** shows what you have, with a switch to turn each one on or off, and **Update** and **Uninstall** in the three-dot menu of its row. Press a plugin's name to see what it contains, where it came from and who it is installed for. Turning one on asks you first, because what it brings then runs.
 
 Installing, updating and removing plugins and marketplaces are done by Claude Code itself. The app shows the command and what it prints. None of this is recorded in **History**.
 
