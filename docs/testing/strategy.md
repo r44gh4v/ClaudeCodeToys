@@ -15,8 +15,10 @@ What is tested at each layer, with what, and how to run it.
 | Accessibility | WCAG A and AA rules on every page, and on the dialogs, menus and forms that open later, in every theme and mode | axe, run by Playwright | `apps/desktop/tests/e2e/accessibility.spec.ts`, `accessibility-dialogs.spec.ts`, `tests/a11y/audit-in-page.js` | `pnpm e2e` ([details](accessibility.md)) |
 | Architecture | Crate direction, no HTTP client in the shipped app, feature isolation, no colour literals outside the design system, theme token contract | A script | `scripts/check-layers.mjs` | `pnpm layers:check` |
 | Dependencies | Licenses within policy, no known vulnerabilities, sources | `cargo deny`, `pnpm audit` | `deny.toml` | `pnpm deps:check` |
+| Code scanning | Known weakness patterns in the app, the workflows and the scripts that build a release; tests and developer scripts are left out | CodeQL (`security-extended`) | `.github/codeql/config.yml` | The CodeQL workflow, on pull requests, `main` and weekly |
 | Reference wording | Nothing Anthropic wrote is in the tracked files | A script | `scripts/check-no-reference-text.mjs` | `pnpm reference:check` (needs the reference folder) |
-| Release scripts | One version everywhere, notes taken from the changelog, artifact names, `SHA256SUMS`, the SBOM, filled templates. Pure helpers, text in and text out | Node's test runner | `scripts/lib/release.test.mjs` | `pnpm test:scripts` |
+| Release scripts | One version everywhere, notes taken from the changelog, artifact names, `SHA256SUMS`, the SBOM, filled templates, and whether a commit may be released, from made-up answers of GitHub. Pure helpers, text in and text out | Node's test runner | `scripts/lib/*.test.mjs` | `pnpm test:scripts` |
+| Release workflows | The draft job's own shell lines refuse made-up files that differ from what was gathered; jobs take files by upload id; code scanning leaves out nothing that builds a release | Node's test runner, with `bash` (Git's on Windows) | `scripts/lib/workflows.test.mjs` | `pnpm test:scripts` |
 | The real app | The window on each system against throwaway folders: saves and their undo, unsaved text, running commands, dialogs, data folders | `node:test`, driving the web view | `apps/desktop/tests/desktop/` | The Desktop workflow ([details](desktop.md)) |
 | Windows installer | A silent per-user install, the app starting and reporting its install channel, a second install over the first, a silent uninstall and what it leaves, inside Windows Sandbox | A script | `scripts/try-installer-in-sandbox.mjs` | `pnpm release:try` after `pnpm build` (Windows, by hand) |
 
@@ -56,7 +58,7 @@ A debug build also opens a console window; a tool that picks a window by process
 | macOS and native Linux | CI runs the Rust tests on every pull request, the Unix-only ones included, and the [desktop trials](desktop.md) start the app. Nothing has been run by hand |
 | Frontend components in isolation | Where a journey cannot reach a state cheaply: for example the shortcut editor, the list and value editors, the database notice and the shared pieces for copying, errors, differences and ordering. The pages are covered by the journeys |
 | Expanded rows, tooltips and hover states under axe | Not automated; pages, dialogs, menus and late-opening forms are. Button hover contrast has its own browser test |
-| Installers | The Windows installer and the Microsoft Store test package are tried in Windows Sandbox by hand (`pnpm release:try`, `pnpm package:msix:try`). A trial of the release workflow built the macOS and Linux packages; they have not been installed |
+| Installers | The `installers.yml` workflow installs, starts and removes each installer on throwaway machines. By hand only the Windows installer and the Microsoft Store test package have been tried, in Windows Sandbox (`pnpm release:try`, `pnpm package:msix:try`) |
 | Performance | Not measured |
 
 ## Tests against a real WSL distribution

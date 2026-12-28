@@ -17,7 +17,7 @@ ClaudeCodeToys runs locally with the user's privileges. It reads and writes deve
 | Malicious imported content | Imported profile/skill/hook bundle | Imports are validated, previewed as a diff, never executed, and commands inside them are flagged for review |
 | Downloaded reference information | A page changed or tampered with on the way | https with certificate checks, fixed addresses, no redirects, size and time limits; only facts are kept; a download that reads as much smaller than the shipped copy is refused; only plain command names from it are ever passed to `claude … --help` |
 | Untrusted CLI output | Help text containing control sequences | Output is treated as data: ANSI stripped, length-capped, never evaluated |
-| Supply chain | Vulnerable dependency | Lockfiles committed, minimal dependency set. `cargo deny` and `pnpm audit` run in CI on every pull request; `pnpm deps:check` runs them locally |
+| Supply chain | Vulnerable dependency, or a release that holds something else than what was built | Lockfiles committed, minimal dependency set. `cargo deny` and `pnpm audit` run in CI on every pull request; `pnpm deps:check` runs them locally. Actions are pinned to commit hashes, and programs CI downloads are checked against a checksum. A release is drafted only from a commit of `main` that passed its checks, and only from the files gathered from its own builds ([releasing](../distribution/releasing.md)) |
 | Tampered update | Malicious installer | No updater exists yet. When built: signature verification against a compiled-in key, signing keys only in the release pipeline's secrets ([specs/update-management.md](../specs/update-management.md)) |
 
 ## Tauri hardening

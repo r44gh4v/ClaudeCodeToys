@@ -54,7 +54,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - The app records how it was installed and shows how updates reach that kind of installation. It will only ever update itself where it owns its own files.
 - A Windows installer that installs ClaudeCodeToys for your user account only, without administrator rights, and adds it to the Start menu and Apps and Features. It downloads Microsoft's WebView2 runtime only if none is registered.
 - Every installer includes the app's license and the licenses of the open-source software inside it, including the installer's own runtime on Windows.
-- Each release comes with SHA-256 checksums, a list of the open-source components (a CycloneDX SBOM), license notices and release notes that state the project's independence.
+- Each release comes with SHA-256 checksums, a list of the open-source components (a CycloneDX SBOM), license notices and release notes that state the project's independence. A release is drafted only from a commit that passed the project's checks, and only with the files that were built and tried.
 - Themes of your own. On the Appearance page you can make a theme from any theme and change its colours, type, shape and motion. A live preview shows each change, and you are warned when text gets hard to read. You can rename, delete, export or import a theme.
 - A theme folder copied into the app's data folder appears once it is checked, also while the app is running, when you open Appearance. A theme that tries to do more than set design tokens is refused, with the reason.
 - Document templates. Save an open skill, command, agent, output style, rule or instruction file as a template, start new ones from it, and delete it when you no longer need it.

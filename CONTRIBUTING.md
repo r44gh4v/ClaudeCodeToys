@@ -44,7 +44,7 @@ cargo fmt --all
 pnpm verify
 ```
 
-`pnpm verify` runs the format check, Clippy, the Rust and frontend tests, the type-check, the linter, the architecture rules and the release script tests.
+`pnpm verify` runs the format check, Clippy, the Rust and frontend tests, the type-check, the linter, the architecture rules and the release script tests. A pull request also gets these on Windows, macOS and Linux, the browser journeys, dependency and secret checks, and CodeQL code scanning.
 
 If you changed the interface, look at it, and run `pnpm e2e`: it drives the user journeys in a browser against sample data and checks every page for accessibility in every theme. The first time, install its browser: `pnpm --filter @cct/desktop exec playwright install chromium`. Say in the pull request what you looked at.
 
