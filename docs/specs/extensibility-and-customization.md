@@ -49,7 +49,7 @@ Rules:
 | MCP server | Built (through the CLI) | Built (a project's server in its file; one Claude Code keeps, through the CLI) | No: the name is the identity | Built (copy or move to another level or project) | Built (project servers: approve or reject) | No | Built (a level to a file and back) | No | Built (reset project choices, through the CLI) | Built | Built for a project's server (History); no for one Claude Code keeps, because removal runs in the CLI |
 | Plugin, marketplace | Built (install) | No: owned by its author | No | No | Built | No | No | No | No | Built (uninstall) | No |
 | Project | Built | Built | Built (display name) | No | No | Built (per environment) | Later | No | No | Built (unregister; files untouched) | No |
-| Profile | Built | Built | Built | Built | No | Later | Built | Built (the review before applying shows the difference from the current settings) | No | Built | Built (Undo in the message that confirms a delete) |
+| Profile | Built | Built | Built | Built | No | Later | Built | Built (the review before applying shows the difference from the current settings) | No | Built (after a question that offers to export it first) | Built (Undo in the message after a delete, until the app is closed) |
 | Theme | Built (a copy of any theme) | Built (user themes) | Built (the name; the folder keeps its name) | Built (a new theme can start from any theme, the user's own included) | No | No | Built (one JSON file) | No | Built (choose a built-in theme) | Built (user themes, after confirmation) | No: export first to keep a copy |
 | Keyboard shortcut | No | Built | No | No | Built (turn off) | No | Built (with preferences) | No | Built | No | No |
 | Dashboard section, sidebar entry | No | No | No | No | Built (show or hide) | Built | Built (with preferences) | No | Built | No | No |
@@ -98,6 +98,8 @@ App-owned settings are stored through the existing preferences repository (`pref
 | `updates` | Update-check choice, see [update-management.md](update-management.md) | With the updater |
 
 Rules for shortcuts: actions are registered once with an id, a title and a default combination; the command palette and the shortcut editor both read that registry. A combination that is already taken is refused with the name of the action that holds it. Keys the system or text boxes keep for themselves are refused in the editor and also left out when they arrive another way (an imported file, a hand-edited value). "Reset" removes the key from preferences.
+
+The pages these operations are offered on are specified in [features/](features/README.md), among them [Overview](features/overview.md), [History](features/history.md) and [Appearance](features/appearance.md).
 
 Preferences as built (full detail in [features/preferences.md](features/preferences.md)):
 

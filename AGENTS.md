@@ -45,6 +45,7 @@ Frontend folders: `app/` (bootstrap), `layouts/` (shell), `navigation/` (router,
 | When you need | Read |
 |---|---|
 | Why something is built the way it is | `docs/decisions/` |
+| How the app is explained to the person using it (a change of the interface updates it) | `docs/guide/` |
 | What a feature must do before it counts as done | `docs/specs/` |
 | How the layers fit together | `docs/architecture/overview.md` |
 | What a file operation or process may touch | `docs/architecture/security.md` |
@@ -70,8 +71,8 @@ Run from the repository root.
 | Browser journeys and the accessibility audit (starts its own sample backend, about 4 minutes; the first time, run `pnpm --filter @cct/desktop exec playwright install chromium`) | `pnpm e2e` |
 | Architecture rules (layers, no network crate, theme contract) | `pnpm layers:check` |
 | Dependency licenses and advisories | `pnpm deps:check` (needs `cargo install cargo-deny`) |
-| Formatting, lint, types, tests, architecture rules and release script tests in one go (CI also runs `pnpm e2e`, the dependency checks and a secret scan) | `pnpm verify` |
-| Tests of the release scripts (versions, notes, names, checksums, SBOM, templates) | `pnpm test:scripts` |
+| Formatting, lint, types, tests, architecture rules and release script tests in one go (CI also runs `pnpm e2e`, the dependency checks, a secret scan and CodeQL code scanning) | `pnpm verify` |
+| Tests of the release scripts (versions, notes, names, checksums, SBOM, templates) and of the documents' links and the guide's names | `pnpm test:scripts` |
 | Release installers for this machine's platform, with the license texts inside | `pnpm build` (Windows: the per-user installer in `<target>/release/bundle/nsis/`) |
 | Try the Windows installer in Windows Sandbox: install, start, channel, uninstall, what remains | `pnpm release:try` (add `-- --channel winget` to try the winget switch) |
 | Gather a release into `release/<version>/`: renamed installers, `SHA256SUMS`, notices, SBOM, notes. Refuses when the versions disagree | `pnpm release:artifacts` |

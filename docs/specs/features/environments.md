@@ -132,7 +132,7 @@ Requirement 10: `features/environments/what-is-known.test.ts`, and `probe.rs::th
 
 Requirement 12: `components/InstallSteps.test.ts` and the journey "a distribution without Claude Code is shown how to install it, on both pages" (`windows.spec.ts`). The install commands themselves have not been run by following these steps.
 
-The Unix-only tests run in CI. The app itself has not been opened on macOS or native Linux.
+The Unix-only tests run in CI. Nobody has used the app on a Mac or a Linux desktop; what automated runs try there is in [desktop.md](../../testing/desktop.md).
 
 ## Not built
 

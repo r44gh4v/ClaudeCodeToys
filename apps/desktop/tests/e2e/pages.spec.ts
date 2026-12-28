@@ -153,7 +153,8 @@ test("a profile is made from the current settings, duplicated, renamed and delet
 
   await app.getByRole("button", { name: "From current settings" }).click();
   await app.getByRole("textbox", { name: "Name" }).fill("My setup");
-  await expect(app.getByRole("textbox", { name: /Settings/ })).not.toHaveValue(new RegExp(SAMPLE_SECRET));
+  await app.getByRole("radio", { name: "JSON" }).click();
+  await expect(app.getByRole("textbox", { name: "Settings", exact: true })).not.toHaveValue(new RegExp(SAMPLE_SECRET));
   await app.getByRole("button", { name: "Save profile" }).click();
 
   await app.getByRole("button", { name: "Duplicate" }).click();
