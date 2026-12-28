@@ -178,6 +178,17 @@ fn skipped_because(written: &str, rule: &PermissionRule, list: RuleList) -> Opti
     }
 }
 
+/// The first Claude Code version that reads a rule of this form in a settings
+/// file, for the forms an older one skips: a parameter of an MCP tool.
+pub fn needs_version(analysis: &RuleAnalysis) -> Option<&'static str> {
+    (analysis.valid && analysis.specifier.is_some() && analysis.tool.starts_with("mcp__")).then_some("2.1.352")
+}
+
+/// The note an analysis carries for such a rule.
+pub fn version_note(version: &str) -> String {
+    format!("Needs Claude Code {version} or later: an older version skips it.")
+}
+
 /// Analyses one rule as it would appear in `list`.
 pub fn analyse_rule(text: &str, list: RuleList) -> RuleAnalysis {
     let rule = match parse_rule(text) {
@@ -278,7 +289,11 @@ pub fn analyse_rule(text: &str, list: RuleList) -> RuleAnalysis {
         _ => false,
     };
 
-    RuleAnalysis { rule: text.trim().to_owned(), valid, tool: rule.tool, specifier: rule.specifier, breadth, covers, notes, risky_to_allow }
+    let mut analysis = RuleAnalysis { rule: text.trim().to_owned(), valid, tool: rule.tool, specifier: rule.specifier, breadth, covers, notes, risky_to_allow };
+    if let Some(version) = needs_version(&analysis) {
+        analysis.notes.push(version_note(version));
+    }
+    analysis
 }
 
 /// A full sentence describing a rule in a list.
@@ -442,6 +457,20 @@ mod tests {
             for list in every {
                 assert!(valid(rule, list), "{rule} in {}", list.key());
             }
+        }
+    }
+
+    #[test]
+    fn a_parameter_of_an_mcp_tool_says_which_version_it_needs() {
+        for list in [RuleList::Ask, RuleList::Deny] {
+            let analysis = analyse_rule("mcp__a__b(mode:write)", list);
+            assert_eq!(needs_version(&analysis), Some("2.1.352"));
+            assert!(analysis.notes.contains(&version_note("2.1.352")), "{:?}", analysis.notes);
+        }
+        // Skipped by every version as an allow rule; the other forms need none.
+        assert_eq!(needs_version(&analyse("mcp__a__b(mode:write)")), None);
+        for rule in ["mcp__a__b", "mcp__a__*", "Bash(npm run *)", "Agent(model:opus)"] {
+            assert_eq!(needs_version(&analyse_rule(rule, RuleList::Deny)), None, "{rule}");
         }
     }
 

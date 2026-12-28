@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::Json;
 use crate::jsondoc::{dotted_path, get_path};
-use crate::permissions::{RuleList, analyse_rule};
+use crate::permissions::{RuleList, analyse_rule, needs_version};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Level {
@@ -213,10 +213,16 @@ pub fn assess_settings_change(before: &Json, after: &Json) -> Vec<Assessment> {
     for (list, key) in [(RuleList::Deny, "permissions.deny"), (RuleList::Ask, "permissions.ask")] {
         let before_rules = strings(at(before, key));
         for rule in strings(at(after, key)) {
+            if before_rules.contains(&rule) {
+                continue;
+            }
             let analysis = analyse_rule(rule, list);
-            if !before_rules.contains(&rule) && !analysis.valid {
+            if !analysis.valid {
                 let message = format!("The {} rule `{rule}` is not valid and Claude Code will skip it: {}", list.key(), analysis.notes.join(" "));
                 findings.push(finding(Level::Warning, "permissions.invalid-rule", message, false));
+            } else if let Some(version) = needs_version(&analysis) {
+                let message = format!("The {} rule `{rule}` needs Claude Code {version} or later. An older version skips it.", list.key());
+                findings.push(finding(Level::Info, "permissions.rule-needs-version", message, false));
             }
         }
     }

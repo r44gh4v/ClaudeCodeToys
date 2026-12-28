@@ -42,7 +42,11 @@ describe("updating", () => {
     const events = await app.streamed("claude_update", { environment: ENV });
     const lines = events.filter((event) => event.type === "stdout" || event.type === "stderr");
     assert.ok(lines.length >= 2, `The output of \`claude update\` should arrive line by line. It was: ${JSON.stringify(events)}`);
-    assert.ok(lines.at(-1).at - events[0].at > 0 && lines.every((event) => !event.line.includes("\n")));
+    // The update says something before it downloads, so lines that are passed
+    // on as they come are here well before it ends.
+    const early = events.at(-1).at - lines[0].at;
+    assert.ok(early > 200, `The app should pass the output on as it comes. The first line arrived only ${Math.round(early)} ms before the end.`);
+    assert.ok(lines.every((event) => !event.line.includes("\n")), "Each event should be one line.");
 
     const after = await versionOf(home, env);
     assert.ok(newer(after, older), `After the update the version is ${after}, and it was ${older}:\n${lines.map((event) => event.line).join("\n")}`);

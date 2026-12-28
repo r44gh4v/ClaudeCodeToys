@@ -124,18 +124,27 @@ export async function versionOf(home, env) {
 }
 
 /**
- * A line the app gives to paste, run in the shell it was written for.
- * `shell` is the app's name for it: posix, powershell or cmd.
+ * Where a line the app gives to paste is tried on this system: `shell` is the
+ * app's name for it. Windows has two PowerShells, which hand arguments on in
+ * different ways, and either may be the one in front of a person.
  */
-export function inShell(shell, line, options) {
-  if (shell === "posix") return run("bash", ["-c", line], options);
-  // Encoded, so that nothing but PowerShell reads the line.
-  if (shell === "powershell") return run("pwsh", ["-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-EncodedCommand", Buffer.from(line, "utf16le").toString("base64")], options);
-  return run("cmd.exe", ["/d", "/s", "/c", `"${line}"`], { ...options, verbatim: true });
-}
+export const shells = windows
+  ? [
+      { shell: "powershell", name: "Windows PowerShell", program: "powershell.exe" },
+      { shell: "powershell", name: "PowerShell 7", program: "pwsh" },
+      { shell: "cmd", name: "Command Prompt", program: "cmd.exe" },
+    ]
+  : [{ shell: "posix", name: "bash", program: "bash" }];
 
-/** The shells the app offers a line for that are tried on this system. */
-export const shells = windows ? ["powershell", "cmd"] : ["posix"];
+/** Runs a line in one of `shells`. */
+export function inShell({ shell, program }, line, options) {
+  if (shell === "posix") return run(program, ["-c", line], options);
+  if (shell === "cmd") return run(program, ["/d", "/s", "/c", `"${line}"`], { ...options, verbatim: true });
+  // The other edition's module folders would be in the way: each finds its own.
+  const env = Object.fromEntries(Object.entries(options.env).filter(([key]) => key.toUpperCase() !== "PSMODULEPATH"));
+  // Encoded, so that nothing but PowerShell reads the line.
+  return run(program, ["-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-EncodedCommand", Buffer.from(line, "utf16le").toString("base64")], { ...options, env });
+}
 
 const bridgeProgram = () => path.join(process.env.CARGO_TARGET_DIR ?? path.join(root, "target"), "debug", windows ? "cct-devbridge.exe" : "cct-devbridge");
 

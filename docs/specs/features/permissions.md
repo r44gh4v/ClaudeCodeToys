@@ -34,6 +34,7 @@ A rule is a tool name, optionally followed by a specifier in parentheses. The an
 | Result | Meaning |
 |---|---|
 | `valid` false | Claude Code skips it or it matches nothing: empty, unbalanced parentheses or anything after them, no tool name, a tool name that starts with a small letter or has other characters, empty parentheses, `*` in the tool name of an allow rule (except after one MCP server), parentheses after an MCP name (ask and deny rules about one tool take `parameter:value`), `:*` on a file tool, wildcards in a web search rule, or a web fetch rule without `domain:` |
+| A rule needs a newer version | An ask or deny rule about a parameter of an MCP tool is read from 2.1.352 on. The analysis carries a note saying so, the change review mentions it, and Diagnostics reports the rule as skipped when the installed version is older |
 | `breadth` | `exact`, `pattern` (has a wildcard), `wholeTool`, `everything` |
 | `covers` | What the rule applies to, in words, per tool (shell commands, reading, editing, web fetches by domain, skills, subagents, MCP servers and tools) |
 | `notes` | Pitfalls: path rules on `Write`, `Glob`, `Grep` or `NotebookEdit` that never match; a shell wildcard with no space before it; shell deny rules matching text only |
@@ -47,6 +48,7 @@ Decided by `assess_settings_change` on the file before and after, so the same ru
 |---|---|---|
 | Allow rule added, risky | Danger: `permissions.broad-allow` | Yes, with a tick box |
 | Rule added to any list, not valid | Warning: `permissions.invalid-rule` | No |
+| Deny or ask rule added that only newer versions read | Info: `permissions.rule-needs-version` | No |
 | Allow rule added, otherwise | Info: `permissions.allow-added` | No; saved at once |
 | Deny or ask rule removed | Warning: `permissions.protection-removed` | Yes |
 | Default mode set to `bypassPermissions` | Danger: `permissions.bypass-mode` | Yes, with a tick box |

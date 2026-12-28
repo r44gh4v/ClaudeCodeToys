@@ -53,7 +53,8 @@ jobs:
           shared-key: claude-code
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      # The trials need no packages: they are Node's own test runner and one file of the interface.
+      # The trials need no packages: they are Node's own test runner, one file of the interface and,
+      # for the pseudo-terminal, the Python that the runners have.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22

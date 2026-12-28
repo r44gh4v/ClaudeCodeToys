@@ -43,10 +43,10 @@ before(async () => {
 after(() => api.close());
 
 describe("launch options", () => {
-  for (const shell of shells) {
-    test(`the line built for ${shell} is accepted, with every character in place`, async () => {
+  for (const target of shells) {
+    test(`the line built for ${target.name} is accepted, with every character in place`, async () => {
       const composed = await compose(
-        shell,
+        target.shell,
         [
           option("--print", true),
           option("--model", FIRST_MODEL),
@@ -59,13 +59,13 @@ describe("launch options", () => {
         ["Say something short."],
       );
       const before = api.requests.length;
-      const result = await inShell(shell, composed.commandLine, { env, cwd: project });
+      const result = await inShell(target, composed.commandLine, { env, cwd: project });
       assert.equal(result.code, 0, `Claude Code does not take the line the app built:\n${composed.commandLine}\n${result.stdout}${result.stderr}`);
       assert.equal(JSON.parse(result.stdout).is_error, false, result.stdout);
       const asked = api.requests.slice(before).find((request) => request.conversation);
       assert.equal(asked.body.model, FIRST_MODEL, "The session should use the model chosen in the app.");
       const system = [asked.body.system].flat().map((block) => block.text ?? block).join("\n");
-      assert.ok(system.includes(AWKWARD), `The text typed into the app should arrive unchanged through ${shell}. The line:\n${composed.commandLine}\nThe end of what arrived:\n${system.slice(-300)}`);
+      assert.ok(system.includes(AWKWARD), `The text typed into the app should arrive unchanged through ${target.name}. The line:\n${composed.commandLine}\nThe end of what arrived:\n${system.slice(-300)}`);
       assert.ok(textsOf(asked.body).includes("Say something short."), "The prompt after a list of values should stay the prompt.");
     });
   }
@@ -81,7 +81,7 @@ describe("conversations and usage", () => {
   let before_;
 
   before(async () => {
-    before_ = { usage: await usage(), replies: api.replies.length, conversations: (await conversations(shells[0])).total };
+    before_ = { usage: await usage(), replies: api.replies.length, conversations: (await conversations(shells[0].shell)).total };
     // A session with a tool call, so that it has two responses, then one with another model.
     writeFile(path.join(project, "note.txt"), "A note.\n");
     api.queue.push({ tool: { name: "Read", input: { file_path: path.join(project, "note.txt") } }, usage: { input: 700, output: 30, cacheRead: 40, cacheWrite: 5 } });
@@ -113,7 +113,7 @@ describe("conversations and usage", () => {
   });
 
   test("the conversations are listed with their folder and model", async () => {
-    const list = await conversations(shells[0]);
+    const list = await conversations(shells[0].shell);
     assert.equal(list.total, before_.conversations + 2, "Each session should be one conversation.");
     assert.equal(list.unreadable, 0);
     assert.deepEqual([...new Set(list.items.map((item) => item.project))], [project]);
@@ -124,12 +124,12 @@ describe("conversations and usage", () => {
     );
   });
 
-  for (const shell of shells) {
-    test(`the line that continues a conversation does continue it in ${shell}`, async () => {
-      const item = (await conversations(shell)).items.find((found) => found.model === SECOND_MODEL);
+  for (const target of shells) {
+    test(`the line that continues a conversation does continue it in ${target.name}`, async () => {
+      const item = (await conversations(target.shell)).items.find((found) => found.model === SECOND_MODEL);
       const before = api.requests.length;
       // Run from somewhere else: the line has to go to the folder itself.
-      const result = await inShell(shell, `${item.resume} -p "And once more."`, { env, cwd: extra });
+      const result = await inShell(target, `${item.resume} -p "And once more."`, { env, cwd: extra });
       assert.equal(result.code, 0, `${item.resume}\n${result.stdout}${result.stderr}`);
       const asked = api.requests.slice(before).find((request) => request.conversation);
       assert.ok(asked && textsOf(asked.body).includes("Answer briefly."), `\`${item.resume}\` should send what was said before along with the new prompt.`);

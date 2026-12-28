@@ -199,6 +199,30 @@ async fn a_version_outside_what_settings_require_is_reported() {
 }
 
 #[tokio::test]
+async fn a_rule_newer_than_the_installed_version_is_reported_as_skipped() {
+    let rules = r#"{"permissions":{"deny":["mcp__db__query(mode:write)"]}}"#;
+
+    // The harness has 2.1.322.
+    let h = harness().await;
+    h.fs.put(&h.env, USER, rules);
+    let old = report(&h).await;
+    assert_eq!(titles(&old, "permissions.invalid-rule"), vec!["The deny rule `mcp__db__query(mode:write)` needs a newer Claude Code"]);
+
+    let h = harness().await;
+    h.runner.respond(CLAUDE, &["--version"], "2.1.352 (Claude Code)\n");
+    h.fs.put(&h.env, USER, rules);
+    let new = report(&h).await;
+    assert!(found(&new, "permissions.invalid-rule").is_empty() && found(&new, "permissions.rule-pitfall").is_empty(), "{:?}", new.findings);
+
+    let h = harness().await;
+    h.runner.respond(CLAUDE, &["--version"], "");
+    h.fs.put(&h.env, USER, rules);
+    let unknown = report(&h).await;
+    assert!(found(&unknown, "permissions.invalid-rule").is_empty());
+    assert_eq!(found(&unknown, "permissions.rule-pitfall").len(), 1, "an unknown version is told what the rule needs");
+}
+
+#[tokio::test]
 async fn a_read_only_file_is_pointed_out() {
     let h = harness().await;
     h.fs.put(&h.env, USER, "{}");
