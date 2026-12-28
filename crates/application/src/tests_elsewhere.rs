@@ -88,8 +88,8 @@ fn windows_env() -> EnvironmentInfo {
         label: "Windows".into(),
         os: OsFamily::Windows,
         path_style: PathStyle::Windows,
-        home: r"C:\Users\me".into(),
-        config_dir: r"C:\Users\me\.claude".into(),
+        home: r"C:\Home\me".into(),
+        config_dir: r"C:\Home\me\.claude".into(),
         ..linux_env()
     }
 }
@@ -148,15 +148,15 @@ async fn diagnostics_and_documents_leave_other_computers_alone() {
     );
     fs.files.put(
         &env,
-        r"C:\Users\me\.claude\plugins\installed_plugins.json",
+        r"C:\Home\me\.claude\plugins\installed_plugins.json",
         r#"{"version":2,"plugins":{"p@m":[{"scope":"user","installPath":"\\\\evil-plugin\\s\\p"}]}}"#,
     );
     fs.files.put(
         &env,
-        r"C:\Users\me\.claude\plugins\known_marketplaces.json",
+        r"C:\Home\me\.claude\plugins\known_marketplaces.json",
         r#"{"m":{"source":{"source":"directory"},"installLocation":"\\\\evil-market\\s\\m"}}"#,
     );
-    fs.files.put(&env, r"C:\Users\me\.claude.json", r#"{"projects":{"//evil-seen/share/app":{}}}"#);
+    fs.files.put(&env, r"C:\Home\me\.claude.json", r#"{"projects":{"//evil-seen/share/app":{}}}"#);
     let api = api(fs.clone(), &env);
     register(&api, r"C:\work\app").await;
     fs.asked.lock().expect("lock").clear();
@@ -205,7 +205,7 @@ async fn a_link_to_another_computer_is_followed_only_when_it_is_the_users_own() 
     let fs = Arc::new(Recording::default());
     fs.files.put(&env, r"C:\work\app\CLAUDE.md", "x");
     fs.files.link(r"C:\work\app\.claude\settings.json", r"\\evil\share\settings.json");
-    fs.files.link(r"C:\Users\me\.claude\settings.json", r"\\nas\dotfiles\settings.json");
+    fs.files.link(r"C:\Home\me\.claude\settings.json", r"\\nas\dotfiles\settings.json");
     let api = api(fs.clone(), &env);
     register(&api, r"C:\work\app").await;
     fs.asked.lock().expect("lock").clear();
@@ -214,5 +214,5 @@ async fn a_link_to_another_computer_is_followed_only_when_it_is_the_users_own() 
     let project = FileRef { environment: EnvironmentId::host(), path: r"C:\work\app\.claude\settings.json".into() };
     assert!(api.config_read(project.clone()).await.is_err());
     assert!(!fs.asked.lock().expect("lock").iter().any(|path| path == &project.path), "the link was followed");
-    assert!(fs.asked.lock().expect("lock").iter().any(|path| path == r"C:\Users\me\.claude\settings.json"));
+    assert!(fs.asked.lock().expect("lock").iter().any(|path| path == r"C:\Home\me\.claude\settings.json"));
 }
