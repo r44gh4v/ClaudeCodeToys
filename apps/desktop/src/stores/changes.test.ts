@@ -2,12 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChangeRequest, JsonEdit } from "@/lib/ipc";
 
 const call = vi.fn();
-const toast = { success: vi.fn(), info: vi.fn(), warning: vi.fn(), error: vi.fn() };
+const toast = { success: vi.fn(), info: vi.fn(), warning: vi.fn(), error: vi.fn(), loading: vi.fn(() => "notice"), dismiss: vi.fn() };
+const refreshAll = vi.fn();
 vi.mock("@/lib/ipc", () => ({
   BackendError: class extends Error {},
   backend: { call: (...args: unknown[]) => call(...args) as unknown },
 }));
-vi.mock("@/lib/query", () => ({ refreshAll: vi.fn() }));
+vi.mock("@/lib/query", () => ({ refreshAll: () => refreshAll() as unknown }));
 vi.mock("svelte-sonner", () => ({ toast }));
 
 const { changes } = await import("./changes.svelte");
@@ -25,6 +26,7 @@ describe("saving changes", () => {
     revision = 1;
     call.mockReset();
     toast.info.mockReset();
+    toast.success.mockReset();
     toast.warning.mockReset();
     toast.error.mockReset();
     call.mockImplementation(async (cmd: string) => {
@@ -53,6 +55,18 @@ describe("saving changes", () => {
     await Promise.all([changes.apply(request("r1", remove), { feature: "t" }), changes.apply(request("r1", replace), { feature: "t" })]);
     // The second still names the content it was made from, so the backend refuses it.
     expect(committed()).toEqual(["r1", "r1"]);
+  });
+
+  it("says it is saving, and that it saved before the views are read again", async () => {
+    let finish = () => {};
+    refreshAll.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
+    const saved = changes.apply(request("r1", set("a")), { feature: "t" });
+    await vi.waitFor(() => expect(toast.loading).toHaveBeenCalledWith("Saving…"));
+    await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith("Saved", expect.objectContaining({ id: "notice" })));
+    expect(changes.busy).toBe(true);
+    finish();
+    await saved;
+    expect(changes.busy).toBe(false);
   });
 
   it("says so when an asked-for change is already in place", async () => {
@@ -91,8 +105,7 @@ describe("saving changes", () => {
 
   it("says the file changed on disk, and reads it again, when the save is refused for that", async () => {
     const { BackendError } = await import("@/lib/ipc");
-    const { refreshAll } = await import("@/lib/query");
-    vi.mocked(refreshAll).mockClear();
+    refreshAll.mockClear();
     call.mockImplementation(async (cmd: string) => {
       if (cmd === "config_preview") return preview;
       throw Object.assign(new (BackendError as unknown as new () => Error)(), { code: "CONFLICT" });

@@ -171,6 +171,9 @@ define_api! {
     registry_changes => RegistryChanges(EnvArgs) -> Vec<RegistryChangeNotice>;
     /// Marks a change notice as read.
     registry_acknowledge => RegistryAcknowledge(IdArgs) -> ();
+    /// What can be listed without asking the installed program, for showing a
+    /// page while the first look is still running.
+    registry_bundled => RegistryBundled(RegistryQuery) -> RegistryView;
     /// Which reference information is in use, and whether a newer copy may be
     /// downloaded.
     reference_status => ReferenceStatus(()) -> ReferenceStatus;
