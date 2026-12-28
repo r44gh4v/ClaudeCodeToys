@@ -151,7 +151,7 @@ test("a key, a link and a notice that do not work say so", async ({ app }) => {
   await expect(app.getByText("That could not be marked as read.")).toBeVisible();
 
   await app.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("no")) } }));
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   const more = app.getByRole("button", { name: "More actions for Model", exact: true });
   await more.click();
   await app.getByRole("menuitem", { name: "Copy the key" }).click();

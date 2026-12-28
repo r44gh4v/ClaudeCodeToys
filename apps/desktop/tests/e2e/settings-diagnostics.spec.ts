@@ -39,7 +39,7 @@ test("fix a finding: it leads to the setting, and is gone afterwards", async ({ 
 
 test("reset one group of settings after seeing what goes", async ({ app, backend }) => {
   const original = await backend.file(USER_SETTINGS);
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   await app.getByRole("button", { name: "Reset Permission settings" }).click();
   const review = reviewDialog(app);
   await expect(review).toContainText("defaultMode");
@@ -50,7 +50,7 @@ test("reset one group of settings after seeing what goes", async ({ app, backend
 });
 
 test("compare what each settings file says, without showing credentials", async ({ app }) => {
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   await app.getByRole("button", { name: "Compare files" }).click();
   await expect(app.getByRole("row", { name: /^model/ })).toContainText("opus");
   await expect(app.getByRole("row", { name: /^env / })).toContainText("••••");
@@ -58,7 +58,7 @@ test("compare what each settings file says, without showing credentials", async 
 });
 
 test("find an environment variable by name and pick it", async ({ app }) => {
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   await app.getByRole("searchbox", { name: "Filter settings" }).fill("ANTHROPIC_MODEL");
   await app.getByRole("button", { name: "2 entries" }).click();
   await app.getByRole("searchbox", { name: "Find a variable" }).fill("ANTHROPIC_MODEL");
@@ -79,13 +79,13 @@ test("sign-in and updates run only when asked, without account details", async (
 });
 
 test("a linked setting kept by Claude Code is scrolled to", async ({ app }) => {
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   await app.evaluate(() => (location.hash = "#/settings?key=diffTool"));
   await expect(app.locator('[data-setting="diffTool"]')).toBeInViewport();
 });
 
 test("a search that matches nothing says so", async ({ app }) => {
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   await app.getByRole("searchbox", { name: "Filter settings" }).fill("no such setting anywhere");
   await expect(app.getByText("No settings match")).toBeVisible();
 });
@@ -95,7 +95,7 @@ test("update outdated settings after seeing what changes", async ({ app, backend
   const outdated = { ...(JSON.parse(original) as object), includeCoAuthoredBy: false, keybindingFlavor: "readline", attribution: undefined };
   await writeOutside(backend, USER_SETTINGS, JSON.stringify(outdated, null, 2));
 
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   await app.getByRole("button", { name: "Review the update…" }).click();
   const review = reviewDialog(app);
   await expect(review).toContainText("attribution");

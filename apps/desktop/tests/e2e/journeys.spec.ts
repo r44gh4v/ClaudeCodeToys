@@ -6,7 +6,7 @@ import fs from "node:fs";
 import { type Backend, SAMPLE_SECRET, USER_SETTINGS, expect, openPage, reviewDialog, test } from "./fixtures";
 
 test("understand a setting: search, see its value, and find its documentation", async ({ app }) => {
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   await app.getByRole("searchbox", { name: "Filter settings" }).fill("model");
 
   const model = app.getByRole("textbox", { name: "Model", exact: true });
@@ -21,7 +21,7 @@ test("change a setting, then undo it from History, leaving the file exactly as i
   const before = await backend.file(USER_SETTINGS);
   expect(before).toContain('"someFutureSetting": { "keep": ["me", "exactly"] }');
 
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   const fastMode = app.getByRole("switch", { name: "Fast mode", exact: true });
   await expect(fastMode).not.toBeChecked();
   await fastMode.click();
@@ -104,7 +104,7 @@ test("diagnose: findings are explained and lead to the page that fixes them", as
 });
 
 test("work across environments: switching shows that environment's own settings", async ({ app }) => {
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   await app.getByRole("searchbox", { name: "Filter settings" }).fill("model");
   await expect(app.getByRole("textbox", { name: "Model", exact: true })).toHaveValue("opus");
 
@@ -607,7 +607,7 @@ test("check MCP connections: the servers are named first, then each shows its re
   await expect(log).toContainText("search: https://search.example.com/mcp (HTTP)");
 
   // The result stays when the page is left and opened again.
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   await openPage(app, "MCP servers");
   await expect(main.getByRole("region", { name: "Connection check" })).toContainText("1 connected");
 });
@@ -617,13 +617,13 @@ test("a credential in the settings never appears on screen", async ({ app }) => 
   const fieldValues = () => app.getByRole("main").locator("input, textarea").evaluateAll((fields) => fields.map((field) => (field as HTMLInputElement).value));
   // The page's rows come after its heading: read only once nothing is loading any more.
   const loaded = () => expect(app.getByRole("main").locator('[role="status"][aria-label^="Loading"]')).toHaveCount(0);
-  for (const name of ["Settings", "MCP servers", "Hooks", "History", "Diagnostics", "Profiles"]) {
+  for (const name of ["Claude settings", "MCP servers", "Hooks", "History", "Diagnostics", "Profiles"]) {
     await openPage(app, name);
     await loaded();
     await expect(app.getByRole("main")).not.toContainText(SAMPLE_SECRET);
     expect((await fieldValues()).filter((value) => value.includes(SAMPLE_SECRET))).toEqual([]);
   }
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   await loaded();
   await expect(app.getByRole("main").getByRole("searchbox", { name: "Filter settings" })).toBeVisible();
 
@@ -677,7 +677,7 @@ test("a settings file that does not parse still asks before the JSON view shows 
   // Answers already fetched for the overview page would be reused, so start afresh.
   await app.reload();
   await expect(app.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   await expect(app.getByRole("alert").filter({ hasText: "This file is not valid JSON" })).toBeVisible();
   await app.getByRole("button", { name: "Fix it as JSON" }).click();
 

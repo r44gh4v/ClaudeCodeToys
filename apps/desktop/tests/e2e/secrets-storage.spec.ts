@@ -97,7 +97,7 @@ test("the Settings and Permissions pages hide a credential typed inside a value"
     expect(held).not.toContain("9f8a7b6c5d");
   };
 
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   await main.getByRole("searchbox", { name: "Filter settings" }).fill("statusLine.command");
   await expect(row).toContainText("••••••••");
   await nowhere();
@@ -158,12 +158,12 @@ test("showing a credential in the combined view holds for that project only", as
   };
 
   for (const [page, show] of [
-    ["Settings", /^Show .*, including the credential$/],
+    ["Claude settings", /^Show .*, including the credential$/],
     ["Permissions", "Show the rule, including the credential"],
   ] as const) {
     await openPage(app, page);
     await main.getByRole("radio", { name: "In effect" }).click();
-    if (page === "Settings") await main.getByRole("searchbox", { name: "Filter settings" }).fill("statusLine.command");
+    if (page === "Claude settings") await main.getByRole("searchbox", { name: "Filter settings" }).fill("statusLine.command");
     // Both projects have been looked at, so switching keeps the rows on screen.
     await expect(main).toContainText("••••••••");
     await switchTo(first.name);
@@ -187,7 +187,7 @@ test("a file is not opened as text without asking when its text holds a credenti
   const original = await backend.file(USER_SETTINGS);
   await replace(backend, original.replace("{", '{\n  "note": "--password 9f8a7b6c5d",\n  "note": "",')); // gitleaks:allow (made up)
   await app.reload();
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   await main.getByRole("radio", { name: "JSON" }).click();
   await expect(show).toBeVisible();
   await expect(main.locator("textarea")).toHaveCount(0);

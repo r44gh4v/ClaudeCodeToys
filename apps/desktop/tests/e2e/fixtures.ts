@@ -59,7 +59,13 @@ export { expect };
 
 /** Opens a page of the app through the sidebar, as a user would. */
 export async function openPage(page: Page, name: string): Promise<void> {
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name, exact: true }).click();
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const link = nav.getByRole("link", { name, exact: true });
+  // Some groups of the sidebar start folded: open them until the page's entry shows.
+  await expect(nav.getByRole("link").first()).toBeVisible();
+  const folded = nav.getByRole("button", { expanded: false });
+  while (!(await link.isVisible()) && (await folded.count()) > 0) await folded.first().click();
+  await link.click();
   await expect(page.getByRole("heading", { level: 1, name, exact: true })).toBeVisible();
 }
 

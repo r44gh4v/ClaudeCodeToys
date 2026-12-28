@@ -19,7 +19,7 @@ async function projects(backend: Backend) {
 
 test("a Windows file is changed, listed in History by name, and put back", async ({ app, backend }) => {
   const before = await backend.file(SETTINGS);
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   const fastMode = app.getByRole("switch", { name: "Fast mode", exact: true });
   await fastMode.click();
   await expect.poll(() => backend.file(SETTINGS)).toContain('"fastMode": true');
@@ -73,7 +73,7 @@ test("hooks from two organisation files are both shown", async ({ app }) => {
 });
 
 test("organisation settings list every file they come from, and offer no change", async ({ app }) => {
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   await app.getByRole("radio", { name: "Managed" }).click();
   const main = app.getByRole("main");
   await expect(main).toContainText("C:\\Program Files\\ClaudeCode\\managed-settings.json");
@@ -88,7 +88,7 @@ test("each WSL distribution has its own settings, and a stopped one is left alon
   await expect(main).toContainText("This distribution is stopped");
 
   await switchEnvironment(app, /Ubuntu/);
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   await app.getByRole("searchbox", { name: "Filter settings" }).fill("model");
   await expect(app.getByRole("textbox", { name: "Model", exact: true })).toHaveValue("haiku");
 });

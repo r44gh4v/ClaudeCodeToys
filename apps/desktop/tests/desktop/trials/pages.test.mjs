@@ -7,8 +7,8 @@ import { until } from "../lib/wait.mjs";
 
 trial("every page opens without an error", async (t) => {
   const app = await launch(t, sandbox("pages"));
-  // The first link is the app's name, which leads to the Overview.
-  const titles = (await app.ui.names(["navigation", "Main"], ["link"])).filter((name) => name !== "ClaudeCodeToys");
+  await app.ui.unfold();
+  const titles = await app.ui.names(["navigation", "Main"], ["link"]);
   assert.ok(titles.length >= 18, `only ${titles.join(", ")}`);
   for (const title of titles) {
     await app.ui.open(title);
@@ -30,9 +30,9 @@ trial("one setting is saved with the keyboard alone", async (t) => {
     }
     throw new Error(`Tab never reached ${pattern}`);
   };
-  await tabTo(/^Settings$/);
+  await tabTo(/^Claude settings$/);
   await ui.press("Enter");
-  await ui.see(["heading1", "Settings"]);
+  await ui.see(["heading1", "Claude settings"]);
   await ui.see(["searchbox", "Filter settings"]);
   await tabTo(/^Filter settings$/);
   for (const letter of "fast mode") await ui.press(letter === " " ? "Space" : letter);
@@ -46,7 +46,7 @@ trial("at 200% zoom every control of three pages can be reached", async (t) => {
   const app = await launch(t, sandbox("zoom"));
   if (!app.driver.zoom) return t.skip("this driver cannot zoom the page");
   await app.driver.zoom(640, 410);
-  for (const title of ["Settings", "Permissions", "MCP servers"]) {
+  for (const title of ["Claude settings", "Permissions", "MCP servers"]) {
     await app.ui.open(title);
     const hidden = await app.driver.evaluate(() => {
       const controls = document.querySelectorAll("main :is(a[href], button, input:not([type=hidden], [type=file]), textarea, select, [role=switch], [role=radio])");

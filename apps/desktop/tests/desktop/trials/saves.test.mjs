@@ -22,9 +22,9 @@ trial("every page that writes Claude Code's files saves, and History undoes it",
   const { ui } = app;
   await addProject(app);
 
-  await t.test("Settings", () =>
+  await t.test("Claude settings", () =>
     savesAndUndoes(app, SETTINGS, async () => {
-      await ui.open("Settings");
+      await ui.open("Claude settings");
       await ui.fill("fast mode", ["searchbox", "Filter settings"]);
       await ui.click(["switch", "Fast mode"]);
     }, '"fastMode": true'));

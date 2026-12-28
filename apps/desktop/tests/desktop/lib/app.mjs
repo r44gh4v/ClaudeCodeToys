@@ -223,7 +223,15 @@ async function interfaceOf(app) {
       await until(async () => (await driver.fill(await target(place), text), true), `typing into ${place.join(" > ")}`, 30_000);
     },
     press: (key) => driver.press(key),
+    /** Opens every folded group of the sidebar, so that each of its pages can be seen. */
+    async unfold() {
+      await ui.see(["navigation", "Main"], ["link"]);
+      await driver.evaluate(() => {
+        for (const head of document.querySelectorAll('nav[aria-label="Main"] button[aria-expanded="false"]')) head.click();
+      });
+    },
     async open(title) {
+      await ui.unfold();
       await ui.click(["navigation", "Main"], ["link", title]);
       await ui.see(["heading1", title]);
       await until(() => driver.evaluate(() => !document.querySelector('main [role="status"][aria-label^="Loading"]')), `${title} to load`, 45_000);

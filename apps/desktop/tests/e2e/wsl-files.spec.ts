@@ -20,7 +20,7 @@ async function hold(page: Page, cmd: string): Promise<() => void> {
 }
 
 test("a save says it is running, and says it is done before the views are read again", async ({ app }) => {
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   const fastMode = app.getByRole("switch", { name: "Fast mode", exact: true });
   await expect(fastMode).toBeVisible();
   const commit = await hold(app, "config_commit");
@@ -37,7 +37,7 @@ test("a save says it is running, and says it is done before the views are read a
 
 test("settings are shown while the installed version is still being read", async ({ app }) => {
   const release = await hold(app, "registry_get");
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   await expect(app.getByRole("textbox", { name: "Model", exact: true })).toBeVisible();
   release();
 });
@@ -89,7 +89,7 @@ test("settings say when the installed version could not be read, and try again",
     await route.fulfill({ status: 400, json: { err: { code: "ENV_UNAVAILABLE", retryable: true, message: "Ubuntu could not be reached." } } });
   });
   await app.reload();
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   await expect(app.getByText("The installed version could not be read")).toBeVisible();
   await expect(app.getByRole("textbox", { name: "Model", exact: true })).toBeVisible();
   failing = false;

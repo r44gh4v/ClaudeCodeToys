@@ -11,7 +11,7 @@ import { sleep, until } from "../lib/wait.mjs";
 trial("a settings file changed outside shows once the window is used again", async (t) => {
   const box = sandbox("outside");
   const app = await launch(t, box);
-  await app.ui.open("Settings");
+  await app.ui.open("Claude settings");
   await app.ui.fill("model", ["searchbox", "Filter settings"]);
   await until(async () => (await app.ui.value(["textbox", "Model"])) === "opus", "the model");
 
