@@ -300,7 +300,7 @@ fn transport_of(entry: &Json) -> String {
 /// Problems with a server entry, in plain language.
 pub fn check_entry(name: &str, scope: McpScope, entry: &Json) -> Vec<String> {
     let mut problems = Vec::new();
-    let valid_name = !name.is_empty() && name.len() <= 64 && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    let valid_name = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
     if !valid_name {
         problems.push("The name may only contain letters, digits, hyphens and underscores.".to_owned());
     }
@@ -1147,6 +1147,8 @@ mod tests {
         assert!(check_entry("github", McpScope::User, &json!({"type": "http", "url": "https://x.test/mcp"})).is_empty());
         assert!(check_entry("fs", McpScope::User, &json!({"command": "npx", "args": ["a"]})).is_empty());
         assert!(check_entry("local", McpScope::User, &json!({"type": "http", "url": "http://localhost:3000/mcp"})).is_empty());
+        // Claude Code takes a name of any length.
+        assert!(check_entry(&"n".repeat(70), McpScope::User, &json!({"command": "npx"})).is_empty());
 
         assert_eq!(check_entry("bad name!", McpScope::User, &json!({"command": "x"})).len(), 1);
         assert!(check_entry("a", McpScope::User, &json!({"args": ["x"]}))[0].contains("needs a command"));
