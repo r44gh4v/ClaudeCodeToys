@@ -251,4 +251,50 @@ mod wsl {
         assert!(tokio::time::timeout(Duration::from_secs(5), run).await.is_err());
         assert!(!still_running("3222").await, "left running after a cancelled run");
     }
+
+    /// Runs a constant script in the distribution with `folder` as `$1`.
+    async fn inside(script: &str, folder: &str) -> String {
+        let output = SystemRunner.run(&distro(), ProcessSpec::new("sh", &["-c", script, "cct-test", folder])).await.expect("sh");
+        assert!(output.success(), "{script}: {}", output.stderr);
+        output.stdout.trim_end_matches('\n').to_owned()
+    }
+
+    async fn run_in(folder: &str) -> cct_application::ports::ProcessOutput {
+        let mut spec = ProcessSpec::new("pwd", &[]);
+        spec.cwd = Some(folder.to_owned());
+        SystemRunner.run(&distro(), spec).await.expect("wsl")
+    }
+
+    #[tokio::test]
+    #[ignore = "needs a WSL distribution: cargo test -p cct-infrastructure --test processes -- --ignored"]
+    async fn a_program_runs_in_the_folder_it_was_given_or_not_at_all() {
+        let root = inside(r#"mkdir -p -- "$HOME/cct-trial" && mktemp -d "$HOME/cct-trial/folders.XXXXXX""#, "").await;
+        let names = [
+            "a b",
+            "q\"uote",
+            "a\" echo INJECTED-$((6*7));#",
+            "a\" --exec echo INJECTED \"",
+            "it's",
+            "$(echo INJECTED)",
+            "`echo INJECTED`",
+            "a;echo INJECTED",
+            "two\nlines",
+            "back\\slash",
+            "trailing\\",
+            "-n",
+            "-",
+            "ünï",
+        ];
+        for name in names {
+            let folder = format!("{root}/{name}");
+            inside(r#"mkdir -- "$1""#, &folder).await;
+            let output = run_in(&folder).await;
+            assert_eq!((output.exit_code, output.stdout), (Some(0), format!("{folder}\n")), "{name:?}: {}", output.stderr);
+            inside(r#"rmdir -- "$1""#, &folder).await;
+            let output = run_in(&folder).await;
+            assert_eq!((output.exit_code, output.stdout.as_str()), (Some(126), ""), "{name:?}: {}", output.stderr);
+            assert!(output.stderr.starts_with("Nothing was run: the folder"), "{name:?}: {}", output.stderr);
+        }
+        inside(r#"rm -r -- "$1""#, &root).await;
+    }
 }

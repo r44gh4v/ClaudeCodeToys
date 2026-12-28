@@ -53,6 +53,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - MCP servers and hooks can be exported to a file without credentials, and imported after you have seen them.
 - Anything you cannot change (built in, from a plugin, set by your organisation, kept by Claude Code) is marked as such and says why.
 - A project inside WSL can be chosen with the folder dialog, including a folder on a Windows drive. A WSL folder typed or chosen while Windows is in use is offered to its distribution instead of being added as a Windows folder.
+- Fixed: in a WSL project, a folder with an unusual name could make the app run something other than the command it meant to, and a folder that had been renamed or deleted let the command run somewhere else instead. Now nothing runs unless the folder can be opened.
 - Projects can be renamed in the app; the folder is not touched.
 - All hooks can be switched off and on from the Hooks page.
 - The Hooks page lists the hooks of every organisation settings file. Two files with a hook in the same place used to leave the list empty.
