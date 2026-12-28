@@ -95,7 +95,7 @@ axe finds what can be decided by a machine, roughly a third to a half of accessi
 | A screen reader (NVDA on Windows, VoiceOver on macOS, Orca on Linux): whether what is announced makes sense, in order and at the right moment | Not done. Needs a person |
 | Whether the focus ring is easy to see, not only present | Needs a person. The keyboard checks see that focus changes something, in the default theme only |
 | Keyboard use in the other themes | Not automated; themes change colours and shapes, not what can be reached |
-| Small windows and zoom in the real desktop window, and the zoom of each system's web view | Not done. The checks size a browser page |
+| Small windows and zoom in the real desktop window, and the zoom of each system's web view | Partly. These checks size a browser page. In the real window, one [trial](desktop.md) tries three pages at 200% zoom, emulated, on Windows; the small window, and 200% zoom on the other systems, are not tried |
 | The real desktop window | The accessibility tree was inspected on Windows: landmarks, named links and controls are exposed. The audit script has not yet been run there |
 
 ## In CI

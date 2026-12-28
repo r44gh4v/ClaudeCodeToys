@@ -123,7 +123,7 @@ Target: WCAG 2.2 AA.
 | Names and roles for assistive technology | Icon-only buttons carry labels; not yet tested with a screen reader |
 | Reduced motion honoured | Checked by a browser journey, for the system setting and the one in Appearance |
 | Status never by colour alone | Icons and text accompany status colours |
-| Usable at 200% zoom and at the minimum window size (940 by 600) | Checked by a browser journey in a browser page of those sizes; not in the real window |
+| Usable at 200% zoom and at the minimum window size (940 by 600) | Checked by a browser journey in a browser page of those sizes; the real window is only [partly tried](../testing/accessibility.md#what-the-audit-does-not-cover) |
 
 ## Gaps
 
