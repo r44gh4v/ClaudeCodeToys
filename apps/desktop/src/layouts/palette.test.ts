@@ -22,6 +22,15 @@ describe("searchPalette", () => {
     expect(ids("nothing here")).toEqual([]);
   });
 
+  it("finds an entry by its key as well as by its friendly name", () => {
+    const named = [
+      { id: "far", group: "Go to", label: "Permissions", detail: "What runs without asking, such as defaultMode" },
+      { id: "setting", group: "Settings", label: "Default mode", key: "permissions.defaultMode" },
+    ];
+    expect(searchPalette(named, "defaultMode")[0]!.entries[0]!.id).toBe("setting");
+    expect(searchPalette(named, "default mode")[0]!.entries[0]!.id).toBe("setting");
+  });
+
   it("puts the group with the closest match first", () => {
     expect(ids("review-pr")).toEqual(["skill"]);
     expect(searchPalette(entries, "review")[0]!.group).toBe("Skills and commands");

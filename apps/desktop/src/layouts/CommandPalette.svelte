@@ -13,6 +13,7 @@
   import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut, Kbd } from "@/design-system";
   import { type DocKind, backend } from "@/lib/ipc";
   import { mergeOrder } from "@/lib/ordering";
+  import { titleFromKey } from "@/lib/format";
   import { refreshAll, useCommand } from "@/lib/query";
   import { pageId, pages } from "@/navigation/pages";
   import { router } from "@/navigation/router.svelte";
@@ -27,8 +28,10 @@
 
   interface Entry extends PaletteEntry {
     icon?: Component<{ class?: string }>;
-    /** The label is a key or a flag, shown in the code font. */
+    /** The label is a flag or a variable's name, shown in the code font. */
     code?: boolean;
+    /** Marked at the right: shown here although the pages keep it out of sight. */
+    advanced?: boolean;
     combo?: string | null;
     run: () => void;
   }
@@ -157,11 +160,13 @@
       ...listedSettings(known).map((entry) => ({
         id: entry.id,
         group: "Settings",
-        label: entry.name,
-        detail: entry.advanced && !session.advanced ? `Advanced. ${entry.description}` : entry.description,
-        keywords: entry.title ?? undefined,
+        // The name the Claude settings page shows, with the key after it.
+        label: entry.title ?? titleFromKey(entry.name),
+        key: entry.name,
+        // Found by, but not drawn: a row of search stays short.
+        detail: entry.description,
+        advanced: entry.advanced && !session.advanced,
         icon: SlidersHorizontal,
-        code: true,
         run: () => go("settings", { key: entry.name }),
       })),
       ...known
@@ -245,11 +250,20 @@
   });
 
   const groups = $derived(searchPalette(entries, query));
+
+  // The first result is the chosen one, so that it shows what Enter opens. The list is filtered
+  // here and not by the component, which therefore does not move its choice along with the results.
+  let chosen = $state("");
+  $effect(() => {
+    void open;
+    chosen = groups[0]?.entries[0]?.id ?? "";
+  });
 </script>
 
 <!-- Without vimBindings={false} the text box takes Ctrl+K for "up", so the shortcut could not close search, nor open it again while it fades out. -->
 <CommandDialog
   bind:open
+  bind:value={chosen}
   vimBindings={false}
   title="Search"
   description="Search pages, settings, your skills, servers and projects, and actions"
@@ -269,7 +283,13 @@
           <CommandItem value={entry.id} onSelect={entry.run} class="[&>svg:last-child]:hidden">
             {#if entry.icon}<entry.icon />{/if}
             <span class={entry.code ? "font-mono text-xs" : "shrink-0"}>{before}<mark class="text-inherit bg-transparent font-semibold">{match}</mark>{after}</span>
-            <span class="text-fg-subtle min-w-0 truncate text-xs">{entry.detail}</span>
+            {#if entry.key}
+              {const [start, typed, end] = $derived(markMatch(entry.key, query))}
+              <span class="text-fg-subtle min-w-0 truncate font-mono text-xs">{start}<mark class="text-inherit bg-transparent font-semibold">{typed}</mark>{end}</span>
+            {:else}
+              <span class="text-fg-subtle min-w-0 truncate text-xs">{entry.detail}</span>
+            {/if}
+            {#if entry.advanced}<span class="text-fg-subtle ml-auto shrink-0 text-xs">Advanced</span>{/if}
             {#if entry.combo}<CommandShortcut class="tracking-normal"><KeyCombo combo={entry.combo} /></CommandShortcut>{/if}
           </CommandItem>
         {/each}

@@ -70,6 +70,29 @@ test("search finds a skill and a server, and opens them", async ({ app }) => {
   await expect(app.getByRole("option")).toHaveCount(0);
 });
 
+test("search marks the first result, which Enter opens", async ({ app }) => {
+  await app.keyboard.press("Control+k");
+  const dialog = app.getByRole("dialog");
+  const box = dialog.getByRole("combobox");
+  const first = dialog.getByRole("option").first();
+  const chosen = dialog.locator('[role="option"][aria-selected="true"]');
+
+  await box.fill("mod");
+  // A setting under its friendly name, with its key after it.
+  await expect(first).toHaveAccessibleName(/^Model\s*model/);
+  await expect(chosen).toHaveCount(1);
+  await expect(first).toHaveAttribute("aria-selected", "true");
+
+  // The choice follows the arrow keys, and goes back to the first result when the words change.
+  await app.keyboard.press("ArrowDown");
+  await expect(dialog.getByRole("option").nth(1)).toHaveAttribute("aria-selected", "true");
+  await box.fill("permissions");
+  await expect(first).toHaveAttribute("aria-selected", "true");
+  await app.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await expect(app.getByRole("heading", { level: 1, name: "Permissions" })).toBeVisible();
+});
+
 test("search opens again at once after it was closed", async ({ app }) => {
   const dialog = app.getByRole("dialog");
   for (let time = 0; time < 3; time++) {

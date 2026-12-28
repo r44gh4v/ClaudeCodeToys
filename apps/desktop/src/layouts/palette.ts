@@ -7,6 +7,8 @@ export interface PaletteEntry {
   id: string;
   group: string;
   label: string;
+  /** The technical name, when the label is a friendly one. It finds the entry as the label does. */
+  key?: string;
   /** A short line beside the label. */
   detail?: string;
   /** Further words that find the entry. */
@@ -23,13 +25,13 @@ export interface PaletteGroup<E extends PaletteEntry> {
 /** How many entries of one group are drawn at once. */
 export const PER_GROUP = 30;
 
-/** Every word typed must appear somewhere. A match in the label counts for more. */
+/** Every word typed must appear somewhere. A match in a name (the label or the key) counts for more. */
 function rank(entry: PaletteEntry, words: readonly string[], whole: string): number | null {
-  const label = entry.label.toLowerCase();
-  const all = `${label} ${entry.detail ?? ""} ${entry.keywords ?? ""} ${entry.group}`.toLowerCase();
+  const names = [entry.label, ...(entry.key ? [entry.key] : [])].map((name) => name.toLowerCase());
+  const all = `${names.join(" ")} ${entry.detail ?? ""} ${entry.keywords ?? ""} ${entry.group}`.toLowerCase();
   if (!words.every((word) => all.includes(word))) return null;
-  if (label === whole || label.replace(/^-+/, "").startsWith(whole)) return 0;
-  return words.every((word) => label.includes(word)) ? 1 : 2;
+  if (names.some((name) => name === whole || name.replace(/^-+/, "").startsWith(whole))) return 0;
+  return names.some((name) => words.every((word) => name.includes(word))) ? 1 : 2;
 }
 
 /** The matching entries, grouped in the order the groups first appear. */
