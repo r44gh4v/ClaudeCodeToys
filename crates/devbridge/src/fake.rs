@@ -94,19 +94,9 @@ const RELEASE_NOTES_TEMPLATE: &str = "## What changed\r\n\r\n- \r\n\r\n## Thanks
 const RELEASE_NOTES_SCRIPT: &str = "#!/bin/sh\ngit log --oneline \"$(git describe --tags --abbrev=0)\"..HEAD\n";
 const FIX_ISSUE_TEMPLATE: &str = "---\nname: fix-issue\ndescription: Fix a reported bug, with a test that shows it is fixed\n---\n\n# Fix an issue\n\n1. Reproduce the problem and write a test that fails because of it.\n2. Make the smallest change that makes the test pass.\n3. Run the whole test suite before you finish.\n";
 
-/// The app's data folder as a user might have it: one theme copied in by
-/// hand that works, one that is refused, and a template of their own.
-pub(crate) fn app_files(repo_root: &Path) -> Arc<MemoryAppFiles> {
+/// The app's data folder as a user might have it: a template of their own.
+pub(crate) fn app_files() -> Arc<MemoryAppFiles> {
     let files = Arc::new(MemoryAppFiles::new());
-    // Harbour is Workshop with its green accent turned blue, comments and all,
-    // to show that a hand-written file is read as long as it only sets tokens.
-    let workshop =
-        std::fs::read_to_string(repo_root.join("apps").join("desktop").join("src").join("themes").join("workshop").join("theme.css")).unwrap_or_default();
-    let harbour = workshop.replace("[data-theme=\"workshop\"]", "[data-theme=\"user:harbour\"]").replace(" 185)", " 245)").replace(" 185 /", " 245 /");
-    files.put("themes/harbour/theme.json", r#"{ "name": "Harbour", "description": "Warm paper with a harbour-blue accent.", "modes": ["light", "dark"] }"#);
-    files.put("themes/harbour/theme.css", &harbour);
-    files.put("themes/neon/theme.json", r#"{ "name": "Neon", "description": "Glowing colours from a web font service.", "modes": ["dark"] }"#);
-    files.put("themes/neon/theme.css", "@import url(\"https://fonts.example.com/neon.css\");\n\n[data-theme=\"user:neon\"] {\n  --brand: #ff00ff;\n}\n");
     files.put("templates/skill/fix-issue.md", FIX_ISSUE_TEMPLATE);
     files
 }
@@ -261,7 +251,7 @@ pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
         });
     }
 
-    let api = assemble(info, fs, runner, FixedProbe::new(vec![host, wsl], &[CLAUDE]), app_files(repo_root), repo_root);
+    let api = assemble(info, fs, runner, FixedProbe::new(vec![host, wsl], &[CLAUDE]), app_files(), repo_root);
     let _ = api.projects_add(AddProjectArgs { environment: EnvironmentId::host(), path: "/work/app".to_owned(), name: Some("App".to_owned()) }).await;
     api
 }

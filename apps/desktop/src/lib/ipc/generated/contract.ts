@@ -883,12 +883,6 @@ text: string, };
 
 export type ImportTextArgs = { text: string, };
 
-export type ImportThemeArgs = { 
-/**
- * The content of the file the user chose.
- */
-text: string, };
-
 /**
  * Preferences read from a file. Nothing is stored yet: the user sees what
  * would change first.
@@ -911,15 +905,6 @@ export type ImportedProfile = { profile: Profile,
 /**
  * What the reader should know before saving: values left out, parts
  * of the file that were not understood.
- */
-notes: Array<string>, };
-
-/**
- * A theme read from a file and added to the user's themes.
- */
-export type ImportedTheme = { theme: UserTheme, 
-/**
- * What the reader should know: parts of the file that were left out.
  */
 notes: Array<string>, };
 
@@ -1469,8 +1454,6 @@ export type RenameDocArgs = { environment: EnvironmentId, projectRoot?: string |
  */
 source: string, name: string, };
 
-export type RenameThemeArgs = { id: string, name: string, };
-
 export type RenamedDoc = { 
 /**
  * Where the document is now.
@@ -1559,12 +1542,6 @@ export type SaveTemplateArgs = { kind: DocKind, name: string, text: string,
  * Replace a user template of the same name instead of refusing.
  */
 replace: boolean, };
-
-export type SaveThemeArgs = { 
-/**
- * Absent to create a theme.
- */
-id?: string | null, name: string, description: string, modes: Array<ThemeMode>, tokens: Array<ThemeModeTokens>, };
 
 export type SavedExport = { 
 /**
@@ -1686,53 +1663,6 @@ identical: boolean, };
 
 export type TextResult = { text: string, };
 
-export type ThemeMode = "light" | "dark";
-
-/**
- * The token values of one mode of a theme.
- */
-export type ThemeModeTokens = { mode: ThemeMode, 
-/**
- * Token name to value. Every value has been checked by the backend.
- */
-tokens: { [key in string]: string }, };
-
-/**
- * A design token a user theme may set.
- */
-export type ThemeToken = { 
-/**
- * The custom property, such as `--bg-app`.
- */
-name: string, 
-/**
- * What it colours or shapes, in a few plain words.
- */
-label: string, 
-/**
- * The heading it is listed under.
- */
-group: string, kind: TokenKind, 
-/**
- * Every mode of a theme must set it.
- */
-required: boolean, };
-
-export type ThemesOverview = { 
-/**
- * Every folder that looks like a theme, usable or not, by name.
- */
-themes: Array<UserTheme>, 
-/**
- * The tokens a theme may set, in the order an editor shows them.
- */
-tokens: Array<ThemeToken>, };
-
-/**
- * The kind of value a token holds, which decides what is accepted.
- */
-export type TokenKind = "colour" | "length" | "number" | "time" | "easing" | "shadow" | "fontStack";
-
 export type TokenTotals = { input: number, output: number, 
 /**
  * Input read from the prompt cache.
@@ -1810,31 +1740,6 @@ filesSkipped: number,
  * Plain-language caveats about the figures.
  */
 notes: Array<string>, };
-
-/**
- * A theme kept in the app's data folder.
- */
-export type UserTheme = { 
-/**
- * The folder name. The theme is applied as `data-theme="user:<id>"`.
- */
-id: string, name: string, description: string, 
-/**
- * Light first when both. Empty when the theme cannot be used.
- */
-modes: Array<ThemeMode>, 
-/**
- * Checked values for each mode. Empty when the theme cannot be used.
- */
-tokens: Array<ThemeModeTokens>, 
-/**
- * Always `user`: built-in themes ship inside the interface.
- */
-owner: Owner, 
-/**
- * Why the theme cannot be used. Absent when it can.
- */
-problem?: string | null, };
 
 /**
  * Value metadata for an option or setting.
@@ -2077,19 +1982,6 @@ export interface Commands {
   window_report: { args: WindowReport; result: null };
   /** Builds a `claude` command line from selected options. */
   cli_compose: { args: ComposeArgs; result: ComposedCommand };
-  /** The user's themes from the app's data folder, each checked, with the */
-  /** reason when one cannot be used; and the tokens a theme may set. */
-  themes_list: { args: null; result: ThemesOverview };
-  /** Creates a user theme, or changes one, after checking every value. */
-  themes_save: { args: SaveThemeArgs; result: UserTheme };
-  /** Gives a user theme another name. Its folder stays the same. */
-  themes_rename: { args: RenameThemeArgs; result: UserTheme };
-  /** Deletes a user theme's folder. */
-  themes_delete: { args: IdArgs; result: null };
-  /** A user theme as the text of one file to share. */
-  themes_export: { args: IdArgs; result: ExportedFile };
-  /** Reads a shared theme file, checks it, and adds it to the user's themes. */
-  themes_import: { args: ImportThemeArgs; result: ImportedTheme };
 }
 
 export const COMMAND_NAMES = [
@@ -2177,10 +2069,4 @@ export const COMMAND_NAMES = [
   "export_save",
   "window_report",
   "cli_compose",
-  "themes_list",
-  "themes_save",
-  "themes_rename",
-  "themes_delete",
-  "themes_export",
-  "themes_import",
 ] as const satisfies readonly (keyof Commands)[];

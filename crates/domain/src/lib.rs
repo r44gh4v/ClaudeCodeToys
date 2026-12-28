@@ -30,7 +30,6 @@ pub mod skill_files;
 #[cfg(test)]
 pub(crate) mod testing;
 pub mod textdiff;
-pub mod theme;
 pub mod usage;
 
 /// JSON value used across the domain. Key order is preserved.

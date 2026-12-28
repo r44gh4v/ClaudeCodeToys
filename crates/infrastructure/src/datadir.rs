@@ -93,7 +93,7 @@ impl Places {
         }
     }
 
-    /// The one folder for the database, logs, themes, templates and the web
+    /// The one folder for the database, logs, templates and the web
     /// view's storage. A Store copy keeps it inside its package, which Windows
     /// removes with the app.
     pub fn data_folder(&self) -> PathBuf {

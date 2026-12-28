@@ -12,11 +12,11 @@ use crate::scope::ConfigScope;
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub enum Owner {
-    /// Ships with this app: profiles, themes, document templates. Can be
+    /// Ships with this app: profiles, document templates. Can be
     /// copied, not changed.
     BuiltIn,
     /// Created or set by this user, for all their projects, including the
-    /// themes and templates kept in the app's data folder.
+    /// templates kept in the app's data folder.
     User,
     /// Belongs to a project folder, shared or kept local.
     Project,
@@ -45,8 +45,8 @@ impl Owner {
         }
     }
 
-    /// The owner of something the app keeps for itself, such as a theme or
-    /// a document template: shipped with the app, or made by this user.
+    /// The owner of something the app keeps for itself, such as a document
+    /// template: shipped with the app, or made by this user.
     pub fn of_app_item(built_in: bool) -> Self {
         if built_in { Owner::BuiltIn } else { Owner::User }
     }
@@ -93,7 +93,7 @@ mod tests {
     #[test]
     fn what_the_app_ships_can_be_copied_and_what_the_user_made_can_be_changed() {
         assert_eq!(Owner::of_app_item(true), Owner::BuiltIn);
-        assert!(!Owner::of_app_item(true).editable(), "a built-in theme or template is read-only");
+        assert!(!Owner::of_app_item(true).editable(), "a built-in template is read-only");
         assert_eq!(Owner::of_app_item(false), Owner::User);
         assert!(Owner::of_app_item(false).editable());
     }

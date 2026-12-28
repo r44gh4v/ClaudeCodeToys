@@ -313,21 +313,6 @@ define_api! {
     // ---- CLI command builder ----------------------------------------------
     /// Builds a `claude` command line from selected options.
     cli_compose => CliCompose(ComposeArgs) -> ComposedCommand;
-
-    // ---- Themes ---------------------------------------------------------------
-    /// The user's themes from the app's data folder, each checked, with the
-    /// reason when one cannot be used; and the tokens a theme may set.
-    themes_list => ThemesList(()) -> ThemesOverview;
-    /// Creates a user theme, or changes one, after checking every value.
-    themes_save => ThemesSave(SaveThemeArgs) -> UserTheme;
-    /// Gives a user theme another name. Its folder stays the same.
-    themes_rename => ThemesRename(RenameThemeArgs) -> UserTheme;
-    /// Deletes a user theme's folder.
-    themes_delete => ThemesDelete(IdArgs) -> ();
-    /// A user theme as the text of one file to share.
-    themes_export => ThemesExport(IdArgs) -> ExportedFile;
-    /// Reads a shared theme file, checks it, and adds it to the user's themes.
-    themes_import => ThemesImport(ImportThemeArgs) -> ImportedTheme;
 }
 
 #[cfg(test)]

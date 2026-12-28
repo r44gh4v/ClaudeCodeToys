@@ -1,4 +1,5 @@
-//! The app's own files in its data folder: user themes and document templates.
+//! The app's own files in its data folder: document templates and downloaded
+//! reference information.
 //!
 //! Every path is relative to the data folder and checked by
 //! `cct_domain::appdata::relative_parts` before anything is touched, and no

@@ -107,7 +107,7 @@ pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
     runner.serve_help_from(repo_root.join("tests").join("fixtures").join("cli-help").join("2.1.322"));
 
     let probe = FixedProbe::new(vec![host, ubuntu, debian], &[CLAUDE]);
-    let api = assemble(info, fs, runner, probe, app_files(repo_root), repo_root);
+    let api = assemble(info, fs, runner, probe, app_files(), repo_root);
     let _ = api.projects_add(AddProjectArgs { environment: EnvironmentId::host(), path: r"C:\work\app".to_owned(), name: Some("App".to_owned()) }).await;
     api
 }
