@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { CapabilityEntry, JsonValue, SettingsOverview } from "@/lib/ipc";
+import { type CapabilityEntry, type JsonValue, REMOVED_NOTE, type SettingsOverview } from "@/lib/ipc";
 import { type SettingItem, globalRows, outdatedSettings, resetEdits } from "./model";
 
 function item(key: string, here: JsonValue | undefined, entry: Partial<CapabilityEntry> | null = {}): SettingItem {
@@ -43,6 +43,15 @@ describe("outdated settings", () => {
     expect(offered("2.1.261")).toEqual(["gone", "keybindingFlavor"]);
     expect(offered("2.1.260")).toEqual(["gone"]);
     expect(offered("2.1.100")).toEqual([]);
+  });
+
+  it("offers a setting removed on a date, which no version tells", () => {
+    const removed = [item("dated", true, { deprecated: REMOVED_NOTE }), item("versioned", true, { deprecated: REMOVED_NOTE, removedIn: "2.1.353" })];
+    const at = (installed: string | null) => outdatedSettings(removed, overview({}), "user", installed).map((found) => found.key);
+    expect(at("2.1.353")).toEqual(["dated", "versioned"]);
+    // A version that is given still decides.
+    expect(at("2.1.352")).toEqual(["dated"]);
+    expect(at(null)).toEqual(["dated"]);
   });
 
   it("says nothing when the installed version is not known", () => {

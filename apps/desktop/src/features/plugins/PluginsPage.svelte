@@ -3,6 +3,7 @@
   import Download from "@lucide/svelte/icons/download";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import Trash2 from "@lucide/svelte/icons/trash-2";
+  import { tick } from "svelte";
   import {
     Button,
     Chip,
@@ -31,12 +32,15 @@
   import { useProjects } from "@/stores/context.svelte";
   import { runner } from "@/stores/runner.svelte";
   import { session } from "@/stores/session.svelte";
+  import InstallQuestion from "./InstallQuestion.svelte";
   import {
+    type InstallQuestion as Question,
     type Level,
     contentsSummary,
     copyTarget,
     decidedAbove,
     installLabel,
+    installQuestion,
     isInstalledAt,
     levelLabels,
     lockedReason,
@@ -85,20 +89,34 @@
 
   function run(title: string, action: "install" | "update" | "uninstall", id: string, scope: Level, folder: string | null | undefined) {
     const command = pluginCommand(action, id, scope, folder);
-    return runner.run(title, command.args, { cwd: command.cwd });
+    // Installing is only ever run from the question below, which is the agreement the backend asks for.
+    return runner.run(title, command.args, { cwd: command.cwd, confirmed: action === "install" });
   }
 
-  function install(id: string, scope: Level = level) {
-    return run(`Installing ${id}`, "install", id, scope, project?.path);
+  let asking = $state<(Question & { scope: Level; folder: string | undefined; typed: boolean }) | null>(null);
+
+  /** Every way of installing comes here first. */
+  function ask(id: string, scope: Level = level, typed = false) {
+    asking = { ...installQuestion(id, catalog.data?.plugins ?? []), scope, folder: project?.path, typed };
+  }
+
+  async function install() {
+    const agreed = asking;
+    if (!agreed) return;
+    asking = null;
+    // The question gives the focus back as it goes. The run's window opens
+    // after that, so that closing it returns there too.
+    await tick();
+    const installed = await run(`Installing ${agreed.id}`, "install", agreed.id, agreed.scope, agreed.folder);
+    if (installed && agreed.typed) installId = "";
   }
 
   let installId = $state("");
   let marketplaceSource = $state("");
 
-  async function installTyped() {
+  function installTyped() {
     const id = installId.trim();
-    if (!id) return;
-    if (await install(id)) installId = "";
+    if (id) ask(id, level, true);
   }
 
   async function addMarketplace() {
@@ -130,7 +148,7 @@
         Settings for {levelLabels[scope]} turn it on, but there is no installed copy{project ? " for this project" : ""}, so it does nothing.
         {#snippet actions()}
           {#if scope !== "managed"}
-            <Button variant="outline" size="sm" disabled={runner.busy} onclick={() => install(missing.id, scope)}>Install it</Button>
+            <Button variant="outline" size="sm" disabled={runner.busy} onclick={() => ask(missing.id, scope)}>Install it</Button>
           {/if}
         {/snippet}
       </Notice>
@@ -233,7 +251,7 @@
               {#if installed}
                 <Chip tone="success">Installed</Chip>
               {:else}
-                <Button variant="outline" size="sm" aria-label={`Install ${entry.name}`} disabled={runner.busy} onclick={() => install(entry.id)}><Download /> Install</Button>
+                <Button variant="outline" size="sm" aria-label={`Install ${entry.name}`} disabled={runner.busy} onclick={() => ask(entry.id)}><Download /> Install</Button>
               {/if}
             {/snippet}
           </Row>
@@ -249,7 +267,7 @@
         class="flex gap-2"
         onsubmit={(event) => {
           event.preventDefault();
-          void installTyped();
+          installTyped();
         }}
       >
         <Input bind:value={installId} placeholder="plugin-name@marketplace-name" aria-label="Plugin to install" spellcheck={false} autocomplete="off" class="flex-1 font-mono text-xs" />
@@ -287,6 +305,7 @@
         <Input bind:value={marketplaceSource} placeholder="owner/repository, a URL or a folder" aria-label="Marketplace to add" spellcheck={false} autocomplete="off" class="flex-1 font-mono text-xs" />
         <Button type="submit" variant="outline" disabled={!marketplaceSource.trim() || runner.busy}>Add marketplace</Button>
       </form>
+      <p class="text-fg-muted px-4 pb-4 text-xs">Whoever publishes a marketplace decides what its plugins contain, now and in later versions. Add only one you trust.</p>
     </Section>
   {/if}
 </Page>
@@ -305,6 +324,15 @@
     <Trash2 />
   </Button>
 {/snippet}
+
+{#if asking}
+  <InstallQuestion
+    question={asking}
+    target={asking.scope === "user" ? levelLabels.user : `${levelLabels[asking.scope]} (${asking.folder})`}
+    oninstall={() => void install()}
+    oncancel={() => (asking = null)}
+  />
+{/if}
 
 <Dialog open={removing !== null} onOpenChange={(open) => !open && (removing = null)}>
   <DialogContent class="sm:max-w-md">
