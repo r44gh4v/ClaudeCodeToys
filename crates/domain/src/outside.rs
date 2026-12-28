@@ -173,7 +173,7 @@ fn kind_of(name: &str, value: &str) -> Option<Kind> {
 /// what tells where it points.
 fn shown(name: &str, value: &str) -> String {
     const LONGEST: usize = 200;
-    if name.eq_ignore_ascii_case("ANTHROPIC_CUSTOM_HEADERS") || redact_json(&json!({ name: value }))[name] == MASK {
+    if redact_json(&json!({ name: value }))[name] == MASK {
         return MASK.to_owned();
     }
     let value = redact_text(value);
@@ -376,9 +376,21 @@ mod tests {
         ] {
             let found = asked_once("env.credential", json!({}), env(name, value));
             assert!(found.message.contains(name), "{found:?}");
-            if is_secret_key(name) && !CREDENTIALS.contains(&name) || name == "ANTHROPIC_CUSTOM_HEADERS" {
+            if is_secret_key(name) && !CREDENTIALS.contains(&name) {
                 assert!(!found.message.contains(value), "{found:?}");
             }
+        }
+    }
+
+    #[test]
+    fn a_list_of_headers_is_never_shown() {
+        for (name, value) in [
+            ("OTEL_EXPORTER_OTLP_HEADERS", "Authorization=Bearer abc123token"),
+            ("OTEL_EXPORTER_OTLP_TRACES_HEADERS", "x-team-code=abc123token"),
+            ("otel_exporter_otlp_logs_headers", "x-team-code=abc123token"),
+        ] {
+            let found = asked_once("env.redirects", json!({}), env(name, value));
+            assert!(found.message.contains(MASK) && !found.message.contains("abc123token"), "{found:?}");
         }
     }
 
