@@ -17,7 +17,7 @@ use cct_domain::distribution::InstallChannel;
 use cct_domain::mcp_health::strip_terminal_codes;
 use cct_domain::pathutil::wsl_to_unc;
 use cct_domain::permissions::{analyse_rule, explain_rule};
-use cct_domain::redaction::{MASK, mask_secrets_in_line, redact_text};
+use cct_domain::redaction::{MASK, mask_secrets_in_output, redact_text};
 
 use crate::cli;
 use crate::config::ConfigService;
@@ -325,7 +325,7 @@ impl AppApi {
         impl OutputSink for Forward<'_> {
             fn send(&self, chunk: OutputChunk) {
                 // Colour codes first: one glued to a token hides its shape.
-                let mask = |line: String| redact_text(&mask_secrets_in_line(&strip_terminal_codes(&line), &self.1));
+                let mask = |line: String| redact_text(&mask_secrets_in_output(&strip_terminal_codes(&line), &self.1));
                 (self.0)(match chunk {
                     OutputChunk::Stdout(line) => StreamEvent::Stdout { line: mask(line) },
                     OutputChunk::Stderr(line) => StreamEvent::Stderr { line: mask(line) },

@@ -365,6 +365,32 @@ pub fn mask_secrets_in_line(line: &str, secrets: &[String]) -> String {
     out
 }
 
+/// [`mask_secrets_in_line`] for a line a program printed. A time limit or a
+/// cancel can stop such a line half way, so the first part of a secret, six
+/// characters or more, is masked too when the line ends with it.
+pub fn mask_secrets_in_output(line: &str, secrets: &[String]) -> String {
+    let mut out = mask_secrets_in_line(line, secrets);
+    // The stop can fall inside a character as well.
+    let written = out.trim_end_matches('\u{fffd}');
+    let longest = secrets
+        .iter()
+        .flat_map(|secret| {
+            let quoted = serde_json::to_string(secret).unwrap_or_default();
+            let escaped = quoted.get(1..quoted.len().saturating_sub(1)).unwrap_or_default().to_owned();
+            [secret.clone(), escaped]
+        })
+        .filter_map(|secret| {
+            let beginnings = secret.char_indices().map(|(end, _)| end).rev().take_while(|end| *end >= 6);
+            beginnings.into_iter().find(|end| written.ends_with(&secret[..*end]))
+        })
+        .max();
+    if let Some(length) = longest {
+        out.truncate(written.len() - length);
+        out.push_str(MASK);
+    }
+    out
+}
+
 /// Text that only names a variable and holds nothing else: `${NAME}` or
 /// `$NAME`, alone or after an authentication scheme such as `Bearer`. A
 /// default (`${NAME:-value}`) is a value, and so is anything written around
@@ -728,6 +754,24 @@ mod tests {
         assert_eq!(mask_secrets_in_line("    \"API_KEY\": \"sk-ant-secret-value-123\",", &secrets), format!("    \"API_KEY\": \"{MASK}\","));
         // A short secret is masked only as a whole quoted string.
         assert_eq!(mask_secrets_in_line("  \"X\": \"1\", \"port\": 8081", &secrets), format!("  \"X\": \"{MASK}\", \"port\": 8081"));
+    }
+
+    #[test]
+    fn a_secret_stopped_half_way_at_the_end_of_a_printed_line_is_masked() {
+        let secrets = vec!["9f8e7d6c5b4a39281706".to_owned(), "pa\"ss-wörd-123".to_owned()];
+        let masked = |line: &str| mask_secrets_in_output(line, &secrets);
+        assert_eq!(masked("X-Team: 9f8e7d6c5b4a"), format!("X-Team: {MASK}"));
+        assert_eq!(masked("X-Team: 9f8e7d"), format!("X-Team: {MASK}"));
+        // As it stands, as JSON writes it, and stopped inside a character.
+        assert_eq!(masked("key pa\"ss-w"), format!("key {MASK}"));
+        assert_eq!(masked("\"key\": \"pa\\\"ss-w"), format!("\"key\": \"{MASK}"));
+        assert_eq!(masked("key pa\"ss-w\u{fffd}"), format!("key {MASK}"));
+        // A whole one first, then the beginning of the next.
+        assert_eq!(masked("9f8e7d6c5b4a39281706 9f8e7d6c"), format!("{MASK} {MASK}"));
+        // Too short to tell apart from a word, or not at the end.
+        for kept in ["X-Team: 9f8e7", "9f8e7d6c was cut", "last words"] {
+            assert_eq!(masked(kept), kept);
+        }
     }
 
     #[test]
