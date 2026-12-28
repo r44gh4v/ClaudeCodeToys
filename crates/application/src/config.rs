@@ -192,6 +192,12 @@ impl ConfigService {
         Ok(Current { env, path: resolved, shown, access, text, revision, mode, another_owner })
     }
 
+    /// Whether a change to this path would go through a link and change a
+    /// file that belongs somewhere else, which has to be confirmed.
+    pub(crate) async fn reaches_another_owner(&self, file: &FileRef) -> ApiResult<bool> {
+        Ok(self.load(file, None).await?.another_owner.is_some())
+    }
+
     /// Reads a file for display or editing.
     pub async fn read(&self, file: &FileRef) -> ApiResult<FileState> {
         let current = self.load(file, None).await?;

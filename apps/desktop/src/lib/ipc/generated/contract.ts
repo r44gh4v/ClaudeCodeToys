@@ -1272,6 +1272,10 @@ installs: Array<PluginInstall>, installPath: string, lastUpdated?: string | null
  */
 present: boolean, 
 /**
+ * Its folder is on another computer, so it was not looked at.
+ */
+elsewhere: boolean, 
+/**
  * The effective state, when any settings file sets it.
  */
 enabled?: boolean | null, 

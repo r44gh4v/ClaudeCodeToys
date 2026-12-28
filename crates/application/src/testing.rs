@@ -383,7 +383,9 @@ impl EnvFs for MemoryFs {
         let mut current = Some(normalize(env.path_style, path));
         while let Some(candidate) = current {
             if let Some(target) = links.get(&candidate).filter(|target| cct_domain::pathutil::is_network(env.path_style, target)) {
-                return Ok(Some((candidate, target.clone())));
+                let rest = &normalize(env.path_style, path)[candidate.len()..];
+                let full = format!("{target}{rest}");
+                return Ok(Some((candidate, full)));
             }
             current = parent(env.path_style, &candidate);
         }

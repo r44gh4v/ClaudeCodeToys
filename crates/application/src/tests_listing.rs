@@ -127,3 +127,42 @@ async fn saving_through_a_link_to_another_owners_file_asks_first() {
         assert_eq!(preview.requires_confirmation, asks, "{path}: {:?}", preview.warnings);
     }
 }
+
+#[tokio::test]
+async fn a_rename_or_folder_copy_into_another_owners_folder_writes_nothing() {
+    let env = linux_env();
+    let fs = Arc::new(MemoryFs::new());
+    fs.put(&env, "/home/me/.claude/agents/a.md", "---\nname: a\n---\n");
+    fs.put(&env, "/home/me/.claude/skills/s/SKILL.md", "---\nname: s\n---\n");
+    fs.put(&env, "/work/app/.claude/x", "");
+    fs.link("/work/app/.claude/agents", "/home/me/.claude/agents");
+    fs.link("/work/app/.claude/skills", "/home/me/.claude/skills");
+    let api = api(fs.clone());
+    api.projects_add(AddProjectArgs { environment: EnvironmentId::host(), path: "/work/app".into(), name: None }).await.expect("add");
+
+    let renamed = api
+        .docs_rename(RenameDocArgs {
+            environment: EnvironmentId::host(),
+            project_root: Some("/work/app".into()),
+            kind: DocKind::Agent,
+            source: "/work/app/.claude/agents/a.md".into(),
+            name: "b".into(),
+        })
+        .await
+        .expect_err("rename");
+    assert!(renamed.message.starts_with("Nothing was changed"), "{}", renamed.message);
+    let copied = api
+        .docs_copy_folder(CopyDocArgs {
+            environment: EnvironmentId::host(),
+            project_root: Some("/work/app".into()),
+            kind: DocKind::Skill,
+            source: "/work/app/.claude/skills/s/SKILL.md".into(),
+            name: "t".into(),
+            scope: ConfigScope::Project,
+        })
+        .await
+        .expect_err("copy");
+    assert!(copied.message.starts_with("Nothing was changed"), "{}", copied.message);
+    assert_eq!(fs.text(&env, "/home/me/.claude/agents/b.md"), None);
+    assert_eq!(fs.text(&env, "/home/me/.claude/skills/t/SKILL.md"), None);
+}

@@ -720,6 +720,8 @@ pub struct PluginInfo {
     pub last_updated: Option<String>,
     /// The installed files are present on disk.
     pub present: bool,
+    /// Its folder is on another computer, so it was not looked at.
+    pub elsewhere: bool,
     /// The effective state, when any settings file sets it.
     #[ts(optional = nullable)]
     pub enabled: Option<bool>,

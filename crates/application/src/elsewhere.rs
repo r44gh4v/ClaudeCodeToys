@@ -59,12 +59,14 @@ impl GuardedFs {
         if is_network(style, path) || is_network(style, &normalize(style, path)) {
             return if self.belongs(env, path).await? { Ok(()) } else { Err(refused()) };
         }
-        let Some((link, target)) = self.inner.network_link(env, path).await? else { return Ok(()) };
+        // Where the whole path goes, not only the link: a link above a
+        // project leads to a parent of it.
+        let Some((link, destination)) = self.inner.network_link(env, path).await? else { return Ok(()) };
         // A link the user made in their configuration folder is their own
         // choice. Plugins are downloaded, so theirs are not.
         let own =
             !env.config_dir.is_empty() && is_within(style, &link, &env.config_dir) && !is_within(style, &link, &join(style, &env.config_dir, &["plugins"]));
-        if own || self.belongs(env, &target).await? { Ok(()) } else { Err(refused()) }
+        if own || self.belongs(env, &normalize(style, &destination)).await? { Ok(()) } else { Err(refused()) }
     }
 }
 

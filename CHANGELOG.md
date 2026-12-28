@@ -117,13 +117,13 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - If changing an MCP server fails or gets no answer, the server is added back as it was; when even that fails, you are shown what it was, with credentials masked.
 - Approving a project server now works when another settings file had turned it off, and says why when it cannot be approved here.
 - Adding an MCP server is refused when one of that name is already there, instead of replacing it.
-- On Windows, a network path that a project's files, hooks, MCP servers or plugin records name is not looked at, so reading a project never signs you in to another computer. Such an import says it was not checked. A folder you add as a project may still be on a share.
+- On Windows, a network path that a project's files, hooks, MCP servers or plugin records name is not looked at, so reading a project never signs you in to another computer. Such an import, plugin or marketplace says it was not checked. A folder you add as a project may still be on a share.
 - Claude Code's state file and its backup copies are never opened as files, also when `CLAUDE_CONFIG_DIR` moves them into the configuration folder.
 - Values named like `DB_PASS`, `OPENAI_KEY` or `X-Auth-Key` are hidden, and left out of profiles and exports.
 - What is removed from History, an entry taken back after a failed save included, is overwritten in the app's database.
 - On macOS and Linux only your account can open the app's data folder, which holds its history, logs and saved templates.
 - A linked file that leads to a password or token file is listed but not read, also through a linked folder. Pipes and devices are never opened.
-- Deleting or renaming a link is refused, so the file it leads to is not removed by mistake. A change that goes through a link to another project's file, or to your own settings, asks first.
+- Deleting or renaming a link is refused, so the file it leads to is not removed by mistake. A change that goes through a link to another project's file, or to your own settings, asks first. Renaming or copying a whole folder through such a link is refused.
 - On macOS, Linux and WSL a file being saved is closed to other accounts from the moment it exists.
 - In WSL, a file whose name Windows would read as a different file (one holding a backslash or colon, or ending in a dot or space) is not opened or removed.
 - A credential that follows its name, as in `--api-key VALUE` or `x-api-key: VALUE`, is masked wherever commands and settings are shown, also when nothing about the value gives it away. Adding an MCP server shows its command line with the credentials masked, and masks them in what Claude Code prints.

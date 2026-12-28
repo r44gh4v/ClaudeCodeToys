@@ -168,7 +168,10 @@ async fn diagnostics_and_documents_leave_other_computers_alone() {
         .expect("docs");
     api.diagnostics_run(asked.clone()).await.expect("diagnostics");
     api.plugins_list(asked.clone()).await.expect("plugins");
-    let _ = api.plugins_catalog(asked).await;
+    let catalog = api.plugins_catalog(asked.clone()).await.expect("catalog");
+    assert_eq!(catalog.notes, [r#""m" is on another computer, at \\evil-market\s\m, so it was not checked."#]);
+    let plugins = api.plugins_list(asked).await.expect("plugins").plugins;
+    assert!(plugins.iter().all(|plugin| plugin.elsewhere && !plugin.present), "{plugins:?}");
     let found = api.projects_discover(EnvArgs { environment: EnvironmentId::host(), refresh: false }).await.expect("discover");
 
     assert_eq!(fs.asked_about(r"\\"), Vec::<String>::new());
@@ -215,4 +218,21 @@ async fn a_link_to_another_computer_is_followed_only_when_it_is_the_users_own() 
     assert!(api.config_read(project.clone()).await.is_err());
     assert!(!fs.asked.lock().expect("lock").iter().any(|path| path == &project.path), "the link was followed");
     assert!(fs.asked.lock().expect("lock").iter().any(|path| path == r"C:\Home\me\.claude\settings.json"));
+}
+
+#[tokio::test]
+async fn a_project_reached_through_the_users_own_link_is_read_and_so_is_nothing_beside_it() {
+    let env = windows_env();
+    let fs = Arc::new(Recording::default());
+    fs.files.put(&env, r"\\nas\dev\app\CLAUDE.md", "x");
+    fs.files.put(&env, r"\\nas\dev\other\CLAUDE.md", "y");
+    fs.files.link(r"C:\dev", r"\\nas\dev");
+    let api = api(fs.clone(), &env);
+    register(&api, r"C:\dev\app").await;
+    fs.asked.lock().expect("lock").clear();
+
+    let file = |path: &str| FileRef { environment: EnvironmentId::host(), path: path.to_owned() };
+    assert_eq!(api.config_read(file(r"C:\dev\app\CLAUDE.md")).await.expect("read").text, "x");
+    assert!(api.config_read(file(r"C:\dev\other\CLAUDE.md")).await.is_err());
+    assert!(!fs.asked.lock().expect("lock").iter().any(|path| path == r"C:\dev\other\CLAUDE.md"), "the sibling was looked at");
 }

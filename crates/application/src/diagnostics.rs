@@ -617,7 +617,7 @@ impl DiagnosticsService {
                 Some("Open plugins"),
             );
         }
-        for plugin in plugins.plugins.iter().filter(|plugin| !plugin.present) {
+        for plugin in plugins.plugins.iter().filter(|plugin| !plugin.present && !plugin.elsewhere) {
             report.add(
                 "plugins.files-missing",
                 Severity::Warning,

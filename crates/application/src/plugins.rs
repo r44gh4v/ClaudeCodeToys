@@ -23,7 +23,7 @@ use serde_json::Value as Json;
 
 use crate::environments::EnvironmentService;
 use crate::policy::{Checked, read_checked};
-use crate::ports::{EnvFs, ProjectRepo};
+use crate::ports::{EnvFs, PortError, ProjectRepo};
 use crate::settings::SettingsService;
 
 /// Claude Code's lists of plugins and marketplaces.
@@ -112,6 +112,12 @@ impl PluginService {
         self.fs.stat(env, path).await.map(|stat| stat.exists).unwrap_or(false)
     }
 
+    /// Whether a path was refused because it is on another computer, which
+    /// says nothing about whether it is there.
+    async fn is_elsewhere(&self, env: &EnvironmentInfo, path: &str) -> bool {
+        matches!(self.fs.stat(env, path).await, Err(PortError::Elsewhere(_)))
+    }
+
     pub async fn overview(&self, query: &SettingsQuery) -> ApiResult<PluginsOverview> {
         let env = self.environments.ready(&query.environment).await?;
         let style = env.path_style;
@@ -183,6 +189,7 @@ impl PluginService {
             let (name, marketplace) = id.rsplit_once('@').unwrap_or((id.as_str(), ""));
             let install_path = text(record, "installPath").unwrap_or_default();
             let present = !install_path.is_empty() && self.exists(&env, &install_path).await;
+            let elsewhere = !install_path.is_empty() && self.is_elsewhere(&env, &install_path).await;
             let manifest = if present {
                 let path = join(style, &install_path, &[".claude-plugin", "plugin.json"]);
                 self.manifest(&env, &install_path, &path).await.and_then(Result::ok).and_then(|text| parse_json(&text).ok()).map(|parsed| parsed.value)
@@ -206,6 +213,7 @@ impl PluginService {
                 installs: records.into_iter().map(|(_, install)| install).collect(),
                 last_updated: text(record, "lastUpdated").or_else(|| text(record, "installedAt")),
                 present,
+                elsewhere,
                 enabled,
                 enablement,
                 skills: if present { self.count(&env, &join(style, &install_path, &["skills"]), true).await } else { 0 },
@@ -425,6 +433,10 @@ impl PluginService {
                 let file = join(style, &location, &[".claude-plugin", "marketplace.json"]);
                 (location, file)
             };
+            if self.is_elsewhere(&env, &root).await {
+                catalog.notes.push(format!("\"{name}\" is on another computer, at {root}, so it was not checked."));
+                continue;
+            }
             // A marketplace on this computer has nothing to download again.
             let local = matches!(entry.get("source").and_then(|source| source.get("source")).and_then(Json::as_str), Some("directory" | "file"));
             let manifest: Result<Manifest, String> = match self.manifest(&env, &root, &file).await {

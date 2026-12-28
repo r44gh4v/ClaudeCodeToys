@@ -74,7 +74,7 @@ On Windows, a path on another computer (`\\server\share`, `\\?\...`, `\\.\...`) 
 
 Listing, searching and checking documents go through the same rules (`policy::read_checked`): where the file really is has to be allowed, it has to be a plain file and no larger than the limit for its kind. The file adapter opens no pipe or device at all.
 
-Deleting or renaming through a link is refused, since it would take the file the link leads to. A change that goes through a link to a file of another owner (a project's link to your own settings, say) needs confirmation.
+Deleting or renaming through a link is refused, since it would take the file the link leads to. A change that goes through a link to a file of another owner (a project's link to your own settings, say) needs confirmation; renaming or copying a whole folder there is refused before anything is written.
 
 ## Saving a file
 

@@ -84,7 +84,7 @@ fn resolve_host(style: PathStyle, path: &str) -> String {
 }
 
 /// The first link on the way to `path` that leads to another computer, with
-/// where it points. Only links are read, so the other side is never asked.
+/// where the whole path goes from there. Only links are read, so the other side is never asked.
 fn first_network_link(path: &Path) -> Option<(PathBuf, String)> {
     let mut pending = path.to_path_buf();
     // More links than this cannot be followed anyway.
@@ -104,7 +104,9 @@ fn first_network_link(path: &Path) -> Option<(PathBuf, String)> {
             let target = std::fs::read_link(&seen).ok()?;
             let text = strip_verbatim(&target);
             if is_network(PathStyle::Windows, &text) {
-                return Some((seen, text));
+                let rest = parts.as_path();
+                let full = if rest.as_os_str().is_empty() { text } else { format!("{}\\{}", text.trim_end_matches(['/', '\\']), rest.to_string_lossy()) };
+                return Some((seen, full));
             }
             // A link to a place on this computer: go on from there.
             let mut full = if target.has_root() { target } else { seen.parent()?.join(target) };
@@ -117,11 +119,16 @@ fn first_network_link(path: &Path) -> Option<(PathBuf, String)> {
     None
 }
 
-/// Whether a folder entry is a link to another computer, and if so whether it
-/// is a link to a folder. Says it without following it.
-fn network_entry(path: &Path) -> Option<bool> {
+/// Whether a folder entry is a link that leads to another computer, directly
+/// or through further links, and if so whether the link found there is one to
+/// a folder. Says it without following it. In a folder that is on a share
+/// already, only the entry's own target is judged.
+fn network_entry(path: &Path, folder_is_away: bool) -> Option<bool> {
     let target = std::fs::read_link(path).ok()?;
-    is_network(PathStyle::Windows, &strip_verbatim(&target)).then(|| is_folder_link(path))
+    if folder_is_away {
+        return is_network(PathStyle::Windows, &strip_verbatim(&target)).then(|| is_folder_link(path));
+    }
+    first_network_link(path).map(|(link, _)| is_folder_link(&link))
 }
 
 #[cfg(windows)]
@@ -497,13 +504,14 @@ impl EnvFs for SystemFs {
             Err(error) => return Err(map_io(env, dir, &error)),
         };
         let mut entries = Vec::new();
+        let folder_is_away = env.path_style == PathStyle::Windows && self.network_link(env, dir).await?.is_some();
         // Links in a WSL folder, asked about together: (entry, path inside).
         let mut links: Vec<(usize, String)> = Vec::new();
         while let Ok(Some(entry)) = reader.next_entry().await {
             let name = entry.file_name().to_string_lossy().into_owned();
             // Follow links so a linked skill folder counts as a folder, but
             // not one that would take Windows to another computer.
-            let elsewhere = (env.path_style == PathStyle::Windows).then(|| network_entry(&entry.path())).flatten();
+            let elsewhere = (env.path_style == PathStyle::Windows).then(|| network_entry(&entry.path(), folder_is_away)).flatten();
             let is_dir = match elsewhere {
                 Some(is_dir) => is_dir,
                 None => tokio::fs::metadata(entry.path()).await.map(|m| m.is_dir()).unwrap_or(false),
@@ -723,10 +731,14 @@ mod tests {
         // Directly, through another link, and as a folder on the way.
         for name in ["away", "first", "first/deeper/file.md"] {
             let (link, target) = first_network_link(&base.join(name)).expect(name);
-            assert_eq!((link, target.as_str()), (base.join("away"), r"\\evil\share"), "{name}");
+            assert_eq!(link, base.join("away"), "{name}");
+            assert!(target.starts_with(r"\\evil\share"), "{name}: {target}");
         }
         assert_eq!(first_network_link(&base.join("near")), None);
         assert_eq!(first_network_link(&base.join("missing/x")), None);
+        // A link to a link that leaves: judged by where the chain ends.
+        assert!(network_entry(&base.join("first"), false).is_some());
+        assert!(network_entry(&base.join("near"), false).is_none());
     }
 
     #[cfg(unix)]

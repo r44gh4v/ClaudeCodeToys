@@ -619,6 +619,17 @@ impl DocumentService {
             })
     }
 
+    /// Refused before anything is written: a rename or a folder copy has no
+    /// step at which the user could confirm a change to another owner's file.
+    async fn keep_to_one_owner(&self, env: &EnvironmentInfo, path: &str) -> ApiResult<()> {
+        if self.config.reaches_another_owner(&FileRef { environment: env.id.clone(), path: path.to_owned() }).await? {
+            return Err(ApiError::unsupported(
+                "Nothing was changed: this folder is a link to a place that belongs somewhere else. Make this change where the folder really is.",
+            ));
+        }
+        Ok(())
+    }
+
     /// Works out where a copy of a document goes and what it holds. Nothing
     /// is created here: the copy is saved like any new document. A skill
     /// with other files in its folder is copied with `copy_folder` instead.
@@ -658,6 +669,7 @@ impl DocumentService {
         check_name(name).map_err(ApiError::invalid)?;
         let new_folder = join(env.path_style, &Self::copy_container(&located, args)?, &[name]);
         self.ensure_folder_free(env, &new_folder, name).await?;
+        self.keep_to_one_owner(env, &join(env.path_style, &new_folder, &[MAIN_FILE])).await?;
 
         let old_folder = parent(env.path_style, &located.path).ok_or_else(|| ApiError::not_found("The original is no longer there."))?;
         let mut files = self.checked_folder(env, &old_folder, &new_folder, name, COPY).await?;
@@ -716,6 +728,7 @@ impl DocumentService {
         }
         let target = FileRef { environment: env.id.clone(), path: path_for(env, args.kind, &located.container, name) };
         self.ensure_free(env, &target.path, name).await?;
+        self.keep_to_one_owner(env, &target.path).await?;
         let text = with_name(&original.text, name).map_err(|error| ApiError::invalid(error.to_string()))?;
 
         let batch = self.config.new_batch();
@@ -751,6 +764,7 @@ impl DocumentService {
         }
         let new_folder = join(style, &located.container, &[name]);
         self.ensure_folder_free(env, &new_folder, name).await?;
+        self.keep_to_one_owner(env, &join(style, &new_folder, &[MAIN_FILE])).await?;
 
         let files = self.checked_folder(env, &old_folder, &new_folder, name, RENAME).await?;
         if let Some(file) = files.iter().find(|file| !file.writable) {
