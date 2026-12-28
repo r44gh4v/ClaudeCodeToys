@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use cct_application::AppApi;
-use cct_application::ports::{Clock, HistoryRecord};
+use cct_application::ports::HistoryRecord;
 use cct_application::testing::{FixedProbe, linux_env};
 use cct_contracts::dto::{AppInfo, EnvironmentId, FileRef, HistoryEntry, HistoryKind, InstallChannel, InstallInfo, Project};
 use cct_contracts::{CONTRACT_VERSION, Request, dispatch};
