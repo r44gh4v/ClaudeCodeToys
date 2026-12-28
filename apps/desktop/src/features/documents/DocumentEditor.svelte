@@ -2,7 +2,8 @@
   Edits one Markdown document: its documented frontmatter fields as a form,
   and the whole file as text. The text is the source of truth; a field
   change rewrites only that field's lines (done by the backend), so
-  comments, unknown fields and the body stay exactly as they were.
+  comments, unknown fields and the body stay exactly as they were. A
+  document holding a credential is drawn only when asked for.
 -->
 <script lang="ts">
   import BookmarkPlus from "@lucide/svelte/icons/bookmark-plus";
@@ -12,7 +13,7 @@
   import FolderOpen from "@lucide/svelte/icons/folder-open";
   import Pencil from "@lucide/svelte/icons/pencil";
   import Trash2 from "@lucide/svelte/icons/trash-2";
-  import { onMount, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { toast } from "svelte-sonner";
   import {
     AlertDialog,
@@ -38,6 +39,7 @@
     scopeMeta,
   } from "@/design-system";
   import ChangedOnDisk from "@/components/ChangedOnDisk.svelte";
+  import HeldCredentials from "@/components/HeldCredentials.svelte";
   import OwnerChip, { ownerMeta } from "@/components/OwnerChip.svelte";
   import { cn } from "@/lib/cn";
   import { BackendError, type DocItem, type DocKind, type FieldSpec, type FileRef, type JsonValue, backend } from "@/lib/ipc";
@@ -57,6 +59,10 @@
     item: DocItem | null;
     /** Starting text for a new document. */
     template?: string;
+    /** The starting text holds a credential. */
+    holdsCredentials?: boolean;
+    /** The user has this document's text on screen already, having just written it. */
+    revealed?: boolean;
     fields: readonly FieldSpec[];
     /** What to call this kind of thing, e.g. "skill". */
     noun: string;
@@ -73,7 +79,7 @@
     onsaveastemplate?: (text: string) => void;
   }
 
-  let { kind, file, item, template = "", fields, noun, projectRoot, onopen, onsaved, ondeleted, onduplicate, onrename, onsaveastemplate }: Props = $props();
+  let { kind, file, item, template = "", holdsCredentials = false, revealed = false, fields, noun, projectRoot, onopen, onsaved, ondeleted, onduplicate, onrename, onsaveastemplate }: Props = $props();
 
   const isNew = $derived(item === null);
   const loaded = useCommand("config_read", () => file, { enabled: () => !isNew });
@@ -98,6 +104,17 @@
       discard: () => ondeleted(),
     }),
   );
+
+  // A document holding credentials is put on screen only when asked for.
+  let asked = $state<string | null>(null);
+  const concealed = $derived(!revealed && asked !== key && (isNew ? holdsCredentials : loaded.data?.holdsCredentials === true));
+  let textBox = $state<HTMLTextAreaElement | null>(null);
+  async function reveal() {
+    asked = key;
+    // The button is gone, so the focus moves to what it brought up.
+    await tick();
+    textBox?.focus();
+  }
 
   // The draft is checked by the backend: at once when the text first
   // arrives, then shortly after typing stops. Nothing is checked before the
@@ -179,6 +196,8 @@
     if (changed) return;
     const target = key;
     const sent = text;
+    // What was just typed is on screen already, so saving does not hide it.
+    asked = target;
     const saved = await changes.apply(
       { file, baseRevision: isNew ? null : (loaded.data?.revision ?? null), change: { kind: "replaceText", text: sent } },
       { feature: "documents", summary: isNew ? `Created the ${noun} "${displayName}"` : `Edited the ${noun} "${displayName}"` },
@@ -256,7 +275,7 @@
       {#if onduplicate}
         <Button variant="ghost" size="icon-sm" aria-label={`Duplicate this ${noun}`} title={finishFirst ?? "Duplicate"} disabled={dirty} onclick={onduplicate}><Copy /></Button>
       {/if}
-      {#if onsaveastemplate && ready}
+      {#if onsaveastemplate && ready && !concealed}
         <Button variant="ghost" size="icon-sm" aria-label={`Save this ${noun} as a template`} title="Save as a template" onclick={() => onsaveastemplate(text)}><BookmarkPlus /></Button>
       {/if}
       {#if writable}
@@ -279,14 +298,17 @@
         {#if onduplicate}Duplicate it to make a version of your own.{/if}
       </Notice>
     {/if}
-    {#if changed}
+    {#if concealed}
+      <HeldCredentials onreveal={reveal} />
+    {/if}
+    {#if changed && !concealed}
       <ChangedOnDisk current={savedText} onkeep={() => drafts.rebase(key, savedText)} onreload={() => drafts.delete(key)} />
     {/if}
-    {#each problems as problem (problem.message)}
+    {#each concealed ? [] : problems as problem (problem.message)}
       <Notice tone={problem.level === "error" ? "danger" : problem.level === "warning" ? "warning" : "info"}>{problem.message}</Notice>
     {/each}
 
-    {#if item && item.imports.length > 0}
+    {#if item && item.imports.length > 0 && !concealed}
       <div>
         <h3 class="text-fg mb-1.5 text-base">Imported files</h3>
         <ul class="divide-line-subtle rounded-control divide-y border">
@@ -304,7 +326,7 @@
       </div>
     {/if}
 
-    {#if fields.length > 0 && inspection.data && blocking.every((problem) => !problem.message.includes("not valid YAML"))}
+    {#if !concealed && fields.length > 0 && inspection.data && blocking.every((problem) => !problem.message.includes("not valid YAML"))}
       <div class="bg-surface rounded-surface shadow-raised flex flex-col gap-4 border-[length:var(--border-w)] p-4">
         {#each shownFields as field (field.key)}
           {const value = $derived(values[field.key])}
@@ -389,23 +411,26 @@
       <SkillVisibility skill={item.name} scope={item.scope} {projectRoot} />
     {/if}
 
-    <div class="flex flex-col gap-2">
-      <Label for="document-text" class="text-fg text-base font-medium">{fields.length > 0 ? "The whole file" : "Contents"}</Label>
-      <Textarea
-        id="document-text"
-        class="min-h-72 font-mono text-xs leading-5"
-        spellcheck={false}
-        value={text}
-        readonly={!writable}
-        oninput={(event) => edit((event.currentTarget as HTMLTextAreaElement).value)}
-      />
-    </div>
+    {#if !concealed}
+      <div class="flex flex-col gap-2">
+        <Label for="document-text" class="text-fg text-base font-medium">{fields.length > 0 ? "The whole file" : "Contents"}</Label>
+        <Textarea
+          id="document-text"
+          bind:ref={textBox}
+          class="min-h-72 font-mono text-xs leading-5"
+          spellcheck={false}
+          value={text}
+          readonly={!writable}
+          oninput={(event) => edit((event.currentTarget as HTMLTextAreaElement).value)}
+        />
+      </div>
+    {/if}
 
     {#if item && kind === "skill"}
       <SkillFiles source={file.path} {projectRoot} />
     {/if}
 
-    {#if writable}
+    {#if writable && !concealed}
       <!--
         Sticks to the very bottom of the page body: the negative offset and
         margin take up the body's bottom padding (py-6), which would otherwise

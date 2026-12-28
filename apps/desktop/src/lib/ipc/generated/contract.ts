@@ -443,7 +443,11 @@ export type DocCopy = { file: FileRef, text: string,
  * `SKILL.md`. The planned copy holds the main file only; when there
  * are others, `docs_copy_folder` copies everything instead.
  */
-otherFiles: number, };
+otherFiles: number, 
+/**
+ * As in [`NewDoc`].
+ */
+holdsCredentials: boolean, };
 
 export type DocFieldSet = { kind: DocKind, fields: Array<FieldSpec>, };
 
@@ -1233,7 +1237,12 @@ scope: ConfigScope, };
  * Where a new document goes and what it starts with. Nothing is written
  * until the content is saved through the normal change flow.
  */
-export type NewDoc = { file: FileRef, template: string, };
+export type NewDoc = { file: FileRef, template: string, 
+/**
+ * The text holds something recognised as a credential, so it is put on
+ * screen only when asked for.
+ */
+holdsCredentials: boolean, };
 
 export type NewDocArgs = { environment: EnvironmentId, projectRoot?: string | null, kind: DocKind, scope: ConfigScope, name: string, };
 

@@ -10,7 +10,7 @@ Show every MCP server Claude Code would load for you and a project, and add, cha
 
 ## Functional requirements
 
-1. Servers are read from your entries and per-project entries in `~/.claude.json`, the project's `.mcp.json` and the organisation's file. Values of variables and headers are masked, also when they are given to the program with `-H`, `--header`, `-e` or `--env`.
+1. Servers are read from your entries and per-project entries in `~/.claude.json`, the project's `.mcp.json` and the organisation's file. Values of variables and headers are masked, also when they are given to the program with `-H`, `--header`, `-e` or `--env`. A `claude mcp add` command run from the app is shown the same way: the values of its `-H`, `--header`, `-e` and `--env` (several after one option, and `--header=…` alike) and of those options in the server's command line after `--` are hidden with their names kept, in the command line shown and in what the command prints. The same letters of other `claude` commands are left alone.
 2. A project server is approved or turned off through the local settings file. Approving also takes the name out of the other settings files that turn it off, each after a review. When your organisation turns it off, the app says so. When Claude Code's own record does, the app offers `claude mcp reset-project-choices`, which makes Claude Code ask again about every server of the project.
 3. A server of yours that was turned off inside Claude Code cannot be turned on here, because Claude Code has no command for it; the card says to use `/mcp`.
 4. Adding refuses a name already taken at the chosen level. A shared file never receives a credential written out: the form, a change, a copy and an import refuse it or write a `${VARIABLE}` reference.
@@ -31,7 +31,7 @@ Show every MCP server Claude Code would load for you and a project, and add, cha
 
 | Criterion | Covered by |
 |---|---|
-| 1 | `mcp.rs` masking tests |
+| 1 | `mcp.rs` masking tests; `tests_commands::a_typed_add_command_hides_every_header_and_variable_value`, `a_typed_value_is_not_shown_in_the_run_or_in_what_it_prints` |
 | 2 | `tests_mcp_hooks::a_turned_off_project_server_says_where`; `features/mcp/decide.test.ts`; journey "approving a server turned off in your own settings turns it back on" |
 | 4 | `tests_mcp_hooks::a_taken_name_is_refused_at_the_level_it_is_taken`, `a_shared_file_may_not_hold_a_credential_anywhere` |
 | 6 | `tests_mcp_hooks` (copying, `a_value_given_to_a_header_or_variable_flag_is_not_shared`); journey "a server is copied into the project's shared file" |

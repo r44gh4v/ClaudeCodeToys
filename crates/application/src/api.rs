@@ -17,13 +17,13 @@ use cct_domain::distribution::InstallChannel;
 use cct_domain::mcp_health::strip_terminal_codes;
 use cct_domain::pathutil::wsl_to_unc;
 use cct_domain::permissions::{analyse_rule, explain_rule};
-use cct_domain::redaction::{MASK, mask_secrets_in_output, redact_text};
+use cct_domain::redaction::{MASK, mask_credentials, mask_secrets_in_output, redact_text};
 
 use crate::cli;
 use crate::config::ConfigService;
 use crate::conversations::ConversationService;
 use crate::diagnostics::DiagnosticsService;
-use crate::documents::DocumentService;
+use crate::documents::{DocumentService, planned_doc};
 use crate::elsewhere::GuardedFs;
 use crate::environments::EnvironmentService;
 use crate::history::HistoryService;
@@ -840,7 +840,14 @@ impl ApiHandler for AppApi {
     }
 
     async fn docs_list(&self, args: DocsQuery) -> ApiResult<DocsOverview> {
-        self.documents.overview(&args).await
+        let mut overview = self.documents.overview(&args).await?;
+        // A list shows these without being asked; the text itself is only
+        // shown by opening the document.
+        for item in &mut overview.items {
+            item.description = redact_text(&item.description);
+            item.frontmatter = mask_credentials(&item.frontmatter);
+        }
+        Ok(overview)
     }
 
     async fn docs_new(&self, args: NewDocArgs) -> ApiResult<NewDoc> {
@@ -907,7 +914,7 @@ impl ApiHandler for AppApi {
             })
             .await?;
         let template = self.templates.text_for(args.kind, &args.template, args.name.trim()).await?;
-        Ok(NewDoc { file: planned.file, template })
+        Ok(planned_doc(planned.file, template))
     }
 
     async fn hooks_assess(&self, args: AssessCommandsArgs) -> ApiResult<Vec<CommandAssessment>> {

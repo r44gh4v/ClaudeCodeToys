@@ -138,3 +138,40 @@ test("a link from Diagnostics opens the right file, whatever characters its name
     await remove(backend, agent);
   }
 });
+
+test("a document holding a credential is shown only when asked", async ({ app, backend }) => {
+  const agent = "/home/me/.claude/agents/held.md";
+  const text = "---\nname: held\ndescription: Calls the api with token=plain-value-2\nmcpServers:\n  - api:\n      headers:\n        X-Team: plain-value-1\n---\nAsk the server.\n";
+  try {
+    await create(backend, agent, text);
+    await openPage(app, "Agents");
+    await app.getByRole("navigation", { name: "Agents" }).getByRole("button", { name: /held Calls/ }).click();
+    const main = app.getByRole("main");
+    const editor = main.getByRole("textbox", { name: "The whole file" });
+    const show = main.getByRole("button", { name: "Show it anyway" });
+    await expect(main.getByRole("alert").filter({ hasText: "This file holds credentials" })).toBeVisible();
+    await expect(editor).toHaveCount(0);
+    await expect(app.locator("body")).not.toContainText("plain-value");
+
+    await show.focus();
+    await app.keyboard.press("Enter");
+    await expect(editor).toHaveValue(text);
+    await expect(editor).toBeFocused();
+
+    // A copy starts from the same text, so it asks again.
+    await app.getByRole("button", { name: "Duplicate this agent" }).click();
+    await app.getByRole("dialog").getByRole("button", { name: "Continue" }).click();
+    await expect(main.getByRole("heading", { level: 2, name: "New agent" })).toBeVisible();
+    await expect(show).toBeVisible();
+    await expect(editor).toHaveCount(0);
+    await show.click();
+    await app.getByRole("button", { name: "Create agent" }).click();
+    // Just saved from the screen, so it stays there.
+    await expect(main.getByRole("heading", { level: 2, name: "held-copy" })).toBeVisible();
+    await expect(editor).toBeVisible();
+    await expect(show).toHaveCount(0);
+  } finally {
+    await remove(backend, agent);
+    await remove(backend, "/home/me/.claude/agents/held-copy.md");
+  }
+});

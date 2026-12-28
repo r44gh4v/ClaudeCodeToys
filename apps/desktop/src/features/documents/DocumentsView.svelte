@@ -100,7 +100,12 @@
   );
 
   // A document being created: planned by the backend, not yet on disk.
-  let creating = $state<{ kind: DocKind; file: FileRef; template: string } | null>(null);
+  let creating = $state<{ kind: DocKind; file: FileRef; template: string; holdsCredentials: boolean } | null>(null);
+  // The document just created: its text was on screen as it was saved.
+  let written = $state<string | null>(null);
+  $effect(() => {
+    if (selectedPath !== null && selectedPath !== written) written = null;
+  });
   const showingNew = $derived(creating !== null && (selectedPath === null || selectedPath === creating.file.path) && selected === null);
 
   function fieldsFor(kind: DocKind) {
@@ -192,7 +197,7 @@
           });
       dialogOpen = false;
       if (!(await drafts.confirmLeave())) return;
-      creating = { kind: newKind, file: planned.file, template: planned.template };
+      creating = { kind: newKind, file: planned.file, template: planned.template, holdsCredentials: planned.holdsCredentials };
       router.replaceQuery({ file: undefined });
     } catch (error) {
       toast.error(error instanceof BackendError ? error.message : "That could not be created.");
@@ -237,7 +242,7 @@
         const copy = await backend.call("docs_copy", { ...target, scope: actingScope });
         if (copy.otherFiles === 0) {
           // A single file opens unsaved, like a new document.
-          creating = { kind: item.kind, file: copy.file, template: copy.text };
+          creating = { kind: item.kind, file: copy.file, template: copy.text, holdsCredentials: copy.holdsCredentials };
           router.replaceQuery({ file: undefined });
         } else {
           // A skill with other files in its folder is copied whole, at once.
@@ -346,12 +351,14 @@
               file={creating.file}
               item={null}
               template={creating.template}
+              holdsCredentials={creating.holdsCredentials}
               fields={fieldsFor(creating.kind)}
               noun={labels[creating.kind]?.noun ?? "file"}
               projectRoot={project?.path ?? null}
               onopen={() => undefined}
               onsaved={() => {
                 const path = creating?.file.path;
+                written = path ?? null;
                 creating = null;
                 // What was typed while saving stays with the file, so there is nothing to ask about.
                 router.replaceQuery({ file: path }, { keepDrafts: true });
@@ -365,6 +372,7 @@
               kind={selected.kind}
               file={selected.file}
               item={selected}
+              revealed={selected.file.path === written}
               fields={fieldsFor(selected.kind)}
               noun={labels[selected.kind]?.noun ?? "file"}
               projectRoot={project?.path ?? null}

@@ -16,6 +16,7 @@ use cct_contracts::dto::{
 };
 use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_domain::documents::skill_folder;
+use cct_domain::frontmatter;
 use cct_domain::jsondoc::{self, JsonDocError, JsonEdit, display_path};
 use cct_domain::pathutil::{PathStyle, file_name, is_within, normalize, same_path};
 use cct_domain::plugins::dropped_versions;
@@ -234,7 +235,7 @@ impl ConfigService {
     fn state(&self, file: &FileRef, current: Current) -> FileState {
         let text = current.text.clone().unwrap_or_default();
         // The text is checked too: a comment or a repeated key is in no parsed value.
-        let mut holds_credentials = redact_text(&text) != text;
+        let mut holds_credentials = frontmatter::holds_credentials(&text);
         let (parse_problem, lenient) = if kind_of(&current.env, &current.path) == FileKind::Text {
             (None, false)
         } else {
@@ -704,7 +705,7 @@ fn redacted_diff(
     if kind == FileKind::Text {
         // A command can go on over several lines, so the whole text is judged.
         fn shown_lines(text: &str) -> Vec<(&str, String)> {
-            let shown = redact_text(text);
+            let shown = frontmatter::redact_document(text);
             // A masked value may have held a line break: then nothing lines up.
             if shown.lines().count() == text.lines().count() { text.lines().zip(shown.lines().map(str::to_owned)).collect() } else { Vec::new() }
         }

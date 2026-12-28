@@ -2,7 +2,7 @@
 
 Status: describes the feature as built on 2026-12-28, templates, search and sharing included.
 
-Code: `apps/desktop/src/features/documents` (three pages on `DocumentsView.svelte` and `DocumentEditor.svelte`; `TemplatePicker.svelte`, `SaveTemplateDialog.svelte`, `SkillVisibility.svelte`, `SkillFiles.svelte`, `model.ts`), `components/OwnerChip.svelte`; `crates/application/src/documents.rs`, `documents/sharing.rs`, `templates.rs`, `config.rs`; `crates/domain/src/documents.rs`, `skill_files.rs`, `frontmatter.rs`, `ownership.rs`.
+Code: `apps/desktop/src/features/documents` (three pages on `DocumentsView.svelte` and `DocumentEditor.svelte`; `TemplatePicker.svelte`, `SaveTemplateDialog.svelte`, `SkillVisibility.svelte`, `SkillFiles.svelte`, `model.ts`), `components/OwnerChip.svelte`, `components/HeldCredentials.svelte`; `crates/application/src/documents.rs`, `documents/sharing.rs`, `templates.rs`, `config.rs`; `crates/domain/src/documents.rs`, `skill_files.rs`, `frontmatter.rs`, `ownership.rs`.
 
 ## Purpose
 
@@ -57,6 +57,7 @@ Three more places are listed:
 18. Other files: a skill's page lists the files in its folder besides `SKILL.md`, with sizes, up to 200 files and 8 levels. A link is named and not followed.
 19. Export: `docs_export` gives the document's main file under its own name, with anything that looks like a credential masked, and says how many lines were masked. It is saved where the user chooses. A skill's other files are not part of it, and the page says so.
 20. Import: the user chooses a file (at most 512 KiB of text), a name (suggested from the file) and a level. `docs_import` checks them and returns the target and the text with the `name` line set, writing nothing. It opens unsaved, like a new document.
+21. A document holding something the app recognises as a credential, in its text or in the values of its frontmatter (a header's value counts whatever its name), is not drawn until the user presses **Show it anyway**; the focus then moves to the text box. `config_read` says so (`holdsCredentials`), and so do `docs_new`, `docs_new_from_template`, `docs_import` and `docs_copy` for a text not saved yet, plugin documents and other read-only ones included. Until then there is no text box, form, problem list, import list, comparison with a changed file, save bar or "Save as a template". A document without one opens at once, and a new document stays on screen when it is created. The text itself does reach the interface with `config_read` (and with the four planning commands), as the change flow needs it, and `docs_inspect` reads it there; it is only not drawn. The list, the command palette, the template summaries, change previews, History and exports show such values masked; `docs_list` also masks them in the frontmatter it returns.
 
 ## Non-functional requirements
 
@@ -162,6 +163,7 @@ Failures are shown as a toast; the dialog stays open.
 21. Search matches names, descriptions and text.
 22. A skill is turned off and on without editing it, and its other files are listed.
 23. An export holds no recognised credential; an import writes nothing until saved and refuses bad names, sizes and content.
+24. A document holding a credential is drawn only after **Show it anyway**, with the focus then in the text box, and its value appears in no list, summary, preview or export (`tests_documents`, `frontmatter.rs`, `DocumentEditor.test.ts`, journey "a document holding a credential is shown only when asked", and the dialog accessibility audit).
 
 ## Testing
 

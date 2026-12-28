@@ -25,6 +25,8 @@ Start with an instruction file. A few clear lines help more than many pages, bec
 
 To change it later, open it, edit and press **Save**, or **Discard**.
 
+A file that seems to hold a password or key is not put on screen at once. Check that nobody else can see your screen, then press **Show it anyway**.
+
 ## Looking after them
 
 With a file open you can export or delete it, and most kinds can also be duplicated or renamed. Deleting asks first, and History keeps the text. **Import** buttons on these pages bring in a file that somebody shared with you: it opens unsaved, so you can read it first.

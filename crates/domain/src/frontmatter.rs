@@ -8,6 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::Json;
+use crate::redaction::{MASK, redact_text, secret_strings};
 
 /// What was found at the top of a Markdown file.
 #[derive(Clone, Debug, PartialEq)]
@@ -77,6 +78,36 @@ pub fn parse(text: &str) -> Frontmatter {
         },
         Err(error) => Frontmatter { present: true, fields: serde_json::Map::new(), error: Some(format!("The frontmatter is not valid YAML: {error}")), body },
     }
+}
+
+/// A document's text with everything recognised as a credential masked. The
+/// frontmatter is judged by its values as well as its text: a header's value
+/// is one whatever it is called, which only reading the fields tells. Lines
+/// stay lines, so the result can be compared with the original one by one.
+pub fn redact_document(text: &str) -> String {
+    let mut secrets = secret_strings(&Json::Object(parse(text).fields));
+    let Some(block) = locate(text).filter(|_| !secrets.is_empty()) else {
+        return redact_text(text);
+    };
+    // The longest first, so that one value inside another leaves no rest.
+    secrets.sort_by_key(|secret| std::cmp::Reverse(secret.len()));
+    let yaml = &text[block.yaml_start..block.yaml_end];
+    let mut masked = yaml.to_owned();
+    // A value written another way than it reads, over several lines or with
+    // escapes, cannot be found: then no line of the block is shown.
+    if secrets.iter().all(|secret| yaml.contains(secret.as_str())) {
+        for secret in &secrets {
+            masked = masked.replace(secret.as_str(), MASK);
+        }
+    } else {
+        masked = yaml.split_inclusive('\n').map(|line| format!("{MASK}{}", &line[line.trim_end_matches(['\r', '\n']).len()..])).collect();
+    }
+    redact_text(&format!("{}{masked}{}", &text[..block.yaml_start], &text[block.yaml_end..]))
+}
+
+/// Whether a document holds something recognised as a credential.
+pub fn holds_credentials(text: &str) -> bool {
+    redact_document(text) != text
 }
 
 /// A change to one top-level frontmatter field.
@@ -216,6 +247,23 @@ mod tests {
 
     fn edit(key: &str, value: Json) -> FieldEdit {
         FieldEdit { key: key.into(), value }
+    }
+
+    #[test]
+    fn a_credential_known_only_by_its_field_is_masked() {
+        for (text, value) in [
+            ("---\nmcpServers:\n  - api:\n      headers:\n        X-Team: plain-value-1\n---\nBody.\n", "plain-value-1"),
+            ("---\r\nheaders:\r\n  X-Team: 'it''s-plain-value'\r\n---\r\nBody.\r\n", "plain-value"),
+            ("---\nheaders:\n  X-Team: >\n    plain first\n    plain second\n---\nBody.\n", "plain "),
+        ] {
+            let shown = redact_document(text);
+            assert!(!shown.contains(value) && shown.contains("Body."), "{shown}");
+            assert_eq!(shown.lines().count(), text.lines().count(), "{shown}");
+            assert!(holds_credentials(text));
+        }
+        for text in ["---\nname: a\ndescription: Reviews code\nmaxTurns: 3\n---\nUse ${API_KEY}.\n", "# Rules\n\nBe brief.\n", ""] {
+            assert!(!holds_credentials(text), "{text}");
+        }
     }
 
     #[test]

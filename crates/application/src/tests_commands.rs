@@ -190,6 +190,64 @@ async fn a_connection_check_shows_no_value_the_server_list_hides() {
     assert!(!shown.contains("9f8e7d6c") && !shown.contains("5a4b3c2d"), "{shown}");
 }
 
+/// Values typed after `-e` and `-H` of `claude mcp add` become the server's
+/// variables and headers, which the server list hides whatever their names.
+#[test]
+fn a_typed_add_command_hides_every_header_and_variable_value() {
+    let masked = |args: &[&str]| crate::mcp::masked_command(&args.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>());
+    let cases: [(&[&str], &[&str], &[&str]); 8] = [
+        (
+            &["--transport", "http", "api", "https://example.com/mcp", "--header", "X-Team: plain-value-1"],
+            &["X-Team: ", "https://example.com/mcp"],
+            &["plain-value-1"],
+        ),
+        (&["api", "https://example.com", "-H", "X-Team: plain-value-1", "X-Two: plain-value-2"], &["X-Team: ", "X-Two: "], &["plain-value-1", "plain-value-2"]),
+        (&["api", "--header=X-Team: plain-value-1", "-HX-Two:plain-value-2"], &["--header=X-Team: ", "-HX-Two: "], &["plain-value-1", "plain-value-2"]),
+        (
+            &["-e", "TEAM=plain-value-1", "-e", "MODE=plain-value-2", "db", "--", "npx", "server"],
+            &["TEAM=", "MODE=", "db", "server"],
+            &["plain-value-1", "plain-value-2"],
+        ),
+        (&["db", "--env", "TEAM=plain-value-1", "MODE=plain-value-2", "--scope", "user"], &["TEAM=", "MODE=", "user"], &["plain-value-1", "plain-value-2"]),
+        (&["db", "--env=TEAM=plain-value-1", "-eteam=plain-value-2"], &["--env=TEAM=", "-eteam="], &["plain-value-1", "plain-value-2"]),
+        (
+            &["db", "--", "docker", "run", "-e", "DSN=plain-value-1", "--header", "X-Team: plain-value-2", "img"],
+            &["DSN=", "X-Team: ", "img"],
+            &["plain-value-1", "plain-value-2"],
+        ),
+        (&["db", "-H", "Authorization: Bearer plain-value-1"], &["Authorization: "], &["plain-value-1"]),
+    ];
+    for (typed, kept, values) in cases {
+        let args: Vec<&str> = ["mcp", "add"].iter().chain(typed).copied().collect();
+        let (shown, hidden) = masked(&args);
+        let line = shown.join(" ");
+        assert!(kept.iter().all(|part| line.contains(part)), "{typed:?}: {line}");
+        for value in values {
+            assert!(!line.contains(value), "{typed:?}: {line}");
+            assert!(hidden.iter().any(|held| held == value), "{typed:?}: {hidden:?}");
+        }
+    }
+
+    // A reference holds no value, and neither does a variable passed through by name.
+    let plain = ["mcp", "add", "db", "-e", "TEAM=${TEAM}", "-H", "X-Team: ${TEAM}", "--", "docker", "run", "-e", "HOME_DIR", "img"];
+    assert_eq!(masked(&plain).0, plain);
+    // The same letters mean something else, or nothing, to other commands.
+    for other in [["plugin", "install", "tool", "-e", "NAME=plain-value-1"], ["mcp", "get", "db", "-H", "X-Team: plain-value-1"]] {
+        assert_eq!(masked(&other).0, other);
+    }
+}
+
+#[tokio::test]
+async fn a_typed_value_is_not_shown_in_the_run_or_in_what_it_prints() {
+    let h = harness_on(linux_env(), "{}");
+    let add = ["mcp", "add", "api", "https://example.com", "-H", "X-Team: plain-value-1", "-e", "PIN=a1b2"];
+    h.runner.respond(CLAUDE, &add, "Added api\nHeaders: X-Team: plain-value-1\nalso {\"PIN\": \"a1b2\"} and PIN=a1b2\n");
+    let run = ClaudeManageArgs { environment: EnvironmentId::host(), args: add.map(str::to_owned).to_vec(), cwd: None, run_id: None };
+    let shown = serde_json::to_string(&events(&h.api, StreamRequest::ClaudeManage(run)).await).expect("json");
+    assert!(shown.contains("X-Team: ") && shown.contains("PIN") && shown.contains("Added api"), "{shown}");
+    assert!(!shown.contains("plain-value-1") && !shown.contains("a1b2"), "{shown}");
+}
+
 #[test]
 fn only_this_computers_own_name_needs_no_encryption() {
     let problems = |url: &str| check_entry("a", McpScope::User, &serde_json::json!({ "type": "http", "url": url }));

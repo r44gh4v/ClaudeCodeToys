@@ -133,6 +133,12 @@ struct SingleFile {
     note: Option<&'static str>,
 }
 
+/// A document that is planned and not written.
+pub(crate) fn planned_doc(file: FileRef, template: String) -> NewDoc {
+    let holds_credentials = frontmatter::holds_credentials(&template);
+    NewDoc { file, template, holds_credentials }
+}
+
 fn subfolder(kind: DocKind) -> Option<(&'static str, usize)> {
     match kind {
         DocKind::Skill => Some(("skills", 1)),
@@ -506,7 +512,7 @@ impl DocumentService {
         if self.fs.stat(&env, &path).await?.exists {
             return Err(ApiError::invalid(format!("\"{}\" already exists. Open it from the list instead.", file_name(env.path_style, &path))));
         }
-        Ok(NewDoc { file: FileRef { environment: env.id, path }, template: template(args.kind, name) })
+        Ok(planned_doc(FileRef { environment: env.id, path }, template(args.kind, name)))
     }
 
     /// Finds an existing document among the folders of its kind. A path
@@ -653,7 +659,8 @@ impl DocumentService {
         }
         let text = with_name(&original.text, name).map_err(|error| ApiError::invalid(error.to_string()))?;
         let other_files = if args.kind == DocKind::Skill { self.beside_skill(env, &located.path).await? } else { 0 };
-        Ok(DocCopy { file: FileRef { environment: env.id.clone(), path: target }, text, other_files })
+        let holds_credentials = frontmatter::holds_credentials(&text);
+        Ok(DocCopy { file: FileRef { environment: env.id.clone(), path: target }, text, other_files, holds_credentials })
     }
 
     /// Copies a skill with every file in its folder, written at once

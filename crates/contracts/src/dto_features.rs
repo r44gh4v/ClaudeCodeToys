@@ -167,6 +167,9 @@ pub struct NewDocArgs {
 pub struct NewDoc {
     pub file: FileRef,
     pub template: String,
+    /// The text holds something recognised as a credential, so it is put on
+    /// screen only when asked for.
+    pub holds_credentials: bool,
 }
 
 /// A copy of an existing document under a new name.
@@ -195,6 +198,8 @@ pub struct DocCopy {
     /// `SKILL.md`. The planned copy holds the main file only; when there
     /// are others, `docs_copy_folder` copies everything instead.
     pub other_files: u32,
+    /// As in [`NewDoc`].
+    pub holds_credentials: bool,
 }
 
 /// A skill copied with every file in its folder.
