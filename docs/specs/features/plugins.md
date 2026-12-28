@@ -21,7 +21,7 @@ Show which Claude Code plugins and marketplaces are installed, whether each plug
 1. `plugins_list` reads `installed_plugins.json` and `known_marketplaces.json` in the plugins folder of the configuration directory, and the settings layers for the chosen environment and project.
 2. Each installed plugin shows name, marketplace, version, description (from the plugin's manifest), last update, and counts: skill folders, agent files, command files in the default folders, whether a hooks file and an MCP file exist. Every install record is listed with its level (user, project, local, managed), its project folder (matched to your projects with links followed), its version and whether it was added only as a dependency. The row's own version and contents are those of the copy that counts in the chosen view.
 3. A plugin whose install folder is missing is marked "Files missing".
-4. Enablement: `enabled` is the effective value of `enabledPlugins.<id>`; `enablement` lists every settings file that sets it. The switch shows on unless the effective value is `false`.
+4. Enablement: `enabled` is the effective value of `enabledPlugins.<id>`; `enablement` lists every settings file that sets it. The switch shows on unless the effective value is `false`. The settings schema also allows a list of text naming versions: such a plugin counts as on, and `versions` holds the list, which the row shows. A save elsewhere in the file leaves the list as it is. Saying plain on or off replaces the list, so the change is reviewed and names the versions it drops, whichever page or file made it; History brings them back. A profile replaces a plugin's entry and never adds to its list. The reference pages describe only `true` and `false`, so what a list limits is taken from its form.
 5. With a project chosen, a control picks the level that installing and the switch act on: only you (user), this project, or only you in this project (local). The switch writes `enabledPlugins.<id>` in that level's settings file through the change flow. When a higher level also sets the plugin, a chip says which, because the switch may not change the result.
 6. Plugins switched on in the effective settings but not installed (for you, or for the chosen project) are listed as notices. "Install it" installs at the level that turns it on; a managed level gets no button.
 7. Marketplaces show name, a short source description, last refresh and the number of installed plugins from each.
@@ -127,6 +127,7 @@ Environments (the active installation), Settings (enablement), the change flow. 
 10. Uninstall and marketplace removal ask first.
 11. Install, update and uninstall name the level, and run in the project's folder for project and local.
 12. The catalogue lists what downloaded marketplaces offer and reads nothing outside them.
+13. A plugin turned on with a list of versions is accepted, shown as on with its versions, and no change drops the list without saying so.
 
 ## Testing
 
@@ -142,6 +143,7 @@ Environments (the active installation), Settings (enablement), the change flow. 
 | 10 | The uninstall dialog is opened in the dialog accessibility audit; `tests/e2e/plugins.spec.ts` confirms it before the command runs |
 | 11 | `features/plugins/model.test.ts`; `application/src/tests_plugins.rs`; `tests/e2e/plugins.spec.ts` |
 | 12 | `application/src/tests_plugins.rs`; `domain/src/plugins.rs` tests |
+| 13 | `tests_plugins::a_plugin_turned_on_with_a_list_of_versions_is_on_and_keeps_its_list`, `a_profile_replaces_a_plugins_entry_with_its_list_of_versions`; `values.rs`, `schema.rs`; `PluginsPage.test.ts`, `ComplexValue.test.ts` |
 
 Cancelling is covered by `application/src/tests_processes.rs`, `stores/runner.test.ts`, `infrastructure/tests/processes.rs` and the journey in `tests/e2e/processes.spec.ts`.
 

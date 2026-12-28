@@ -18,6 +18,7 @@ use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_domain::documents::skill_folder;
 use cct_domain::jsondoc::{self, JsonDocError, JsonEdit, display_path};
 use cct_domain::pathutil::{PathStyle, file_name, is_within, normalize};
+use cct_domain::plugins::dropped_versions;
 use cct_domain::redaction::{mask_secrets_in_line, redact_text, secret_paths, secret_strings};
 use cct_domain::security::{Level, assess_settings_change};
 use cct_domain::textdiff::{TextDiffResult, diff_text};
@@ -311,6 +312,14 @@ impl ConfigService {
                 problems.extend(findings.problems);
             }
             warnings.extend(findings.warnings);
+            warnings.extend(dropped_versions(before_json, after_json).into_iter().map(|(id, versions)| ChangeWarning {
+                severity: Severity::Warning,
+                code: "plugins.versions-dropped".to_owned(),
+                message: format!(
+                    "The settings file lists versions for \"{id}\": {}. This change drops that list, and turning the plugin on again does not bring it back. History can.",
+                    versions.join(", ")
+                ),
+            }));
             let assessments = assess_settings_change(before_json, after_json);
             for assessment in assessments {
                 requires_confirmation |= assessment.needs_confirmation;

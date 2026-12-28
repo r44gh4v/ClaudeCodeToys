@@ -22,3 +22,11 @@ it("empties the add box when what was typed in it is discarded", async () => {
   await vi.waitFor(() => expect(screen.getByRole("textbox", { name: "Add to Rules" })).toHaveProperty("value", ""));
   expect(drafts.unsaved()).toEqual([]);
 });
+
+it("shows the list an entry is turned on with", () => {
+  const value = { "a@m": ["^1.2.0"], "b@m": [], "c@m": true };
+  render(ComplexValue, { kind: "boolean-map", value, label: "enabledPlugins", draftKey: "test", onchange: () => true });
+  expect(screen.getByText("On, for: ^1.2.0")).toBeTruthy();
+  expect(screen.getByText("On, with an empty list")).toBeTruthy();
+  expect(screen.getByRole("switch", { name: "c@m" })).toBeTruthy();
+});

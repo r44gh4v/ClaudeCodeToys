@@ -20,7 +20,7 @@ A profile is a named fragment of a settings file. Applying one sets exactly the 
 1. `profiles_list` returns five built-in profiles, then the saved ones sorted by name. A profile has an id, name, description, settings object, owner (`builtIn` or `user`) and, when saved, an update time.
 2. The built-in profiles are defined in code: ask before every action, start in plan mode, fewer prompts for edits, a quieter terminal, and less sharing. Their ids start with `builtin:`.
 3. Selecting a profile shows its description, its settings as JSON with a copy button, and an "Apply it" section with a choice of user, project or local settings. Project and local need a chosen project.
-4. Apply: `profiles_plan` reads the target file and returns a `ChangeRequest` of targeted edits. Objects are walked key by key, each list entry becomes an `arrayAdd`, and anything else becomes a `set`. The page then runs the change flow with a forced review and the button label "Apply profile".
+4. Apply: `profiles_plan` reads the target file and returns a `ChangeRequest` of targeted edits. Objects are walked key by key, each list entry becomes an `arrayAdd`, and anything else becomes a `set`, as does a plugin's list of versions under `enabledPlugins`, which is one value. The page then runs the change flow with a forced review and the button label "Apply profile".
 5. New, Duplicate and Edit open a draft with name, description and settings as JSON text. The page checks that the text is a JSON object. Duplicate starts from the selected profile with "(copy)" added to the name. Edit and Delete are offered only for `user` profiles.
 6. `profiles_save` creates a profile when no id is given, else replaces the saved one. The name is 1 to 60 characters, the description is cut to 300, the settings must be an object of at most 64 KiB, and must hold nothing that looks like a credential.
 7. Delete removes the profile at once. The confirmation toast offers Undo, which saves the profile again under a new id.
@@ -38,7 +38,7 @@ A profile is a named fragment of a settings file. Applying one sets exactly the 
 
     In every accepted case, values that look like credentials are dropped and counted in a note, and `$schema` is removed.
 
-11. "Compare" shows a profile beside another profile, or beside the settings file of the level chosen under "Apply it". Settings are named by their dotted keys. Against a file only the profile's settings are listed, and a list differs only when the file lacks one of the profile's entries. Both sides are masked; whether they differ is judged from the real values.
+11. "Compare" shows a profile beside another profile, or beside the settings file of the level chosen under "Apply it". Settings are named by their dotted keys. Against a file only the profile's settings are listed, and a list differs only when the file lacks one of the profile's entries (a plugin's list of versions differs when it is not the same list). Both sides are masked; whether they differ is judged from the real values.
 
 ## Non-functional requirements
 

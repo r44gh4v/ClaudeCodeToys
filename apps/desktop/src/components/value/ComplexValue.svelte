@@ -41,6 +41,9 @@
     return [...kept, ...left];
   }
   const map = $derived(isPlainObject(value) ? value : {});
+  // A list in a map of switches, such as the versions a plugin is on for.
+  const textList = (member: JsonValue | undefined): string[] | null =>
+    Array.isArray(member) && member.every((item) => typeof item === "string") ? (member as string[]) : null;
   const stringMap = $derived(Object.fromEntries(Object.entries(map).filter((entry): entry is [string, string] => typeof entry[1] === "string")));
 
   // JSON editor state: the text being edited and whether it parses.
@@ -132,6 +135,9 @@
           <code class="text-fg min-w-0 flex-1 truncate text-xs">{key}</code>
           {#if typeof map[key] === "boolean"}
             <Switch size="sm" aria-label={key} bind:checked={() => map[key] === true, (checked) => void onchange({ ...map, [key]: checked })} {disabled} />
+          {:else if textList(map[key])}
+            {const listed = $derived(textList(map[key]) ?? [])}
+            <span class="text-fg-muted text-xs break-all">{listed.length > 0 ? `On, for: ${listed.join(", ")}` : "On, with an empty list"}</span>
           {:else}
             <span class="text-fg-subtle text-xs">custom value</span>
           {/if}

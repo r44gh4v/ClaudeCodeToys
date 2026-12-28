@@ -78,6 +78,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - Search shows each page's keyboard shortcut and lists pages in the sidebar's order.
 - No shortcut runs while a dialog or menu is open. In a text box, only shortcuts that use Ctrl or Cmd run.
 - A setting of the wrong type, or a number outside its limits, is refused before a save, from the form, the JSON view and the launch command builder.
+- A plugin turned on with a list of versions, which the settings schema allows, is accepted and shown as on with its versions. A change that would drop the list says so first.
 - A running plugin or MCP command, and a running connection check, can be cancelled. Cancelling, running out of time and quitting the app also end the processes the command started, inside WSL too. A change to an existing MCP server is the exception: it is allowed to finish, and quitting waits for it.
 - A command that prints thousands of lines at once no longer stops the window while its output is shown.
 - The last line a command prints is shown even when it has no line ending: also when the command is cancelled or runs out of time, or leaves something running behind.

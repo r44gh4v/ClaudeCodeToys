@@ -7,6 +7,8 @@
 
 use serde_json::Value as Json;
 
+use crate::redaction::redact_text;
+
 /// Manifests larger than this are not read.
 pub const MAX_MANIFEST_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_PLUGINS: usize = 2000;
@@ -51,6 +53,41 @@ pub struct Manifest {
     /// Entries left out because their name is missing or unsafe, or because
     /// the list is too long.
     pub skipped: usize,
+}
+
+/// What an `enabledPlugins` entry says about one plugin.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Enablement {
+    pub on: bool,
+    /// The versions named, when the entry is a list of them.
+    pub versions: Option<Vec<String>>,
+}
+
+/// Reads an `enabledPlugins` entry. The settings schema allows `true`,
+/// `false` and a list of text naming versions; a list turns the plugin on.
+/// Anything else says nothing.
+pub fn enablement(value: &Json) -> Option<Enablement> {
+    match value {
+        Json::Bool(on) => Some(Enablement { on: *on, versions: None }),
+        Json::Array(items) if items.iter().all(Json::is_string) => {
+            let shown = items.iter().filter_map(Json::as_str).filter_map(clean).take(MAX_COMPONENTS).map(|version| redact_text(&version)).collect();
+            Some(Enablement { on: true, versions: Some(shown) })
+        }
+        _ => None,
+    }
+}
+
+/// The plugins whose list of versions a change to a settings file takes away,
+/// with those versions. Changing one list into another is not counted.
+pub fn dropped_versions(before: &Json, after: &Json) -> Vec<(String, Vec<String>)> {
+    let entries = before.get("enabledPlugins").and_then(Json::as_object).into_iter().flatten();
+    entries
+        .filter_map(|(id, value)| {
+            let versions = enablement(value)?.versions.filter(|versions| !versions.is_empty())?;
+            let kept = after.get("enabledPlugins").and_then(|map| map.get(id)).is_some_and(Json::is_array);
+            (!kept).then(|| (clean(id).unwrap_or_default(), versions))
+        })
+        .collect()
 }
 
 /// A name that can be part of `name@marketplace` on a command line.

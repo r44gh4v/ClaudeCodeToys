@@ -15,7 +15,8 @@ use cct_contracts::error::ApiResult;
 use cct_domain::jsondoc::parse_json;
 use cct_domain::pathutil::{is_absolute, is_within, join, same_path};
 use cct_domain::plugins::{
-    Declared, MAX_COMPONENTS, MAX_MANIFEST_BYTES, Manifest, ManifestPlugin, declared, dependencies, is_plugin_name, parse_marketplace, text as shown_text,
+    Declared, Enablement, MAX_COMPONENTS, MAX_MANIFEST_BYTES, Manifest, ManifestPlugin, declared, dependencies, enablement, is_plugin_name, parse_marketplace,
+    text as shown_text,
 };
 use cct_domain::redaction::redact_text;
 use cct_domain::scope::ClaudePaths;
@@ -62,6 +63,11 @@ impl Part {
             Part::Commands => "commands",
         }
     }
+}
+
+/// What one settings file, or the merged settings, say about a plugin.
+fn enablement_in(settings: &Json, id: &str) -> Option<Enablement> {
+    enablement(settings.get("enabledPlugins")?.get(id)?)
 }
 
 /// Describes where a marketplace comes from in a few words.
@@ -183,9 +189,12 @@ impl PluginService {
             let enablement: Vec<PluginEnablement> = settings
                 .layers
                 .iter()
-                .filter_map(|layer| layer.value.get("enabledPlugins")?.get(id)?.as_bool().map(|enabled| PluginEnablement { scope: layer.scope, enabled }))
+                .filter_map(|layer| {
+                    let found = enablement_in(&layer.value, id)?;
+                    Some(PluginEnablement { scope: layer.scope, enabled: found.on, versions: found.versions })
+                })
                 .collect();
-            let enabled = settings.effective.merged.get("enabledPlugins").and_then(|map| map.get(id)).and_then(Json::as_bool);
+            let effective = enablement_in(&settings.effective.merged, id);
 
             overview.plugins.push(PluginInfo {
                 id: id.clone(),
@@ -196,7 +205,8 @@ impl PluginService {
                 installs: records.into_iter().map(|(_, install)| install).collect(),
                 last_updated: text(record, "lastUpdated").or_else(|| text(record, "installedAt")),
                 present,
-                enabled,
+                enabled: effective.as_ref().map(|found| found.on),
+                versions: effective.and_then(|found| found.versions),
                 enablement,
                 skills: if present { self.count(&env, &join(style, &install_path, &["skills"]), true).await } else { 0 },
                 agents: if present { self.count(&env, &join(style, &install_path, &["agents"]), false).await } else { 0 },
@@ -222,12 +232,13 @@ impl PluginService {
 
         // Turned on in settings but not installed: Claude Code skips these.
         for (id, value) in settings.effective.merged.get("enabledPlugins").and_then(Json::as_object).into_iter().flatten() {
+            let on = enablement(value).is_some_and(|found| found.on);
             let installed_here = overview.plugins.iter().any(|plugin| plugin.id == *id && plugin.installs.iter().any(|install| install.applies));
-            if value.as_bool() == Some(true) && !installed_here {
+            if on && !installed_here {
                 let scope = settings
                     .layers
                     .iter()
-                    .filter(|layer| layer.value.get("enabledPlugins").and_then(|map| map.get(id)).and_then(Json::as_bool) == Some(true))
+                    .filter(|layer| enablement_in(&layer.value, id).is_some_and(|found| found.on))
                     .map(|layer| layer.scope)
                     .max()
                     .unwrap_or(ConfigScope::User);

@@ -28,6 +28,9 @@ pub struct ValueFindings {
 #[derive(Debug, Default)]
 pub struct SettingValues {
     specs: BTreeMap<String, ValueSpec>,
+    /// Maps whose entries the schema lets take more than one shape, such as
+    /// a plugin turned on with `true` or with a list of versions.
+    forms: BTreeMap<String, Vec<ValueSpec>>,
 }
 
 impl SettingValues {
@@ -39,7 +42,13 @@ impl SettingValues {
             .filter(|entry| entry.kind == CapabilityKind::Setting && entry.understood && !entry.global_config)
             .filter_map(|entry| entry.value.map(|spec| (entry.name, spec)))
             .collect();
-        Self { specs }
+        let forms = schema
+            .properties
+            .iter()
+            .filter(|property| !property.entry_forms.is_empty())
+            .map(|property| (property.key.clone(), property.entry_forms.iter().cloned().map(ValueSpec::of).collect()))
+            .collect();
+        Self { specs, forms }
     }
 
     /// Checks the values that differ between two versions of a settings file.
@@ -47,9 +56,18 @@ impl SettingValues {
         let mut findings = ValueFindings::default();
         for (name, spec) in &self.specs {
             let Some(value) = value_at(after, name) else { continue };
-            let Some(touched) = touched_part(&spec.value_type, value_at(before, name), value) else { continue };
+            let Some(mut touched) = touched_part(&spec.value_type, value_at(before, name), value) else { continue };
+            // An entry that has one of the other shapes the schema allows is
+            // not measured against the one the reference describes.
+            if let (Some(forms), Json::Object(entries)) = (self.forms.get(name), &mut touched) {
+                entries.retain(|_, entry| !forms.iter().any(|form| check_value(form, entry).iter().all(|problem| !problem.blocks())));
+            }
             for problem in check_value(spec, &touched) {
-                let message = problem.describe(name);
+                // A choice of shapes is named whole, not only the one the reference describes.
+                let message = match self.forms.get(name) {
+                    Some(forms) if problem.blocks() => format!("Each value in {name} must be {}.", choice_of(forms)),
+                    _ => problem.describe(name),
+                };
                 if problem.blocks() {
                     findings.problems.push(message);
                 } else {
@@ -64,6 +82,17 @@ impl SettingValues {
     fn spec(&self, name: &str) -> Option<&ValueSpec> {
         self.specs.get(name)
     }
+}
+
+/// The shapes of an entry in plain words.
+fn choice_of(forms: &[ValueSpec]) -> String {
+    let described = forms.iter().filter_map(|form| match &form.value_type {
+        ValueType::Boolean => Some("true or false"),
+        ValueType::String => Some("text"),
+        ValueType::List { item } if **item == ValueType::String => Some("a list of text"),
+        _ => None,
+    });
+    described.collect::<Vec<_>>().join(", or ")
 }
 
 /// The part of `after` that a change touched, or `None` when it left the value
@@ -136,6 +165,17 @@ mod tests {
         // A new bad entry is still refused, and so is an old one that is changed.
         let worse = json!({ "permissions": { "allow": ["Read", 7, 8] }, "env": { "MAX_THINKING_TOKENS": 5 } });
         assert_eq!(values.check_change(&before, &worse).problems, vec!["Each value in env must be text.", "Each entry of permissions.allow must be text."]);
+    }
+
+    #[test]
+    fn an_entry_may_take_any_shape_the_schema_allows() {
+        let listed = json!({ "enabledPlugins": { "a@m": ["^1.2.0"], "b@m": false, "c@m": [] } });
+        assert_eq!(values().check_change(&json!({}), &listed), ValueFindings::default());
+
+        for wrong in [json!([1]), json!("yes")] {
+            let problems = values().check_change(&json!({}), &json!({ "enabledPlugins": { "a@m": wrong } })).problems;
+            assert_eq!(problems, ["Each value in enabledPlugins must be a list of text, or true or false."]);
+        }
     }
 
     #[test]

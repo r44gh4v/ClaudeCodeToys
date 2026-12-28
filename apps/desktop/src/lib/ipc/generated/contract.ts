@@ -1250,7 +1250,12 @@ export type PathStyle = "windows" | "posix";
 
 export type PluginCatalog = { plugins: Array<CatalogPlugin>, notes: Array<string>, };
 
-export type PluginEnablement = { scope: ConfigScope, enabled: boolean, };
+export type PluginEnablement = { scope: ConfigScope, enabled: boolean, 
+/**
+ * The versions the file names, when it turns the plugin on with a list
+ * of them instead of `true`.
+ */
+versions?: Array<string> | null, };
 
 export type PluginInfo = { 
 /**
@@ -1270,6 +1275,10 @@ present: boolean,
  * The effective state, when any settings file sets it.
  */
 enabled?: boolean | null, 
+/**
+ * The versions listed for it, when the effective value is a list.
+ */
+versions?: Array<string> | null, 
 /**
  * Which settings files turn it on or off.
  */
