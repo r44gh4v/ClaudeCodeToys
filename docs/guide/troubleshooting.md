@@ -29,7 +29,7 @@ If you would rather do it yourself, use **Save a copy of the earlier version**. 
 
 ## Where the app keeps its own files
 
-History, preferences, profiles, your own themes and templates, and logs are in one folder. **Appearance** shows it, under **About**, next to **Your data**, with an **Open** button. **Logs** are there too. The folder is usually:
+History, preferences, profiles, your own templates and logs are in one folder. **Settings** shows it, under **Data**, next to **Data folder**, with an **Open folder** button. **Logs** are under **About**. The folder is usually:
 
 | System | Folder |
 |---|---|
@@ -41,7 +41,7 @@ History, preferences, profiles, your own themes and templates, and logs are in o
 
 Remove it the way your system removes any app. The README [lists how](../../README.md#install).
 
-To also delete what the app stored, do this first: open **Appearance**, and under **About** press **Remove app data…**. It shows what will be deleted, and the app closes. Your History goes with it, so make sure you do not need it.
+To also delete what the app stored, do this first: open **Settings**, and under **Data** press **Remove** next to **Remove app data**. It shows what will be deleted, and the app closes. Your History goes with it, so make sure you do not need it.
 
 Either way, Claude Code and its files are not touched.
 
@@ -50,7 +50,7 @@ Either way, Claude Code and its files are not touched.
 Open an issue on the [project's issue tracker](https://github.com/r44gh4v/ClaudeCodeToys/issues). It helps to include:
 
 - what you did, what you expected and what happened;
-- your system, and the app's version from **Appearance**, under **About**;
+- your system, and the app's version from **Settings**, under **About**;
 - the text from **Copy report** on the **Diagnostics** page.
 
 Everyone can read an issue. Before you post, read what you paste: it can hold folder names and your user name. Never post a settings file, a log or a screenshot without looking for passwords and keys in it.

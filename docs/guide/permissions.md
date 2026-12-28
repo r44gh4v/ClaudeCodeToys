@@ -27,7 +27,7 @@ A block on reading a file is narrower than it sounds. It stops Claude's own file
 
 ## Add a rule
 
-1. Open **Permissions** and choose where the rule belongs, as on the [Settings page](changing-settings.md#where-a-setting-can-be-kept).
+1. Open **Permissions** and choose where the rule belongs, as on the [Claude settings page](changing-settings.md#where-a-setting-can-be-kept).
 2. Under **Add a rule**, choose **Allow**, **Ask** or **Block**.
 3. Type the rule. The app says in words what it covers, and warns you if it is very broad or would not work.
 4. Press **Add rule**.
@@ -54,7 +54,7 @@ Unless you change its settings, the fence has limits you should know:
 - When the fence stops a command, Claude can try it again outside. Your rules and how much the session asks decide whether you see a question.
 - If the sandbox cannot start, for example because a program it needs is missing, commands run without it. On Linux and WSL, the app tells you when such a program is missing.
 
-To tighten this, turn on **Show advanced**. The **Sandbox** part then lists the other settings, among them:
+To tighten this, turn on **Show advanced settings** on the **Settings** page. The **Sandbox** part then lists the other settings, among them:
 
 - `sandbox.filesystem.denyRead`: files that commands may not read.
 - `sandbox.allowUnsandboxedCommands`: turn it off to stop the second try outside.

@@ -1,14 +1,14 @@
 /**
- * The choices on the Appearance page that no other journey makes: light or
- * dark, density and motion.
+ * The choices under Appearance on the Settings page that no other journey makes:
+ * light or dark, spacing and movement.
  */
 import { expect, openPage, test } from "./fixtures";
 
-const system = { theme: "workshop", mode: "system", density: "comfortable", motion: "full" };
+const system = { theme: "standard", mode: "system", density: "comfortable", face: "geist", motion: "full" };
 
-test("light or dark, density and motion apply at once and are remembered", async ({ app, backend }) => {
+test("light or dark, spacing and movement apply at once and are remembered", async ({ app, backend }) => {
   await app.emulateMedia({ colorScheme: "light" });
-  await openPage(app, "Appearance");
+  await openPage(app, "Settings");
   const page = app.locator("html");
   const choose = (group: string, choice: string) => app.getByRole("radiogroup", { name: group }).getByRole("radio", { name: choice }).click();
   try {
@@ -19,9 +19,9 @@ test("light or dark, density and motion apply at once and are remembered", async
 
     await choose("Light or dark", "Light");
     await expect(page).toHaveAttribute("data-mode", "light");
-    await choose("Density", "Compact");
+    await choose("Spacing", "Compact");
     await expect(page).toHaveAttribute("data-density", "compact");
-    await choose("Animation", "Reduced");
+    await app.getByRole("switch", { name: "Less movement" }).click();
     await expect(page).toHaveAttribute("data-motion", "reduced");
 
     await app.reload();
@@ -36,10 +36,10 @@ test("light or dark, density and motion apply at once and are remembered", async
   }
 });
 
-test("reduced animation stops what would repeat for ever, such as a loading spinner", async ({ app, backend }) => {
-  await openPage(app, "Appearance");
+test("less movement stops what would repeat for ever, such as a loading spinner", async ({ app, backend }) => {
+  await openPage(app, "Settings");
   try {
-    await app.getByRole("radiogroup", { name: "Animation" }).getByRole("radio", { name: "Reduced" }).click();
+    await app.getByRole("switch", { name: "Less movement" }).click();
     await expect(app.locator("html")).toHaveAttribute("data-motion", "reduced");
     const animation = await app.evaluate(() => {
       const spinner = document.body.appendChild(document.createElement("div"));
