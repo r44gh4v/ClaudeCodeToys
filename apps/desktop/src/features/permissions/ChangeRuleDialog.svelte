@@ -59,7 +59,8 @@
   }
 
   function summary(): string {
-    if (start.masked) return `Changed ${start.list === "deny" ? "a" : "an"} ${start.list} rule that holds a credential`;
+    // The summary stays on screen and in History, so it never names a rule that holds a credential.
+    if (start.secret) return `Changed ${start.list === "deny" ? "a" : "an"} ${start.list} rule that holds a credential`;
     if (rule === start.rule) return `Moved the rule ${rule} from ${start.list} to ${list}`;
     if (list === start.list) return `Changed the ${list} rule ${start.rule} to ${rule}`;
     return `Changed the ${start.list} rule ${start.rule} to the ${list} rule ${rule}`;

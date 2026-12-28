@@ -3,7 +3,7 @@
  * that nothing else presses.
  */
 import { type Page } from "@playwright/test";
-import { SAMPLE_SECRET, USER_SETTINGS, expect, failing, openPage, test, writeOutside } from "./fixtures";
+import { SAMPLE_SECRET, USER_SETTINGS, comeBack, expect, failing, openPage, test, writeOutside } from "./fixtures";
 
 const main = (page: Page) => page.getByRole("main");
 
@@ -182,6 +182,20 @@ test("a rule that holds a credential is moved without ever being filled in maske
   await dialog.getByRole("button", { name: "Save change" }).click();
   await expect(dialog).toHaveCount(0);
   await expect.poll(async () => (JSON.parse(await backend.file(USER_SETTINGS)) as { permissions: { deny?: string[] } }).permissions.deny).toEqual([rule]);
+
+  // Asked to be shown, it is filled in, and still not named in what is said about the change.
+  await writeOutside(backend, USER_SETTINGS, JSON.stringify({ permissions: { allow: [rule] } }, null, 2));
+  await comeBack(app);
+  await expect(main(app)).toContainText("Nothing is blocked at this level");
+  await app.getByRole("button", { name: "Show the rule, including the credential" }).click();
+  await app.getByRole("button", { name: `Change the rule ${rule}` }).click();
+  await expect(dialog.getByRole("textbox", { name: "Rule" })).toHaveValue(rule);
+  await dialog.getByRole("radio", { name: "Block" }).click();
+  await dialog.getByRole("button", { name: "Save change" }).click();
+  await expect(dialog).toHaveCount(0);
+  const messages = app.locator("[data-sonner-toaster]");
+  await expect(messages).toContainText("Changed an allow rule that holds a credential");
+  await expect(messages).not.toContainText("9f8a7b6c5d");
   await writeOutside(backend, USER_SETTINGS, before);
 });
 

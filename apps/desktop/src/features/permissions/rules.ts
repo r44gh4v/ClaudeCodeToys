@@ -22,6 +22,8 @@ export interface RuleTarget {
   /** Its place in the list in the file. */
   index: number;
   rule: string;
+  /** It holds a credential, so messages about the change do not name it. */
+  secret: boolean;
   /** It holds a credential and has not been asked to be shown. */
   masked: boolean;
   /** Every list of the file, by place; an entry that is no text is null. */

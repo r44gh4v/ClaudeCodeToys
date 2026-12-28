@@ -130,6 +130,7 @@
       list: entry.list,
       index: entry.index,
       rule: entry.rule,
+      secret: entry.hidden,
       masked,
       rules: rulesByPlace(layer.value),
     };
