@@ -1,11 +1,13 @@
 /**
  * Every page without a mouse: Tab reaches each control a mouse can use, the
  * focused control can be seen in light and dark, the order follows the page,
- * nothing holds on to the focus, and Shift+Tab goes back the same way.
+ * nothing holds on to the focus, and Shift+Tab goes back the same way. Light
+ * and dark are walked in a test each, so that a large page stays well inside
+ * the time a test has.
  */
 import type { Page } from "@playwright/test";
 import { expect, openPage, test } from "./fixtures";
-import { focused, hidden, holdStill, look, type Look, unseen } from "./focus";
+import { focused, holdStill, type Look, read, unseen } from "./focus";
 import { declared, goTo, settled } from "./pages";
 
 test("every page of the registry is walked through here", async ({ app }) => {
@@ -97,61 +99,66 @@ function backwards(first: Control, second: Control): boolean {
   return (to.bottom <= from.top + 1 && aboveOneAnother) || (to.right <= from.left + 1 && sideBySide);
 }
 
+/** Makes a page that was just shown ready for a walk from its first control, in light or dark. */
+async function start(app: Page, mode: "light" | "dark") {
+  await holdStill(app);
+  await app.evaluate((mode) => (document.documentElement.dataset.mode = mode), mode);
+  await app.mouse.move(0, 0);
+  // Focus is where the last click left it; a new document would start at the top.
+  await app.evaluate(() => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    document.body.tabIndex = -1;
+    document.body.focus();
+    document.body.removeAttribute("tabindex");
+  });
+}
+
+/** Tabs from the top until focus comes round: what was stopped at, in that order, and what was wrong on the way. */
+async function walk(app: Page, mode: "light" | "dark", limit: number) {
+  const problems: string[] = [];
+  const order: { id: string; name: string }[] = [];
+  let last = null as { id: string; name: string; seen: Look | undefined } | null;
+  for (let presses = 0; ; presses++) {
+    expect(presses, `Tab never came back to the first control: ${order.slice(-5).map((stop) => stop.name).join(", ")}`).toBeLessThan(limit);
+    await app.keyboard.press("Tab");
+    const { now, looks } = await read(app, last ? [last.id] : [], "as it is");
+    if (now && now.id === last?.id) {
+      problems.push(`Tab does not leave ${now.name}`);
+      break;
+    }
+    // What was left a press ago now looks as it does without focus.
+    const without = last && looks[last.id];
+    if (last?.seen && without && unseen(last.seen, without).length > 0) problems.push(`focus cannot be seen in ${mode} mode on ${last.name}`);
+    // Past the last control the browser takes focus for itself, and then starts again.
+    if (!now) {
+      last = null;
+      if (order.length > 0) break;
+      continue;
+    }
+    if (order.some((stop) => stop.id === now.id)) {
+      if (now.id !== order[0]!.id) problems.push(`Tab goes round in a circle from ${last?.name} to ${now.name}`);
+      break;
+    }
+    order.push(now);
+    if (now.hidden) problems.push(`focus cannot be seen on ${now.name}: ${now.hidden}`);
+    last = { ...now, seen: looks[now.id] };
+  }
+  return { order, problems };
+}
+
 for (const { path: route, title } of declared) {
   test(`the ${title} page can be used with the keyboard alone`, async ({ app, backend }) => {
     await goTo(app, backend, route, title);
-    await holdStill(app);
-    await app.mouse.move(0, 0);
-    await app.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    // Focus is where the last click left it; a new document would start at the top.
-    await app.evaluate(() => {
-      document.body.tabIndex = -1;
-      document.body.focus();
-      document.body.removeAttribute("tabindex");
-    });
+    await start(app, "light");
 
     const all = await controls(app);
     const byId = new Map(all.map((control) => [control.id, control]));
-    const problems: string[] = [];
-    const order: string[] = [];
-    let last = null as { id: string; name: string; seen: Look | null } | null;
-    const compare = async () => {
-      if (!last?.seen) return;
-      const without = await look(app, last.id);
-      if (!without) return;
-      for (const mode of unseen(last.seen, without)) problems.push(`focus cannot be seen in ${mode} mode on ${last.name}`);
-    };
-
-    // Forward until focus comes round to where it began.
-    for (let presses = 0; ; presses++) {
-      expect(presses, `Tab never came back to the first control: ${order.slice(-5).map((id) => byId.get(id)?.name).join(", ")}`).toBeLessThan(all.length + 30);
-      await app.keyboard.press("Tab");
-      const now = await focused(app);
-      // Past the last control the browser takes focus for itself, and then starts again.
-      if (!now) {
-        await compare();
-        last = null;
-        if (order.length > 0) break;
-        continue;
-      }
-      if (now.id === last?.id) {
-        problems.push(`Tab does not leave ${now.name}`);
-        break;
-      }
-      await compare();
-      if (order.includes(now.id)) {
-        if (now.id !== order[0]) problems.push(`Tab goes round in a circle from ${last?.name} to ${now.name}`);
-        break;
-      }
-      order.push(now.id);
-      const why = await hidden(app);
-      if (why) problems.push(`focus cannot be seen on ${now.name}: ${why}`);
-      last = { ...now, seen: await look(app, now.id) };
-    }
+    const { order, problems } = await walk(app, "light", all.length + 30);
 
     // The order is the order of the page, as written and as drawn.
-    const walked = order.map((id) => byId.get(id)).filter((control) => control !== undefined);
-    const written = all.filter((control) => order.includes(control.id)).map((control) => control.id);
+    const stops = order.map((stop) => stop.id);
+    const walked = stops.map((id) => byId.get(id)).filter((control) => control !== undefined);
+    const written = all.filter((control) => stops.includes(control.id)).map((control) => control.id);
     expect(walked.map((control) => control.id), "Tab follows the order the page is written in").toEqual(written);
     for (let index = 1; index < walked.length; index++) {
       const [from, to] = [walked[index - 1]!, walked[index]!];
@@ -159,18 +166,15 @@ for (const { path: route, title } of declared) {
     }
 
     // Within a set, the arrow keys reach what Tab passes by.
-    const reached = new Set(order);
-    const again = async () => {
+    const reached = new Set(stops);
+    for (const group of new Set(all.filter((control) => !reached.has(control.id) && control.group).map((control) => control.group))) {
+      const members = all.filter((other) => other.group === group);
+      const entry = members.find((other) => stops.includes(other.id));
+      if (!entry) continue;
+      // Choosing with the arrows redraws parts of the page, so each set is tried on a fresh one.
       await app.reload();
       await expect(app.getByRole("heading", { level: 1, name: title, exact: true })).toBeVisible();
       await settled(app);
-    };
-    for (const group of new Set(all.filter((control) => !reached.has(control.id) && control.group).map((control) => control.group))) {
-      const members = all.filter((other) => other.group === group);
-      const entry = members.find((other) => order.includes(other.id));
-      if (!entry) continue;
-      // Choosing with the arrows redraws parts of the page, so each set is tried on a fresh one.
-      await again();
       await controls(app);
       await app.locator(`[data-kb="${entry.id}"]`).focus();
       for (let presses = 0; presses < members.length; presses++) {
@@ -185,19 +189,24 @@ for (const { path: route, title } of declared) {
       if (!reached.has(control.id)) problems.push(`not reached with the keyboard: ${control.name}`);
     }
 
-    // And back again, the same way.
-    await again();
-    const forward: string[] = [];
-    for (let presses = 0; presses < walked.length; presses++) {
-      await app.keyboard.press("Tab");
-      forward.push((await focused(app))?.name ?? "the window");
-    }
-    const back: string[] = [forward.at(-1) ?? ""];
-    for (let presses = 1; presses < walked.length; presses++) {
+    expect(problems, problems.join("\n")).toEqual([]);
+  });
+
+  test(`the ${title} page shows the keyboard in dark mode, and Shift+Tab goes back`, async ({ app, backend }) => {
+    await goTo(app, backend, route, title);
+    await start(app, "dark");
+
+    const all = await controls(app);
+    const { order, problems } = await walk(app, "dark", all.length + 30);
+
+    // And back again, the same way, from the last stop.
+    await app.locator(`[data-kb="${order.at(-1)!.id}"]`).focus();
+    const back = [order.at(-1)!.name];
+    for (let presses = 1; presses < order.length; presses++) {
       await app.keyboard.press("Shift+Tab");
       back.push((await focused(app))?.name ?? "the window");
     }
-    expect(back, "Shift+Tab goes back the way Tab came").toEqual([...forward].reverse());
+    expect(back, "Shift+Tab goes back the way Tab came").toEqual(order.map((stop) => stop.name).reverse());
 
     expect(problems, problems.join("\n")).toEqual([]);
   });

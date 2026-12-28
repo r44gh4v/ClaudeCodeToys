@@ -5,7 +5,7 @@
  */
 import type { Locator, Page } from "@playwright/test";
 import { expect, openPage, test, USER_SETTINGS, writeOutside } from "./fixtures";
-import { focused, hidden, holdStill, look, unseen } from "./focus";
+import { focused, holdStill, look, unseen } from "./focus";
 import { open, overlays } from "./overlays";
 
 const within = (opened: Locator) => opened.evaluate((element) => element.contains(document.activeElement));
@@ -27,7 +27,7 @@ async function walk(app: Page, opened: Locator) {
         const without = await look(app, before.id);
         if (without) expect(unseen(seen, without), `focus cannot be seen on ${before.name}`).toEqual([]);
       }
-      expect(await hidden(app), `focus cannot be seen on ${after.name}`).toBeNull();
+      expect(after.hidden, `focus cannot be seen on ${after.name}`).toBeNull();
       // Once round is enough.
       if (visited.has(after.id)) break;
       visited.add(after.id);
