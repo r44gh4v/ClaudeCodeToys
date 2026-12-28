@@ -205,12 +205,35 @@ fn apply_mode(path: &Path, mode: u32) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Which permissions a new file gets in this folder, for one that has none to
+/// take over: found with an empty file that is removed again.
+fn usual_mode(path: &Path) -> std::io::Result<Option<u32>> {
+    // Named like the temporary file, so one left by a crash is treated as one.
+    let probe = path.with_extension("probe.tmp");
+    let file = std::fs::OpenOptions::new().write(true).create_new(true).open(&probe)?;
+    let usual = file.metadata().map(|metadata| host_mode(&metadata));
+    drop(file);
+    let _ = std::fs::remove_file(&probe);
+    usual
+}
+
+/// Opens a new file that is closed to others from the moment it is there: one
+/// opened before it was closed could be read through that handle afterwards.
+fn open_private(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)
+}
+
 /// Creates the temporary file closed to others, so content that holds a
 /// credential is never readable by them. Also says which permissions a new
-/// file gets here, for one that has none to take over.
+/// file gets here.
 fn create_temp(path: &Path) -> std::io::Result<(std::fs::File, Option<u32>)> {
-    let file = std::fs::OpenOptions::new().write(true).create_new(true).open(path)?;
-    let usual = host_mode(&file.metadata()?);
+    let usual = usual_mode(path)?;
+    let file = open_private(path)?;
+    // Whatever the umask made of it.
     if let Err(error) = set_host_mode(path, 0o600) {
         tracing::warn!(path = %path.display(), %error, "the temporary file could not be closed to others");
     }
@@ -699,6 +722,15 @@ mod tests {
         let limit = std::time::Duration::from_secs(5);
         assert!(tokio::time::timeout(limit, fs.read(&env, &link)).await.expect("ends").is_err());
         assert!(tokio::time::timeout(limit, fs.read_ends(&env, &link, 8, 8)).await.expect("ends").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_temporary_file_is_private_as_soon_as_it_is_there() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("x.tmp");
+        let file = open_private(&path).expect("open");
+        assert_eq!(host_mode(&file.metadata().expect("metadata")).map(|mode| mode & 0o077), Some(0));
     }
 
     #[cfg(unix)]
