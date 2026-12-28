@@ -2,9 +2,14 @@
 //! marketplaces.
 
 use cct_contracts::ApiHandler;
-use cct_contracts::dto::{AddProjectArgs, ConfigScope, EnvironmentId, SettingsQuery};
+use cct_contracts::dto::{
+    AddProjectArgs, ChangePreview, ChangeRequest, CommitRequest, ConfigScope, EnvironmentId, FileChange, FileRef, ProfileCompareArgs, ProfileTarget,
+    SaveProfileArgs, SettingsQuery,
+};
 use cct_contracts::error::ErrorCode;
 use cct_contracts::stream::{ClaudeManageArgs, StreamEvent, StreamRequest};
+use cct_domain::jsondoc::{JsonEdit, key_path};
+use serde_json::{Value as Json, json};
 
 use crate::feature_tests::{Harness, harness};
 
@@ -20,6 +25,14 @@ async fn add_project(h: &Harness, path: &str) {
 
 fn put(h: &Harness, path: &str, content: &str) {
     h.fs.put(&h.env, path, content);
+}
+
+/// What setting one value in the user's settings would do.
+async fn change(h: &Harness, keys: &[&str], value: Json) -> ChangePreview {
+    let file = FileRef { environment: EnvironmentId::host(), path: USER.to_owned() };
+    let base_revision = h.api.config_read(file.clone()).await.expect("read").revision;
+    let edits = vec![JsonEdit::Set { path: key_path(keys), value }];
+    h.api.config_preview(ChangeRequest { file, base_revision, change: FileChange::JsonEdits { edits } }).await.expect("preview")
 }
 
 #[tokio::test]
@@ -185,4 +198,103 @@ async fn a_damaged_list_of_marketplaces_is_reported() {
     let catalog = h.api.plugins_catalog(view(None)).await.expect("catalogue");
     assert!(catalog.plugins.is_empty());
     assert!(catalog.notes.iter().any(|note| note.contains("list of marketplaces could not be read")), "{:?}", catalog.notes);
+}
+
+/// A file that does not parse is named with the line and what to do, without
+/// the parser's words or anything out of the file.
+#[tokio::test]
+async fn a_file_that_is_not_valid_json_is_named_with_its_line_and_what_to_do() {
+    let broken = "{\n \"token\": \"ghp_0123456789abcdefghijklmnopqrstuvwxyz\" oops\n}";
+    let plain = |note: &str, path: &str, advice: &str| {
+        assert!(note.contains(path) && note.contains("line 2") && note.contains(advice), "{note}");
+        assert!(!note.contains("ghp_") && !note.contains("expected") && !note.contains("column"), "{note}");
+    };
+
+    let h = harness().await;
+    let market = marketplace(&h, broken);
+    let catalog = h.api.plugins_catalog(view(None)).await.expect("catalogue");
+    plain(&catalog.notes[0], &format!("{market}/.claude-plugin/marketplace.json"), "Refresh the marketplace");
+    // One the user keeps on this computer is corrected by hand.
+    put(&h, &format!("{PLUGINS}/known_marketplaces.json"), &format!(r#"{{"m":{{"installLocation":"{market}","source":{{"source":"directory"}}}}}}"#));
+    let catalog = h.api.plugins_catalog(view(None)).await.expect("catalogue");
+    plain(&catalog.notes[0], &format!("{market}/.claude-plugin/marketplace.json"), "Correct the file");
+
+    for name in ["known_marketplaces.json", "installed_plugins.json"] {
+        put(&h, &format!("{PLUGINS}/{name}"), broken);
+    }
+    let catalog = h.api.plugins_catalog(view(None)).await.expect("catalogue");
+    plain(&catalog.notes[0], &format!("{PLUGINS}/known_marketplaces.json"), "move the file aside");
+    let overview = h.api.plugins_list(view(None)).await.expect("plugins");
+    plain(&overview.notes[0], &format!("{PLUGINS}/installed_plugins.json"), "move the file aside");
+}
+
+const USER: &str = "/home/me/.claude/settings.json";
+
+/// The settings schema allows a plugin to be turned on with a list of
+/// versions instead of `true`.
+#[tokio::test]
+async fn a_plugin_turned_on_with_a_list_of_versions_is_on_and_keeps_its_list() {
+    let h = harness().await;
+    put(&h, &format!("{PLUGINS}/installed_plugins.json"), r#"{"plugins":{"a@m":[{"scope":"user","installPath":"/p/a"}]}}"#);
+    let listed = r#""a@m": ["^1.2.0"], "gone@m": ["2.0.0"]"#;
+    put(&h, USER, &format!("{{\n  \"enabledPlugins\": {{ {listed} }}\n}}\n"));
+    let versions = Some(vec!["^1.2.0".to_owned()]);
+
+    let overview = h.api.plugins_list(view(None)).await.expect("plugins");
+    let a = &overview.plugins[0];
+    assert_eq!((a.enabled, &a.versions), (Some(true), &versions));
+    assert_eq!((a.enablement[0].enabled, &a.enablement[0].versions), (true, &versions));
+    assert_eq!(overview.missing.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["gone@m"]);
+    let report = h.api.diagnostics_run(view(None)).await.expect("diagnostics");
+    assert!(!report.findings.iter().any(|finding| finding.title.contains("enabledPlugins")), "{:?}", report.findings);
+
+    // A save elsewhere in the file is accepted and leaves the list as it was.
+    let preview = change(&h, &["model"], json!("opus")).await;
+    assert_eq!((preview.problems, preview.warnings.len()), (Vec::<String>::new(), 0));
+    // So is one that changes the list itself.
+    assert_eq!(change(&h, &["enabledPlugins", "a@m"], json!(["^1.3.0"])).await.problems, Vec::<String>::new());
+    // Turning it off is possible, and says what that loses.
+    let off = change(&h, &["enabledPlugins", "a@m"], json!(false)).await;
+    assert_eq!(off.problems, Vec::<String>::new());
+    let dropped: Vec<_> = off.warnings.iter().filter(|warning| warning.code == "plugins.versions-dropped").collect();
+    assert_eq!(dropped.len(), 1, "{:?}", off.warnings);
+    assert!(dropped[0].message.contains("a@m") && dropped[0].message.contains("^1.2.0"), "{}", dropped[0].message);
+    assert!(off.requires_confirmation, "the page shows the change before saving it");
+    // Removing the entry, or the whole map, is held the same way, whatever
+    // the page asks for.
+    let file = FileRef { environment: EnvironmentId::host(), path: USER.to_owned() };
+    for path in [&["enabledPlugins", "a@m"][..], &["enabledPlugins"]] {
+        let base_revision = h.api.config_read(file.clone()).await.expect("read").revision;
+        let edits = vec![JsonEdit::Remove { path: key_path(path) }];
+        let request = ChangeRequest { file: file.clone(), base_revision, change: FileChange::JsonEdits { edits } };
+        assert!(h.api.config_preview(request.clone()).await.expect("preview").requires_confirmation, "{path:?}");
+        let commit = CommitRequest { request, confirmed: false, feature: "settings".into(), summary: None };
+        let refused = h.api.config_commit(commit).await.map_err(|error| error.code);
+        assert_eq!(refused.map(|_| ()), Err(ErrorCode::ConfirmationRequired), "{path:?}");
+        assert!(h.fs.text(&h.env, USER).expect("file").contains(listed), "{path:?}");
+    }
+    // Anything else is still refused.
+    for wrong in [json!("yes"), json!([1]), json!({ "version": "1" })] {
+        assert!(!change(&h, &["enabledPlugins", "a@m"], wrong.clone()).await.problems.is_empty(), "{wrong}");
+    }
+}
+
+#[tokio::test]
+async fn a_profile_replaces_a_plugins_entry_with_its_list_of_versions() {
+    let h = harness().await;
+    put(&h, USER, r#"{"enabledPlugins":{"a@m":true,"b@m":["1.0.0","1.1.0"]}}"#);
+    let settings = json!({ "enabledPlugins": { "a@m": ["2.0.0"], "b@m": ["1.1.0"] } });
+    let profile = h.api.profiles_save(SaveProfileArgs { id: None, name: "Pinned".into(), description: String::new(), settings }).await.expect("save");
+
+    let compare =
+        ProfileCompareArgs { id: profile.id.clone(), other_id: None, environment: EnvironmentId::host(), project_root: None, scope: ConfigScope::User };
+    let rows = h.api.profiles_compare(compare).await.expect("compare");
+    assert!(rows.iter().all(|row| row.differs), "{rows:?}");
+
+    let target = ProfileTarget { id: profile.id, environment: EnvironmentId::host(), project_root: None, scope: ConfigScope::User };
+    let request = h.api.profiles_plan(target).await.expect("plan");
+    let commit = CommitRequest { request, confirmed: false, feature: "test".into(), summary: None };
+    h.api.config_commit(commit).await.expect("applied");
+    let saved: serde_json::Value = serde_json::from_str(&h.fs.text(&h.env, USER).expect("file")).expect("json");
+    assert_eq!(saved["enabledPlugins"], json!({ "a@m": ["2.0.0"], "b@m": ["1.1.0"] }));
 }

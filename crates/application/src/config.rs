@@ -18,6 +18,7 @@ use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_domain::documents::skill_folder;
 use cct_domain::jsondoc::{self, JsonDocError, JsonEdit, display_path};
 use cct_domain::pathutil::{PathStyle, file_name, is_within, normalize, same_path};
+use cct_domain::plugins::dropped_versions;
 use cct_domain::redaction::{mask_secrets_in_line, redact_text, secret_paths, secret_strings};
 use cct_domain::scope::ClaudePaths;
 use cct_domain::security::{Level, assess_settings_change};
@@ -377,6 +378,18 @@ impl ConfigService {
                 problems.extend(findings.problems);
             }
             warnings.extend(findings.warnings);
+            // Turning the plugin on again would not bring its list back, so
+            // the loss is confirmed, whichever page or file makes it.
+            let dropped = dropped_versions(before_json, after_json);
+            requires_confirmation |= !dropped.is_empty();
+            warnings.extend(dropped.into_iter().map(|(id, versions)| ChangeWarning {
+                severity: Severity::Warning,
+                code: "plugins.versions-dropped".to_owned(),
+                message: format!(
+                    "The settings file lists versions for \"{id}\": {}. This change drops that list, and turning the plugin on again does not bring it back. History can.",
+                    versions.join(", ")
+                ),
+            }));
             let scope = level_of(&current.env, [&request.file.path, &current.path]);
             let assessments = assess_settings_change(before_json, after_json, scope);
             for assessment in assessments {
@@ -506,7 +519,7 @@ impl ConfigService {
             } else if plan.preview.warnings.iter().any(|warning| warning.code == "link.other-owner") {
                 "This change goes through a link to a file that belongs somewhere else, and needs your confirmation before it is saved."
             } else {
-                "This change reduces protection and needs your confirmation before it is saved."
+                "This change needs your confirmation before it is saved."
             };
             return Err(ApiError::new(ErrorCode::ConfirmationRequired, why));
         }

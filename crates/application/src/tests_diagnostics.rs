@@ -627,3 +627,47 @@ async fn a_wsl_1_distribution_is_reported_and_wsl_2_is_not() {
         assert_eq!(found(&report, "wsl.version-1").len(), expected, "WSL {version}");
     }
 }
+
+/// What the interface reads from the query of a route: the same rules as
+/// `URLSearchParams`.
+fn opened(query: &str) -> Vec<(String, String)> {
+    fn decoded(text: &str) -> String {
+        let mut bytes = Vec::new();
+        let mut rest = text.bytes();
+        while let Some(byte) = rest.next() {
+            bytes.push(match byte {
+                b'+' => b' ',
+                b'%' => {
+                    let digits = [rest.next().expect("digit"), rest.next().expect("digit")];
+                    u8::from_str_radix(std::str::from_utf8(&digits).expect("ASCII"), 16).expect("hexadecimal")
+                }
+                other => other,
+            });
+        }
+        String::from_utf8(bytes).expect("UTF-8")
+    }
+    query.split('&').map(|pair| pair.split_once('=').expect("a value")).map(|(key, value)| (decoded(key), decoded(value))).collect()
+}
+
+/// A file name can hold characters that mean something in an address.
+#[tokio::test]
+async fn a_link_to_a_file_or_a_setting_carries_any_name() {
+    let h = harness().await;
+    let agent = "/home/me/.claude/agents/R&D +1 100% #2 café.md";
+    h.fs.put(&h.env, agent, "---\nname: odd\ndescription: Test\nskills: no-such-skill\n---\nBody\n");
+    let rule = "/home/me/.claude/rules/R&D +1 100% #2 café.md";
+    h.fs.put(&h.env, rule, "---\npaths: [\n---\nBody\n");
+    h.fs.put(&h.env, USER, r#"{"A&B +1 #2%":true}"#);
+
+    let report = report(&h).await;
+    let route = |id: &str| {
+        let route = found(&report, id).first().and_then(|finding| finding.route.clone()).unwrap_or_else(|| panic!("{id}: {:?}", report.findings));
+        let (page, query) = route.split_once('?').expect("a query");
+        (page.to_owned(), opened(query))
+    };
+    let file = |path: &str| vec![("file".to_owned(), path.to_owned())];
+    assert_eq!(route("skills.unknown-reference"), ("agents".to_owned(), file(agent)));
+    assert_eq!(route("documents.invalid"), ("instructions".to_owned(), file(rule)));
+    let setting = [("scope", "user"), ("key", "A&B +1 #2%")].map(|(key, value)| (key.to_owned(), value.to_owned()));
+    assert_eq!(route("settings.unrecognised"), ("settings".to_owned(), setting.to_vec()));
+}

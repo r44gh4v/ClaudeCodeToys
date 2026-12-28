@@ -168,3 +168,19 @@ test("a credential in a document is shown only when asked for, and a copy keeps 
     await remove(backend, copy);
   }
 });
+
+test("a link from Diagnostics opens the right file, whatever characters its name has", async ({ app, backend }) => {
+  // Each of these means something in an address.
+  const agent = "/home/me/.claude/agents/R&D +1 100% #2 café.md";
+  try {
+    await create(backend, agent, "---\nname: odd-name\ndescription: A test\nskills: no-such-skill\n---\nThe odd one.\n");
+    await openPage(app, "Diagnostics");
+    const main = app.getByRole("main");
+    const finding = 'The agent "odd-name" asks for the skill "no-such-skill", which was not found';
+    await main.locator("div").filter({ has: app.getByText(finding) }).getByRole("link", { name: "Open it" }).last().click();
+    await expect(app.getByRole("heading", { level: 1, name: "Agents", exact: true })).toBeVisible();
+    await expect(app.getByRole("textbox", { name: "The whole file" })).toHaveValue(/The odd one\./);
+  } finally {
+    await remove(backend, agent);
+  }
+});

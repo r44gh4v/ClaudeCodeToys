@@ -23,7 +23,7 @@ use cct_domain::jsondoc::{JsonEdit, PathSeg, parse_json};
 use cct_domain::mcp_health::{parse_mcp_list, strip_terminal_codes};
 use cct_domain::pathutil::PathStyle;
 use cct_domain::redaction::{
-    MASK, is_secret_key, is_variable_reference, looks_like_secret_value, mask_secrets_in_line, passwords_in_args, redact_args, redact_text, secret_strings,
+    MASK, is_secret_key, is_variable_reference, looks_like_secret_value, mask_secrets_in_output, passwords_in_args, redact_args, redact_text, secret_strings,
 };
 use cct_domain::scope::{ClaudePaths, global_config_project_key};
 use serde_json::Value as Json;
@@ -1086,7 +1086,7 @@ pub fn connection_outcome(output: &CheckOutput, names: &[String], hidden: &[Stri
             let line = strip_terminal_codes(line);
             let name = names.iter().filter(|name| line.strip_prefix(name.as_str()).is_some_and(|rest| rest.starts_with(": "))).map(String::len).max();
             let (name, rest) = line.split_at(name.unwrap_or(0));
-            McpCheckLine { error: *error, text: redact_text(&format!("{name}{}", mask_secrets_in_line(rest, hidden))) }
+            McpCheckLine { error: *error, text: redact_text(&format!("{name}{}", mask_secrets_in_output(rest, hidden))) }
         })
         .collect();
     // Servers are listed on the normal stream; the error stream holds warnings.

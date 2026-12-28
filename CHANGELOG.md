@@ -104,6 +104,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - Search shows each page's keyboard shortcut and lists pages in the sidebar's order.
 - No shortcut runs while a dialog or menu is open. In a text box, only shortcuts that use Ctrl or Cmd run.
 - A setting of the wrong type, or a number outside its limits, is refused before a save, from the form, the JSON view and the launch command builder.
+- A plugin turned on with a list of versions, which the settings schema allows, is accepted and shown as on with its versions. A change that would drop the list says so and asks first, from whichever page or file it comes.
 - A save that would make Claude Code reject a whole settings file, such as a status line with a command and no type, is refused and says what is missing.
 - A permission rule that Claude Code would skip is marked as not valid before you add it, and the review says so for blocking and asking rules too. A rule about a parameter of an MCP tool says that it needs Claude Code 2.1.352 or later, and Diagnostics reports it when your version is older.
 - MCP server names of any length are accepted, as Claude Code accepts them.
@@ -111,6 +112,9 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - Options written without brackets in Claude Code's help are read with their value, and words that only name the kind of value are no longer suggested as values.
 - A running plugin or MCP command, and a running connection check, can be cancelled. Cancelling, running out of time and quitting the app also end the processes the command started, inside WSL too. A change to an existing MCP server is the exception: it is allowed to finish, and quitting waits for it.
 - A command that prints thousands of lines at once no longer stops the window while its output is shown.
+- The last line a command prints is shown even when it has no line ending: also when the command is cancelled or runs out of time, or leaves something running behind. A password or token you gave the command stays masked when such a line stops half way through it.
+- A link from Diagnostics opens the right file or setting when its name holds characters such as `&`, `+`, `%` or `#`.
+- A plugin list or marketplace file that is not valid JSON is reported in plain words, with the file, the line and what to do.
 - The app runs the `claude` your terminal runs, with your shell's `PATH` and configuration folder, on Linux and WSL, including installations made with a Node version manager. macOS is handled the same way but has not been run.
 - When the app's database cannot be used (damaged, written by a newer version, or not writable), a notice says so, and until it is solved no configuration file is saved and no Claude Code command that changes something is run. A database that is damaged, newer or cannot be upgraded can be set aside, kept, and a fresh one started.
 - The welcome stays closed while the database cannot be used, so it does not cover the notice that explains why.
@@ -136,6 +140,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 
 ### Security
 
+- Saving a new or changed setting that names a command Claude Code or Claude Desktop runs by itself (a status line, a credential helper, the host command of an SSH connection, a marketplace's sign-in or plugin command, a program put around other programs and the like) is confirmed first, as a new hook is. This holds for the pages, the JSON view, profiles, imports and History.
 - New settings files, temporary files written during a save and the app's database can be read only by their owner on macOS, Linux and WSL.
 - Changes to permission and sandbox settings that let more happen are shown and confirmed first, including new allowed domains, commands run outside the sandbox, weaker credential protection and a freer starting mode. So are allow rules that are very broad or that also open the sandbox; other allow rules are saved at once. A change that only holds more back is not questioned.
 - A permission rule that starts with `!` is explained as the exception it is, and adding one to the block or ask list is confirmed.

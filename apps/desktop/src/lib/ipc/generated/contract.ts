@@ -191,7 +191,9 @@ diff: TextDiffResult, warnings: Array<ChangeWarning>,
  */
 problems: Array<string>, 
 /**
- * True when the change loosens protection: commit needs `confirmed`.
+ * True when the change loosens protection, or drops a list of plugin
+ * versions that switching the plugin on again would not bring back:
+ * commit needs `confirmed`.
  */
 requiresConfirmation: boolean, unchanged: boolean, 
 /**
@@ -760,7 +762,7 @@ steps: Array<HistoryBatchStep>,
  */
 undone: boolean, 
 /**
- * Undoing the change loosens protection and needs confirmation.
+ * Undoing the change needs confirmation, for the same reasons as a single one.
  */
 requiresConfirmation: boolean, 
 /**
@@ -1304,7 +1306,12 @@ export type PathStyle = "windows" | "posix";
 
 export type PluginCatalog = { plugins: Array<CatalogPlugin>, notes: Array<string>, };
 
-export type PluginEnablement = { scope: ConfigScope, enabled: boolean, };
+export type PluginEnablement = { scope: ConfigScope, enabled: boolean, 
+/**
+ * The versions the file names, when it turns the plugin on with a list
+ * of them instead of `true`.
+ */
+versions?: Array<string> | null, };
 
 export type PluginInfo = { 
 /**
@@ -1328,6 +1335,10 @@ elsewhere: boolean,
  * The effective state, when any settings file sets it.
  */
 enabled?: boolean | null, 
+/**
+ * The versions listed for it, when the effective value is a list.
+ */
+versions?: Array<string> | null, 
 /**
  * Which settings files turn it on or off.
  */

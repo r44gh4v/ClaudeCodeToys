@@ -112,6 +112,13 @@ pub fn built_in_profiles() -> Vec<Profile> {
     ]
 }
 
+/// The maps whose entries are one value even when they are lists: a plugin's
+/// list of versions is replaced, since adding to it would allow more than a
+/// profile meant to.
+fn is_one_value(map: &str) -> bool {
+    map == "enabledPlugins"
+}
+
 /// Turns a settings fragment into targeted edits: objects are walked, list
 /// entries are added one by one, everything else is set. An empty object or
 /// list names nothing, so it changes nothing: setting it would wipe what the
@@ -126,7 +133,7 @@ pub fn edits_for(fragment: &Json) -> Vec<JsonEdit> {
                     path.pop();
                 }
             }
-            Json::Array(items) if !path.is_empty() => {
+            Json::Array(items) if !path.is_empty() && !matches!(&path[..], [PathSeg::Key(first), _] if is_one_value(first)) => {
                 for item in items {
                     edits.push(JsonEdit::ArrayAdd { path: path.clone(), value: item.clone() });
                 }
@@ -183,7 +190,9 @@ pub(crate) fn compare_settings(left: &Json, right: &Json, applying: bool) -> Vec
         .map(|path| {
             let (ours, theirs) = (value_at(left, &path), value_at(right, &path));
             let differs = match (ours, theirs) {
-                (Some(Json::Array(ours)), Some(Json::Array(theirs))) if applying => ours.iter().any(|item| !theirs.contains(item)),
+                (Some(Json::Array(ours)), Some(Json::Array(theirs))) if applying && !matches!(&path[..], [first, _] if is_one_value(first)) => {
+                    ours.iter().any(|item| !theirs.contains(item))
+                }
                 _ => ours != theirs,
             };
             ProfileCompareRow {
@@ -262,7 +271,7 @@ pub fn check_settings(values: &SettingValues, settings: &Json) -> Vec<ProfileFin
             path: name.split('.').map(str::to_owned).collect(),
             severity: if problem.blocks() { Severity::Danger } else { Severity::Warning },
             code: problem.code().to_owned(),
-            message: problem.describe(name),
+            message: values.describe(name, &problem),
             blocks: problem.blocks(),
         })
         .collect();
