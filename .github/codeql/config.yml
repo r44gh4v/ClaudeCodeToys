@@ -29,6 +29,8 @@ paths-ignore:
   - "apps/desktop/scripts/**"
   # Rebuilds the bundled facts from pages on a developer's machine.
   - crates/application/src/bin/reference_data.rs
+  # Measures speed with made-up data, on a developer's machine.
+  - crates/devbridge/examples/perf.rs
   # Writes the TypeScript contract on a developer's machine.
   - crates/contracts/src/bin/export_bindings.rs
   # Checks of the repository, run by a developer or CI.
