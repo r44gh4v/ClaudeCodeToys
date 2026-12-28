@@ -127,8 +127,8 @@ fn hidden_values(entry: &Json, shown: &Json, out: &mut Vec<String>) {
 }
 
 /// The arguments of a `claude` command as they may be shown, and the
-/// credentials among them. A server's entry given as JSON is masked as the
-/// server list shows it.
+/// credentials among them. A server's entry given as JSON, or typed as
+/// options of `claude mcp add`, is masked as the server list shows it.
 pub fn masked_command(args: &[String]) -> (Vec<String>, Vec<String>) {
     let mut shown = redact_args("claude", args);
     let mut hidden = Vec::new();
@@ -145,7 +145,117 @@ pub fn masked_command(args: &[String]) -> (Vec<String>, Vec<String>) {
             _ => {}
         }
     }
+    if let [mcp, add, typed @ ..] = args
+        && mcp == "mcp"
+        && add == "add"
+    {
+        mask_added_server(typed, &mut shown[2..], &mut hidden);
+    }
     (shown, hidden)
+}
+
+/// Hides what `claude mcp add` is given for the new server's variables and
+/// headers, whatever their names, keeping the names: the values of its own
+/// `-e` and `-H`, and those after `--` in the server's command line.
+fn mask_added_server(args: &[String], shown: &mut [String], hidden: &mut Vec<String>) {
+    let end = args.iter().position(|arg| arg == "--").unwrap_or(args.len());
+    // What the option before takes, and whether its first value is still to come.
+    let mut takes = None;
+    let mut first = false;
+    for (arg, shown) in args[..end].iter().zip(shown.iter_mut()) {
+        let option = if first { None } else { value_option(arg) };
+        let (kind, before, value) = match (option, takes) {
+            (Some((kind, attached)), _) => {
+                takes = Some(kind);
+                first = attached.is_none();
+                match attached {
+                    Some((before, value)) => (kind, before, value),
+                    None => continue,
+                }
+            }
+            // Both options take several values: what follows in their shape is one.
+            (None, Some(kind)) if first || (!arg.starts_with('-') && has_value_shape(kind, arg)) => {
+                first = false;
+                (kind, "", arg.as_str())
+            }
+            _ => {
+                takes = None;
+                continue;
+            }
+        };
+        if let Some(masked) = mask_typed_value(kind, value, hidden) {
+            *shown = format!("{before}{masked}");
+        }
+    }
+    if let Some((command, rest)) = args.get(end + 1..).and_then(<[String]>::split_first) {
+        let rest: Vec<&str> = rest.iter().map(String::as_str).collect();
+        let (masked, taken) = shown_args(&rest, &serde_json::json!({ "command": command, "args": &rest }));
+        hidden.extend(taken);
+        for (shown, masked) in shown[end + 2..].iter_mut().zip(masked) {
+            *shown = masked;
+        }
+    }
+}
+
+/// `-e`, `--env`, `-H` or `--header`, with the value when it is in the same
+/// argument and what stands before it there.
+fn value_option(arg: &str) -> Option<(Takes, Option<(&str, &str)>)> {
+    for (flag, takes) in [("--header", Takes::Header), ("--env", Takes::Env), ("-H", Takes::Header), ("-e", Takes::Env)] {
+        let Some(rest) = arg.strip_prefix(flag) else {
+            continue;
+        };
+        if rest.is_empty() {
+            return Some((takes, None));
+        }
+        if !flag.starts_with("--") {
+            return Some((takes, Some((flag, rest))));
+        }
+        if let Some(value) = rest.strip_prefix('=') {
+            return Some((takes, Some((&arg[..=flag.len()], value))));
+        }
+    }
+    None
+}
+
+fn has_value_shape(takes: Takes, arg: &str) -> bool {
+    match takes {
+        // Claude Code takes every such argument as a variable, whatever its name. A `/`
+        // before the `=` makes it an address with a query instead.
+        Takes::Env => arg.split_once('=').is_some_and(|(name, _)| !name.contains('/')),
+        Takes::Header => arg.split_once(':').is_some_and(|(name, value)| !name.is_empty() && !name.contains([' ', '/']) && !value.starts_with("//")),
+    }
+}
+
+/// One typed `NAME=value` or `Name: value` as it may be shown, or `None` when
+/// it holds no value. What is hidden goes into `hidden`.
+fn mask_typed_value(takes: Takes, text: &str, hidden: &mut Vec<String>) -> Option<String> {
+    let (name, separator, value) = match takes {
+        Takes::Env => match text.split_once('=') {
+            Some((name, value)) => (name, "=", value),
+            // A name by itself passes that variable on.
+            None if is_variable_word(text) => return None,
+            None => ("", "", text),
+        },
+        Takes::Header => match text.split_once(':').map(|(name, value)| (name, ": ", value)) {
+            Some(parts) => parts,
+            None => text.split_once('=').map_or(("", "", text), |(name, value)| (name, "=", value)),
+        },
+    };
+    let value = value.trim();
+    if value.is_empty() || is_variable_reference(value) {
+        return None;
+    }
+    hidden.push(value.to_owned());
+    if let Some(("Bearer" | "Basic" | "Token", token)) = value.split_once(' ') {
+        hidden.push(token.to_owned());
+    }
+    // A very short value is looked for in printed text only between quotes, so
+    // the way it was typed and the way it is usually written are looked for too.
+    if value.len() < 6 {
+        hidden.push(text.to_owned());
+        hidden.push(format!("{name}{separator}{value}"));
+    }
+    Some(format!("{name}{separator}{MASK}"))
 }
 
 /// One text as the list shows it: masked when it is, or holds, a credential.

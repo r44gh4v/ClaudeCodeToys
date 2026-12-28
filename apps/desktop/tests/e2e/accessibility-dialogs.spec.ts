@@ -318,3 +318,15 @@ test("dialogs, menus and forms that open later pass the accessibility rules in e
 
   expect(problems, problems.join("\n")).toEqual([]);
 });
+
+test("the notice before a document holding a credential passes the accessibility rules in every theme", async ({ app }) => {
+  await openPage(app, "Skills and commands");
+  const chooser = app.waitForEvent("filechooser");
+  await app.getByRole("navigation", { name: "Skills and commands" }).getByRole("button", { name: "Import command from a file" }).click();
+  const text = "---\ndescription: Deploy\n---\nSend `Authorization: Bearer plain-value-1`\n";
+  await (await chooser).setFiles({ name: "deploy-held.md", mimeType: "text/markdown", buffer: Buffer.from(text) });
+  await app.getByRole("dialog", { name: "Import command" }).getByRole("button", { name: "Continue" }).click();
+  await expect(app.getByRole("main").getByRole("button", { name: "Show and edit, including the credential" })).toBeVisible();
+  await expect(app.getByRole("dialog")).toHaveCount(0);
+  expect(await audit(app, "credentials notice before a document", "main")).toEqual([]);
+});
