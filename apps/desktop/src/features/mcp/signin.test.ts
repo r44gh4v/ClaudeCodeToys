@@ -2,7 +2,7 @@
  * Signing in is a command the user runs, shown ready to copy. Signing out is
  * run for them, after saying what is lost.
  */
-import { cleanup, render, screen } from "@testing-library/svelte";
+import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ComposeArgs, EnvironmentInfo, McpServer } from "@/lib/ipc";
@@ -86,6 +86,11 @@ describe("signing out", () => {
     expect(dialog.textContent).toContain("deletes the sign-in it has stored");
     await user.click(screen.getByRole("button", { name: "Stay signed in" }));
     expect(run).not.toHaveBeenCalled();
+    // The closed dialog lets go of the page a moment later.
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(document.body.style.pointerEvents).not.toBe("none");
+    });
 
     await user.click(screen.getByRole("button", { name: "Sign out of notion" }));
     await user.click(await screen.findByRole("button", { name: "Sign out" }));
