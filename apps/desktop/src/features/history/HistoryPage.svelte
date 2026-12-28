@@ -5,6 +5,7 @@
   import { toast } from "svelte-sonner";
   import { Button, EmptyState, ErrorState, Input, Label, LoadingRows, Page, Select, SelectContent, SelectItem, SelectTrigger } from "@/design-system";
   import { cn } from "@/lib/cn";
+  import { groupHistory, itemOf, stepCount } from "@/lib/history";
   import { BackendError, backend } from "@/lib/ipc";
   import { dateTime, relativeTime } from "@/lib/format";
   import { refresh, useCommand } from "@/lib/query";
@@ -14,7 +15,7 @@
   import DeleteHistoryDialog from "./DeleteHistoryDialog.svelte";
   import EntryView from "./EntryView.svelte";
   import { kindMeta } from "./kinds";
-  import { RETENTION_KEY, groupHistory, itemOf, keepDaysOf, retentionChoices, stepCount } from "./model";
+  import { RETENTION_KEY, keepDaysOf, retentionChoices } from "./model";
 
   // The list grows a step at a time. Searching happens in the backend, so it
   // reaches changes that are not listed yet.

@@ -65,6 +65,20 @@ fn split_root(style: PathStyle, path: &str) -> (String, &str) {
     }
 }
 
+/// True for a Windows path that names another computer or a device
+/// (`\\server\share`, `\\?\...`, `\\.\...`, `\??\...`), in either slash
+/// style. Merely looking at such a path makes Windows connect to that
+/// computer and sign in to it, so a path a file names is checked with this
+/// before anything touches it. Elsewhere two leading slashes are an ordinary
+/// path.
+pub fn is_network(style: PathStyle, path: &str) -> bool {
+    if style != PathStyle::Windows {
+        return false;
+    }
+    let lead: Vec<char> = path.chars().take(4).map(|c| if c == '/' { '\\' } else { c }).collect();
+    lead.starts_with(&['\\', '\\']) || lead == ['\\', '?', '?', '\\']
+}
+
 pub fn is_absolute(style: PathStyle, path: &str) -> bool {
     let (root, _) = split_root(style, path);
     match style {
@@ -189,11 +203,38 @@ pub fn windows_to_wsl_mount(path: &str) -> Option<String> {
     }
 }
 
-/// The Windows UNC path that exposes a path inside a WSL distribution.
-pub fn wsl_to_unc(distro: &str, posix_path: &str) -> String {
+/// The distribution and the path inside it that a share path of WSL names,
+/// in either spelling of the share.
+pub fn unc_to_wsl(path: &str) -> Option<(String, String)> {
+    let path = path.replace('\\', "/");
+    let mut rest = path.strip_prefix("//")?;
+    // The long form, `\\?\UNC\server\share`, names the same place.
+    if let Some(long) = rest.strip_prefix("?/")
+        && long.get(..4).is_some_and(|prefix| prefix.eq_ignore_ascii_case("UNC/"))
+    {
+        rest = &long[4..];
+    }
+    let mut parts = rest.splitn(3, '/');
+    let server = parts.next()?;
+    if !server.eq_ignore_ascii_case("wsl.localhost") && !server.eq_ignore_ascii_case("wsl$") {
+        return None;
+    }
+    let distro = parts.next().filter(|distro| !distro.is_empty())?;
+    let inside = normalize(PathStyle::Posix, &format!("/{}", parts.next().unwrap_or("")));
+    Some((distro.to_owned(), inside))
+}
+
+/// The Windows UNC path that exposes a path inside a WSL distribution, or
+/// `None` when Windows would read it as another file: in a Linux name `\` is an
+/// ordinary character, `:` starts a stream on Windows, and a dot or space at
+/// the end is dropped.
+pub fn wsl_to_unc(distro: &str, posix_path: &str) -> Option<String> {
     let normal = normalize(PathStyle::Posix, posix_path);
+    if normal.split('/').any(|part| part.contains(['\\', ':']) || (part != "." && part.ends_with(['.', ' ']))) {
+        return None;
+    }
     let tail = normal.trim_start_matches('/').replace('/', "\\");
-    if tail.is_empty() { format!("\\\\wsl.localhost\\{distro}\\") } else { format!("\\\\wsl.localhost\\{distro}\\{tail}") }
+    Some(if tail.is_empty() { format!("\\\\wsl.localhost\\{distro}\\") } else { format!("\\\\wsl.localhost\\{distro}\\{tail}") })
 }
 
 #[cfg(test)]
@@ -251,11 +292,46 @@ mod tests {
     }
 
     #[test]
+    fn reads_a_share_path_of_wsl_in_every_spelling() {
+        let found = |path: &str| unc_to_wsl(path).map(|(distro, inside)| format!("{distro}:{inside}"));
+        for spelling in [
+            "\\\\wsl.localhost\\Ubuntu\\home\\me\\app",
+            "\\\\WSL.LocalHost\\Ubuntu\\home\\me\\app\\",
+            "\\\\wsl$\\Ubuntu\\home\\me\\app",
+            "//wsl$/Ubuntu/home/me/app",
+            "//wsl.localhost/Ubuntu\\home/me/x/../app",
+            "\\\\?\\UNC\\wsl.localhost\\Ubuntu\\home\\me\\app",
+        ] {
+            assert_eq!(found(spelling).as_deref(), Some("Ubuntu:/home/me/app"), "{spelling}");
+        }
+        assert_eq!(found("\\\\wsl.localhost\\Ubuntu-24.04").as_deref(), Some("Ubuntu-24.04:/"));
+        for other in ["\\\\server\\share\\x", "\\\\wsl.localhost\\", "\\\\wsl.localhost", "C:\\wsl$\\Ubuntu", "/home/me", "//wsl.localhost.evil/Ubuntu/x", ""] {
+            assert_eq!(found(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn knows_a_path_on_another_computer() {
+        for path in
+            [r"\\server\share\x", "//server/share/x", r"\/server\share", r"\\?\UNC\server\share", r"\\.\pipe\x", r"\??\UNC\server\share", r"\\host@80\x"]
+        {
+            assert!(is_network(Windows, path), "{path}");
+            assert!(!is_network(Posix, path), "{path}");
+        }
+        for path in [r"C:\x", r"\x\y", "x/y", "", r"\?x"] {
+            assert!(!is_network(Windows, path), "{path}");
+        }
+    }
+
+    #[test]
     fn converts_between_windows_and_wsl() {
         assert_eq!(windows_to_wsl_mount("D:\\My Projects\\app").as_deref(), Some("/mnt/d/My Projects/app"));
         assert_eq!(windows_to_wsl_mount("C:\\").as_deref(), Some("/mnt/c"));
         assert_eq!(windows_to_wsl_mount("\\\\server\\share\\x"), None);
-        assert_eq!(wsl_to_unc("Ubuntu", "/home/me/.claude"), "\\\\wsl.localhost\\Ubuntu\\home\\me\\.claude");
-        assert_eq!(wsl_to_unc("Ubuntu", "/"), "\\\\wsl.localhost\\Ubuntu\\");
+        assert_eq!(wsl_to_unc("Ubuntu", "/home/me/.claude").as_deref(), Some("\\\\wsl.localhost\\Ubuntu\\home\\me\\.claude"));
+        assert_eq!(wsl_to_unc("Ubuntu", "/").as_deref(), Some("\\\\wsl.localhost\\Ubuntu\\"));
+        for misread in [r"/home/me/.claude/a\..\..\.ssh\id", "/home/me/a:b", "/home/me/dir./file", "/home/me/file "] {
+            assert_eq!(wsl_to_unc("Ubuntu", misread), None, "{misread}");
+        }
     }
 }

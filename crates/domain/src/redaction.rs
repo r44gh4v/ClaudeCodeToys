@@ -31,6 +31,24 @@ const NOT_SECRET: &[&str] = &[
     "tokenusage",
 ];
 
+/// Names whose last word is "key" but which hold no credential: a public
+/// key, the path of a client certificate's key, or a key in the sense of a
+/// field or a keyboard.
+const PLAIN_KEYS: &[&str] =
+    &["publickey", "clientkey", "sortkey", "primarykey", "foreignkey", "partitionkey", "cachekey", "hotkey", "shortcutkey", "idempotencykey"];
+
+/// The last word of a name, at `_`, `-`, `.` or a change of case, in lower case.
+fn last_word(key: &str) -> String {
+    let last = key.rsplit(|c: char| !c.is_ascii_alphanumeric()).find(|word| !word.is_empty()).unwrap_or_default();
+    let chars: Vec<char> = last.chars().collect();
+    // `apiKey` starts a word at its capital, and so does the `Pass` of `SMTPPass`.
+    let start = (1..chars.len())
+        .rev()
+        .find(|&i| chars[i].is_ascii_uppercase() && (!chars[i - 1].is_ascii_uppercase() || chars.get(i + 1).is_some_and(char::is_ascii_lowercase)))
+        .unwrap_or(0);
+    chars[start..].iter().collect::<String>().to_ascii_lowercase()
+}
+
 fn normalise(key: &str) -> String {
     key.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_lowercase()
 }
@@ -57,7 +75,10 @@ pub fn is_secret_key(key: &str) -> bool {
     if compact.ends_with("key") && (compact.contains("api") || compact.contains("access") || compact.contains("private") || compact.contains("secret")) {
         return true;
     }
-    SECRET_FRAGMENTS.iter().any(|fragment| compact.contains(fragment))
+    if matches!(last_word(key).as_str(), "key" | "pass") && !PLAIN_KEYS.iter().any(|plain| compact.ends_with(plain)) {
+        return true;
+    }
+    compact.ends_with("passphrase") || SECRET_FRAGMENTS.iter().any(|fragment| compact.contains(fragment))
 }
 
 /// True when a string has the shape of a well-known credential, whatever key
@@ -108,7 +129,8 @@ fn is_secret_flag(word: &str) -> bool {
     };
     // A file, folder or name that belongs to a credential is not one.
     let compact = normalise(name);
-    !name.contains(['=', ':']) && is_secret_key(name) && !["file", "path", "dir", "name", "helper"].iter().any(|end| compact.ends_with(end))
+    // `-pass 2`, as ffmpeg has it, counts passes.
+    word != "-pass" && !name.contains(['=', ':']) && is_secret_key(name) && !["file", "path", "dir", "name", "helper"].iter().any(|end| compact.ends_with(end))
 }
 
 /// `x-api-key:` with the value in the next word. The very short names are
@@ -116,7 +138,7 @@ fn is_secret_flag(word: &str) -> bool {
 fn is_secret_label(word: &str) -> bool {
     word.strip_suffix(':')
         .map(|name| name.trim_matches(is_wrapping))
-        .is_some_and(|name| !name.contains(['/', '\\']) && is_secret_key(name) && !["key", "pat", "auth"].contains(&normalise(name).as_str()))
+        .is_some_and(|name| !name.contains(['/', '\\']) && is_secret_key(name) && !["key", "pass", "pat", "auth"].contains(&normalise(name).as_str()))
 }
 
 /// True when the word after this one is a credential.
@@ -339,6 +361,32 @@ pub fn mask_secrets_in_line(line: &str, secrets: &[String]) -> String {
         } else {
             out = out.replace(&quoted, &format!("\"{MASK}\""));
         }
+    }
+    out
+}
+
+/// [`mask_secrets_in_line`] for a line a program printed. A time limit or a
+/// cancel can stop such a line half way, so the first part of a secret, six
+/// characters or more, is masked too when the line ends with it.
+pub fn mask_secrets_in_output(line: &str, secrets: &[String]) -> String {
+    let mut out = mask_secrets_in_line(line, secrets);
+    // The stop can fall inside a character as well.
+    let written = out.trim_end_matches('\u{fffd}');
+    let longest = secrets
+        .iter()
+        .flat_map(|secret| {
+            let quoted = serde_json::to_string(secret).unwrap_or_default();
+            let escaped = quoted.get(1..quoted.len().saturating_sub(1)).unwrap_or_default().to_owned();
+            [secret.clone(), escaped]
+        })
+        .filter_map(|secret| {
+            let beginnings = secret.char_indices().map(|(end, _)| end).rev().take_while(|end| *end >= 6);
+            beginnings.into_iter().find(|end| written.ends_with(&secret[..*end]))
+        })
+        .max();
+    if let Some(length) = longest {
+        out.truncate(written.len() - length);
+        out.push_str(MASK);
     }
     out
 }
@@ -595,6 +643,42 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn knows_a_credential_by_the_last_word_of_its_name() {
+        for name in [
+            "DB_PASS",
+            "SMTP_PASS",
+            "passphrase",
+            "keyPassPhrase",
+            "OPENAI_KEY",
+            "STRIPE_KEY",
+            "SIGNING_KEY",
+            "ENCRYPTION_KEY",
+            "X-Auth-Key",
+            "SMTPPass",
+            "openaiKey",
+        ] {
+            assert!(is_secret_key(name), "{name}");
+        }
+        for name in [
+            "compass",
+            "monkey",
+            "bypass",
+            "PUBLIC_KEY",
+            "sshPublicKey",
+            "CLAUDE_CODE_CLIENT_KEY",
+            "OTEL_EXPORTER_OTLP_CLIENT_KEY",
+            "sortKey",
+            "keys",
+            "KEY_PATH",
+            "PASS_COUNT",
+        ] {
+            assert!(!is_secret_key(name), "{name}");
+        }
+        assert_eq!(redact_text("ffmpeg -pass 2 in.mp4"), "ffmpeg -pass 2 in.mp4");
+        assert_eq!(redact_text("first pass: check"), "first pass: check");
+    }
+
+    #[test]
     fn only_a_whole_reference_is_one() {
         for text in ["$TOKEN", "${token}", "Bearer ${TOKEN}", "basic $_X", "Token ${A_1}"] {
             assert!(is_variable_reference(text), "{text}");
@@ -670,6 +754,24 @@ mod tests {
         assert_eq!(mask_secrets_in_line("    \"API_KEY\": \"sk-ant-secret-value-123\",", &secrets), format!("    \"API_KEY\": \"{MASK}\","));
         // A short secret is masked only as a whole quoted string.
         assert_eq!(mask_secrets_in_line("  \"X\": \"1\", \"port\": 8081", &secrets), format!("  \"X\": \"{MASK}\", \"port\": 8081"));
+    }
+
+    #[test]
+    fn a_secret_stopped_half_way_at_the_end_of_a_printed_line_is_masked() {
+        let secrets = vec!["9f8e7d6c5b4a39281706".to_owned(), "pa\"ss-wörd-123".to_owned()];
+        let masked = |line: &str| mask_secrets_in_output(line, &secrets);
+        assert_eq!(masked("X-Team: 9f8e7d6c5b4a"), format!("X-Team: {MASK}"));
+        assert_eq!(masked("X-Team: 9f8e7d"), format!("X-Team: {MASK}"));
+        // As it stands, as JSON writes it, and stopped inside a character.
+        assert_eq!(masked("key pa\"ss-w"), format!("key {MASK}"));
+        assert_eq!(masked("\"key\": \"pa\\\"ss-w"), format!("\"key\": \"{MASK}"));
+        assert_eq!(masked("key pa\"ss-w\u{fffd}"), format!("key {MASK}"));
+        // A whole one first, then the beginning of the next.
+        assert_eq!(masked("9f8e7d6c5b4a39281706 9f8e7d6c"), format!("{MASK} {MASK}"));
+        // Too short to tell apart from a word, or not at the end.
+        for kept in ["X-Team: 9f8e7", "9f8e7d6c was cut", "last words"] {
+            assert_eq!(masked(kept), kept);
+        }
     }
 
     #[test]

@@ -24,12 +24,12 @@
     Notice,
   } from "@/design-system";
   import { dateTime } from "@/lib/format";
+  import { type HistoryItem, stepCount } from "@/lib/history";
   import { BackendError, backend } from "@/lib/ipc";
   import { useCommand } from "@/lib/query";
   import { router } from "@/navigation/router.svelte";
   import { changes } from "@/stores/changes.svelte";
   import { kindMeta } from "./kinds";
-  import { type HistoryItem, stepCount } from "./model";
 
   interface Props {
     id: string;

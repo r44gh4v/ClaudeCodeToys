@@ -71,6 +71,15 @@ done
 "#
 );
 
+/// The usual install folders [`WSL_PROBE_SCRIPT`] looks in besides the shell's
+/// PATH; a relative one is under the home folder.
+const WSL_INSTALL_FOLDERS: [&str; 5] = [".local/bin", "/usr/local/bin", "/usr/bin", ".npm-global/bin", ".claude/local"];
+
+fn wsl_searched(home: &str) -> Vec<String> {
+    let full = |folder: &str| if folder.starts_with('/') { folder.to_owned() } else { join(PathStyle::Posix, home, &folder.split('/').collect::<Vec<_>>()) };
+    WSL_INSTALL_FOLDERS.iter().map(|folder| full(folder)).collect()
+}
+
 /// What the user's shell said.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct ShellAnswer {
@@ -144,13 +153,22 @@ fn host_os() -> OsFamily {
     }
 }
 
+/// The home folder as Claude Code finds it. On Windows it takes `USERPROFILE`,
+/// which is normally the account's own folder but can name another: the app
+/// then has to look there too, and run `claude` there.
+fn home_folder(os: OsFamily, variable: impl Fn(&str) -> Option<String>, account: Option<String>) -> String {
+    let named = (os == OsFamily::Windows).then(|| variable("USERPROFILE")).flatten();
+    named.filter(|folder| !folder.trim().is_empty()).or(account).unwrap_or_default()
+}
+
 /// The host environment, with home and config directory resolved from the
 /// app's own environment variables. [`SystemProbe`] adds what the user's
 /// shell sets.
 pub fn host_environment() -> EnvironmentInfo {
     let os = host_os();
     let path_style = os.path_style();
-    let home = dirs::home_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    let account = dirs::home_dir().map(|p| p.to_string_lossy().into_owned());
+    let home = home_folder(os, |name| std::env::var(name).ok(), account);
     let override_dir = std::env::var("CLAUDE_CONFIG_DIR").ok().filter(|dir| !dir.trim().is_empty());
     let config_dir = match &override_dir {
         Some(dir) => dir.clone(),
@@ -281,6 +299,11 @@ fn windows_path(windows: bool) -> Option<String> {
 fn find_on_host(home: &str, search_path: Option<&str>) -> Vec<FoundExecutable> {
     let path = search_path.map(Into::into).or_else(|| std::env::var_os("PATH"));
     let on_path = path.map(|path| std::env::split_paths(&path).collect()).unwrap_or_default();
+    find_in(on_path, install_folders(home))
+}
+
+/// The usual install folders on this computer, which may not be on PATH.
+fn install_folders(home: &str) -> Vec<PathBuf> {
     let home = PathBuf::from(home);
     let mut well_known: Vec<PathBuf> = vec![home.join(".local").join("bin"), home.join(".claude").join("local"), home.join(".npm-global").join("bin")];
     if cfg!(windows) {
@@ -290,7 +313,7 @@ fn find_on_host(home: &str, search_path: Option<&str>) -> Vec<FoundExecutable> {
     } else {
         well_known.extend(["/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/home/linuxbrew/.linuxbrew/bin"].map(PathBuf::from));
     }
-    find_in(on_path, well_known)
+    well_known
 }
 
 fn find_in(path_dirs: Vec<PathBuf>, well_known: Vec<PathBuf>) -> Vec<FoundExecutable> {
@@ -438,6 +461,7 @@ impl EnvironmentProbe for SystemProbe {
                 apply_config_dir(&mut environment, answer.config_dir.as_deref());
             }
             return Ok(EnvironmentProbeResult {
+                searched: install_folders(&environment.home).iter().map(|folder| clean(folder)).collect(),
                 environment,
                 executables,
                 search_path: answer.and_then(|answer| answer.path).or(added).or_else(|| windows_path(cfg!(windows))),
@@ -460,8 +484,9 @@ impl EnvironmentProbe for SystemProbe {
         let mut environment = env.clone();
         environment.config_dir_overridden = answer.config_dir.is_some();
         environment.config_dir = answer.config_dir.unwrap_or_else(|| join(PathStyle::Posix, &home, &[".claude"]));
+        let searched = wsl_searched(&home);
         environment.home = home;
-        Ok(EnvironmentProbeResult { environment, executables, search_path: answer.path })
+        Ok(EnvironmentProbeResult { environment, executables, search_path: answer.path, searched })
     }
 }
 
@@ -476,6 +501,15 @@ mod tests {
         assert!(!env.home.is_empty());
         assert!(env.config_dir.contains(".claude") || env.config_dir_overridden);
         assert_eq!(env.kind, EnvKind::Host);
+    }
+
+    #[test]
+    fn the_folders_reported_as_searched_are_the_ones_searched() {
+        for folder in WSL_INSTALL_FOLDERS {
+            let looked = if folder.starts_with('/') { format!(" {folder}/claude") } else { format!("\"$HOME/{folder}/claude\"") };
+            assert!(WSL_PROBE_SCRIPT.contains(&looked), "{folder}");
+        }
+        assert_eq!(wsl_searched("/home/dev")[0], "/home/dev/.local/bin");
     }
 
     fn found(path: &str, on_path: bool) -> FoundExecutable {
@@ -514,6 +548,18 @@ mod tests {
             Some(r"C:\windows\;C:\Git;C:\Tools\;C:\home\me\.local\bin;%MISSING%\x")
         );
         assert_eq!(with_added_folders(r"C:\Windows", &[r"c:\windows\".to_owned()], variable), None);
+    }
+
+    #[test]
+    fn the_home_folder_on_windows_is_the_one_claude_code_takes() {
+        let named = |name: &str| (name == "USERPROFILE").then(|| r"D:\other".to_owned());
+        let account = || Some(r"C:\home\me".to_owned());
+        assert_eq!(home_folder(OsFamily::Windows, named, account()), r"D:\other");
+        assert_eq!(home_folder(OsFamily::Windows, |_| Some(" ".to_owned()), account()), r"C:\home\me");
+        assert_eq!(home_folder(OsFamily::Windows, |_| None, account()), r"C:\home\me");
+        // Elsewhere the account lookup reads HOME, and the variable means nothing.
+        assert_eq!(home_folder(OsFamily::Linux, named, Some("/home/me".to_owned())), "/home/me");
+        assert_eq!(home_folder(OsFamily::Macos, named, None), "");
     }
 
     #[cfg(windows)]

@@ -26,6 +26,13 @@ pub enum PortError {
     Cancelled,
     #[error("the file changed on disk")]
     Changed,
+    /// A path a file names leads to another computer, so it was not touched.
+    #[error("{0} is on another computer, so it was not opened")]
+    Elsewhere(String),
+    /// A Linux name that Windows, which reads WSL files, would take for
+    /// another file.
+    #[error("{0} has a name Windows cannot take as it is, so it was not opened")]
+    Misnamed(String),
     #[error("{0}")]
     NotFound(String),
     #[error("{0}")]
@@ -48,6 +55,12 @@ impl From<PortError> for ApiError {
             PortError::Timeout => ApiError::new(ErrorCode::Timeout, "The operation took too long and was stopped."),
             PortError::Cancelled => ApiError::new(ErrorCode::Cancelled, "The operation was cancelled."),
             PortError::Changed => ApiError::new(ErrorCode::Conflict, CHANGED_ON_DISK),
+            PortError::Misnamed(path) => ApiError::blocked(format!(
+                "\"{path}\" is not opened: its name holds a character that Windows, which reads files in WSL, would take to mean another file."
+            )),
+            PortError::Elsewhere(path) => ApiError::blocked(format!(
+                "\"{path}\" is on another computer. ClaudeCodeToys does not open it, because merely looking would sign you in there."
+            )),
             PortError::NotFound(message) => ApiError::new(ErrorCode::NotFound, message),
             PortError::Io(detail) => ApiError::new(ErrorCode::Internal, "A file operation failed.").with_detail(detail),
             PortError::Storage(detail) => ApiError::new(ErrorCode::Internal, "The application database reported an error.").with_detail(detail),
@@ -137,6 +150,13 @@ pub trait EnvFs: Send + Sync {
     /// that does not exist yet, the nearest existing ancestor is resolved and
     /// the rest appended.
     async fn resolve(&self, env: &EnvironmentInfo, path: &str) -> PortResult<String>;
+    /// The first link on the way to `path` that leads to another computer, as
+    /// (the link, where it points). Found by reading links only: nothing on
+    /// the other side is touched.
+    async fn network_link(&self, env: &EnvironmentInfo, path: &str) -> PortResult<Option<(String, String)>> {
+        let _ = (env, path);
+        Ok(None)
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -226,6 +246,8 @@ pub struct EnvironmentProbeResult {
     /// The PATH of the user's own shell, where it differs from the app's
     /// (macOS, Linux and WSL). Claude Code is run with it.
     pub search_path: Option<String>,
+    /// Usual install folders looked in besides those on PATH.
+    pub searched: Vec<String>,
 }
 
 #[async_trait]

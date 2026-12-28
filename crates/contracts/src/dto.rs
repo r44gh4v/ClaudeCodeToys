@@ -14,7 +14,7 @@ pub use cct_domain::ownership::Owner;
 pub use cct_domain::pathutil::PathStyle;
 pub use cct_domain::registry::{
     AcceptedValue, CapabilityEntry, CapabilityKind, ChangeKind, Confidence, DiscoveryNote, NoteLevel, Positional, RegistryChange, RegistryDiff,
-    RegistrySnapshot, SourceKind, SourceRef, SupportStatus, ValueSpec, ValueType,
+    RegistrySnapshot, Requirement, SourceKind, SourceRef, SupportStatus, ValueSpec, ValueType,
 };
 pub use cct_domain::scope::ConfigScope;
 pub use cct_domain::settings::{Contribution, EffectiveSettings, IgnoredValue, MergeKind, Resolution};
@@ -238,6 +238,8 @@ pub struct EnvironmentStatus {
     /// `installMethod` recorded by Claude Code itself, when present.
     #[ts(optional = nullable)]
     pub recorded_install_method: Option<String>,
+    /// Usual install folders looked in besides those on PATH.
+    pub searched: Vec<String>,
     /// RFC 3339 time of the probe.
     pub checked_at: String,
 }
@@ -336,7 +338,9 @@ pub struct ChangePreview {
     pub warnings: Vec<ChangeWarning>,
     /// Problems that block saving (invalid JSON, schema violations).
     pub problems: Vec<String>,
-    /// True when the change loosens protection: commit needs `confirmed`.
+    /// True when the change loosens protection, or drops a list of plugin
+    /// versions that switching the plugin on again would not bring back:
+    /// commit needs `confirmed`.
     pub requires_confirmation: bool,
     pub unchanged: bool,
     /// The file will be created by this change.
@@ -482,7 +486,7 @@ pub struct HistoryBatch {
     /// Every file is already as it was before the change, so there is
     /// nothing to undo.
     pub undone: bool,
-    /// Undoing the change loosens protection and needs confirmation.
+    /// Undoing the change needs confirmation, for the same reasons as a single one.
     pub requires_confirmation: bool,
     /// What stops the change from being undone at all.
     pub problems: Vec<String>,

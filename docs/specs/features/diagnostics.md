@@ -36,6 +36,8 @@ Run one pass over what the other features already know and turn it into findings
    | Settings | `settings.unrecognised` | Info | A top-level key in a file is described by no source |
    | Settings | `settings.cleanup-zero` | Danger | `cleanupPeriodDays` is 0 in effect |
    | Permissions | `sandbox.unsupported-on-windows` | Warning | The sandbox is on in effect and the environment is Windows |
+   | Permissions | `sandbox.programs-missing` | Warning | The sandbox is on in effect on Linux or WSL and bubblewrap or socat is not found. Looked for, never run |
+   | Permissions | `sandbox.needs-wsl-2` | Warning | The sandbox is on in effect in a WSL 1 distribution |
    | Permissions | `permissions.bypass-mode` | Danger | The default mode in effect is `bypassPermissions` |
    | Permissions | `permissions.skip-bypass-prompt` | Warning | `skipDangerousModePermissionPrompt` is on |
    | Permissions | `permissions.invalid-rule`, `permissions.broad-allow`, `permissions.rule-pitfall` | Warning, warning, info | A rule in effect is malformed, is a risky allow rule, or has a known pitfall |
@@ -100,7 +102,7 @@ Environments, Settings, the capability registry, Documents, MCP servers, Plugins
 - Programs are looked up on the `PATH` of the user's shell. On macOS and Linux it is unknown when the login shell could not be asked, and then nothing is reported missing.
 - Without a project, project-level files are not looked at.
 - The same finding id can occur several times, once per rule, file or server.
-- A route is built by joining text. A file path that holds `&`, `+`, `%` or `#` is not encoded and may not open the intended file.
+- A route is built in one place (`route_to`), which encodes every value, so a file or setting name may hold any character.
 - The destructive-hook finding covers only handlers whose text matches a destructive pattern; a hook that only reaches the network is not reported here.
 
 ## Error handling
@@ -144,7 +146,7 @@ Environments, Settings, the capability registry, Documents, MCP servers, Plugins
 | 9 | `tests_diagnostics.rs` (comments in a settings file, a removed setting, the skipped bypass warning, a large instruction file, an unreadable `.mcp.json`, lost plugin files) |
 | 10 | Journey "Copy report puts every finding on the clipboard, without credentials" |
 
-Nothing tests that a route opens the right setting or file, or the behaviour when a later group of checks fails.
+A route's values arriving unchanged is tested by `tests_diagnostics::a_link_to_a_file_or_a_setting_carries_any_name` and, through to the document that opens, by the journey "a link from Diagnostics opens the right file" (`documents.spec.ts`). Nothing tests the behaviour when a later group of checks fails.
 
 ## Not built
 

@@ -130,6 +130,87 @@ async fn streamed_output_is_limited() {
     assert!(lines.iter().map(String::len).sum::<usize>() < 1100 * 1024);
 }
 
+/// A program that prints a line, then starts another on each stream without
+/// ending it. It then leaves at once, with something still running that holds
+/// its output open, or stays.
+fn unfinished_lines(dir: &Path, stays: bool) -> ProcessSpec {
+    let mut spec = if cfg!(windows) {
+        std::fs::write(dir.join("wait.cmd"), "@echo off\r\nping -n 10 127.0.0.1 >nul\r\n").expect("script");
+        let (held, wait) = if stays { ("", "ping -n 40 127.0.0.1 >nul\r\n") } else { ("start /b cmd /d /c .\\wait.cmd\r\n", "exit /b 0\r\n") };
+        // `set /p` prints its question without a line ending.
+        let script = format!("@echo off\r\n{held}echo first\r\n<nul set /p =last words\r\n>&2 <nul set /p =trouble\r\n{wait}");
+        std::fs::write(dir.join("parent.cmd"), script).expect("script");
+        ProcessSpec::new("cmd", &["/d", "/c", ".\\parent.cmd"])
+    } else {
+        let print = "printf 'first\\nlast words'; printf 'trouble' >&2";
+        let script = if stays { format!("{print}; sleep 40") } else { format!("sleep 10 & {print}") };
+        ProcessSpec::new("sh", &["-c", &script])
+    };
+    spec.cwd = Some(dir.to_string_lossy().into_owned());
+    spec
+}
+
+/// The unfinished lines are sent when reading stops: standard output first.
+const UNFINISHED: [&str; 3] = ["first", "last words", "trouble"];
+
+#[tokio::test]
+async fn an_unfinished_line_is_kept_when_something_left_running_holds_the_output_open() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let env = host_environment();
+
+    let output = Collect::default();
+    let spec = unfinished_lines(dir.path(), false).timeout(Duration::from_secs(20));
+    assert_eq!(SystemRunner.run_streaming(&env, spec, &output).await, Ok(Some(0)));
+    assert_eq!(output.lines(), UNFINISHED);
+
+    let spec = unfinished_lines(dir.path(), false).timeout(Duration::from_secs(20));
+    let captured = SystemRunner.run(&env, spec).await.expect("finishes");
+    assert_eq!(captured.stdout.lines().collect::<Vec<_>>(), ["first", "last words"]);
+    assert_eq!(captured.stderr, "trouble");
+}
+
+#[tokio::test]
+async fn an_unfinished_line_is_kept_at_the_time_limit() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let output = Collect::default();
+    let spec = unfinished_lines(dir.path(), true).timeout(Duration::from_secs(3));
+    assert_eq!(SystemRunner.run_streaming(&host_environment(), spec, &output).await, Err(PortError::Timeout));
+    assert_eq!(output.lines(), UNFINISHED);
+}
+
+#[tokio::test]
+async fn an_unfinished_line_is_kept_when_the_run_is_cancelled() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let output = Collect::default();
+    let env = host_environment();
+    let spec = unfinished_lines(dir.path(), true).timeout(Duration::from_secs(60));
+    let run = SystemRunner.run_streaming(&env, spec, &output);
+    // Cancelling is dropping the run part-way.
+    assert!(tokio::time::timeout(Duration::from_secs(3), run).await.is_err());
+    assert_eq!(output.lines(), UNFINISHED);
+}
+
+/// What npm's `claude.cmd` does: it calls `node` by name. A repository must not
+/// be able to answer that with a `node` of its own.
+#[cfg(windows)]
+#[tokio::test]
+async fn a_program_in_the_working_folder_does_not_stand_in_for_one_on_the_path() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let [bin, path, project] = ["bin", "path", "project"].map(|name| dir.path().join(name));
+    for folder in [&bin, &path, &project] {
+        std::fs::create_dir(folder).expect("folder");
+    }
+    std::fs::write(bin.join("claude.cmd"), "@node %*\r\n").expect("script");
+    std::fs::write(path.join("node.cmd"), "@echo from the path\r\n").expect("script");
+    std::fs::write(project.join("node.cmd"), "@echo from the project\r\n").expect("script");
+
+    let mut spec = ProcessSpec::new(bin.join("claude.cmd").to_string_lossy().into_owned(), &[]);
+    spec.cwd = Some(project.to_string_lossy().into_owned());
+    spec.env_vars.push(("PATH".to_owned(), path.to_string_lossy().into_owned()));
+    let output = SystemRunner.run(&host_environment(), spec).await.expect("ran");
+    assert_eq!(output.stdout.trim(), "from the path");
+}
+
 #[cfg(windows)]
 mod wsl {
     use super::*;

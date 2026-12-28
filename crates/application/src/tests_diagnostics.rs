@@ -199,6 +199,30 @@ async fn a_version_outside_what_settings_require_is_reported() {
 }
 
 #[tokio::test]
+async fn a_rule_newer_than_the_installed_version_is_reported_as_skipped() {
+    let rules = r#"{"permissions":{"deny":["mcp__db__query(mode:write)"]}}"#;
+
+    // The harness has 2.1.322.
+    let h = harness().await;
+    h.fs.put(&h.env, USER, rules);
+    let old = report(&h).await;
+    assert_eq!(titles(&old, "permissions.invalid-rule"), vec!["The deny rule `mcp__db__query(mode:write)` needs a newer Claude Code"]);
+
+    let h = harness().await;
+    h.runner.respond(CLAUDE, &["--version"], "2.1.352 (Claude Code)\n");
+    h.fs.put(&h.env, USER, rules);
+    let new = report(&h).await;
+    assert!(found(&new, "permissions.invalid-rule").is_empty() && found(&new, "permissions.rule-pitfall").is_empty(), "{:?}", new.findings);
+
+    let h = harness().await;
+    h.runner.respond(CLAUDE, &["--version"], "");
+    h.fs.put(&h.env, USER, rules);
+    let unknown = report(&h).await;
+    assert!(found(&unknown, "permissions.invalid-rule").is_empty());
+    assert_eq!(found(&unknown, "permissions.rule-pitfall").len(), 1, "an unknown version is told what the rule needs");
+}
+
+#[tokio::test]
 async fn a_read_only_file_is_pointed_out() {
     let h = harness().await;
     h.fs.put(&h.env, USER, "{}");
@@ -459,6 +483,111 @@ async fn the_sandbox_is_questioned_only_on_windows() {
     assert!(found(&report(&h).await, "sandbox.unsupported-on-windows").is_empty());
 }
 
+const SANDBOX_ON: &str = r#"{ "sandbox": { "enabled": true } }"#;
+const BWRAP: &str = "/usr/bin/bwrap";
+const SOCAT: &str = "/usr/bin/socat";
+const SANDBOX_PROGRAMS: &str = "The programs the sandbox needs are installed";
+
+/// What the Permissions page is told, which Diagnostics must say too.
+async fn sandbox_findings(h: &Harness) -> Vec<Finding> {
+    let asked = h.api.sandbox_check(query()).await.expect("sandbox");
+    let listed: Vec<Finding> = report(h).await.findings.into_iter().filter(|finding| asked.iter().any(|other| other.id == finding.id)).collect();
+    assert_eq!(listed.len(), asked.len(), "{asked:?}");
+    asked
+}
+
+fn wsl(version: u8) -> EnvironmentInfo {
+    let distro = WslDistro { name: "Ubuntu".into(), version, is_default: true, state: WslState::Running };
+    EnvironmentInfo { wsl: Some(distro), kind: EnvKind::Wsl, label: "Ubuntu (WSL)".into(), ..linux_env() }
+}
+
+#[tokio::test]
+async fn a_sandbox_without_its_programs_is_reported_on_linux_and_wsl() {
+    for env in [linux_env(), wsl(2)] {
+        let h = harness_on(env, Some("/usr/bin")).await;
+        h.fs.put(&h.env, USER, SANDBOX_ON);
+        let found = sandbox_findings(&h).await;
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].id, "sandbox.programs-missing");
+        for part in [": bubblewrap and socat.", "without the sandbox", "apt-get install bubblewrap socat"] {
+            assert!(found[0].detail.contains(part), "{part}: {}", found[0].detail);
+        }
+        assert!(report(&h).await.checks.iter().any(|check| check == SANDBOX_PROGRAMS));
+
+        h.fs.put(&h.env, SOCAT, "");
+        let detail = sandbox_findings(&h).await.remove(0).detail;
+        assert!(detail.contains(": bubblewrap."), "{detail}");
+        h.fs.put(&h.env, BWRAP, "");
+        assert_eq!(sandbox_findings(&h).await, Vec::new());
+        // Looked for, never run.
+        assert!(h.runner.calls.lock().expect("lock").iter().all(|(program, _)| program == CLAUDE));
+    }
+}
+
+#[tokio::test]
+async fn a_sandbox_that_must_work_is_said_to_stop_claude_code() {
+    let h = harness().await;
+    h.fs.put(&h.env, USER, r#"{ "sandbox": { "enabled": true, "failIfUnavailable": true } }"#);
+    let detail = sandbox_findings(&h).await.remove(0).detail;
+    assert!(detail.contains("will not start") && !detail.contains("without the sandbox"), "{detail}");
+}
+
+#[tokio::test]
+async fn the_sandbox_programs_are_not_looked_for_where_they_are_not_needed() {
+    let mac = EnvironmentInfo { os: OsFamily::Macos, label: "macOS".into(), ..linux_env() };
+    for (env, settings) in [(mac, SANDBOX_ON), (linux_env(), "{}"), (linux_env(), r#"{ "sandbox": { "enabled": false } }"#)] {
+        let h = harness_on(env, Some("/usr/bin")).await;
+        h.fs.put(&h.env, USER, settings);
+        assert_eq!(sandbox_findings(&h).await, Vec::new(), "{settings}");
+        assert!(!report(&h).await.checks.iter().any(|check| check == SANDBOX_PROGRAMS));
+    }
+}
+
+#[tokio::test]
+async fn a_path_that_cannot_be_read_leaves_the_sandbox_unchecked_and_says_so() {
+    let h = harness_with(None).await;
+    h.fs.put(&h.env, USER, SANDBOX_ON);
+    let found = sandbox_findings(&h).await;
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].id, "diagnostics.check-failed");
+    assert!(found[0].detail.contains(SANDBOX_PROGRAMS), "{}", found[0].detail);
+    assert!(!report(&h).await.checks.iter().any(|check| check == SANDBOX_PROGRAMS));
+}
+
+#[tokio::test]
+async fn a_sandbox_on_wsl_1_cannot_run_at_all() {
+    let h = harness_on(wsl(1), Some("/usr/bin")).await;
+    h.fs.put(&h.env, USER, SANDBOX_ON);
+    let found = sandbox_findings(&h).await;
+    assert_eq!(found.iter().map(|finding| finding.id.as_str()).collect::<Vec<_>>(), vec!["sandbox.needs-wsl-2"]);
+    assert!(found[0].detail.ends_with("wsl --set-version Ubuntu 2"), "{}", found[0].detail);
+    let installation = report(&h).await.findings.into_iter().find(|finding| finding.id == "wsl.version-1").expect("the WSL 1 note");
+    assert!(installation.detail.ends_with("wsl --set-version Ubuntu 2"), "{}", installation.detail);
+}
+
+#[test]
+fn a_distribution_name_that_needs_quoting_is_quoted_in_the_command() {
+    use crate::diagnostics::sandbox::convert_to_wsl_2;
+    assert_eq!(convert_to_wsl_2("Ubuntu-24.04"), "wsl --set-version Ubuntu-24.04 2");
+    assert_eq!(convert_to_wsl_2("Old Ubuntu's"), "wsl --set-version 'Old Ubuntu''s' 2");
+}
+
+#[tokio::test]
+async fn only_the_organisation_can_say_where_the_sandbox_programs_are() {
+    let h = harness().await;
+    h.fs.put(&h.env, "/opt/admin/bwrap", "");
+    h.fs.put(&h.env, SOCAT, "");
+    // A user's own file does not move the program.
+    h.fs.put(&h.env, USER, r#"{ "sandbox": { "enabled": true, "bwrapPath": "/opt/admin/bwrap" } }"#);
+    assert_eq!(sandbox_findings(&h).await.len(), 1);
+    h.fs.put(&h.env, "/etc/claude-code/managed-settings.json", r#"{ "sandbox": { "bwrapPath": "/opt/admin/bwrap" } }"#);
+    assert_eq!(sandbox_findings(&h).await, Vec::new());
+    h.fs.put(&h.env, BWRAP, "");
+    h.fs.put(&h.env, "/etc/claude-code/managed-settings.json", r#"{ "sandbox": { "bwrapPath": "/opt/gone/bwrap" } }"#);
+    let detail = sandbox_findings(&h).await.remove(0).detail;
+    assert!(detail.contains("bubblewrap (at /opt/gone/bwrap)"), "{detail}");
+}
+
 #[tokio::test]
 async fn a_setting_the_installed_version_no_longer_reads_is_reported() {
     let h = harness().await;
@@ -497,4 +626,48 @@ async fn a_wsl_1_distribution_is_reported_and_wsl_2_is_not() {
         let report = report(&h).await;
         assert_eq!(found(&report, "wsl.version-1").len(), expected, "WSL {version}");
     }
+}
+
+/// What the interface reads from the query of a route: the same rules as
+/// `URLSearchParams`.
+fn opened(query: &str) -> Vec<(String, String)> {
+    fn decoded(text: &str) -> String {
+        let mut bytes = Vec::new();
+        let mut rest = text.bytes();
+        while let Some(byte) = rest.next() {
+            bytes.push(match byte {
+                b'+' => b' ',
+                b'%' => {
+                    let digits = [rest.next().expect("digit"), rest.next().expect("digit")];
+                    u8::from_str_radix(std::str::from_utf8(&digits).expect("ASCII"), 16).expect("hexadecimal")
+                }
+                other => other,
+            });
+        }
+        String::from_utf8(bytes).expect("UTF-8")
+    }
+    query.split('&').map(|pair| pair.split_once('=').expect("a value")).map(|(key, value)| (decoded(key), decoded(value))).collect()
+}
+
+/// A file name can hold characters that mean something in an address.
+#[tokio::test]
+async fn a_link_to_a_file_or_a_setting_carries_any_name() {
+    let h = harness().await;
+    let agent = "/home/me/.claude/agents/R&D +1 100% #2 café.md";
+    h.fs.put(&h.env, agent, "---\nname: odd\ndescription: Test\nskills: no-such-skill\n---\nBody\n");
+    let rule = "/home/me/.claude/rules/R&D +1 100% #2 café.md";
+    h.fs.put(&h.env, rule, "---\npaths: [\n---\nBody\n");
+    h.fs.put(&h.env, USER, r#"{"A&B +1 #2%":true}"#);
+
+    let report = report(&h).await;
+    let route = |id: &str| {
+        let route = found(&report, id).first().and_then(|finding| finding.route.clone()).unwrap_or_else(|| panic!("{id}: {:?}", report.findings));
+        let (page, query) = route.split_once('?').expect("a query");
+        (page.to_owned(), opened(query))
+    };
+    let file = |path: &str| vec![("file".to_owned(), path.to_owned())];
+    assert_eq!(route("skills.unknown-reference"), ("agents".to_owned(), file(agent)));
+    assert_eq!(route("documents.invalid"), ("instructions".to_owned(), file(rule)));
+    let setting = [("scope", "user"), ("key", "A&B +1 #2%")].map(|(key, value)| (key.to_owned(), value.to_owned()));
+    assert_eq!(route("settings.unrecognised"), ("settings".to_owned(), setting.to_vec()));
 }

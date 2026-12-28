@@ -378,6 +378,20 @@ impl EnvFs for MemoryFs {
         Ok(FileStat { exists: is_dir, is_dir, is_file: false, size: 0, read_only: false, modified: None, is_link, link_target })
     }
 
+    async fn network_link(&self, env: &EnvironmentInfo, path: &str) -> PortResult<Option<(String, String)>> {
+        let links = self.links.lock().expect("lock");
+        let mut current = Some(normalize(env.path_style, path));
+        while let Some(candidate) = current {
+            if let Some(target) = links.get(&candidate).filter(|target| cct_domain::pathutil::is_network(env.path_style, target)) {
+                let rest = &normalize(env.path_style, path)[candidate.len()..];
+                let full = format!("{target}{rest}");
+                return Ok(Some((candidate, full)));
+            }
+            current = parent(env.path_style, &candidate);
+        }
+        Ok(None)
+    }
+
     async fn resolve(&self, env: &EnvironmentInfo, path: &str) -> PortResult<String> {
         let (target, linked) = self.target(env, path);
         if linked {
@@ -562,6 +576,8 @@ pub struct FixedProbe {
     pub environments: Vec<EnvironmentInfo>,
     pub executables: Mutex<Vec<FoundExecutable>>,
     pub search_path: Mutex<Option<String>>,
+    /// Environments that have no Claude Code.
+    pub without: Vec<EnvironmentId>,
 }
 
 impl FixedProbe {
@@ -570,6 +586,7 @@ impl FixedProbe {
             environments,
             executables: Mutex::new(claude_paths.iter().map(|path| FoundExecutable { path: (*path).to_owned(), resolved_path: None, on_path: true }).collect()),
             search_path: Mutex::new(None),
+            without: Vec::new(),
         }
     }
 }
@@ -583,8 +600,9 @@ impl EnvironmentProbe for FixedProbe {
     async fn probe(&self, env: &EnvironmentInfo) -> PortResult<EnvironmentProbeResult> {
         Ok(EnvironmentProbeResult {
             environment: env.clone(),
-            executables: self.executables.lock().expect("lock").clone(),
+            executables: if self.without.contains(&env.id) { Vec::new() } else { self.executables.lock().expect("lock").clone() },
             search_path: self.search_path.lock().expect("lock").clone(),
+            searched: vec![cct_domain::pathutil::join(env.path_style, &env.home, &[".local", "bin"])],
         })
     }
 }

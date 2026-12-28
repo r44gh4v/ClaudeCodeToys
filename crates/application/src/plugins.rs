@@ -12,18 +12,23 @@ use cct_contracts::dto::{
     SettingsQuery,
 };
 use cct_contracts::error::ApiResult;
-use cct_domain::jsondoc::parse_json;
+use cct_domain::jsondoc::{JsonDocError, parse_json};
 use cct_domain::pathutil::{is_absolute, is_within, join, same_path};
 use cct_domain::plugins::{
-    Declared, MAX_COMPONENTS, MAX_MANIFEST_BYTES, Manifest, ManifestPlugin, declared, dependencies, is_plugin_name, parse_marketplace, text as shown_text,
+    Declared, Enablement, MAX_COMPONENTS, MAX_MANIFEST_BYTES, Manifest, ManifestPlugin, declared, dependencies, enablement, is_plugin_name, parse_marketplace,
+    text as shown_text,
 };
 use cct_domain::redaction::redact_text;
 use cct_domain::scope::ClaudePaths;
 use serde_json::Value as Json;
 
 use crate::environments::EnvironmentService;
-use crate::ports::{EnvFs, ProjectRepo};
+use crate::policy::{Checked, read_checked};
+use crate::ports::{EnvFs, PortError, ProjectRepo};
 use crate::settings::SettingsService;
+
+/// Claude Code's lists of plugins and marketplaces.
+const MAX_RECORD_BYTES: u64 = 4 * 1024 * 1024;
 
 pub struct PluginService {
     environments: Arc<EnvironmentService>,
@@ -64,6 +69,22 @@ impl Part {
     }
 }
 
+/// Says which of Claude Code's own lists cannot be read, where and what to do,
+/// without the parser's words: they are no help, and the file can hold
+/// credentials.
+fn unreadable(list: &str, path: &str, error: &JsonDocError, again: &str) -> String {
+    let at = match error {
+        JsonDocError::Malformed { line, .. } => format!(" (line {line})"),
+        _ => String::new(),
+    };
+    format!("Claude Code's list of {list} could not be read: {path} is not valid JSON{at}. Correct that line, or move the file aside and {again}.")
+}
+
+/// What one settings file, or the merged settings, say about a plugin.
+fn enablement_in(settings: &Json, id: &str) -> Option<Enablement> {
+    enablement(settings.get("enabledPlugins")?.get(id)?)
+}
+
 /// Describes where a marketplace comes from in a few words.
 fn source_summary(source: Option<&Json>) -> String {
     let Some(source) = source else {
@@ -82,9 +103,11 @@ impl PluginService {
         Self { environments, fs, settings, projects }
     }
 
-    async fn read_json(&self, env: &EnvironmentInfo, path: &str) -> Option<Result<Json, String>> {
-        let bytes = self.fs.read(env, path).await.ok()??;
-        Some(parse_json(&String::from_utf8_lossy(&bytes)).map(|parsed| parsed.value).map_err(|e| e.to_string()))
+    /// One of Claude Code's own records about plugins.
+    async fn read_json(&self, env: &EnvironmentInfo, path: &str) -> Option<Result<Json, JsonDocError>> {
+        let projects = self.projects.list(Some(&env.id)).await.ok()?;
+        let Checked::Content(bytes, _) = read_checked(self.fs.as_ref(), env, &projects, path, MAX_RECORD_BYTES).await else { return None };
+        Some(parse_json(&String::from_utf8_lossy(&bytes)).map(|parsed| parsed.value))
     }
 
     async fn count(&self, env: &EnvironmentInfo, dir: &str, folders: bool) -> u32 {
@@ -106,6 +129,12 @@ impl PluginService {
         self.fs.stat(env, path).await.map(|stat| stat.exists).unwrap_or(false)
     }
 
+    /// Whether a path was refused because it is on another computer, which
+    /// says nothing about whether it is there.
+    async fn is_elsewhere(&self, env: &EnvironmentInfo, path: &str) -> bool {
+        matches!(self.fs.stat(env, path).await, Err(PortError::Elsewhere(_)))
+    }
+
     pub async fn overview(&self, query: &SettingsQuery) -> ApiResult<PluginsOverview> {
         let env = self.environments.ready(&query.environment).await?;
         let style = env.path_style;
@@ -113,10 +142,11 @@ impl PluginService {
         let settings = self.settings.overview(query).await?;
         let mut overview = PluginsOverview { plugins: Vec::new(), marketplaces: Vec::new(), missing: Vec::new(), notes: Vec::new() };
 
-        let installed = match self.read_json(&env, &join(style, &plugins_dir, &["installed_plugins.json"])).await {
+        let record = join(style, &plugins_dir, &["installed_plugins.json"]);
+        let installed = match self.read_json(&env, &record).await {
             Some(Ok(value)) => value,
             Some(Err(error)) => {
-                overview.notes.push(format!("Claude Code's list of installed plugins could not be read: {error}"));
+                overview.notes.push(unreadable("installed plugins", &record, &error, "install your plugins again"));
                 Json::Null
             }
             None => Json::Null,
@@ -177,15 +207,23 @@ impl PluginService {
             let (name, marketplace) = id.rsplit_once('@').unwrap_or((id.as_str(), ""));
             let install_path = text(record, "installPath").unwrap_or_default();
             let present = !install_path.is_empty() && self.exists(&env, &install_path).await;
-            let manifest =
-                if present { self.read_json(&env, &join(style, &install_path, &[".claude-plugin", "plugin.json"])).await.and_then(Result::ok) } else { None };
+            let elsewhere = !install_path.is_empty() && self.is_elsewhere(&env, &install_path).await;
+            let manifest = if present {
+                let path = join(style, &install_path, &[".claude-plugin", "plugin.json"]);
+                self.manifest(&env, &install_path, &path).await.and_then(Result::ok).and_then(|text| parse_json(&text).ok()).map(|parsed| parsed.value)
+            } else {
+                None
+            };
 
             let enablement: Vec<PluginEnablement> = settings
                 .layers
                 .iter()
-                .filter_map(|layer| layer.value.get("enabledPlugins")?.get(id)?.as_bool().map(|enabled| PluginEnablement { scope: layer.scope, enabled }))
+                .filter_map(|layer| {
+                    let found = enablement_in(&layer.value, id)?;
+                    Some(PluginEnablement { scope: layer.scope, enabled: found.on, versions: found.versions })
+                })
                 .collect();
-            let enabled = settings.effective.merged.get("enabledPlugins").and_then(|map| map.get(id)).and_then(Json::as_bool);
+            let effective = enablement_in(&settings.effective.merged, id);
 
             overview.plugins.push(PluginInfo {
                 id: id.clone(),
@@ -196,7 +234,9 @@ impl PluginService {
                 installs: records.into_iter().map(|(_, install)| install).collect(),
                 last_updated: text(record, "lastUpdated").or_else(|| text(record, "installedAt")),
                 present,
-                enabled,
+                elsewhere,
+                enabled: effective.as_ref().map(|found| found.on),
+                versions: effective.and_then(|found| found.versions),
                 enablement,
                 skills: if present { self.count(&env, &join(style, &install_path, &["skills"]), true).await } else { 0 },
                 agents: if present { self.count(&env, &join(style, &install_path, &["agents"]), false).await } else { 0 },
@@ -222,12 +262,14 @@ impl PluginService {
 
         // Turned on in settings but not installed: Claude Code skips these.
         for (id, value) in settings.effective.merged.get("enabledPlugins").and_then(Json::as_object).into_iter().flatten() {
+            let on = enablement(value).is_some_and(|found| found.on);
             let installed_here = overview.plugins.iter().any(|plugin| plugin.id == *id && plugin.installs.iter().any(|install| install.applies));
-            if value.as_bool() == Some(true) && !installed_here {
+            // A `@builtin` one is part of Claude Code and is never installed.
+            if on && !installed_here && !id.ends_with("@builtin") {
                 let scope = settings
                     .layers
                     .iter()
-                    .filter(|layer| layer.value.get("enabledPlugins").and_then(|map| map.get(id)).and_then(Json::as_bool) == Some(true))
+                    .filter(|layer| enablement_in(&layer.value, id).is_some_and(|found| found.on))
                     .map(|layer| layer.scope)
                     .max()
                     .unwrap_or(ConfigScope::User);
@@ -394,10 +436,11 @@ impl PluginService {
         let style = env.path_style;
         let plugins_dir = ClaudePaths::new(&env).plugins_dir();
         let mut catalog = PluginCatalog { plugins: Vec::new(), notes: Vec::new() };
-        let known = match self.read_json(&env, &join(style, &plugins_dir, &["known_marketplaces.json"])).await {
+        let record = join(style, &plugins_dir, &["known_marketplaces.json"]);
+        let known = match self.read_json(&env, &record).await {
             Some(Ok(known)) => known,
             Some(Err(error)) => {
-                catalog.notes.push(format!("Claude Code's list of marketplaces could not be read: {error}"));
+                catalog.notes.push(unreadable("marketplaces", &record, &error, "add your marketplaces again"));
                 return Ok(catalog);
             }
             None => return Ok(catalog),
@@ -415,6 +458,10 @@ impl PluginService {
                 let file = join(style, &location, &[".claude-plugin", "marketplace.json"]);
                 (location, file)
             };
+            if self.is_elsewhere(&env, &root).await {
+                catalog.notes.push(format!("\"{name}\" is on another computer, at {root}, so it was not checked."));
+                continue;
+            }
             // A marketplace on this computer has nothing to download again.
             let local = matches!(entry.get("source").and_then(|source| source.get("source")).and_then(Json::as_str), Some("directory" | "file"));
             let manifest: Result<Manifest, String> = match self.manifest(&env, &root, &file).await {
@@ -437,7 +484,14 @@ impl PluginService {
                         catalog.plugins.push(self.catalog_entry(&env, name, &root, plugin).await);
                     }
                 }
-                Err(error) => catalog.notes.push(format!("The list of \"{name}\" could not be read: {error}.")),
+                Err(error) => {
+                    let advice = if local {
+                        "Correct the file, or remove the marketplace"
+                    } else {
+                        "Refresh the marketplace to download it again. If that does not help, whoever publishes it has to correct it"
+                    };
+                    catalog.notes.push(format!("The list of \"{name}\" could not be read: {error}. {advice}."));
+                }
             }
         }
         catalog.plugins.sort_by_key(|plugin| (plugin.name.to_lowercase(), plugin.marketplace.to_lowercase()));

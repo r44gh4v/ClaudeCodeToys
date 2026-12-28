@@ -6,9 +6,10 @@ One file per built feature. Each was written from the code, not from a plan: it 
 
 | Feature | File | Purpose |
 |---|---|---|
+| Overview | [overview.md](overview.md) | Say what is installed, what needs attention and what changed, and lead to the page that deals with it |
 | Settings | [settings.md](settings.md) | Show every Claude Code setting per settings file and in effect, and change one value at a time |
 | Launch options | [launch-options.md](launch-options.md) | Build a `claude` command line from the options the installed version reports |
-| Permissions | [permissions.md](permissions.md) | Read, explain, add and remove permission rules, and edit permission mode and sandbox settings |
+| Permissions | [permissions.md](permissions.md) | Read, explain, add, change and remove permission rules, and edit permission mode and sandbox settings |
 | Instructions, Skills and commands, Agents | [documents.md](documents.md) | List, search, create, edit, duplicate, rename, delete, export and import the Markdown files Claude Code reads |
 | Hooks | [hooks.md](hooks.md) | List hooks from every source; add, change, remove, export and import those in a settings file |
 | Status line | [status-line.md](status-line.md) | Set up, change and turn off the command that prints Claude Code's custom status line; also the MCP connection check |
@@ -22,8 +23,8 @@ One file per built feature. Each was written from the code, not from a plan: it 
 | Search | [search.md](search.md) | Find pages, settings and the things the pages list |
 | Diagnostics | [diagnostics.md](diagnostics.md) | Run local checks over the setup and point to the page that fixes each finding |
 | Preferences | [preferences.md](preferences.md) | Change keyboard shortcuts, arrange the sidebar, the Overview and the project list, and share that as a file |
-
-Overview, History and Appearance have no file here yet. How the Overview's sections are ordered and hidden is in preferences.md.
+| History | [history.md](history.md) | Record every change to a configuration file, put any of them back, and delete the record |
+| Appearance | [appearance.md](appearance.md) | Themes, light or dark, density and motion, themes of your own, and what the app says about itself |
 
 ## Terms used in every file
 

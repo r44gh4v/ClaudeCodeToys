@@ -138,6 +138,10 @@ envVar?: string | null,
  */
 settingKey?: string | null, 
 /**
+ * Settings only: what else has to be set for this one to do anything.
+ */
+requires?: Requirement | null, 
+/**
  * Deprecation notice, when deprecated.
  */
 deprecated?: string | null, status: SupportStatus, introducedIn?: string | null, removedIn?: string | null, docUrl?: string | null, 
@@ -187,7 +191,9 @@ diff: TextDiffResult, warnings: Array<ChangeWarning>,
  */
 problems: Array<string>, 
 /**
- * True when the change loosens protection: commit needs `confirmed`.
+ * True when the change loosens protection, or drops a list of plugin
+ * versions that switching the plugin on again would not bring back:
+ * commit needs `confirmed`.
  */
 requiresConfirmation: boolean, unchanged: boolean, 
 /**
@@ -463,6 +469,11 @@ raw: string,
  */
 resolved: string, exists: boolean, 
 /**
+ * It names another computer, so nothing was looked at and `exists` says
+ * nothing.
+ */
+elsewhere: boolean, 
+/**
  * The app may read it, and it is in the list to be opened.
  */
 openable: boolean, line: number, };
@@ -591,6 +602,10 @@ export type EnvironmentStatus = { environment: EnvironmentInfo, installations: A
  */
 recordedInstallMethod?: string | null, 
 /**
+ * Usual install folders looked in besides those on PATH.
+ */
+searched: Array<string>, 
+/**
  * RFC 3339 time of the probe.
  */
 checkedAt: string, };
@@ -711,7 +726,7 @@ steps: Array<HistoryBatchStep>,
  */
 undone: boolean, 
 /**
- * Undoing the change loosens protection and needs confirmation.
+ * Undoing the change needs confirmation, for the same reasons as a single one.
  */
 requiresConfirmation: boolean, 
 /**
@@ -991,6 +1006,11 @@ source: string, lastUpdated?: string | null, installedPlugins: number, };
 
 export type McpApproval = "not-needed" | "approved" | "rejected" | "pending";
 
+/**
+ * The server that is about to be added, changed or copied.
+ */
+export type McpCautionArgs = { "kind": "add", "args": McpCheckArgs } | { "kind": "edit", "args": McpEditArgs } | { "kind": "copy", "args": McpCopyArgs };
+
 export type McpCheckArgs = { name: string, scope: McpScope, config: JsonValue, 
 /**
  * Where it would be added, to refuse a name that is taken there.
@@ -1250,7 +1270,12 @@ export type PathStyle = "windows" | "posix";
 
 export type PluginCatalog = { plugins: Array<CatalogPlugin>, notes: Array<string>, };
 
-export type PluginEnablement = { scope: ConfigScope, enabled: boolean, };
+export type PluginEnablement = { scope: ConfigScope, enabled: boolean, 
+/**
+ * The versions the file names, when it turns the plugin on with a list
+ * of them instead of `true`.
+ */
+versions?: Array<string> | null, };
 
 export type PluginInfo = { 
 /**
@@ -1267,9 +1292,17 @@ installs: Array<PluginInstall>, installPath: string, lastUpdated?: string | null
  */
 present: boolean, 
 /**
+ * Its folder is on another computer, so it was not looked at.
+ */
+elsewhere: boolean, 
+/**
  * The effective state, when any settings file sets it.
  */
 enabled?: boolean | null, 
+/**
+ * The versions listed for it, when the effective value is a list.
+ */
+versions?: Array<string> | null, 
 /**
  * Which settings files turn it on or off.
  */
@@ -1330,6 +1363,11 @@ settings: JsonValue,
  */
 owner: Owner, updatedAt?: string | null, };
 
+/**
+ * The settings of a profile being edited, to be checked.
+ */
+export type ProfileCheckArgs = { settings: JsonValue, };
+
 export type ProfileCompareArgs = { 
 /**
  * The profile on the left.
@@ -1356,6 +1394,27 @@ left?: string | null, right?: string | null,
  * Against a file: applying the profile would change something here.
  */
 differs: boolean, };
+
+/**
+ * Something to say beside one setting of a profile.
+ */
+export type ProfileFinding = { 
+/**
+ * Where in the profile it is, as object keys from the top.
+ */
+path: Array<string>, severity: Severity, 
+/**
+ * Stable identifier, such as `permissions.bypass-mode`.
+ */
+code: string, 
+/**
+ * Plain-language explanation. The same words the review of a change uses.
+ */
+message: string, 
+/**
+ * The profile cannot be saved while this stands.
+ */
+blocks: boolean, };
 
 export type ProfileTarget = { 
 /**
@@ -1485,6 +1544,25 @@ historyIds: Array<string>,
  * The history batch that holds those entries, for undoing them all.
  */
 batch: string, };
+
+/**
+ * Another setting one depends on: with any other value of it in effect, the
+ * dependent one does nothing.
+ */
+export type Requirement = { 
+/**
+ * The key of the other setting.
+ */
+setting: string, 
+/**
+ * The value it must have in effect. Unset counts as `false` for a switch.
+ */
+value: JsonValue, 
+/**
+ * Values from the organisation's files apply regardless, unless the
+ * organisation itself sets the other setting.
+ */
+sparesManaged: boolean, };
 
 /**
  * How one key resolves across the scopes.
@@ -2040,12 +2118,18 @@ export interface Commands {
   mcp_export: { args: McpExportArgs; result: ExportedFile };
   /** Reads a file of servers. Nothing is saved. */
   mcp_import: { args: ImportTextArgs; result: McpImport };
+  /** What to tell the user before a server is added, changed or copied. */
+  /** Writes nothing. */
+  mcp_cautions: { args: McpCautionArgs; result: Array<string> };
   /** Installed plugins, their enablement and the known marketplaces. */
   plugins_list: { args: SettingsQuery; result: PluginsOverview };
   /** What the downloaded marketplaces offer. */
   plugins_catalog: { args: SettingsQuery; result: PluginCatalog };
   /** Runs every check and reports what needs attention. */
   diagnostics_run: { args: SettingsQuery; result: DiagnosticsReport };
+  /** Why a sandbox that is turned on cannot run, if that can be told. */
+  /** Programs are looked for, never run. */
+  sandbox_check: { args: SettingsQuery; result: Array<Finding> };
   /** Token usage from local session transcripts. */
   usage_summary: { args: UsageQuery; result: UsageSummary };
   /** Recent conversations with the folder, model, size and the command that */
@@ -2057,6 +2141,11 @@ export interface Commands {
   profiles_save: { args: SaveProfileArgs; result: Profile };
   /** Deletes a saved profile. */
   profiles_delete: { args: IdArgs; result: null };
+  /** Puts back a profile deleted since the app started, as it was. */
+  profiles_restore: { args: IdArgs; result: Profile };
+  /** What is wrong with a profile's settings, and what deserves a second */
+  /** look, setting by setting. Saves and changes nothing. */
+  profiles_check: { args: ProfileCheckArgs; result: Array<ProfileFinding> };
   /** The change that applies a profile to a settings file. Writes nothing: */
   /** the result goes through the normal preview and commit. */
   profiles_plan: { args: ProfileTarget; result: ChangeRequest };
@@ -2161,14 +2250,18 @@ export const COMMAND_NAMES = [
   "mcp_plan_copy",
   "mcp_export",
   "mcp_import",
+  "mcp_cautions",
   "plugins_list",
   "plugins_catalog",
   "diagnostics_run",
+  "sandbox_check",
   "usage_summary",
   "conversations_list",
   "profiles_list",
   "profiles_save",
   "profiles_delete",
+  "profiles_restore",
+  "profiles_check",
   "profiles_plan",
   "profiles_capture",
   "profiles_export",

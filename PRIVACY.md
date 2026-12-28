@@ -4,14 +4,16 @@ This describes what ClaudeCodeToys does with your data as the software is writte
 
 ## Summary
 
-ClaudeCodeToys runs on your computer and keeps everything there. It has no accounts, no telemetry, no analytics and no crash reporting. The app makes no network request unless you turn on downloading reference information and ask it to (see below). The people who make it receive nothing from your use of it.
+ClaudeCodeToys runs on your computer and keeps everything there. It has no accounts, no telemetry, no analytics and no crash reporting of its own (for Windows' own, see below). The app makes no network request unless you turn on downloading reference information and ask it to (see below). The people who make it receive nothing from your use of it. A file in a project cannot change that: on Windows, a path it names on another computer (a network share) is not looked at, because looking would sign you in to that computer.
 
 ## What the app reads
 
 - Claude Code's configuration files for you and for the projects you add: settings, permissions, hooks, MCP server configuration, skills, agents, commands, output styles, rules and instruction files.
 - Claude Code's session records, to total up token use. It extracts token counts, dates, model names and folder paths. It does not extract what you or the model wrote. The Conversations page reads only the start and the end of recent records for the folder and model, with each file's name, size and date.
 - The installed Claude Code version and where it is installed, in each environment (for example each WSL distribution).
-- Claude Code's own state file, `~/.claude.json`, which can hold credentials. The app opens it to find how Claude Code was installed, which project folders it knows, your MCP servers, and the settings Claude Code keeps there, which the Settings page shows. It uses only those entries, masks credentials in them before showing them, and keeps no copy of the file. Changing an MCP server kept there records nothing in History.
+- Claude Code's own state file, `~/.claude.json`, which can hold credentials. The app opens it to find how Claude Code was installed, which project folders it knows, your MCP servers, and the settings Claude Code keeps there, which the Settings page shows. It uses only those entries, masks credentials in them before showing them, and keeps no copy of the file. Changing an MCP server kept there records nothing in History. If such a change fails and the server cannot be put back either, its entry, credentials included, is written to a file in the app's data folder so that it is not lost.
+
+Adding, changing or copying one of your own servers is done by running `claude` with the whole entry, credentials included, as an argument. On macOS, Linux and WSL, other accounts on the same computer can read a running program's arguments, so they could read those values for the moment it runs. The app says so before it does this. A `${NAME}` reference, with the value set in your environment, keeps the value out.
 
 It does not open Claude Code's credential store (`.credentials.json`).
 
@@ -25,9 +27,12 @@ In its own data folder on your computer:
 - History is kept until you delete it. On the History page you can delete changes older than a number of days, or all of them, and you can choose to keep changes for 30 days, 90 days or a year instead, in which case older ones are deleted each time the app starts. Copies of the app's database kept beside it can hold history too: one made before upgrading to a new version (`claudecodetoys.db.pre-migration`, deleted after the next successful start), and a database you set aside to start fresh (`claudecodetoys.db.set-aside`). Deleting all history removes the copy made before an upgrade; deleting older changes does not. A database you set aside also holds your profiles and projects, so it stays until you delete the file yourself.
 - What it discovered about your Claude Code version's settings and options, and, if you downloaded it, a newer copy of the reference information.
 - Launch commands you saved. One that holds something that looks like a password or key is refused.
+- A server that a failed change could not put back, in the `recovered` folder, with its values. The message names the file. Delete it once the server is back.
 - Log files with the names of operations, error codes and messages, and file paths. Values in a message that look like credentials are masked; a message can still repeat another value you typed that was refused. No file contents and no environment variable values. If the app crashes, what went wrong and where is added to `crash.log` in the same folder, with credentials masked.
 
-All of it is in one folder. The Appearance page shows where it and the logs are, and "Remove app data" there deletes it (on macOS also the folders the system keeps for the app); it never touches Claude Code's files. A Microsoft Store copy's data goes when you uninstall it.
+The web view that shows the app is told not to keep what you type into forms as suggestions.
+
+All of it is in one folder, which on macOS and Linux only your account can open. The Appearance page shows where it and the logs are, and "Remove app data" there deletes it (on macOS also the folders the system keeps for the app); it never touches Claude Code's files. A Microsoft Store copy's data goes when you uninstall it.
 
 ## What leaves your computer
 
@@ -50,8 +55,9 @@ Some things you ask for use the network through other programs:
 - Check sign-in on the Environments page runs `claude auth status` when you press it. The app shows whether you are signed in and how, keeps none of the answer, does not show your e-mail address or other account details, and never opens the sign-in file.
 - Update Claude Code on the Environments page asks first, then runs `claude update`, which contacts its update servers or your package manager's.
 - Check connections on the MCP servers page asks first, then runs `claude mcp list`, which starts your local MCP servers and contacts your remote ones.
+- On Windows, the window is shown by Microsoft's WebView2 component. If it crashes, Windows may send crash data to Microsoft according to your Windows diagnostic data setting, and that data can include what was in the window's memory. The app neither controls nor receives it.
 - If you got the app from the Microsoft Store, Microsoft records the installation under its own privacy terms and gives the publisher summary figures such as numbers of installs and crashes. The app itself sends nothing.
-- The Windows installer downloads Microsoft's WebView2 runtime only if it is missing from your computer, as it is needed to show the app's window. Windows 11 already has it.
+- The app's window needs Microsoft's WebView2 runtime, which Windows 11 already has. Only if it is missing does the Windows installer run Microsoft's small setup program, which it carries inside itself; that program downloads the runtime from Microsoft. The installer itself downloads nothing.
 
 ## Planned features that would use the network
 

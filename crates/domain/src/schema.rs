@@ -13,6 +13,9 @@ pub struct SchemaProperty {
     pub key: String,
     pub description: String,
     pub value: ValueSpec,
+    /// For a map whose entries may take more than one shape, each shape the
+    /// app can read. The value spec calls such an entry unknown.
+    pub entry_forms: Vec<ValueType>,
     pub deprecated: bool,
     /// False when the schema shape was too complex to map to a control.
     pub understood: bool,
@@ -26,20 +29,30 @@ pub struct SchemaCatalog {
     pub properties: Vec<SchemaProperty>,
     /// Hook event names declared under `hooks`, with descriptions.
     pub hook_events: Vec<(String, String)>,
+    /// The schema expands to more than is reasonable, so reading stopped and
+    /// the list is not complete.
+    pub cut_off: bool,
 }
 
 const MAX_DEPTH: usize = 4;
+
+/// References let a small file describe an enormous number of settings, so
+/// reading stops at this many, or at this much kept text. The published
+/// schema is far below both.
+const MAX_PROPERTIES: usize = 5_000;
+const MAX_KEPT: usize = 8 * 1024 * 1024;
 
 pub fn parse_settings_schema(schema: &Json) -> SchemaCatalog {
     let mut catalog = SchemaCatalog::default();
     let Some(properties) = schema.get("properties").and_then(Json::as_object) else {
         return catalog;
     };
+    let mut room = MAX_KEPT;
     for (key, fragment) in properties {
         if key == "$schema" {
             continue;
         }
-        collect(schema, key, fragment, 1, &mut catalog.properties);
+        collect(schema, key, fragment, 1, &mut room, &mut catalog);
     }
     if let Some(hooks) = properties.get("hooks") {
         let resolved = resolve(schema, hooks);
@@ -53,13 +66,49 @@ pub fn parse_settings_schema(schema: &Json) -> SchemaCatalog {
     catalog
 }
 
-fn collect(root: &Json, key: &str, fragment: &Json, depth: usize, out: &mut Vec<SchemaProperty>) {
+/// About how much memory a fragment takes, counted up to `limit`.
+fn weight(fragment: &Json, limit: usize) -> usize {
+    let mut total = 16;
+    match fragment {
+        Json::String(text) => total += text.len(),
+        Json::Array(items) => {
+            for item in items {
+                if total > limit {
+                    break;
+                }
+                total += weight(item, limit - total.min(limit));
+            }
+        }
+        Json::Object(map) => {
+            for (name, value) in map {
+                if total > limit {
+                    break;
+                }
+                total += name.len() + weight(value, limit - total.min(limit));
+            }
+        }
+        _ => {}
+    }
+    total
+}
+
+fn collect(root: &Json, key: &str, fragment: &Json, depth: usize, room: &mut usize, catalog: &mut SchemaCatalog) {
+    if catalog.cut_off {
+        return;
+    }
     let resolved = resolve(root, fragment);
     let (value, understood) = value_spec(root, resolved);
     let description = description_of(fragment.get("description").or_else(|| resolved.get("description")));
     let deprecated = resolved.get("deprecated").and_then(Json::as_bool).unwrap_or(false) || description.to_ascii_lowercase().starts_with("deprecated");
     let is_plain_object = matches!(value.value_type, ValueType::Object);
-    out.push(SchemaProperty { key: key.to_owned(), description, value, deprecated, understood, raw: fragment.clone() });
+    let entry_forms = entry_forms(root, resolved);
+    let kept = key.len() + description.len() + weight(fragment, *room);
+    if catalog.properties.len() >= MAX_PROPERTIES || kept > *room {
+        catalog.cut_off = true;
+        return;
+    }
+    *room -= kept;
+    catalog.properties.push(SchemaProperty { key: key.to_owned(), description, value, entry_forms, deprecated, understood, raw: fragment.clone() });
     // Hooks are a keyed list of handlers, edited by their own feature.
     if is_plain_object
         && depth < MAX_DEPTH
@@ -67,9 +116,28 @@ fn collect(root: &Json, key: &str, fragment: &Json, depth: usize, out: &mut Vec<
         && let Some(children) = resolved.get("properties").and_then(Json::as_object)
     {
         for (child, child_fragment) in children {
-            collect(root, &format!("{key}.{child}"), child_fragment, depth + 1, out);
+            if catalog.cut_off {
+                break;
+            }
+            collect(root, &format!("{key}.{child}"), child_fragment, depth + 1, room, catalog);
         }
     }
+}
+
+/// The shapes an entry of a map may take, when the schema gives a choice.
+fn entry_forms(root: &Json, fragment: &Json) -> Vec<ValueType> {
+    let Some(entries) = fragment.get("additionalProperties").map(|entries| resolve(root, entries)) else {
+        return Vec::new();
+    };
+    let branches = ["anyOf", "oneOf"].iter().find_map(|combinator| entries.get(*combinator).and_then(Json::as_array));
+    branches
+        .into_iter()
+        .flatten()
+        .filter_map(|branch| {
+            let (form, understood, _) = value_type(root, branch, 1);
+            (understood && form != ValueType::Unknown).then_some(form)
+        })
+        .collect()
 }
 
 /// The schema's authors mark what they did not find in the documentation with
@@ -235,6 +303,13 @@ mod tests {
     }
 
     #[test]
+    fn a_map_whose_entries_take_more_than_one_shape_lists_them() {
+        let catalog = parse_settings_schema(&real_schema());
+        assert_eq!(prop(&catalog, "enabledPlugins").entry_forms, [ValueType::list_of(ValueType::String), ValueType::Boolean]);
+        assert_eq!(prop(&catalog, "env").entry_forms, []);
+    }
+
+    #[test]
     fn reads_the_published_schema() {
         let catalog = parse_settings_schema(&real_schema());
         assert!(catalog.properties.len() > 150, "only {} properties", catalog.properties.len());
@@ -282,6 +357,23 @@ mod tests {
         assert!(matches!(&prop(&catalog, "f").value.value_type, ValueType::Map { value } if **value == ValueType::String));
         assert_eq!(prop(&catalog, "g.h").value.value_type, ValueType::Number);
         assert!(prop(&catalog, "old").deprecated);
+    }
+
+    #[test]
+    fn a_schema_that_expands_without_end_is_cut_off() {
+        let looping = |properties: usize, extra: &str| {
+            let children: serde_json::Map<_, _> =
+                (0..properties).map(|n| (format!("p{n}"), json!({ "$ref": "#/definitions/loop", "description": extra }))).collect();
+            let top: serde_json::Map<_, _> = (0..200).map(|n| (format!("k{n}"), json!({ "$ref": "#/definitions/loop" }))).collect();
+            json!({ "definitions": { "loop": { "type": "object", "properties": children } }, "properties": top })
+        };
+        for schema in [looping(30, ""), looping(2, &"x".repeat(100_000))] {
+            let catalog = parse_settings_schema(&schema);
+            assert!(catalog.cut_off);
+            assert!(catalog.properties.len() <= MAX_PROPERTIES);
+            assert!(catalog.properties.iter().map(|p| p.description.len()).sum::<usize>() <= MAX_KEPT);
+        }
+        assert!(!parse_settings_schema(&real_schema()).cut_off);
     }
 
     #[test]

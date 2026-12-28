@@ -91,16 +91,32 @@ impl cct_application::ports::AppHost for DesktopHost {
     }
 
     fn third_party_notices(&self) -> Option<String> {
-        std::fs::read_to_string(self.app.path().resource_dir().ok()?.join("THIRD_PARTY_NOTICES.txt")).ok()
+        std::fs::read_to_string(self.app.path().resource_dir().ok()?.join(LICENCES).join(NOTICES)).ok()
     }
 }
 
+/// Where the installers put the license texts, under the app's resource folder
+/// (`tauri.release.conf.json`). A folder of their own, so that installing into
+/// a folder that holds other files never touches one of the same name.
+const LICENCES: &str = "licences";
+const NOTICES: &str = "THIRD_PARTY_NOTICES.txt";
+
 /// Started with this argument, the program only removes the app's data.
 const PURGE_ARG: &str = "--purge-data";
+/// Added by an uninstaller with nobody at the screen: a failure is then told by
+/// the exit code alone, without a message somebody would have to close.
+const QUIET_ARG: &str = "--quiet";
 
-/// Waits for the app that started this run to end, then removes its data. The
-/// places are worked out here; none is taken from the command line. Returns
-/// what to tell the user when something could not be removed.
+/// Whether this start only removes the data, and if so whether it stays quiet.
+fn removal_run(mut arguments: impl Iterator<Item = std::ffi::OsString>) -> Option<bool> {
+    (arguments.next()? == PURGE_ARG).then(|| arguments.any(|argument| argument == QUIET_ARG))
+}
+
+/// Waits for the app that started this run to end, then removes its data. (The
+/// Windows uninstaller also runs this; it has closed the app already, and gives
+/// no input to wait for.) The places are worked out here; none is taken from the
+/// command line. Returns what to tell the user when something could not be
+/// removed.
 fn purge_data() -> Option<String> {
     let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
     let places = match DesktopHost::places() {
@@ -301,7 +317,9 @@ fn data_dir_override() -> Option<std::path::PathBuf> {
 /// the two run-time adjustments below can be applied to it.
 fn create_main_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let config = app.config().app.windows.iter().find(|window| window.label == "main").ok_or("tauri.conf.json has no window labelled main")?;
-    let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?;
+    // The web view would otherwise keep what was typed into the forms, which
+    // can be an address or a command with a key in it, and offer it again.
+    let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?.general_autofill_enabled(false);
     if let Some(dir) = data_dir_override() {
         builder = builder.data_directory(dir.join("webview"));
     } else if let Some(state) = app.try_state::<AppState>() {
@@ -383,21 +401,27 @@ fn explain_startup_failure(handle: &tauri::AppHandle, error: &str) {
 }
 
 pub fn run() {
-    if std::env::args_os().nth(1).is_some_and(|arg| arg == PURGE_ARG) {
+    if let Some(quiet) = removal_run(std::env::args_os().skip(1)) {
         if let Some(message) = purge_data() {
             eprintln!("{message}");
-            report_failed_removal(message);
+            if !quiet {
+                report_failed_removal(message);
+            }
             std::process::exit(1);
         }
         return;
     }
     cct_infrastructure::crash::record_panics(&LOG_DIR, env!("CARGO_PKG_VERSION"));
-    let result = tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            // A second launch focuses the window that is already open.
-            show_main_window(app);
-        }))
+    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    // Not on macOS, which brings an open app forward itself. The plugin would
+    // find the running copy through a socket in the shared /tmp folder, where
+    // another account could answer and keep the app from ever opening.
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        // A second launch focuses the window that is already open.
+        show_main_window(app);
+    }));
+    let result = builder
         .manage(close::SharedGuard::default())
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event
@@ -447,5 +471,28 @@ pub fn run() {
             eprintln!("ClaudeCodeToys could not start: {error}");
             std::process::exit(1);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_removal_run_can_be_asked_to_stay_quiet() {
+        let run = |arguments: &[&str]| removal_run(arguments.iter().map(Into::into));
+        assert_eq!(run(&[]), None);
+        assert_eq!(run(&["--quiet"]), None);
+        assert_eq!(run(&["--purge-data"]), Some(false));
+        assert_eq!(run(&["--purge-data", "--quiet"]), Some(true));
+    }
+
+    #[test]
+    fn the_license_texts_are_installed_in_a_folder_of_their_own() {
+        let release: serde_json::Value = serde_json::from_str(include_str!("../tauri.release.conf.json")).expect("JSON");
+        let resources = release["bundle"]["resources"].as_object().expect("a map of resources");
+        let installed: Vec<&str> = resources.values().filter_map(serde_json::Value::as_str).collect();
+        assert!(installed.iter().all(|to| to.starts_with(&format!("{LICENCES}/"))), "{installed:?}");
+        assert!(installed.contains(&format!("{LICENCES}/{NOTICES}").as_str()), "{installed:?}");
     }
 }

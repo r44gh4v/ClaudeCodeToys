@@ -14,19 +14,21 @@ use cct_contracts::dto::*;
 use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_contracts::stream::{ClaudeManageArgs, ClaudeUpdateArgs, StreamEvent, StreamRequest};
 use cct_domain::distribution::InstallChannel;
+use cct_domain::mcp_health::strip_terminal_codes;
 use cct_domain::pathutil::wsl_to_unc;
 use cct_domain::permissions::{analyse_rule, explain_rule};
-use cct_domain::redaction::{MASK, mask_secrets_in_line, redact_text};
+use cct_domain::redaction::{MASK, mask_secrets_in_output, redact_text};
 
 use crate::cli;
 use crate::config::ConfigService;
 use crate::conversations::ConversationService;
 use crate::diagnostics::DiagnosticsService;
 use crate::documents::DocumentService;
+use crate::elsewhere::GuardedFs;
 use crate::environments::EnvironmentService;
 use crate::history::HistoryService;
 use crate::knowledge::Knowledge;
-use crate::mcp::{CheckOutput, McpService, connection_outcome};
+use crate::mcp::{CheckOutput, McpService, PlannedEdit, connection_outcome, valid_name};
 use crate::plugins::PluginService;
 use crate::policy::check_file;
 use crate::ports::{
@@ -131,6 +133,10 @@ impl AppApi {
     }
 
     pub fn new(info: AppInfo, ports: Ports) -> Self {
+        // Every service reads through this, so no path a file names can reach
+        // another computer. Only a folder the user picks is looked at as is.
+        let chosen = ports.fs.clone();
+        let ports = Ports { fs: Arc::new(GuardedFs::new(ports.fs.clone(), ports.projects.clone())), ..ports };
         let environments = Arc::new(EnvironmentService::new(ports.probe.clone(), ports.runner.clone(), ports.fs.clone(), ports.clock.clone()));
         let knowledge = Arc::new(Knowledge::bundled());
         let config = Arc::new(ConfigService::new(
@@ -154,7 +160,8 @@ impl AppApi {
             knowledge.clone(),
         ));
         let settings = Arc::new(SettingsService::new(environments.clone(), config.clone(), registry.clone(), ports.projects.clone(), ports.fs.clone()));
-        let projects = Arc::new(ProjectService::new(environments.clone(), ports.fs.clone(), ports.projects.clone(), ports.clock.clone(), ports.ids.clone()));
+        let projects =
+            Arc::new(ProjectService::new(environments.clone(), ports.fs.clone(), chosen, ports.projects.clone(), ports.clock.clone(), ports.ids.clone()));
         let plugins = Arc::new(PluginService::new(environments.clone(), ports.fs.clone(), settings.clone(), ports.projects.clone()));
         let documents = Arc::new(DocumentService::new(environments.clone(), ports.fs.clone(), ports.projects.clone(), config.clone(), plugins.clone()));
         let mcp = Arc::new(McpService::new(environments.clone(), ports.fs.clone(), config.clone(), settings.clone(), ports.projects.clone()));
@@ -168,6 +175,7 @@ impl AppApi {
             ports.projects.clone(),
             ports.clock.clone(),
             ports.ids.clone(),
+            knowledge.clone(),
         ));
         let diagnostics = Arc::new(DiagnosticsService::new(
             environments.clone(),
@@ -316,7 +324,8 @@ impl AppApi {
         struct Forward<'a>(&'a (dyn Fn(StreamEvent) + Send + Sync), Vec<String>);
         impl OutputSink for Forward<'_> {
             fn send(&self, chunk: OutputChunk) {
-                let mask = |line: String| redact_text(&mask_secrets_in_line(&line, &self.1));
+                // Colour codes first: one glued to a token hides its shape.
+                let mask = |line: String| redact_text(&mask_secrets_in_output(&strip_terminal_codes(&line), &self.1));
                 (self.0)(match chunk {
                     OutputChunk::Stdout(line) => StreamEvent::Stdout { line: mask(line) },
                     OutputChunk::Stderr(line) => StreamEvent::Stderr { line: mask(line) },
@@ -337,8 +346,17 @@ impl AppApi {
                 return Err(ApiError::unsupported("Only a server Claude Code keeps for you is changed this way."));
             }
         };
+        check_server_name(&args.name)?;
         self.require_database()?;
         let planned = self.mcp.planned(&args).await?;
+        // The change removes the server first. A name Claude Code no longer
+        // takes could be neither added nor put back.
+        if !valid_name(&args.name) {
+            return Err(ApiError::invalid(format!(
+                "Nothing was changed: Claude Code cannot add a server called \"{}\" again, so changing it would lose it. Rename it in the file first, using only letters, digits, hyphens and underscores.",
+                args.name
+            )));
+        }
         let (env, installation) = self.environments.active_claude(&args.environment).await?;
         let cwd = if args.scope == McpScope::Local { planned.root.clone() } else { None };
         let name = args.name.clone();
@@ -366,8 +384,8 @@ impl AppApi {
                     say("It is back as it was. Nothing changed.");
                 } else {
                     say(&format!(
-                        "Check that \"{name}\" is still listed. If it is not, add it again with \"Add server\". It was: {}",
-                        McpService::masked(&planned.original)
+                        "Check that \"{name}\" is still listed. If it is not, add it again with \"Add server\". {}",
+                        self.keep_original(&args, &planned).await
                     ));
                 }
                 return Err(error);
@@ -389,9 +407,33 @@ impl AppApi {
         if run(add(&planned.original)).await.is_ok_and(|code| code == Some(0)) {
             say("It is back as it was. Nothing changed.");
         } else {
-            say(&format!("It could not be put back either. Add it again with \"Add server\". It was: {}", McpService::masked(&planned.original)));
+            say(&format!("It could not be put back either. Add it again with \"Add server\". {}", self.keep_original(&args, &planned).await));
         }
         added
+    }
+
+    /// Writes a server that could not be put back to a file in the app's data
+    /// folder, values and all, and says where. "Remove app data" deletes it
+    /// with the rest of the folder.
+    async fn keep_original(&self, args: &McpEditArgs, planned: &PlannedEdit) -> String {
+        // Without the server's name, which can be too long for a file name and
+        // is inside the file anyway.
+        let path = format!("recovered/server-{}.json", self.ports.ids.new_id());
+        let document = serde_json::json!({
+            "projectFolder": planned.root,
+            "mcpServers": { args.name.clone(): planned.original },
+        });
+        let written = match serde_json::to_vec_pretty(&document) {
+            Ok(bytes) => self.ports.app_files.write(&path, &bytes).await.is_ok(),
+            Err(_) => false,
+        };
+        if written {
+            let separator = if self.info.os == OsFamily::Windows { "\\" } else { "/" };
+            let file = [self.info.data_dir.as_str(), "recovered", path.trim_start_matches("recovered/")].join(separator);
+            format!("The entry as it was, with its values, is kept in {file}. Delete that file once the server is back.")
+        } else {
+            format!("It could not be kept in a file either. It was: {}", McpService::masked(&planned.original))
+        }
     }
 
     /// Adds a copy of a server to Claude Code's own records, and for a move
@@ -400,6 +442,7 @@ impl AppApi {
         let (Some(to), from) = (claude_scope(args.to_scope), claude_scope(args.scope)) else {
             return Err(ApiError::unsupported("A copy into a project's file is saved like any other change."));
         };
+        check_server_name(&args.name)?;
         self.require_database()?;
         let copy = self.mcp.copy(&args).await?;
         let (env, installation) = self.environments.active_claude(&args.environment).await?;
@@ -499,6 +542,7 @@ impl AppApi {
                 }
             }
         }
+        let (names, hidden) = self.mcp.hidden(&env, root.as_deref()).await?;
         let collected = Collect(std::sync::Mutex::new(Vec::new()));
         let (exit_code, timed_out) = match self.ports.runner.run_streaming(&env, spec, &collected).await {
             Ok(code) => (code, false),
@@ -506,7 +550,7 @@ impl AppApi {
             Err(error) => return Err(error.into()),
         };
         let output = collected.0.into_inner().unwrap_or_default();
-        let (servers, output) = connection_outcome(&output);
+        let (servers, output) = connection_outcome(&output, &names, &hidden);
         Ok(McpConnectionReport {
             environment: env.id,
             project_root: root,
@@ -546,7 +590,29 @@ pub fn check_manage_args(args: &[String]) -> ApiResult<()> {
         }
         _ => false,
     };
-    if allowed { Ok(()) } else { Err(refuse()) }
+    if !allowed {
+        return Err(refuse());
+    }
+    if let ["mcp", action @ ("add-json" | "remove" | "get" | "logout"), ..] = words.as_slice() {
+        if let Some(name) = args.get(2) {
+            check_server_name(name)?;
+        }
+        if *action == "logout" && args.len() != 3 {
+            return Err(refuse());
+        }
+    }
+    Ok(())
+}
+
+/// A server's name goes to `claude` as a word of its own, so one that starts
+/// with a hyphen would be read as an option.
+fn check_server_name(name: &str) -> ApiResult<()> {
+    if name.starts_with('-') {
+        return Err(ApiError::blocked(
+            "Claude Code would read a server name that starts with a hyphen as an option, so ClaudeCodeToys does not run this. Rename the server in its file first.",
+        ));
+    }
+    Ok(())
 }
 
 /// True for the commands of [`check_manage_args`] that only look.
@@ -675,7 +741,7 @@ impl ApiHandler for AppApi {
             check_file(self.ports.fs.as_ref(), &env, &projects, &args.path, &resolved).await?;
         }
         let host_path = match env.id.wsl_distro() {
-            Some(distro) => wsl_to_unc(distro, &resolved),
+            Some(distro) => wsl_to_unc(distro, &resolved).ok_or_else(|| PortError::Misnamed(resolved.clone()))?,
             None => resolved,
         };
         Ok(self.ports.opener.reveal(&host_path).await?)
@@ -896,6 +962,10 @@ impl ApiHandler for AppApi {
         self.mcp.check(&args).await
     }
 
+    async fn mcp_cautions(&self, args: McpCautionArgs) -> ApiResult<Vec<String>> {
+        self.mcp.cautions(&args).await
+    }
+
     async fn mcp_plan_copy(&self, args: McpCopyArgs) -> ApiResult<McpCopyPlan> {
         Ok(self.mcp.copy(&args).await?.plan)
     }
@@ -924,6 +994,10 @@ impl ApiHandler for AppApi {
         self.diagnostics.run(&args).await
     }
 
+    async fn sandbox_check(&self, args: SettingsQuery) -> ApiResult<Vec<Finding>> {
+        self.diagnostics.sandbox(&args).await
+    }
+
     async fn usage_summary(&self, args: UsageQuery) -> ApiResult<UsageSummary> {
         self.usage.summary(&args).await
     }
@@ -946,6 +1020,14 @@ impl ApiHandler for AppApi {
 
     async fn profiles_delete(&self, args: IdArgs) -> ApiResult<()> {
         self.profiles.delete(&args.id).await
+    }
+
+    async fn profiles_restore(&self, args: IdArgs) -> ApiResult<Profile> {
+        self.profiles.restore(&args.id).await
+    }
+
+    async fn profiles_check(&self, args: ProfileCheckArgs) -> ApiResult<Vec<ProfileFinding>> {
+        Ok(self.profiles.check(&args.settings))
     }
 
     async fn profiles_plan(&self, args: ProfileTarget) -> ApiResult<ChangeRequest> {
@@ -1048,6 +1130,7 @@ mod tests {
             &["plugin", "list", "--json"],
             &["mcp", "add-json", "srv", "{}", "-s", "user"],
             &["mcp", "remove", "srv"],
+            &["mcp", "logout", "srv"],
         ] {
             assert!(check_manage_args(&args(ok)).is_ok(), "{ok:?} should be allowed");
         }
@@ -1061,6 +1144,13 @@ mod tests {
             &["-p", "plugin", "install"],
             &["purge", "--all", "-y"],
             &["auth", "logout"],
+            // A name is never read as an option.
+            &["mcp", "logout", "-x"],
+            &["mcp", "remove", "--all", "-s", "user"],
+            &["mcp", "add-json", "-x", "{}"],
+            // Signing out takes one server and nothing else.
+            &["mcp", "logout"],
+            &["mcp", "logout", "srv", "--all"],
         ] {
             assert_eq!(check_manage_args(&args(bad)).map_err(|e| e.code), Err(ErrorCode::SecurityBlocked), "{bad:?} should be refused");
         }

@@ -198,10 +198,24 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Rust dependencies against deny.toml
-        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
-          command: check
+          toolchain: 1.100.0
+
+      # The program itself, from a named release and with a known checksum. A new version means a
+      # new checksum here: Dependabot does not see either.
+      - name: Rust dependencies against deny.toml
+        env:
+          CARGO_DENY_VERSION: 0.22.2
+          CARGO_DENY_SHA256: 9f831cfb5d03a5093c0810091a7bd3b5e4724a1288cbe5718d8ce8cef2590adf
+        run: |
+          cd "$RUNNER_TEMP"
+          name="cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl"
+          curl -fsSL --retry 3 -o cargo-deny.tar.gz "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/${name}.tar.gz"
+          echo "$CARGO_DENY_SHA256  cargo-deny.tar.gz" | sha256sum -c -
+          tar -xzf cargo-deny.tar.gz --strip-components=1 "$name/cargo-deny"
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/cargo-deny" --all-features check
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 

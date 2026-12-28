@@ -156,9 +156,14 @@
             <Chip mono>{plugin.marketplace || "no marketplace"}</Chip>
             {#if plugin.version}<Chip mono>{plugin.version}</Chip>{/if}
             {#if contents(plugin)}<span class="text-fg-muted text-xs">{contents(plugin)}</span>{/if}
+            {#if plugin.versions}
+              <span class="text-fg-muted text-xs break-all">
+                {plugin.versions.length > 0 ? `On, for these versions: ${plugin.versions.join(", ")}` : "On, with an empty list of versions"}
+              </span>
+            {/if}
             {#if plugin.lastUpdated}<span class="text-fg-subtle text-xs">updated {relativeTime(plugin.lastUpdated)}</span>{/if}
             {#if only}<span class="text-fg-subtle text-xs break-all">{installLabel(only)}</span>{/if}
-            {#if !plugin.present}<Chip tone="danger" title={`Expected at ${plugin.installPath}`}>Files missing</Chip>{/if}
+            {#if plugin.elsewhere}<Chip tone="warning" title={`${plugin.installPath} names another computer. Looking would sign you in there, so ClaudeCodeToys does not.`}>On another computer, not checked</Chip>{:else if !plugin.present}<Chip tone="danger" title={`Expected at ${plugin.installPath}`}>Files missing</Chip>{/if}
             {#if above}
               <Chip tone="warning" title="A higher-priority settings file decides this, so the switch here may not change the result">
                 Turned {above.enabled ? "on" : "off"} in {scopeMeta[above.scope].label.toLowerCase()} settings

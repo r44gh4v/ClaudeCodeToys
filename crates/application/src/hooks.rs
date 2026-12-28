@@ -14,6 +14,7 @@ use cct_contracts::dto::{
 };
 use cct_contracts::error::{ApiError, ApiResult};
 use cct_domain::frontmatter;
+use cct_domain::hidden::hidden_note;
 use cct_domain::jsondoc::{JsonEdit, PathSeg, parse_json};
 use cct_domain::ownership::Owner;
 use cct_domain::pathutil::{PathStyle, file_name};
@@ -90,8 +91,12 @@ impl Found<'_> {
     }
 
     fn warning(&self) -> Option<String> {
-        let command = self.handler.get("command").and_then(Json::as_str)?;
-        command_warning(&[&[command][..], &self.args()].concat().join(" "))
+        let command = self.handler.get("command").and_then(Json::as_str);
+        let runs = command.and_then(|command| command_warning(&[&[command][..], &self.args()].concat().join(" ")));
+        let written = self.handler.values().map(|value| value.as_str().map_or_else(|| value.to_string(), str::to_owned));
+        let hidden = hidden_note(&format!("{} {}", self.matcher, written.collect::<Vec<_>>().join(" ")));
+        let warnings: Vec<String> = [runs, hidden].into_iter().flatten().collect();
+        (!warnings.is_empty()).then(|| warnings.join(" "))
     }
 }
 
@@ -212,6 +217,9 @@ pub struct HookService {
     plugins: Arc<PluginService>,
 }
 
+/// A plugin's hook files and skills.
+const MAX_PLUGIN_FILE_BYTES: u64 = 1024 * 1024;
+
 impl HookService {
     pub fn new(
         environments: Arc<EnvironmentService>,
@@ -311,6 +319,9 @@ impl HookService {
         let real = self.fs.resolve(env, &path).await.ok()?;
         let real_root = self.fs.resolve(env, root).await.ok()?;
         cct_domain::pathutil::is_within(env.path_style, &real, &real_root).then_some(())?;
+        // A pipe or an endless device is never read.
+        let stat = self.fs.stat(env, &real).await.ok()?;
+        (stat.is_file && stat.size <= MAX_PLUGIN_FILE_BYTES).then_some(())?;
         Some((path.clone(), self.read_text(env, &path).await?))
     }
 
@@ -384,6 +395,7 @@ impl HookService {
         if left_out > 0 {
             notes.push("Hooks that held a credential were left out. Add those yourself.".to_owned());
         }
+        notes.extend(hidden_note(&stripped.to_string()).map(|note| format!("Something in this file is hidden. {note}")));
         let hooks = stripped.get("hooks").cloned().unwrap_or_else(|| json!({}));
         let entries: Vec<HookPreview> = walk(&hooks, "that file")
             .0

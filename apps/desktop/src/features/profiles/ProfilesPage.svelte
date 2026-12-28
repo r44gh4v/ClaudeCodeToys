@@ -7,11 +7,32 @@
   import Upload from "@lucide/svelte/icons/upload";
   import { onMount } from "svelte";
   import { toast } from "svelte-sonner";
-  import { Button, CopyButton, EmptyState, ErrorState, Input, Label, LoadingRows, Notice, Page, Segmented, Textarea, scopeMeta } from "@/design-system";
+  import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+    Button,
+    CopyButton,
+    EmptyState,
+    ErrorState,
+    LoadingRows,
+    Notice,
+    Page,
+    Segmented,
+    scopeMeta,
+  } from "@/design-system";
   import { cn } from "@/lib/cn";
   import { BackendError, type ConfigScope, type JsonValue, type Profile, backend } from "@/lib/ipc";
   import OwnerChip from "@/components/OwnerChip.svelte";
   import CompareProfile from "./CompareProfile.svelte";
+  import ProfileEditor from "./ProfileEditor.svelte";
+  import ProfileSettings from "./ProfileSettings.svelte";
+  import { type Draft, type Settings, parseSettings } from "./model";
   import { saveTextFile } from "@/lib/native";
   import { refresh, useCommand } from "@/lib/query";
   import { router } from "@/navigation/router.svelte";
@@ -28,15 +49,8 @@
   const selected = $derived(profiles.data?.find((profile) => profile.id === selectedId) ?? null);
 
   // The profile being edited or created: a copy that is saved explicitly.
-  interface Draft {
-    id: string | null;
-    name: string;
-    description: string;
-    json: string;
-    /** What the reader should know about a draft that came from a file. */
-    notes: string[];
-  }
   let draft = $state<Draft | null>(null);
+  let opens = 0;
   // Choosing another profile closes the editor. Only the address counts: the
   // list being read again must not.
   const askedId = $derived(router.location.query.id);
@@ -46,32 +60,26 @@
   });
   /** The draft as it was opened. Empty for one that is worth keeping even untouched. */
   let opened = $state("");
-  const written = (value: Draft) => JSON.stringify([value.name, value.description, value.json]);
-  onMount(() =>
-    drafts.guard({
-      dirty: () => draft !== null && written(draft) !== opened,
-      label: () => "the profile you were writing",
-      discard: () => (draft = null),
-    }),
-  );
+  // Settings are compared by what they hold, so that laying the text out again is not a change.
+  const written = (value: Draft) => JSON.stringify([value.name, value.description, parseSettings(value.json).settings ?? value.json]);
+  const guard = {
+    dirty: () => draft !== null && written(draft) !== opened,
+    label: () => "the profile you were writing",
+    discard: () => (draft = null),
+  };
+  onMount(() => drafts.guard(guard));
 
   /** Opens a draft, asking first when it would replace unsaved work. */
-  async function open(next: Draft, unsaved = false) {
+  async function open(next: Omit<Draft, "serial">, unsaved = false) {
     if (!(await drafts.confirmLeave())) return;
-    opened = unsaved ? "" : written(next);
-    draft = next;
+    const fresh = { ...next, serial: ++opens };
+    opened = unsaved ? "" : written(fresh);
+    draft = fresh;
   }
 
   const pretty = (value: JsonValue) => JSON.stringify(value, null, 2);
-  const draftError = $derived.by(() => {
-    if (!draft) return null;
-    try {
-      const parsed: unknown = JSON.parse(draft.json);
-      return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? null : "A profile must be a JSON object, written between { and }.";
-    } catch (error) {
-      return error instanceof Error ? error.message : "Not valid JSON";
-    }
-  });
+  // How the selected profile's settings are looked at.
+  let view = $state<"form" | "json">("form");
 
   function report(error: unknown, fallback: string) {
     toast.error(error instanceof BackendError ? error.message : fallback);
@@ -106,14 +114,15 @@
   // Pressing Save twice must not make two profiles.
   let saving = $state(false);
   async function save() {
-    if (!draft || draftError || saving) return;
+    const settings = draft ? parseSettings(draft.json).settings : null;
+    if (!draft || !settings || saving) return;
     saving = true;
     try {
       const saved = await backend.call("profiles_save", {
         id: draft.id,
         name: draft.name,
         description: draft.description,
-        settings: JSON.parse(draft.json) as JsonValue,
+        settings,
       });
       await refresh("profiles_list");
       draft = null;
@@ -126,7 +135,10 @@
     }
   }
 
+  // Deleting asks first: the notice with "Undo" is gone after a few seconds.
+  let deleting = $state<Profile | null>(null);
   async function remove(profile: Profile) {
+    deleting = null;
     try {
       await backend.call("profiles_delete", { id: profile.id });
       await refresh("profiles_list");
@@ -137,10 +149,9 @@
     }
   }
 
-  /** Saves a deleted profile again, as it was. */
   async function bringBack(profile: Profile) {
     try {
-      const saved = await backend.call("profiles_save", { id: null, name: profile.name, description: profile.description, settings: profile.settings });
+      const saved = await backend.call("profiles_restore", { id: profile.id });
       await refresh("profiles_list");
       router.replaceQuery({ id: saved.id });
     } catch (error) {
@@ -208,7 +219,7 @@
     </Button>
     <Button variant="outline" onclick={() => fileInput?.click()} title="Open a profile file someone shared with you. It opens for checking; nothing is saved or applied yet"><Upload /> Import</Button>
     <input bind:this={fileInput} type="file" accept=".json,application/json" hidden aria-label="Profile file to import" onchange={importFile} />
-    <Button onclick={() => void open({ id: null, name: "", description: "", json: "{\n  \n}", notes: [] })}><Plus /> New profile</Button>
+    <Button onclick={() => void open({ id: null, name: "", description: "", json: "{}", notes: [] })}><Plus /> New profile</Button>
   {/snippet}
 
   {#if profiles.isPending}
@@ -240,38 +251,9 @@
 
       <div class="min-w-0 flex-1">
         {#if draft}
-          <form
-            class="flex flex-col gap-4"
-            onsubmit={(event) => {
-              event.preventDefault();
-              void save();
-            }}
-          >
-            <h2 class="text-fg text-lg">{draft.id ? "Edit profile" : "New profile"}</h2>
-            {#each draft.notes as note (note)}
-              <Notice tone="info">{note}</Notice>
-            {/each}
-            <div class="flex flex-col gap-1.5">
-              <Label for="profile-name">Name</Label>
-              <Input id="profile-name" bind:value={draft.name} placeholder="Team defaults" />
-            </div>
-            <div class="flex flex-col gap-1.5">
-              <Label for="profile-description">Description</Label>
-              <Input id="profile-description" bind:value={draft.description} placeholder="What this profile is for" />
-            </div>
-            <div class="flex flex-col gap-1.5">
-              <Label for="profile-json">Settings</Label>
-              <Textarea id="profile-json" bind:value={draft.json} rows={14} spellcheck={false} class="font-mono text-xs leading-5" aria-invalid={draftError ? true : undefined} />
-              {#if draftError}<p class="text-danger-fg text-xs" role="alert">{draftError}</p>{/if}
-              <p class="text-fg-muted text-xs">
-                Written like a settings file, with only the keys this profile should set. Profiles are meant to be shared, so credentials are not allowed in them.
-              </p>
-            </div>
-            <div class="flex justify-end gap-2">
-              <Button type="button" variant="ghost" onclick={() => (draft = null)}>Cancel</Button>
-              <Button type="submit" disabled={!draft.name.trim() || draftError !== null || saving}>Save profile</Button>
-            </div>
-          </form>
+          {#key draft.serial}
+            <ProfileEditor bind:draft {guard} {saving} onsave={() => void save()} oncancel={() => (draft = null)} />
+          {/key}
         {:else if selected}
           <div class="flex flex-col gap-5">
             <div class="flex items-start gap-3">
@@ -283,7 +265,7 @@
               <Button variant="ghost" size="sm" onclick={() => edit(selected, true)}><Copy /> Duplicate</Button>
               {#if selected.owner === "user"}
                 <Button variant="ghost" size="sm" onclick={() => edit(selected, false)}>Edit</Button>
-                <Button variant="ghost" size="icon-sm" aria-label={`Delete the profile ${selected.name}`} onclick={() => remove(selected)}><Trash2 /></Button>
+                <Button variant="ghost" size="icon-sm" aria-label={`Delete the profile ${selected.name}`} onclick={() => (deleting = selected)}><Trash2 /></Button>
               {/if}
             </div>
 
@@ -305,12 +287,27 @@
               <CompareProfile profile={selected} profiles={profiles.data ?? []} scope={target} projectRoot={project?.path ?? null} />
             {/key}
 
-            <div>
-              <div class="mb-1.5 flex items-center gap-2">
+            <div class="flex flex-col gap-2">
+              <div class="flex items-center gap-3">
                 <h3 class="text-fg flex-1 text-base">What it sets</h3>
-                <CopyButton text={pretty(selected.settings)} label="Copy" />
+                {#if view === "json"}<CopyButton text={pretty(selected.settings)} label="Copy" />{/if}
+                <Segmented
+                  label="How to show the settings"
+                  value={view}
+                  options={[
+                    { value: "form", label: "Form" },
+                    { value: "json", label: "JSON" },
+                  ]}
+                  onchange={(next) => (view = next)}
+                />
               </div>
-              <pre class="bg-sunken text-fg rounded-control overflow-x-auto p-3 font-mono text-xs leading-5">{pretty(selected.settings)}</pre>
+              {#if view === "form"}
+                {#key selected.id}
+                  <ProfileSettings settings={selected.settings as Settings} draftPrefix={`profile-view:${selected.id}:`} />
+                {/key}
+              {:else}
+                <pre class="bg-sunken text-fg rounded-control overflow-x-auto p-3 font-mono text-xs leading-5">{pretty(selected.settings)}</pre>
+              {/if}
             </div>
             {#if selected.owner === "builtIn"}
               <Notice tone="info">Built-in profiles cannot be changed. Duplicate one to make your own version.</Notice>
@@ -325,3 +322,19 @@
     </div>
   {/if}
 </Page>
+
+<AlertDialog open={deleting !== null} onOpenChange={(open) => !open && (deleting = null)}>
+  <AlertDialogContent>
+    <AlertDialogHeader>
+      <AlertDialogTitle>Delete the profile "{deleting?.name}"?</AlertDialogTitle>
+      <AlertDialogDescription>
+        It is removed from ClaudeCodeToys. Settings it has already been applied to stay as they are. Export it first if you may want it again.
+      </AlertDialogDescription>
+    </AlertDialogHeader>
+    <AlertDialogFooter>
+      <Button variant="outline" class="sm:mr-auto" onclick={() => deleting && void exportProfile(deleting)}><Download /> Export first</Button>
+      <AlertDialogCancel>Keep it</AlertDialogCancel>
+      <AlertDialogAction onclick={() => deleting && void remove(deleting)}>Delete</AlertDialogAction>
+    </AlertDialogFooter>
+  </AlertDialogContent>
+</AlertDialog>

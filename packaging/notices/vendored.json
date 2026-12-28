@@ -29,5 +29,13 @@
     "note": "The Tauri plugin inside the Windows installer that compares versions and starts the app as the user. Downloaded by the build; not in the repository.",
     "platforms": ["windows"],
     "files": ["nsis-tauri-utils.LICENSE_MIT.txt", "apache-2.0.LICENSE.txt"]
+  },
+  {
+    "name": "Microsoft Edge WebView2 Runtime bootstrapper",
+    "license": "Microsoft's own terms (not open source)",
+    "homepage": "https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution",
+    "note": "Microsoft's setup program for the WebView2 runtime, unchanged, carried inside the Windows installer. Downloaded by the build; not in the repository.",
+    "platforms": ["windows"],
+    "files": ["webview2-bootstrapper.NOTICE.txt"]
   }
 ]

@@ -89,6 +89,11 @@ pub(crate) fn command_for(env: &EnvironmentInfo, spec: &ProcessSpec) -> Command 
                 command.current_dir(cwd);
             }
             command.envs(spec.env_vars.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+            // A `claude.cmd` that calls `node` by name would otherwise run a
+            // `node` lying in the working folder, which may be a cloned
+            // project, before the one on the search path.
+            #[cfg(windows)]
+            command.env("NoDefaultCurrentDirectoryInExePath", "1");
             command
         }
         Some(distro) => {
@@ -312,15 +317,38 @@ impl<'a> Allowance<'a> {
         self.sink.send(if error { OutputChunk::Stderr(text) } else { OutputChunk::Stdout(text) });
     }
 
+    /// The unfinished line of one of the two streams.
+    fn unfinished(&self, error: bool) -> Unfinished<'_> {
+        Unfinished { allowance: self, error, line: Vec::new(), cut: false }
+    }
+}
+
+/// One stream's line that has not ended yet. It lives outside the future that
+/// reads the stream, which is dropped when the pipe is given up on or the run
+/// is stopped, and whatever is left in it is sent when it goes. That is before
+/// the run reports how it ended.
+struct Unfinished<'a> {
+    allowance: &'a Allowance<'a>,
+    error: bool,
+    line: Vec<u8>,
+    cut: bool,
+}
+
+impl Unfinished<'_> {
+    /// Sends the line as it stands, and starts the next one.
+    fn end(&mut self) {
+        self.allowance.send(self.error, &self.line, self.cut);
+        self.line.clear();
+        self.cut = false;
+    }
+
     /// Forwards `reader` line by line. Bytes that are not UTF-8 are replaced
     /// rather than ending the stream, and a long line is cut.
-    async fn forward(&self, reader: Option<impl AsyncRead + Unpin>, error: bool) {
+    async fn forward(&mut self, reader: Option<impl AsyncRead + Unpin>) {
         let Some(reader) = reader else {
             return;
         };
         let mut reader = BufReader::new(reader);
-        let mut line = Vec::new();
-        let mut cut = false;
         loop {
             let (used, ended) = match reader.fill_buf().await {
                 Ok([]) | Err(_) => break,
@@ -328,21 +356,27 @@ impl<'a> Allowance<'a> {
                     let newline = buffer.iter().position(|byte| *byte == b'\n');
                     let used = newline.map_or(buffer.len(), |at| at + 1);
                     let text = &buffer[..newline.unwrap_or(used)];
-                    let room = MAX_LINE_BYTES - line.len();
-                    cut |= text.len() > room;
-                    line.extend_from_slice(&text[..text.len().min(room)]);
+                    let room = MAX_LINE_BYTES - self.line.len();
+                    self.cut |= text.len() > room;
+                    self.line.extend_from_slice(&text[..text.len().min(room)]);
                     (used, newline.is_some())
                 }
             };
             reader.consume(used);
             if ended {
-                self.send(error, &line, cut);
-                line.clear();
-                cut = false;
+                self.end();
             }
         }
-        if !line.is_empty() {
-            self.send(error, &line, cut);
+        if !self.line.is_empty() {
+            self.end();
+        }
+    }
+}
+
+impl Drop for Unfinished<'_> {
+    fn drop(&mut self) {
+        if !self.line.is_empty() {
+            self.end();
         }
     }
 }
@@ -393,8 +427,11 @@ impl ProcessRunner for SystemRunner {
         let stdout = tree.child.stdout().take();
         let stderr = tree.child.stderr().take();
         let allowance = Allowance::new(sink);
+        // Declared before what reads into them, so that whatever way the run
+        // ends, reading has stopped when they are sent: standard output first.
+        let mut unfinished = (allowance.unfinished(false), allowance.unfinished(true));
         let pipes = async {
-            tokio::join!(allowance.forward(stdout, false), allowance.forward(stderr, true));
+            tokio::join!(unfinished.0.forward(stdout), unfinished.1.forward(stderr));
         };
         let status = tokio::time::timeout(limit, exit_then_drain(&mut tree, pipes)).await.map_err(|_| PortError::Timeout)?;
         let status = status.map_err(|e| PortError::Io(format!("waiting for \"{program}\" failed: {e}")))?;
@@ -411,6 +448,16 @@ pub(crate) fn helper(program: &str, args: &[&str]) -> ProcessSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Seen on the command itself: a shell that already sets the variable
+    /// would make a run of it prove nothing.
+    #[cfg(windows)]
+    #[test]
+    fn a_program_started_on_windows_does_not_look_in_its_working_folder_first() {
+        let command = command_for(&crate::probe::host_environment(), &ProcessSpec::new("claude.cmd", &[]));
+        let name = std::ffi::OsStr::new("NoDefaultCurrentDirectoryInExePath");
+        assert!(command.as_std().get_envs().any(|(key, value)| key == name && value.is_some()));
+    }
     use cct_contracts::dto::{EnvKind, EnvironmentId, OsFamily, PathStyle};
 
     pub(crate) fn host_env() -> EnvironmentInfo {

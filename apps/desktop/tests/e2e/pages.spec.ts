@@ -3,7 +3,7 @@
  * that nothing else presses.
  */
 import { type Page } from "@playwright/test";
-import { SAMPLE_SECRET, USER_SETTINGS, expect, failing, openPage, test, writeOutside } from "./fixtures";
+import { SAMPLE_SECRET, USER_SETTINGS, comeBack, expect, failing, openPage, test, writeOutside } from "./fixtures";
 
 const main = (page: Page) => page.getByRole("main");
 
@@ -27,6 +27,7 @@ test("Usage shows the period chosen, as a chart or a table, and the chart follow
   await expect(chart.getByRole("button")).toHaveCount(30);
   await app.getByRole("radio", { name: "7 days" }).click();
   await expect(chart.getByRole("button")).toHaveCount(7);
+  await expect(main(app)).toContainText("Whole sessions are counted, so this can include spending from before the period.");
 
   await chart.getByRole("button").first().focus();
   await app.keyboard.press("ArrowRight");
@@ -82,6 +83,137 @@ test("a rule is removed on its own, and the combined view names where each comes
   const rule = main(app).getByText("Bash(npm run *)", { exact: true });
   await expect(rule).toHaveCount(1);
   await expect(rule.locator("..")).toContainText("User");
+  // The combined view is for reading: a rule is changed in the file that holds it.
+  await expect(app.getByRole("button", { name: /^(Change|Remove) the / })).toHaveCount(0);
+});
+
+test("a rule is changed where it stands, or moved to another list with the change shown first", async ({ app, backend }) => {
+  const before = await backend.file(USER_SETTINGS);
+  type Lists = { permissions: { deny: string[]; allow: string[] } };
+  const lists = async () => (JSON.parse(await backend.file(USER_SETTINGS)) as Lists).permissions;
+  // Other journeys share this sample, so what was there is read, not assumed.
+  const start = (JSON.parse(before) as Lists).permissions;
+  const dialog = app.getByRole("dialog", { name: "Change a rule" });
+  const box = dialog.getByRole("textbox", { name: "Rule" });
+  const save = dialog.getByRole("button", { name: "Save change" });
+  await openPage(app, "Permissions");
+
+  // New text in the same list: nothing else in the file moves.
+  await app.getByRole("button", { name: "Change the rule Bash(git status)" }).click();
+  await expect(box).toHaveValue("Bash(git status)");
+  await expect(save).toBeDisabled();
+  await box.fill("Bash(git diff)");
+  await save.click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => backend.file(USER_SETTINGS)).toBe(before.replace('"Bash(git status)"', '"Bash(git diff)"'));
+
+  // Allowed to blocked only tightens, so it is saved at once.
+  await app.getByRole("button", { name: "Change the rule Bash(git diff)" }).click();
+  await dialog.getByRole("radio", { name: "Block" }).click();
+  await save.click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(async () => (await lists()).deny).toEqual([...start.deny, "Bash(git diff)"]);
+  expect((await lists()).allow).toEqual(start.allow.filter((rule) => rule !== "Bash(git status)"));
+
+  // Blocked to asked loosens: the whole change is shown, and refusing it writes nothing.
+  const tightened = await backend.file(USER_SETTINGS);
+  await app.getByRole("button", { name: "Change the rule Read(./.env)" }).click();
+  await dialog.getByRole("radio", { name: "Ask" }).click();
+  await save.click();
+  const review = app.getByRole("dialog", { name: "Review before saving" });
+  await expect(review).toContainText("lifts the block");
+  await review.getByRole("button", { name: "Cancel" }).click();
+  await expect(review).toHaveCount(0);
+  expect(await backend.file(USER_SETTINGS)).toBe(tightened);
+
+  // A rule that is in the list already is said to be.
+  await dialog.getByRole("radio", { name: "Block" }).click();
+  await box.fill("Read(./secrets/**)");
+  await expect(dialog.getByText("That rule is already there")).toBeVisible();
+  await expect(save).toBeDisabled();
+
+  // The file changes underneath: nothing is written, and the dialog says why.
+  const outside = tightened.replace('"Read(./.env)",', '"Read(./other)",\n      "Read(./.env)",');
+  await writeOutside(backend, USER_SETTINGS, outside);
+  await box.fill("Read(./.env.local)");
+  await save.click();
+  await expect(dialog.getByText("This file changed since you opened the rule")).toBeVisible();
+  await expect(save).toBeDisabled();
+  expect(await backend.file(USER_SETTINGS)).toBe(outside);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await writeOutside(backend, USER_SETTINGS, before);
+});
+
+test("an exception rule is explained, keeps its place, and a rule written twice is removed once", async ({ app, backend }) => {
+  const before = await backend.file(USER_SETTINGS);
+  const deny = ["Read(*.env)", "Read(!sample.env)", "Read(*.env)"];
+  await writeOutside(backend, USER_SETTINGS, JSON.stringify({ permissions: { deny } }, null, 2));
+  const blocked = async () => (JSON.parse(await backend.file(USER_SETTINGS)) as { permissions: { deny: string[] } }).permissions.deny;
+  await openPage(app, "Permissions");
+
+  await expect(main(app)).toContainText("An exception: the rules above it in this list");
+  await expect(app.getByRole("button", { name: "Change the rule Read(*.env)" })).toHaveCount(2);
+
+  // Without the second copy the exception reaches the block, so it is asked about.
+  await app.getByRole("button", { name: "Remove the rule Read(*.env)" }).last().click();
+  const review = app.getByRole("dialog", { name: "Review before saving" });
+  await expect(review).toContainText("is an exception");
+  await review.getByRole("button", { name: "Save change" }).click();
+  await expect.poll(blocked).toEqual(["Read(*.env)", "Read(!sample.env)"]);
+  // The file is written before the page has read it again.
+  await expect(app.getByRole("button", { name: "Change the rule Read(*.env)" })).toHaveCount(1);
+
+  await app.getByRole("button", { name: "Change the rule Read(*.env)" }).click();
+  const dialog = app.getByRole("dialog", { name: "Change a rule" });
+  await dialog.getByRole("textbox", { name: "Rule" }).fill("Read(*.pem)");
+  await dialog.getByRole("button", { name: "Save change" }).click();
+  // New text for a block lifts the old one, so it is shown first.
+  await expect(review).toContainText("lifts the block");
+  await review.getByRole("button", { name: "Save change" }).click();
+  await expect.poll(blocked).toEqual(["Read(*.pem)", "Read(!sample.env)"]);
+  await writeOutside(backend, USER_SETTINGS, before);
+});
+
+test("a rule that holds a credential is moved without ever being filled in masked", async ({ app, backend }) => {
+  const before = await backend.file(USER_SETTINGS);
+  const rule = "Bash(deploy --password 9f8a7b6c5d)"; // gitleaks:allow (made up)
+  await writeOutside(backend, USER_SETTINGS, JSON.stringify({ permissions: { allow: [rule] } }, null, 2));
+  await openPage(app, "Permissions");
+
+  await app.getByRole("button", { name: "Change the hidden rule" }).click();
+  const dialog = app.getByRole("dialog", { name: "Change a rule" });
+  await expect(dialog.getByRole("textbox", { name: "Rule" })).toHaveValue("");
+  await expect(dialog).not.toContainText("9f8a7b6c5d");
+  await dialog.getByRole("radio", { name: "Block" }).click();
+  await dialog.getByRole("button", { name: "Save change" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(async () => (JSON.parse(await backend.file(USER_SETTINGS)) as { permissions: { deny?: string[] } }).permissions.deny).toEqual([rule]);
+
+  // Asked to be shown, it is filled in, and still not named in what is said about the change.
+  await writeOutside(backend, USER_SETTINGS, JSON.stringify({ permissions: { allow: [rule] } }, null, 2));
+  await comeBack(app);
+  await expect(main(app)).toContainText("Nothing is blocked at this level");
+  await app.getByRole("button", { name: "Show the rule, including the credential" }).click();
+  await app.getByRole("button", { name: `Change the rule ${rule}` }).click();
+  await expect(dialog.getByRole("textbox", { name: "Rule" })).toHaveValue(rule);
+  await dialog.getByRole("radio", { name: "Block" }).click();
+  await dialog.getByRole("button", { name: "Save change" }).click();
+  await expect(dialog).toHaveCount(0);
+  const messages = app.locator("[data-sonner-toaster]");
+  await expect(messages).toContainText("Changed an allow rule that holds a credential");
+  await expect(messages).not.toContainText("9f8a7b6c5d");
+  await writeOutside(backend, USER_SETTINGS, before);
+});
+
+test("a sandbox that is on without its programs is said not to run, on the page and in Diagnostics", async ({ app }) => {
+  // The sample's WSL distribution has the sandbox on and neither program.
+  await app.getByRole("button", { name: /^Environment:/ }).click();
+  await app.getByRole("menuitem", { name: /Ubuntu/ }).click();
+  await openPage(app, "Permissions");
+  await expect(main(app)).toContainText("The sandbox is turned on, but cannot run");
+  await expect(main(app)).toContainText("bubblewrap and socat");
+  await openPage(app, "Diagnostics");
+  await expect(main(app)).toContainText("The sandbox is turned on, but cannot run");
 });
 
 test("the Run hooks switch turns every hook off and back on", async ({ app, backend }) => {
@@ -152,7 +284,8 @@ test("a profile is made from the current settings, duplicated, renamed and delet
 
   await app.getByRole("button", { name: "From current settings" }).click();
   await app.getByRole("textbox", { name: "Name" }).fill("My setup");
-  await expect(app.getByRole("textbox", { name: /Settings/ })).not.toHaveValue(new RegExp(SAMPLE_SECRET));
+  await app.getByRole("radio", { name: "JSON" }).click();
+  await expect(app.getByRole("textbox", { name: "Settings", exact: true })).not.toHaveValue(new RegExp(SAMPLE_SECRET));
   await app.getByRole("button", { name: "Save profile" }).click();
 
   await app.getByRole("button", { name: "Duplicate" }).click();

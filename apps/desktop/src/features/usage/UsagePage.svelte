@@ -11,7 +11,7 @@
   import { BackendError } from "@/lib/ipc";
   import { saveTextFile } from "@/lib/native";
   import DayBars from "./DayBars.svelte";
-  import { usageCsv } from "./export";
+  import { COST_COVERS, usageCsv } from "./export";
 
   const ranges = [
     { value: "7", label: "7 days" },
@@ -98,6 +98,7 @@
             <div>
               <dt class="text-fg-muted flex items-center gap-1.5 text-xs">Cost <Chip tone="info" title="Claude Code's own estimate at list price. Not a bill.">Estimate</Chip></dt>
               <dd class="text-fg text-lg font-semibold tabular-nums">{money.format(usage.data.recordedCostUsd)}</dd>
+              <dd class="text-fg-muted max-w-64 text-xs">{COST_COVERS}</dd>
             </div>
           {/if}
         </dl>

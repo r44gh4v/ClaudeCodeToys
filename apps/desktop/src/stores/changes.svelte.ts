@@ -2,7 +2,7 @@
  * The one way features save configuration changes.
  *
  * `changes.apply` asks the backend for a preview, shows the review dialog
- * when the change deserves a look (it weakens protection, it would be
+ * when the change deserves a look (it has to be confirmed, it would be
  * invalid, or the caller asked), then commits. Low-risk changes save at
  * once with an Undo in the confirmation toast. The backend enforces the
  * same rules, so this flow is about clarity, not about safety.
@@ -33,8 +33,14 @@ function clash(a: JsonEdit, b: JsonEdit): boolean {
   const list = (edit: JsonEdit) => edit.op === "arrayAdd" || edit.op === "arrayRemove";
   // Adding and removing list entries name what they change, so they can follow one another.
   if (list(a) && list(b)) return false;
-  const length = Math.min(a.path.length, b.path.length);
-  return a.path.slice(0, length).every((part, index) => part === b.path[index]);
+  // Removing a list entry moves the ones after it, so it touches the whole list.
+  const reach = (edit: JsonEdit) => {
+    const at = edit.op === "remove" ? edit.path.findLastIndex((part) => typeof part === "number") : -1;
+    return at === -1 ? edit.path : edit.path.slice(0, at);
+  };
+  const [one, other] = [reach(a), reach(b)];
+  const length = Math.min(one.length, other.length);
+  return one.slice(0, length).every((part, index) => part === other[index]);
 }
 
 interface PendingReview {

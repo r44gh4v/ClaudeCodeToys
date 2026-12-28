@@ -23,6 +23,8 @@ test("adding a server never shows its credentials in the run dialog", async ({ a
   await form.getByRole("textbox", { name: "Program" }).fill("npx");
   await form.getByRole("textbox", { name: "Arguments, one per line" }).fill("server\n--api-key\n9f8a7b6c5d");
   await form.getByRole("button", { name: "Add server" }).click();
+  // Said first: the key is an argument of the command that adds it.
+  await form.getByRole("button", { name: "Add anyway" }).click();
 
   const run = app.getByRole("dialog", { name: "Adding private" });
   await expect(run).toContainText("claude mcp add-json private");
@@ -122,6 +124,11 @@ test("the Settings and Permissions pages hide a credential typed inside a value"
   await expect(field).toHaveValue(command);
   await field.fill(`${command} --wide`);
   await field.press("Tab");
+  // A command Claude Code runs by itself is confirmed first, with the password still hidden.
+  const review = app.getByRole("dialog", { name: "Review before saving" });
+  await expect(review).toContainText("will run automatically");
+  await expect(review).not.toContainText("9f8a7b6c5d");
+  await review.getByRole("button", { name: "Save change" }).click();
   await expect.poll(async () => backend.file(USER_SETTINGS)).toContain(`${command} --wide`);
 
   await openPage(app, "Permissions");

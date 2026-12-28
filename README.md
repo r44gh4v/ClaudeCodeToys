@@ -4,7 +4,7 @@ A desktop toolbox for Claude Code: see what is installed, change settings safely
 
 > **Independent project.** ClaudeCodeToys is not made, endorsed or supported by Anthropic. "Claude" and "Claude Code" are trademarks of Anthropic, PBC, used here only to say what this tool works with.
 
-> **Status: in development, not released.** Nothing can be downloaded yet. Every page has been exercised in a browser against sample data. In the desktop app on Windows the pages have loaded, except the two newest (Status line and Preferences), which have not been tried there; a save and an undo have been performed there against trial folders. A Windows installer can be built, and has been tried in Windows Sandbox; the app has not been opened on any other platform. The automated checks pass on Windows, macOS and Linux, and a trial of the release workflow built an installer for each; those installers have not been installed anywhere. The table under Platforms says what has actually been run.
+> **Status: in development, not released.** Nothing can be downloaded yet. Every page has been exercised in a browser against sample data. The automated checks pass on Windows, macOS and Linux. On GitHub, automated runs have tried the real window on Windows and Linux, and a trial of the release workflow built an installer for each system and installed, started and removed it on a throwaway machine. By hand, the app has been used on Windows only. The table under Platforms says what has actually been run.
 
 ## What it does
 
@@ -20,6 +20,8 @@ A desktop toolbox for Claude Code: see what is installed, change settings safely
 
 Pages: Overview, Settings, Launch options, Permissions, Instructions, Status line, Skills and commands, Agents, Hooks, MCP servers, Plugins, Projects, Profiles, Environments, History, Usage, Conversations, Diagnostics, Appearance, Preferences.
 
+New to it? The [user guide](docs/guide/README.md) explains, in plain words, how to do things with it.
+
 ## Privacy
 
 The app works entirely on your computer. It has no telemetry, and it makes no network request of its own unless you turn on downloading newer reference information and press Update. Details in [PRIVACY.md](PRIVACY.md).
@@ -28,7 +30,7 @@ The app works entirely on your computer. It has no telemetry, and it makes no ne
 
 | Platform | State |
 |---|---|
-| Windows 11 | Developed here. On GitHub, automated runs have installed, started and uninstalled the installer on x64 and ARM64, and tried the real window on x64: pages, saves and their undo, unsaved text, running commands, the system's dialogs and removing the app's data |
+| Windows 11 | Developed here. On GitHub, automated runs have installed, started and uninstalled the installer on x64 and ARM64 (with and without deleting the data from the uninstaller), and tried the real window on x64: pages, saves and their undo, unsaved text, running commands, the system's dialogs and removing the app's data |
 | Linux | On GitHub, automated runs have installed, started and removed the `.deb` and `.rpm` packages (Ubuntu 22.04, Debian 13, Fedora; Arch on x64), and tried the real window of a development build on a virtual screen (Ubuntu 24.04, x64). Nobody has used it on a Linux desktop |
 | macOS | On GitHub, automated runs have installed the disk image and started it on Apple silicon and Intel, and started and quit a development build. No page or save has been tried on a Mac |
 | WSL2 | Discovery, saving and links tried from Windows against Ubuntu. The desktop window has not been tried against it since |
@@ -59,7 +61,7 @@ What will be there, for 64-bit x64 and ARM64 computers:
 
 The builds are not signed, so Windows and macOS warn before the first start. Claude Code inside WSL is managed from the Windows app. The app does not update itself. To delete what it stored, use "Remove app data" under About (on the Appearance page) before uninstalling; Claude Code's own files are never touched.
 
-What has been tried so far: on Windows 11, an x64 installer of an earlier design was installed, started, installed over and uninstalled in Windows Sandbox. Automated jobs on GitHub are set up to build, install and remove the installers above, but they have not yet all passed, so treat the macOS, Linux and ARM64 files as untried; none has been used by a person on macOS, Linux or an ARM64 computer.
+What has been tried so far: on Windows 11, an x64 installer of an earlier design was installed, started, installed over and uninstalled in Windows Sandbox. In a trial of the release workflow, automated jobs on GitHub built the installers above and installed, started and removed them on throwaway x64 and ARM64 machines. No file has been published, and none has been used by a person on macOS, Linux or an ARM64 computer.
 
 Homebrew and winget are prepared for after the first release. How a release is made: [docs/distribution/releasing.md](docs/distribution/releasing.md).
 

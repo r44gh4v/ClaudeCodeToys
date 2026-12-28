@@ -16,8 +16,8 @@ function parse(hash: string): Location {
   const raw = hash.replace(/^#\/?/, "");
   const [pathPart = "", queryPart = ""] = raw.split("?");
   const segments = pathPart.split("/").filter(Boolean).map(decodeURIComponent);
-  const query: Record<string, string> = {};
-  for (const [key, value] of new URLSearchParams(queryPart)) query[key] = value;
+  // `fromEntries` defines each name as an entry, `__proto__` included.
+  const query = Object.fromEntries(new URLSearchParams(queryPart));
   return { path: segments[0] ?? "", rest: segments.slice(1), query };
 }
 

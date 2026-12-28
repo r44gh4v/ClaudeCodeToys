@@ -47,7 +47,7 @@ async function skill(app: Page, action: string): Promise<Locator> {
   return button(app, action);
 }
 
-async function mcp(app: Page, control: string): Promise<Locator> {
+async function mcp(app: Page, control: string | RegExp): Promise<Locator> {
   await openPage(app, "MCP servers");
   return button(app, control).first();
 }
@@ -541,6 +541,36 @@ export const overlays: Overlay[] = [
     part: "dialog",
     title: /^Shortcut for/,
     opener: async (app) => (await openPage(app, "Preferences"), button(app, "Change the shortcut for Go to Settings")),
+  },
+  {
+    name: "signing out of a server",
+    source: "features/mcp/SignOut.svelte Dialog 1",
+    part: "dialog",
+    title: /^Sign out of/,
+    opener: async (app) => mcp(app, /^Sign out of /),
+  },
+  {
+    name: "changing a rule",
+    source: "features/permissions/ChangeRuleDialog.svelte Dialog 1",
+    part: "dialog",
+    title: "Change a rule",
+    opener: async (app) => (await openPage(app, "Permissions"), button(app, /^Change the rule /).first()),
+  },
+  {
+    name: "deleting a profile",
+    source: "features/profiles/ProfilesPage.svelte AlertDialog 1",
+    part: "alertdialog",
+    title: /^Delete the profile/,
+    opener: async (app, backend) => {
+      await backend.call("profiles_save", { id: null, name: "To delete", description: "", settings: { model: "sonnet" } });
+      await openPage(app, "Profiles");
+      await app.getByRole("navigation", { name: "Profiles" }).getByRole("link", { name: /^To delete/ }).click();
+      return button(app, "Delete the profile To delete");
+    },
+    restore: async (_app, backend) => {
+      const profiles = await backend.call<{ id: string; name: string }[]>("profiles_list");
+      for (const profile of profiles) if (profile.name === "To delete") await backend.call("profiles_delete", { id: profile.id });
+    },
   },
   {
     name: "importing preferences",

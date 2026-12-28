@@ -99,7 +99,7 @@ const NO_CONCAT: &[&str] = &["fallbackModel", "availableModels"];
 
 /// `permissions.defaultMode` values that only take effect from user or
 /// managed settings.
-const USER_ONLY_MODES: &[&str] = &["auto", "bypassPermissions"];
+pub(crate) const USER_ONLY_MODES: &[&str] = &["auto", "bypassPermissions"];
 
 pub fn resolve_settings(layers: &[SettingsLayer], rules: &ScopeRules) -> EffectiveSettings {
     let mut ordered: Vec<&SettingsLayer> = layers.iter().collect();

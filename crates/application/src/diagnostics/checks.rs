@@ -7,19 +7,25 @@ use cct_domain::redaction::secret_paths;
 use serde_json::{Value as Json, json};
 
 use super::programs::{Lookup, first_program, look_up, shell_brings};
-use super::{DiagnosticsService, Report, scope_name};
+use super::{DiagnosticsService, Report, route_to, scope_name};
 use crate::documents::{BROKEN_LINK, NOT_OPENED};
 
 pub(super) const PROGRAMS: &str = "Programs named by hooks, the status line and MCP servers can be found";
 
 fn route(scope: ConfigScope, key: &str) -> Option<String> {
-    Some(format!("settings?scope={}&key={key}", scope_name(scope)))
+    route_to("settings", &[("scope", scope_name(scope)), ("key", key)])
 }
 
 /// The three numbers of a version, or `None` when it is not one.
 fn version(text: &str) -> Option<[u64; 3]> {
     let mut parts = text.trim().trim_start_matches('v').split(['.', '-', '+']);
     Some([parts.next()?.parse().ok()?, parts.next()?.parse().ok()?, parts.next()?.parse().ok()?])
+}
+
+/// Whether the installed version is older than `least`. An installed version
+/// that is not known gives no answer.
+pub(super) fn older_than(installed: &Option<String>, least: &str) -> Option<bool> {
+    Some(installed.as_deref().and_then(version)? < version(least)?)
 }
 
 /// The version that dropped something, when the installed one is at least
@@ -44,7 +50,7 @@ impl DiagnosticsService {
                 }
                 let file =
                     format!("In the {} settings file ({}). Claude Code may ignore the value or the whole file.", scope_name(layer.scope), layer.file.path);
-                report.add(id, severity, "Settings", message, file, Some(format!("settings?scope={}", scope_name(layer.scope))), Some("Open settings"));
+                report.add(id, severity, "Settings", message, file, route_to("settings", &[("scope", scope_name(layer.scope))]), Some("Open settings"));
             }
         }
     }
@@ -71,7 +77,7 @@ impl DiagnosticsService {
                 "Installation",
                 format!("Claude Code {} is {why}", installed.as_deref().unwrap_or_default()),
                 "Claude Code refuses to start outside the allowed versions. Install an allowed version, or ask whoever manages this computer.",
-                Some(format!("settings?scope=effective&key={key}")),
+                route_to("settings", &[("scope", "effective"), ("key", key)]),
                 Some("Show the setting"),
             );
         }
@@ -132,7 +138,7 @@ impl DiagnosticsService {
                 "Settings",
                 format!("The {} settings file cannot be changed", scope_name(layer.scope)),
                 layer.read_only_reason.clone().unwrap_or_else(|| "The file is read-only, so changes cannot be saved.".to_owned()),
-                Some(format!("settings?scope={}", scope_name(layer.scope))),
+                route_to("settings", &[("scope", scope_name(layer.scope))]),
                 Some("Open settings"),
             );
         }
@@ -241,7 +247,7 @@ impl DiagnosticsService {
                                 "Skills and agents",
                                 format!("The agent \"{}\" asks for the skill \"{wanted}\", which was not found", item.name),
                                 "The agent starts without it. Add the skill or remove it from the agent.",
-                                Some(format!("agents?file={}", item.file.path)),
+                                route_to("agents", &[("file", &item.file.path)]),
                                 Some("Open it"),
                             );
                         }
@@ -252,8 +258,8 @@ impl DiagnosticsService {
                     continue;
                 }
                 let Some(folder) = parent(env.path_style, &item.file.path) else { continue };
-                let Ok(Some(bytes)) = self.fs.read(&env, &item.file.path).await else { continue };
-                for link in relative_links(&String::from_utf8_lossy(&bytes)) {
+                let Some(text) = self.documents.text_of(&env, &item.file.path).await else { continue };
+                for link in relative_links(&text) {
                     let parts: Vec<&str> = link.split('/').filter(|part| !part.is_empty() && *part != ".").collect();
                     let target = join(env.path_style, &folder, &parts);
                     if self.fs.stat(&env, &target).await.is_ok_and(|stat| !stat.exists) {
@@ -263,7 +269,7 @@ impl DiagnosticsService {
                             "Skills and agents",
                             format!("The skill \"{}\" points to a file that does not exist", item.name),
                             format!("It links to {link}, which is not in the skill's folder. Claude cannot read what the skill refers to."),
-                            Some(format!("skills?file={}", item.file.path)),
+                            route_to("skills", &[("file", &item.file.path)]),
                             Some("Open it"),
                         );
                     }

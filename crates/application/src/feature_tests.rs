@@ -809,7 +809,7 @@ async fn plugins_report_enablement_and_missing_files() {
         "/home/me/.claude/plugins/known_marketplaces.json",
         r#"{"official":{"source":{"source":"github","repo":"anthropics/claude-plugins-official"},"lastUpdated":"2026-11-02T00:00:00Z"}}"#,
     );
-    h.fs.put(&h.env, "/home/me/.claude/settings.json", r#"{"enabledPlugins":{"formatter@official":true,"not-installed@official":true}}"#);
+    h.fs.put(&h.env, "/home/me/.claude/settings.json", r#"{"enabledPlugins":{"formatter@official":true,"not-installed@official":true,"extra@builtin":true}}"#);
     h.fs.put(&h.env, "/work/app/.claude/settings.json", r#"{"enabledPlugins":{"formatter@official":false}}"#);
 
     let overview = h.api.plugins_list(query()).await.expect("plugins");
@@ -842,7 +842,7 @@ async fn a_marketplace_that_cannot_be_read_says_what_to_do() {
     assert_eq!(
         notes,
         vec![
-            "The list of \"broken\" could not be read: it is not valid JSON (line 1, column 3). The file is /work/broken/.claude-plugin/marketplace.json."
+            "The list of \"broken\" could not be read: it is not valid JSON (line 1). The file is /work/broken/.claude-plugin/marketplace.json. Correct the file, or remove the marketplace."
                 .to_owned(),
             "The folder of \"gone\", /work/gone, is no longer there. Put it back, or remove the marketplace.".to_owned(),
         ]
@@ -988,6 +988,97 @@ async fn profiles_save_plan_and_apply_without_touching_other_settings() {
 
     h.api.profiles_delete(IdArgs { id: saved.id }).await.expect("delete");
     assert!(h.api.profiles_list(()).await.expect("list").iter().all(|p| p.owner == Owner::BuiltIn));
+}
+
+fn a_profile_of(settings: serde_json::Value) -> SaveProfileArgs {
+    SaveProfileArgs { id: None, name: "Mine".into(), description: String::new(), settings }
+}
+
+/// The findings for a profile's settings as (dotted path, code, blocks).
+async fn check(h: &Harness, settings: serde_json::Value) -> Vec<(String, String, bool)> {
+    let findings = h.api.profiles_check(ProfileCheckArgs { settings }).await.expect("check");
+    findings.into_iter().map(|finding| (finding.path.join("."), finding.code, finding.blocks)).collect()
+}
+
+#[tokio::test]
+async fn a_profile_with_a_value_of_the_wrong_shape_is_not_saved() {
+    let h = harness().await;
+    for settings in [json!({"cleanupPeriodDays": -1}), json!({"spinnerTipsEnabled": "no"}), json!({"permissions": {"allow": "Read"}})] {
+        let refused = h.api.profiles_save(a_profile_of(settings.clone())).await;
+        assert_eq!(refused.map(|_| ()).map_err(|error| error.code), Err(ErrorCode::InvalidInput), "{settings}");
+    }
+    assert!(h.api.profiles_list(()).await.expect("list").iter().all(|profile| profile.owner == Owner::BuiltIn));
+    // A key no source knows, and a value missing from a list of choices, are kept.
+    h.api.profiles_save(a_profile_of(json!({"aKeyFromTheFuture": [1], "permissions": {"defaultMode": "turbo"}}))).await.expect("save");
+}
+
+#[tokio::test]
+async fn a_profile_is_checked_setting_by_setting() {
+    let h = harness().await;
+    let found = check(
+        &h,
+        json!({
+            "model": "opus",
+            "aKeyFromTheFuture": {"anything": true},
+            "cleanupPeriodDays": -1,
+            "env": {"GITHUB_TOKEN": "ghp_abcdefghijklmnopqrstuvwxyz0123456789", "NODE_ENV": "test"},
+            "sandbox": {"enabled": false},
+            "permissions": {"defaultMode": "turbo", "disableBypassPermissionsMode": "allowed"},
+            "statusLine": {"type": "command", "command": "~/bin/line"}
+        }),
+    )
+    .await;
+    let expected = [
+        ("cleanupPeriodDays", "value.below-minimum", true),
+        ("env.GITHUB_TOKEN", "profile.credential", true),
+        ("permissions.defaultMode", "value.unlisted", false),
+        ("permissions.disableBypassPermissionsMode", "permissions.bypass-guard-removed", false),
+        ("sandbox.enabled", "sandbox.disabled", false),
+        ("statusLine.command", "settings.command-setting", false),
+    ];
+    for (path, code, blocks) in expected {
+        assert!(found.contains(&(path.to_owned(), code.to_owned(), blocks)), "{path} {code}: {found:?}");
+    }
+    assert!(found.iter().all(|(path, ..)| path != "model" && !path.starts_with("aKeyFromTheFuture") && path != "env.NODE_ENV"), "{found:?}");
+
+    // The same entry twice is said once.
+    assert_eq!(check(&h, json!({"permissions": {"allow": ["Bash", "Bash"]}})).await.len(), 1);
+
+    // Keeping a protection on says nothing.
+    assert_eq!(check(&h, json!({"sandbox": {"enabled": true}, "permissions": {"disableBypassPermissionsMode": "disable"}})).await, vec![]);
+    for profile in h.api.profiles_list(()).await.expect("list") {
+        assert!(check(&h, profile.settings).await.iter().all(|(.., blocks)| !blocks), "{}", profile.id);
+    }
+}
+
+#[tokio::test]
+async fn a_profile_is_marked_with_the_words_the_review_uses() {
+    let h = harness().await;
+    let settings = json!({
+        "permissions": {"defaultMode": "bypassPermissions", "allow": ["Bash"]},
+        "enableAllProjectMcpServers": true,
+        "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "rm -rf /tmp/x"}]}]}
+    });
+    let marked: Vec<String> =
+        h.api.profiles_check(ProfileCheckArgs { settings: settings.clone() }).await.expect("check").into_iter().map(|f| f.message).collect();
+    let saved = h.api.profiles_save(a_profile_of(settings)).await.expect("save");
+    let target = ProfileTarget { id: saved.id, environment: EnvironmentId::host(), project_root: None, scope: ConfigScope::User };
+    let preview = h.api.config_preview(h.api.profiles_plan(target).await.expect("plan")).await.expect("preview");
+    let reviewed: Vec<String> = preview.warnings.into_iter().map(|warning| warning.message).collect();
+    assert_eq!(marked.len(), 4, "{marked:?}");
+    assert!(marked.iter().all(|message| reviewed.contains(message)), "{marked:?} against {reviewed:?}");
+}
+
+#[tokio::test]
+async fn a_deleted_profile_comes_back_as_it_was() {
+    let h = harness().await;
+    let saved = h.api.profiles_save(a_profile_of(json!({"model": "opus"}))).await.expect("save");
+    let id = IdArgs { id: saved.id.clone() };
+    assert_eq!(h.api.profiles_restore(id.clone()).await.map(|_| ()).map_err(|error| error.code), Err(ErrorCode::NotFound), "not deleted");
+    h.api.profiles_delete(id.clone()).await.expect("delete");
+    assert_eq!(h.api.profiles_restore(id.clone()).await.expect("restore"), saved);
+    assert!(h.api.profiles_list(()).await.expect("list").contains(&saved));
+    assert!(h.api.profiles_restore(id).await.is_err(), "once");
 }
 
 #[tokio::test]

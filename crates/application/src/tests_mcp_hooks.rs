@@ -290,6 +290,31 @@ async fn a_private_copy_keeps_the_values_and_shows_none() {
 }
 
 #[tokio::test]
+async fn a_name_that_reads_as_an_option_is_never_passed_to_claude() {
+    // Only a hand-edited file can hold such a name.
+    let (api, runner, _) = harness(&[(GLOBAL, json!({ "mcpServers": { "-db": private_server() } }).to_string())]).await;
+    let copied = McpCopyArgs { name: "-db".into(), ..copy(McpScope::Local, true) };
+    let changed = McpEditArgs {
+        environment: EnvironmentId::host(),
+        project_root: None,
+        name: "-db".into(),
+        scope: McpScope::User,
+        command: None,
+        url: None,
+        args: None,
+        set: [("MODE".to_owned(), "fast".to_owned())].into(),
+        remove: Vec::new(),
+    };
+    for request in [StreamRequest::McpCopy(copied), StreamRequest::McpEdit(changed)] {
+        let events = Mutex::new(Vec::new());
+        api.run_stream(request, &|event| events.lock().expect("lock").push(event)).await;
+        let events = events.into_inner().expect("lock");
+        assert!(matches!(events.last(), Some(StreamEvent::Failed { error }) if error.message.contains("hyphen")), "{events:?}");
+    }
+    assert!(runner.calls.lock().expect("lock").iter().all(|(_, args)| args.first().is_none_or(|word| word != "mcp")), "nothing was run");
+}
+
+#[tokio::test]
 async fn copying_refuses_what_it_should() {
     let (api, _, _) = harness(&[
         (GLOBAL, json!({ "mcpServers": { "db": { "command": "x" } } }).to_string()),

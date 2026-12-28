@@ -327,7 +327,7 @@
               {#if hidden}
                 <HiddenCredential shown={assessment?.shown ?? "…"} onreveal={() => (revealed = true)} />
               {:else}
-                <Textarea
+                <Textarea autocomplete="off"
                   {id}
                   bind:value={() => String(draft[field.key] ?? ""), (text) => (draft[field.key] = text)}
                   rows={3}
@@ -348,7 +348,7 @@
             <div class="flex flex-col gap-1.5">
               <Label for={id}>{field.label} (optional)</Label>
               {#if field.kind === "text"}
-                <Input {id} bind:value={() => String(draft[field.key] ?? ""), (text) => (draft[field.key] = text)} spellcheck={false} class="font-mono text-xs" />
+                <Input autocomplete="off" {id} bind:value={() => String(draft[field.key] ?? ""), (text) => (draft[field.key] = text)} spellcheck={false} class="font-mono text-xs" />
               {:else}
                 <Input
                   {id}

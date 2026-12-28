@@ -253,6 +253,32 @@ mod script {
     }
 
     #[tokio::test]
+    async fn a_new_temporary_file_is_private_from_the_start() {
+        let tools = tempfile::tempdir().expect("tools");
+        let seen = tools.path().join("seen");
+        // `chmod` does nothing, so what `dd` finds is what the file was made with.
+        let dd = format!(
+            "#!/bin/sh\nfor a in \"$@\"; do case $a in of=*) stat -c %a \"${{a#of=}}\" >> '{}';; esac; done\nPATH=/usr/bin:/bin exec dd \"$@\"\n",
+            seen.display()
+        );
+        for (name, script) in [("chmod", "#!/bin/sh\nexit 0\n"), ("dd", dd.as_str())] {
+            std::fs::write(tools.path().join(name), script).expect("fake tool");
+            std::fs::set_permissions(tools.path().join(name), std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        }
+        for mut here in shells() {
+            // BusyBox may run its own tools without looking at PATH.
+            if here.shell[0] == "busybox" {
+                continue;
+            }
+            here.fake_tools = Some(tools.path().to_path_buf());
+            let _ = std::fs::remove_file(&seen);
+            let dir = tempfile::tempdir().expect("tempdir");
+            write(&here, &dir.path().join("s.json"), b"token", Some(0o600), Some(None)).await.expect("write");
+            assert_eq!(std::fs::read_to_string(&seen).expect("seen"), "600\n", "{:?}", here.shell);
+        }
+    }
+
+    #[tokio::test]
     async fn links_are_resolved_inside_and_outside_and_dangling() {
         for here in shells() {
             let dir = tempfile::tempdir().expect("tempdir");

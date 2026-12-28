@@ -36,4 +36,4 @@ Out of scope: vulnerabilities in Claude Code itself (report those to Anthropic),
 
 ## How the app is protected
 
-The design is described in [docs/architecture/security.md](docs/architecture/security.md) and the requirements and their tests in [docs/specs/security-and-privacy.md](docs/specs/security-and-privacy.md). They describe measures taken; they are not a guarantee that the software is free of defects.
+The design is described in [docs/architecture/security.md](docs/architecture/security.md) and the requirements and their tests in [docs/specs/security-and-privacy.md](docs/specs/security-and-privacy.md). They describe measures taken; they are not a guarantee that the software is free of defects. The code is also scanned with CodeQL on every pull request and once a week; [what the scan leaves out](.github/codeql/config.yml) is code that never reaches a user.

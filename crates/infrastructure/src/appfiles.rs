@@ -94,7 +94,8 @@ impl AppFiles for DataDirFiles {
         let (root, path, content) = (self.root.clone(), path.to_owned(), content.to_vec());
         blocking(move || {
             let full = locate(&root, &path)?;
-            write_atomic_host(&full, &content, None, None).map_err(|error| io_error(&path, &error))
+            // The user's own, and some hold credentials: no other account reads them.
+            write_atomic_host(&full, &content, Some(0o600), None).map_err(|error| io_error(&path, &error))
         })
         .await
     }
@@ -134,6 +135,16 @@ mod tests {
 
     fn names(entries: &[DirEntry]) -> Vec<(&str, bool)> {
         entries.iter().map(|entry| (entry.name.as_str(), entry.is_dir)).collect()
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_file_of_the_apps_own_is_closed_to_other_accounts() {
+        use std::os::unix::fs::PermissionsExt;
+        let data = tempfile::tempdir().expect("tempdir");
+        DataDirFiles::new(data.path()).write("recovered/server.json", b"{}").await.expect("write");
+        let mode = std::fs::metadata(data.path().join("recovered").join("server.json")).expect("there").permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 
     #[tokio::test]

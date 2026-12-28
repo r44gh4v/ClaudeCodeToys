@@ -127,10 +127,13 @@ function pack(arch, folder) {
   // See docs/specs/update-management.md.
   writeFileSync(join(layout, "install-channel"), "ms-store\n");
 
-  copyFileSync(join(root, "LICENSE"), join(layout, "LICENSE.txt"));
-  copyFileSync(join(root, "NOTICE"), join(layout, "NOTICE.txt"));
+  // The same folder the installers use (tauri.release.conf.json), where About looks.
+  const licences = join(layout, "licences");
+  mkdirSync(licences);
+  copyFileSync(join(root, "LICENSE"), join(licences, "LICENSE.txt"));
+  copyFileSync(join(root, "NOTICE"), join(licences, "NOTICE.txt"));
   const notices = join(root, "THIRD_PARTY_NOTICES");
-  if (existsSync(notices)) copyFileSync(notices, join(layout, "THIRD_PARTY_NOTICES.txt"));
+  if (existsSync(notices)) copyFileSync(notices, join(licences, "THIRD_PARTY_NOTICES.txt"));
   else if (!test) fail("THIRD_PARTY_NOTICES is missing. A package for upload must carry the notices of what it contains (docs/legal/third-party-audit.md).");
 
   const icons = join(root, "apps", "desktop", "src-tauri", "icons");

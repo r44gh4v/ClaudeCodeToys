@@ -63,7 +63,7 @@ The `<html>` element carries four attributes; a theme's CSS keys off them:
 | `data-theme` | A registered theme id, or `user:<id>` for a user theme | User choice |
 | `data-mode` | `light`, `dark` | User choice or the system preference |
 | `data-density` | `comfortable`, `compact` | User choice |
-| `data-motion` | `full`, `reduced` | User choice or the system preference |
+| `data-motion` | `full`, `reduced` | User choice. The system's reduced-motion setting is honoured as well, by a media query |
 
 `themes/appearance.svelte.ts` owns the choice, saves it through the backend preferences (key `appearance`), and mirrors it to `localStorage` so a script in `index.html` can apply it before first paint. Switching is instant and needs no reload.
 

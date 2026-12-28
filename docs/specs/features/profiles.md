@@ -1,8 +1,8 @@
 # Profiles
 
-Status: describes the feature as built on 2026-11-23.
+Status: describes the feature as built on 2026-12-28.
 
-Code: `apps/desktop/src/features/profiles/ProfilesPage.svelte`, `components/OwnerChip.svelte`, `lib/native.ts`; `crates/application/src/profiles.rs`; `export_save` in `crates/application/src/api.rs`; profile repository in `crates/infrastructure/src/sqlite.rs`; the save dialog in `apps/desktop/src-tauri/src/lib.rs`.
+Code: `apps/desktop/src/features/profiles/` (the page, the editor, the setting rows and `model.ts`), `components/value/`, `components/OwnerChip.svelte`, `lib/native.ts`; `crates/application/src/profiles.rs`; `export_save` in `crates/application/src/api.rs`; profile repository in `crates/infrastructure/src/sqlite.rs`; the save dialog in `apps/desktop/src-tauri/src/lib.rs`.
 
 ## Purpose
 
@@ -11,6 +11,8 @@ A profile is a named fragment of a settings file. Applying one sets exactly the 
 ## User stories
 
 - As a beginner I can pick a built-in profile such as "Plan first" and see exactly what it would change before it is applied.
+- As a beginner I can make a profile by choosing settings from a list, without writing JSON.
+- As a user I am asked before a profile is deleted, so that one click cannot lose it.
 - As a user I can turn my current settings into a profile with the credentials left out.
 - As a user I can export a profile to a file and send it to a colleague.
 - As a recipient I can import that file, check it as a draft, and decide whether to save it.
@@ -19,11 +21,15 @@ A profile is a named fragment of a settings file. Applying one sets exactly the 
 
 1. `profiles_list` returns five built-in profiles, then the saved ones sorted by name. A profile has an id, name, description, settings object, owner (`builtIn` or `user`) and, when saved, an update time.
 2. The built-in profiles are defined in code: ask before every action, start in plan mode, fewer prompts for edits, a quieter terminal, and less sharing. Their ids start with `builtin:`.
-3. Selecting a profile shows its description, its settings as JSON with a copy button, and an "Apply it" section with a choice of user, project or local settings. Project and local need a chosen project.
-4. Apply: `profiles_plan` reads the target file and returns a `ChangeRequest` of targeted edits. Objects are walked key by key, each list entry becomes an `arrayAdd`, and anything else becomes a `set`. The page then runs the change flow with a forced review and the button label "Apply profile".
-5. New, Duplicate and Edit open a draft with name, description and settings as JSON text. The page checks that the text is a JSON object. Duplicate starts from the selected profile with "(copy)" added to the name. Edit and Delete are offered only for `user` profiles.
-6. `profiles_save` creates a profile when no id is given, else replaces the saved one. The name is 1 to 60 characters, the description is cut to 300, the settings must be an object of at most 64 KiB, and must hold nothing that looks like a credential.
-7. Delete removes the profile at once. The confirmation toast offers Undo, which saves the profile again under a new id.
+3. Selecting a profile shows its description, an "Apply it" section with a choice of user, project or local settings (project and local need a chosen project), and what it sets: as a form with nothing to change, or as JSON with a copy button. This is how the built-in profiles are looked at.
+4. Apply: `profiles_plan` reads the target file and returns a `ChangeRequest` of targeted edits. Objects are walked key by key, each list entry becomes an `arrayAdd`, and anything else becomes a `set`, as does a plugin's list of versions under `enabledPlugins`, which is one value. The page then runs the change flow with a forced review and the button label "Apply profile".
+5. New, Duplicate and Edit open a draft with name, description and settings. Duplicate starts from the selected profile with "(copy)" added to the name. Edit and Delete are offered only for `user` profiles. The settings are edited in either of two views of one draft:
+    - **Form.** One row for each setting the draft holds, with its name, description and the controls the Settings page uses. A group such as `permissions` is shown through its members. "Add a setting" searches the registry by name, description and group; a setting only an organisation may set is not offered. A text setting starts empty; a list or a map starts empty; anything else starts with its default. A text setting that has just been added, and a text or number box that has been emptied, keep their row and must be filled or taken out before saving, whichever view the draft is then changed in. A row has a button that takes the setting out; choosing "Not set", or saving empty JSON, does the same. After adding, the focus moves to the new setting; after taking one out, to the next setting or the search box; both are announced.
+    - **JSON.** The text of the settings object. While it is not a JSON object the page says why, saving is off and the view does not change.
+
+    A key the registry does not know, and a value of another shape than its setting, get the JSON editor and are kept. Text typed into a box of the form and not yet added holds back both saving and the change of view. Cancel, navigation, closing the window and changing the environment ask before a changed draft is lost.
+6. `profiles_save` creates a profile when no id is given, else replaces the saved one. The name is 1 to 60 characters, the description is cut to 300, the settings must be an object of at most 64 KiB, must hold nothing that looks like a credential, and every setting the registry knows must have a value of its type and within its limits.
+7. Delete asks first, naming the profile and offering to export it. The message that follows offers Undo: `profiles_restore` puts the profile back exactly, under the same id, for as long as the app has not been closed. History has no entry, because it records configuration files.
 8. "From current settings": `profiles_capture` reads the settings file of the level chosen under "Apply it" and returns an unsaved draft with credentials and `$schema` removed.
 9. Export: `profiles_export` returns a suggested file name (`<name in lowercase with hyphens>.profile.json`) and the file text: `kind` `claudecodetoys.profile`, `formatVersion` 1, name, description, settings. In the desktop app `export_save` opens the system save dialog and writes where the user points. In a browser the file is downloaded.
 10. Import: the page reads the chosen file (at most 256 KiB) and sends its text to `profiles_import`, which saves nothing and returns a draft with notes:
@@ -38,7 +44,10 @@ A profile is a named fragment of a settings file. Applying one sets exactly the 
 
     In every accepted case, values that look like credentials are dropped and counted in a note, and `$schema` is removed.
 
-11. "Compare" shows a profile beside another profile, or beside the settings file of the level chosen under "Apply it". Settings are named by their dotted keys. Against a file only the profile's settings are listed, and a list differs only when the file lacks one of the profile's entries. Both sides are masked; whether they differ is judged from the real values.
+11. "Compare" shows a profile beside another profile, or beside the settings file of the level chosen under "Apply it". Settings are named by their dotted keys. Against a file only the profile's settings are listed, and a list differs only when the file lacks one of the profile's entries (a plugin's list of versions differs when it is not the same list). Both sides are masked; whether they differ is judged from the real values.
+12. While a draft is edited, `profiles_check` says what to show beside each setting: a value of the wrong type or outside its limits and a credential (both stop the save), and, in the words the review of a change uses, what weakens protection or names a command, and a value that is not among the listed choices. The confirmation itself stays where the profile is applied.
+13. Credentials are masked in the form, as on the Settings page. The JSON view cannot mask, so a draft that holds one is shown there only after a button is pressed.
+14. Beside a list, the form says that applying the profile adds to the list in the file and removes nothing.
 
 ## Non-functional requirements
 
@@ -56,6 +65,7 @@ A profile is a named fragment of a settings file. Applying one sets exactly the 
 | Profile id | File name, file text, count of values left out |
 | File text | Draft profile and notes |
 | Name, description, settings, optional id | The saved profile |
+| Settings of a draft | Findings, each with the place in the settings, a severity and whether it stops the save |
 
 ## Data contracts
 
@@ -64,6 +74,8 @@ A profile is a named fragment of a settings file. Applying one sets exactly the 
 | `profiles_list` | None | `Profile[]` |
 | `profiles_save` | `SaveProfileArgs` | `Profile` |
 | `profiles_delete` | `IdArgs` | Nothing |
+| `profiles_restore` | `IdArgs` | `Profile` |
+| `profiles_check` | `ProfileCheckArgs` | `ProfileFinding[]` |
 | `profiles_plan` | `ProfileTarget` | `ChangeRequest` |
 | `profiles_capture` | `ProfileTarget` (id ignored) | `Profile` (unsaved, empty id) |
 | `profiles_export` | `IdArgs` | `ExportedFile` |
@@ -74,7 +86,7 @@ A profile is a named fragment of a settings file. Applying one sets exactly the 
 
 ## Dependencies
 
-Settings files and the change flow (apply), Projects (project and local targets), History (undo of an applied profile), redaction (credential detection).
+Settings files and the change flow (apply), Projects (project and local targets), History (undo of an applied profile), redaction (credential detection), the registry (names, types, limits and descriptions in the form).
 
 ## Edge cases
 
@@ -85,16 +97,17 @@ Settings files and the change flow (apply), Projects (project and local targets)
 - Exporting a profile whose name has no letters or digits uses the file name `profile.profile.json`. The stem is cut to 40 characters.
 - A built-in profile can be exported and duplicated.
 - An imported plain settings file has an empty name; Save stays off until one is typed.
-- A restored profile has a new id, so a link to the old one no longer selects it.
+- A name that holds a dot, such as `"a.b"`, is kept as one name and is not read as the setting `b` inside `a`.
+- A list or a map added in the form and left empty changes nothing when applied, and the form says so.
 
 ## Error handling
 
 | Situation | Code |
 |---|---|
-| Empty or over-long name, settings not an object, too large | `INVALID_INPUT` |
+| Empty or over-long name, settings not an object, too large, a value of the wrong type or outside its limits | `INVALID_INPUT` |
 | Settings contain what looks like a credential | `SECURITY_BLOCKED` |
 | Saving over or deleting a built-in profile | `PERMISSION_DENIED` |
-| Profile id not found | `NOT_FOUND` |
+| Profile id not found, or nothing left to restore | `NOT_FOUND` |
 | Managed settings as a target | `UNSUPPORTED` |
 | Project or local target with no project, or an unregistered root | `INVALID_INPUT` |
 | Export file name with a separator, a colon, a leading dot, or over 100 characters; text over 4 MiB | `INVALID_INPUT` |
@@ -123,6 +136,11 @@ Failures are shown as a toast. Closing the save dialog writes nothing and says n
 10. The repository stores and returns profiles.
 11. In the page: apply a built-in profile after a review; export, delete, undo, import with a credential and an unknown field, save, and refuse a non-profile file.
 12. Duplicate, Edit and "From current settings" behave as in requirements 5 and 8.
+13. A profile can be made and saved with the form alone.
+14. The form and the JSON view show one draft: a key nothing describes survives both, JSON that does not parse keeps the view, and what was typed is not dropped by a change of view or by Cancel.
+15. A value of the wrong type or outside its limits is refused, by the backend and beside the setting; a credential is refused and masked.
+16. Findings name what weakens protection or runs a command in the same words the review of applying the profile uses.
+17. Delete asks first and can export from the question; Undo brings the profile back exactly.
 
 ## Testing
 
@@ -140,11 +158,16 @@ Failures are shown as a toast. Closing the save dialog writes nothing and says n
 | 10 | `infrastructure/src/sqlite.rs::profiles_round_trip` |
 | 11 | Journeys "apply a profile: only what it names changes, after a review" and "share a profile: export it to a file, undo a delete, and import a file without its credential" (browser download path) |
 | 12 | Journey "a profile is made from the current settings, duplicated, renamed and deleted" |
+| 13 | Journey "a profile is made from nothing without seeing JSON"; `features/profiles/model.test.ts` |
+| 14 | Journeys "the form and the JSON view show one draft, and a key nothing describes stays" and "emptying a box keeps the setting, in either view, until it is filled or taken out"; `model.test.ts` |
+| 15 | `feature_tests::a_profile_with_a_value_of_the_wrong_shape_is_not_saved`, `a_profile_is_checked_setting_by_setting`; journey "a value that cannot be saved is refused beside its setting" |
+| 16 | `feature_tests::a_profile_is_marked_with_the_words_the_review_uses` |
+| 17 | `feature_tests::a_deleted_profile_comes_back_as_it_was`; journey "deleting a profile asks first, offers to export it, and can be undone" |
 
 ## Not built
 
-- A confirmation before deleting a profile. Undo in the toast is the only way back, and it is gone when the toast closes.
+- Taking out what a profile has set. The app cannot tell the entries a profile added to a file from the ones that were there before, so removing them could remove the person's own. Undo of the applied change in History is exact.
+- Ready-made profiles by job title. No setting differs by job, so such profiles would be invented, and one for working without questions would loosen protection with a single click.
 - History for profile edits. History records changes to configuration files only.
-- Removing what a profile set. Undo of the applied change in History is the way back.
+- Bringing back a deleted profile after the app has been closed. Export it first.
 - Reordering profiles. The extensibility spec lists it as planned later.
-- Form editing of a profile's settings: they are edited as JSON text.
