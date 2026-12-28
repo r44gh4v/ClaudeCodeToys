@@ -95,6 +95,24 @@ impl RegistryService {
         Ok(self.view(&snapshot, &query.kinds))
     }
 
+    /// The list without asking the installed program, which can take most of
+    /// a minute the first time in WSL: the last one kept, or else what the
+    /// bundled reference and the user's own settings say.
+    pub async fn bundled(&self, query: &RegistryQuery) -> ApiResult<RegistryView> {
+        let known = self.cache.read().await.get(&query.environment).map(|hit| hit.snapshot.clone());
+        let known = match known {
+            Some(snapshot) => Some(snapshot),
+            None => self.repo.latest(&query.environment).await?.map(Arc::new),
+        };
+        if let Some(snapshot) = known {
+            return Ok(self.view(&snapshot, &query.kinds));
+        }
+        let env = self.environments.ready(&query.environment).await?;
+        let (mut snapshot, _) = self.build(&self.knowledge.current(), &env, None, None, None).await;
+        snapshot.notes.retain(|note| note.source != SourceKind::CliHelp);
+        Ok(self.view(&snapshot, &query.kinds))
+    }
+
     pub async fn refresh(&self, environment: &EnvironmentId) -> ApiResult<RegistryView> {
         // Re-check the installation first so a just-updated CLI is noticed.
         self.environments.status(environment, true).await?;

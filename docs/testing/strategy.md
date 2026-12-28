@@ -55,11 +55,14 @@ A debug build also opens a console window; a tool that picks a window by process
 |---|---|
 | The real desktop window | Tried by script on GitHub's machines ([details](desktop.md)); looks, real focus changes made by hand and screen readers are not |
 | macOS and native Linux | CI runs the Rust tests on every pull request, the Unix-only ones included, and the [desktop trials](desktop.md) start the app. Nothing has been run by hand |
-| Writing into WSL | Tested against a scripted runner. A real write has not been done |
 | Frontend components in isolation | Where a journey cannot reach a state cheaply: for example the shortcut editor, the list and value editors, the database notice and the shared pieces for copying, errors, differences and ordering. The pages are covered by the journeys |
 | Expanded rows, tooltips and hover states under axe | Not automated; pages, dialogs, menus and late-opening forms are. Button hover contrast has its own browser test |
 | Installers | The Windows installer and the Microsoft Store test package are tried in Windows Sandbox by hand (`pnpm release:try`, `pnpm package:msix:try`). A trial of the release workflow built the macOS and Linux packages; they have not been installed |
 | Performance | Not measured |
+
+## Tests against a real WSL distribution
+
+On Windows with WSL, `cargo test -p cct-infrastructure --test wsl_files -- --ignored --nocapture --test-threads=1` saves files and follows links inside the distribution named by `CCT_TEST_WSL_DISTRO` (default `Ubuntu`), and prints how long changes take. `--test processes -- --ignored` does the same for ending processes. They work in folders of their own below `~/cct-trial` and remove them; no real configuration is read or changed. The save and link scripts themselves also run under `sh`, `dash` and BusyBox (where installed) in the ordinary tests on Linux.
 
 ## Rules
 
