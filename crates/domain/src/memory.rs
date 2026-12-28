@@ -94,7 +94,7 @@ mod tests {
         for refused in ["notes", "$HOME/notes", "~other/notes", "//server/notes", "", "a\0b"] {
             assert!(posix(refused).is_err(), "{refused:?}");
         }
-        assert_eq!(named_folder(PathStyle::Windows, r"C:\Users\me", "~/notes"), Ok(r"C:\Users\me\notes".into()));
-        assert!(named_folder(PathStyle::Windows, r"C:\Users\me", r"\notes").is_err());
+        assert_eq!(named_folder(PathStyle::Windows, r"C:\People\me", "~/notes"), Ok(r"C:\People\me\notes".into()));
+        assert!(named_folder(PathStyle::Windows, r"C:\People\me", r"\notes").is_err());
     }
 }

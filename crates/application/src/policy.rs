@@ -641,7 +641,7 @@ mod tests {
             assert!(refused_memory_folder(&linux, dir).is_some(), "{dir}");
         }
         for dir in
-            ["/home/me/notes", "/home/me/.claude/notes", "/home/me/.claude/projects/shared/memory", "/srv/memory", "/work/app/notes", "/mnt/c/Users/me/notes"]
+            ["/home/me/notes", "/home/me/.claude/notes", "/home/me/.claude/projects/shared/memory", "/srv/memory", "/work/app/notes", "/mnt/c/People/me/notes"]
         {
             assert_eq!(refused_memory_folder(&linux, dir), None, "{dir}");
         }
@@ -649,18 +649,18 @@ mod tests {
         let windows = EnvironmentInfo {
             os: OsFamily::Windows,
             path_style: PathStyle::Windows,
-            home: "C:\\Users\\me".into(),
-            config_dir: "C:\\Users\\me\\.claude".into(),
+            home: "C:\\People\\me".into(),
+            config_dir: "C:\\People\\me\\.claude".into(),
             ..env()
         };
         for dir in [
             "C:\\",
             "D:\\",
-            "c:\\users",
-            "C:\\USERS\\ME",
-            "C:\\Users\\me\\.claude",
-            "C:\\Users\\me\\.SSH",
-            "C:\\Users\\me\\.ssh. ",
+            "c:\\people",
+            "C:\\PEOPLE\\ME",
+            "C:\\People\\me\\.claude",
+            "C:\\People\\me\\.SSH",
+            "C:\\People\\me\\.ssh. ",
             "\\\\server\\share\\notes",
             "//wsl.localhost/Ubuntu/home/me",
             "C:\\Program Files",
