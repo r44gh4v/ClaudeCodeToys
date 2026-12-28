@@ -5,6 +5,7 @@
   import Upload from "@lucide/svelte/icons/upload";
   import { toast } from "svelte-sonner";
   import { Button, Chip, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Notice, Section } from "@/design-system";
+  import { showHidden } from "@/lib/hidden";
   import { BackendError, type ConfigScope, type HookItem, type HooksImport, type JsonValue, type SettingsLayerInfo, backend } from "@/lib/ipc";
   import { saveTextFile } from "@/lib/native";
   import { useCommand } from "@/lib/query";
@@ -112,7 +113,7 @@
   <Section title="From plugins, skills and agents" description="These come with what provides them and are changed there, not here.">
     {#each others as hook, index (index)}
       <div class="px-4 py-3" data-testid="provided-hook">
-        <code class="text-fg block text-xs break-all whitespace-pre-wrap">{hook.shown ?? "A kind of hook the app cannot describe."}</code>
+        <code class="text-fg block text-xs break-all whitespace-pre-wrap">{showHidden(hook.shown ?? "A kind of hook the app cannot describe.")}</code>
         <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
           <Chip>{sourceLabel[hook.source]}: {hook.origin}</Chip>
           <Chip mono>{hook.event}</Chip>
@@ -157,8 +158,8 @@
       {#each imported?.notes ?? [] as note (note)}<Notice tone="info">{note}</Notice>{/each}
       {#each imported?.entries ?? [] as entry, index (index)}
         <div class="flex flex-col gap-1">
-          <span class="text-fg-muted text-xs">{entry.event}{entry.matcher ? ` when ${entry.matcher}` : ""}</span>
-          <code class="bg-sunken rounded-control text-fg block px-3 py-2 text-xs break-all whitespace-pre-wrap">{entry.shown}</code>
+          <span class="text-fg-muted text-xs">{showHidden(entry.event)}{entry.matcher ? ` when ${showHidden(entry.matcher)}` : ""}</span>
+          <code class="bg-sunken rounded-control text-fg block px-3 py-2 text-xs break-all whitespace-pre-wrap">{showHidden(entry.shown)}</code>
           {#if entry.warning}<p class="text-danger-fg text-xs">{entry.warning}</p>{/if}
         </div>
       {/each}
