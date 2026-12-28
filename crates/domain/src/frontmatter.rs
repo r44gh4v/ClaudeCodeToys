@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::Json;
-use crate::redaction::{MASK, redact_text, secret_strings};
+use crate::redaction::{MASK, redact_text, secret_non_strings, secret_strings};
 
 /// What was found at the top of a Markdown file.
 #[derive(Clone, Debug, PartialEq)]
@@ -89,9 +89,16 @@ pub fn redact_document(text: &str) -> String {
         return redact_text(text);
     };
     let yaml = &text[block.yaml_start..block.yaml_end];
-    // Not valid YAML, or a name written twice, whose first value reading loses.
-    let unread = ["headers:", "headers\":", "headers':"].iter().any(|key| yaml.contains(key)) && serde_norway::from_str::<serde_norway::Value>(yaml).is_err();
-    let mut secrets = secret_strings(&Json::Object(parse(text).fields));
+    let parsed = parse(text);
+    // The fields cannot all be read: not valid YAML, a tag of the writer's own, or
+    // a name written twice, whose first value reading loses.
+    let unread = ["headers:", "headers\":", "headers':"].iter().any(|key| yaml.contains(key))
+        && (parsed.error.is_some() || serde_norway::from_str::<serde_norway::Value>(yaml).is_err());
+    let fields = Json::Object(parsed.fields);
+    let mut secrets = secret_strings(&fields);
+    // A header may also be a number or true.
+    let others = secret_non_strings(&fields);
+    secrets.extend(others.iter().cloned());
     if secrets.is_empty() && !unread {
         return redact_text(text);
     }
@@ -100,11 +107,12 @@ pub fn redact_document(text: &str) -> String {
     // A value written another way than it reads, over several lines or with
     // escapes, cannot be found: then no line of the block is shown, as when the
     // fields cannot all be read.
-    let masked = if !unread && secrets.iter().all(|secret| yaml.contains(secret.as_str())) {
-        secrets.iter().fold(yaml.to_owned(), |yaml, secret| mask_value(&yaml, secret))
-    } else {
-        yaml.split_inclusive('\n').map(|line| format!("{MASK}{}", &line[line.trim_end_matches(['\r', '\n']).len()..])).collect()
-    };
+    let masked = (!unread && secrets.iter().all(|secret| yaml.contains(secret.as_str())))
+        .then(|| secrets.iter().fold(yaml.to_owned(), |yaml, secret| mask_value(&yaml, secret)))
+        // A number can be spelt another way than it reads, such as `1.50` or `0x1F`:
+        // reading the result tells whether one is still there.
+        .filter(|masked| others.is_empty() || serde_norway::from_str::<Json>(masked).is_ok_and(|read| secret_non_strings(&read).is_empty()))
+        .unwrap_or_else(|| yaml.split_inclusive('\n').map(|line| format!("{MASK}{}", &line[line.trim_end_matches(['\r', '\n']).len()..])).collect());
     redact_text(&format!("{}{masked}{}", &text[..block.yaml_start], &text[block.yaml_end..]))
 }
 
@@ -278,6 +286,10 @@ mod tests {
     fn a_credential_known_only_by_its_field_is_masked() {
         for (text, value) in [
             ("---\nmcpServers:\n  - api:\n      headers:\n        X-Team: plain-value-1\n---\nBody.\n", "plain-value-1"),
+            // YAML reads these as numbers and true, not as text.
+            ("---\nmcpServers:\n  - api:\n      headers:\n        X-Account-Pin: 48213977\n---\nBody.\n", "48213977"),
+            ("---\nheaders:\n  X-Version: 1.50\n---\nBody.\n", "1.5"),
+            ("---\nheaders:\n  - true\n---\nBody.\n", "true"),
             ("---\r\nheaders:\r\n  X-Team: 'it''s-plain-value'\r\n---\r\nBody.\r\n", "plain-value"),
             ("---\nheaders:\n  X-Team: >\n    plain first\n    plain second\n---\nBody.\n", "plain "),
         ] {
@@ -292,6 +304,15 @@ mod tests {
     }
 
     #[test]
+    fn a_header_written_as_a_number_is_masked_however_it_is_spelt() {
+        let text = "---\nname: a\nheaders:\n  X-Account-Pin: 48213977\n---\nBody.\n";
+        assert_eq!(redact_document(text), format!("---\nname: a\nheaders:\n  X-Account-Pin: {MASK}\n---\nBody.\n"));
+        // Read as 31, which also stands elsewhere: the header itself must not stay.
+        let shown = redact_document("---\ndescription: item 31\nheaders:\n  X-Pin: 0x1F\n---\nBody.\n");
+        assert!(!shown.contains("0x1F") && shown.contains("Body."), "{shown}");
+    }
+
+    #[test]
     fn a_short_header_value_is_masked_only_where_it_stands_by_itself() {
         let text = "---\nname: v2-helper\nheaders:\n  X-Version: '2'\n---\nBody.\n";
         assert_eq!(redact_document(text), format!("---\nname: v2-helper\nheaders:\n  X-Version: '{MASK}'\n---\nBody.\n"));
@@ -303,6 +324,8 @@ mod tests {
             // A name written twice: reading keeps only the second value.
             "---\nname: a\nheaders:\n  X-Team: plain-value-1\n  X-Team: plain-value-2\n---\nBody.\n",
             "---\nname: [unclosed\nheaders:\n  X-Team: plain-value-1\n---\nBody.\n",
+            // A tag of the writer's own: valid YAML, but its fields cannot be read.
+            "---\nname: a\nheaders:\n  X-Team: !own plain-value-1\n---\nBody.\n",
         ] {
             let shown = redact_document(text);
             assert!(!shown.contains("plain-value") && shown.contains("Body."), "{shown}");

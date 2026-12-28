@@ -284,7 +284,7 @@ async fn an_import_is_only_planned_under_the_chosen_name() {
 
 /// A header's value in the front matter is a credential whatever its name,
 /// which only reading the front matter tells.
-const HELD: &str = "---\nname: held\ndescription: Uses token=plain-value-2\nmcpServers:\n  - api:\n      headers:\n        X-Team: plain-value-1\n---\nBody.\n";
+const HELD: &str = "---\nname: held\ndescription: Uses token=plain-value-2\nmcpServers:\n  - api:\n      headers:\n        X-Team: plain-value-1\n        X-Account-Pin: 48213977\n---\nBody.\n";
 
 fn file_ref(path: &str) -> FileRef {
     FileRef { environment: EnvironmentId::host(), path: path.into() }
@@ -297,16 +297,16 @@ async fn a_document_that_holds_a_credential_says_so_and_nothing_else_shows_it() 
     assert!(api.config_read(file_ref(&path)).await.expect("read").holds_credentials);
 
     let listed = serde_json::to_string(&api.docs_list(query(&[DocKind::Agent])).await.expect("list")).expect("json");
-    assert!(listed.contains("held") && !listed.contains("plain-value"), "{listed}");
+    assert!(listed.contains("held") && !listed.contains("plain-value") && !listed.contains("48213977"), "{listed}");
 
     let exported = api.docs_export(file_args(DocKind::Agent, &path)).await.expect("export");
-    assert!(exported.text.contains("X-Team") && !exported.text.contains("plain-value"), "{}", exported.text);
+    assert!(exported.text.contains("X-Team") && !exported.text.contains("plain-value") && !exported.text.contains("48213977"), "{}", exported.text);
 
     let current = api.config_read(file_ref(&path)).await.expect("read");
     let change = FileChange::ReplaceText { text: HELD.replace("Body.", "Longer body.").replace("plain-value-1", "plain-value-3") };
     let preview = api.config_preview(ChangeRequest { file: file_ref(&path), base_revision: current.revision, change }).await.expect("preview");
     let diff = serde_json::to_string(&preview.diff).expect("json");
-    assert!(diff.contains("Longer body.") && !diff.contains("plain-value"), "{diff}");
+    assert!(diff.contains("Longer body.") && !diff.contains("plain-value") && !diff.contains("48213977"), "{diff}");
 }
 
 #[tokio::test]

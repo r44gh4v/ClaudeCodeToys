@@ -208,7 +208,12 @@ fn a_typed_add_command_hides_every_header_and_variable_value() {
             &["TEAM=", "MODE=", "db", "server"],
             &["plain-value-1", "plain-value-2"],
         ),
-        (&["db", "--env", "TEAM=plain-value-1", "MODE=plain-value-2", "--scope", "user"], &["TEAM=", "MODE=", "user"], &["plain-value-1", "plain-value-2"]),
+        // Every argument after `-e` is a variable, whether or not a shell could hold its name.
+        (
+            &["db", "--env", "TEAM=plain-value-1", "MY-TEAM=plain-value-2", "my.team=plain-value-3", "--scope", "user"],
+            &["TEAM=", "MY-TEAM=", "my.team=", "user"],
+            &["plain-value-1", "plain-value-2", "plain-value-3"],
+        ),
         (&["db", "--env=TEAM=plain-value-1", "-eteam=plain-value-2"], &["--env=TEAM=", "-eteam="], &["plain-value-1", "plain-value-2"]),
         (
             &["db", "--", "docker", "run", "-e", "DSN=plain-value-1", "--header", "X-Team: plain-value-2", "img"],
@@ -228,6 +233,9 @@ fn a_typed_add_command_hides_every_header_and_variable_value() {
         }
     }
 
+    // An address after the variables is not one of them, though it has a `=`.
+    let address = ["mcp", "add", "-e", "TEAM=${TEAM}", "https://example.com/mcp?mode=fast"];
+    assert_eq!(masked(&address).0, address);
     // A reference holds no value, and neither does a variable passed through by name.
     let plain = ["mcp", "add", "db", "-e", "TEAM=${TEAM}", "-H", "X-Team: ${TEAM}", "--", "docker", "run", "-e", "HOME_DIR", "img"];
     assert_eq!(masked(&plain).0, plain);

@@ -51,7 +51,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - An MCP server can be changed after it is added. Credentials it already has stay hidden and are kept; you name only what to add, replace or remove.
 - An MCP server that needs a sign-in shows the command for it, ready to copy, and a server reached over the web can be signed out of.
 - An MCP server can be copied or moved between your own entries and projects. A shared project file only ever receives references such as `${API_KEY}` in place of credentials.
-- Values given to an MCP server with `-H`, `--header`, `-e` or `--env` are hidden like its variables and headers, and are never written into a shared or exported file. A `claude mcp add` command run from the app hides them too, in the command shown and in what it prints.
+- Values given to an MCP server with `-H`, `--header`, `-e` or `--env` are hidden like its variables and headers, and are never written into a shared or exported file.
 - Before one of your own MCP servers is added, changed or copied on macOS, Linux or WSL with a password or key written out, the app says that other accounts on the computer could read it while Claude Code saves it, and how a `${NAME}` reference avoids that.
 - Characters that cannot be seen, or that show a line in another order, are pointed out on MCP servers, hooks and documents, and written out as codes such as `\u{202E}` where you review an import or a change.
 - MCP servers and hooks can be exported to a file without credentials, and imported after you have seen them.

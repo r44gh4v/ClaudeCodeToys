@@ -219,7 +219,9 @@ fn value_option(arg: &str) -> Option<(Takes, Option<(&str, &str)>)> {
 
 fn has_value_shape(takes: Takes, arg: &str) -> bool {
     match takes {
-        Takes::Env => arg.split_once('=').is_some_and(|(name, _)| is_variable_word(name)),
+        // Claude Code takes every such argument as a variable, whatever its name. A `/`
+        // before the `=` makes it an address with a query instead.
+        Takes::Env => arg.split_once('=').is_some_and(|(name, _)| !name.contains('/')),
         Takes::Header => arg.split_once(':').is_some_and(|(name, value)| !name.is_empty() && !name.contains([' ', '/']) && !value.starts_with("//")),
     }
 }
