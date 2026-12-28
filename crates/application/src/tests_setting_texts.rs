@@ -7,7 +7,7 @@ use std::sync::Arc;
 use cct_contracts::ApiHandler;
 use cct_contracts::dto::{AppInfo, CapabilityEntry, CapabilityKind, EnvironmentId, OsFamily, RegistryQuery};
 use cct_domain::registry::convert::entries_from_schema;
-use cct_domain::registry::merge_entries;
+use cct_domain::registry::{REMOVED_NOTE, merge_entries};
 
 use crate::knowledge::{ReferenceData, setting_texts};
 use crate::ports::RegistryRepo;
@@ -93,6 +93,49 @@ fn titles_and_summaries_keep_to_their_rules() {
     }
     problems.sort();
     assert!(problems.is_empty(), "{problems:#?}");
+}
+
+#[test]
+fn a_setting_the_facts_call_dead_is_titled_old_and_says_it_does_nothing() {
+    let dead: Vec<String> = ReferenceData::bundled()
+        .documented
+        .entries
+        .iter()
+        .filter(|entry| entry.kind == CapabilityKind::Setting && entry.deprecated.as_deref() == Some(REMOVED_NOTE))
+        .map(|entry| entry.name.clone())
+        .collect();
+    assert!(dead.iter().any(|key| key == "skipAutoPermissionPrompt"), "{dead:?}");
+    for key in &dead {
+        let text = setting_texts().get(key).expect("text");
+        assert!(text.title.starts_with("Old "), "{key}: {}", text.title);
+        assert!(text.summary.starts_with("No longer does anything"), "{key}: {}", text.summary);
+    }
+}
+
+/// A short sentence easily promises more than a setting does. These have to
+/// keep saying what a person does not get, or gives up.
+#[test]
+fn a_summary_does_not_leave_out_what_a_person_would_be_surprised_by() {
+    for (key, said) in [
+        ("sandbox.enabled", "still read most of your files"),
+        ("sandbox.network.allowLocalBinding", "weakens the sandbox"),
+        ("sandbox.network.allowMachLookup", "outside the sandbox"),
+        ("sandbox.network.httpProxyPort", "website lists stop applying"),
+        ("sandbox.network.socksProxyPort", "website lists stop applying"),
+        ("permissions.blockReadsOutsideWorkingDirectories", "shell commands"),
+        ("permissions.blockWritesOutsideWorkingDirectories", "commands still can"),
+        ("cleanupPeriodDays", "desktop app chats are kept longer"),
+        ("desktopSessionCleanupPeriodDays", "never shorter"),
+        ("alwaysThinkingEnabled", "already on"),
+        ("autoMemoryEnabled", "unless you turn this off"),
+        ("enableArtifact", "unless you say no"),
+        ("autoInstallIdeExtension", "/ide"),
+        ("worktree.baseRef", "local commit"),
+        ("advisorModel", "retired"),
+    ] {
+        let summary = &setting_texts().get(key).expect("text").summary;
+        assert!(summary.contains(said), "{key} no longer says \"{said}\": {summary}");
+    }
 }
 
 fn app(fs: Arc<MemoryFs>, registry: Arc<MemoryRegistry>) -> AppApi {

@@ -65,7 +65,8 @@ pub fn strip_wording(entry: &mut CapabilityEntry) {
     // Holds the source text the entry was read from.
     entry.raw = None;
     if let Some(said) = &entry.deprecated {
-        let gone = said == REMOVED_NOTE || said.to_ascii_lowercase().starts_with("removed ");
+        let lower = said.to_ascii_lowercase();
+        let gone = said == REMOVED_NOTE || lower.starts_with("removed ") || lower.starts_with("does nothing ");
         entry.deprecated = Some(if gone { REMOVED_NOTE } else { DEPRECATED_NOTE }.to_owned());
     }
     if let Some(value) = &mut entry.value {
