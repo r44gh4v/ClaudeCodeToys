@@ -14,7 +14,8 @@ test("a hook being changed is followed when it moves, and never saved over anoth
   const commands = async () => (JSON.parse(await backend.file(USER_SETTINGS)) as { hooks: { PreToolUse: ReturnType<typeof hook>[] } }).hooks.PreToolUse.map((group) => group.hooks[0]!.command);
   await writeOutside(backend, USER_SETTINGS, settings({ hooks: { PreToolUse: [hook("echo one"), hook("echo two")] } }));
   await openPage(app, "Hooks");
-  await app.getByRole("button", { name: "Change this PreToolUse hook" }).nth(1).click();
+  await app.getByRole("button", { name: "Change, duplicate or remove this PreToolUse hook" }).nth(1).click();
+  await app.getByRole("menuitem", { name: "Change" }).click();
   const form = app.getByRole("dialog", { name: "Change a hook" });
   const command = form.getByRole("textbox", { name: "Command to run" });
   await command.fill("echo mine");
@@ -26,7 +27,8 @@ test("a hook being changed is followed when it moves, and never saved over anoth
   await app.getByRole("dialog", { name: "Save this with less protection?" }).getByRole("button", { name: "Save hook" }).click();
   await expect.poll(commands).toEqual(["echo new", "echo one", "echo mine"]);
 
-  await app.getByRole("button", { name: "Change this PreToolUse hook" }).nth(1).click();
+  await app.getByRole("button", { name: "Change, duplicate or remove this PreToolUse hook" }).nth(1).click();
+  await app.getByRole("menuitem", { name: "Change" }).click();
   await command.fill("echo also mine");
   await writeOutside(backend, USER_SETTINGS, settings({ hooks: { PreToolUse: [hook("echo changed")] } }));
   await comeBack(app);
@@ -120,6 +122,7 @@ test("a new document does not follow to another computer", async ({ app }) => {
 
 test("a server change that fails comes back as it was typed", async ({ app }) => {
   await openPage(app, "MCP servers");
+  await app.getByRole("button", { name: "notion", exact: true }).click();
   await app.getByRole("button", { name: "Change notion" }).click();
   const form = app.getByRole("dialog", { name: /Change the server/ });
   await form.getByRole("textbox", { name: "Address" }).fill("https://mcp.example.com/changed");

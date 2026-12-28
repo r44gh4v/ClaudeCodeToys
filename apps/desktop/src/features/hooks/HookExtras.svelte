@@ -1,14 +1,13 @@
+<!-- What is used seldom about hooks: the "..." menu of the page head, and its dialogs. -->
 <script lang="ts">
   import Download from "@lucide/svelte/icons/download";
   import Sparkles from "@lucide/svelte/icons/sparkles";
-  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import Upload from "@lucide/svelte/icons/upload";
   import { toast } from "svelte-sonner";
-  import { Button, Chip, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Notice, Section } from "@/design-system";
+  import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Notice, RowMenu, type RowMenuItem } from "@/design-system";
   import { showHidden } from "@/lib/hidden";
-  import { BackendError, type ConfigScope, type HookItem, type HooksImport, type JsonValue, type SettingsLayerInfo, backend } from "@/lib/ipc";
+  import { BackendError, type ConfigScope, type HooksImport, type JsonValue, type SettingsLayerInfo, backend } from "@/lib/ipc";
   import { saveTextFile } from "@/lib/native";
-  import { useCommand } from "@/lib/query";
   import { changes } from "@/stores/changes.svelte";
   import { useEnvironments } from "@/stores/context.svelte";
   import { session } from "@/stores/session.svelte";
@@ -23,11 +22,6 @@
     canExport: boolean;
   }
   let { projectRoot, scope, target, canExport }: Props = $props();
-
-  const listed = useCommand("hooks_list", () => ({ environment: session.environment, projectRoot }));
-  // Hooks in settings files are listed by the page itself.
-  const others = $derived((listed.data?.hooks ?? []).filter((hook) => hook.source !== "settings"));
-  const sourceLabel: Record<HookItem["source"], string> = { settings: "Settings", plugin: "Plugin", skill: "Skill", agent: "Agent" };
 
   const environments = useEnvironments();
   const environment = $derived(environments.data?.find((item) => item.id === session.environment));
@@ -82,50 +76,23 @@
   async function addImported() {
     if (imported && (await add(imported.hooks, "Added hooks from a file"))) imported = null;
   }
+
+  const items = $derived<RowMenuItem[]>([
+    ...(target
+      ? [
+          { label: "Ready-made hooks", icon: Sparkles, onselect: () => (choosing = true) },
+          { label: "Import hooks", icon: Upload, onselect: () => fileInput?.click() },
+        ]
+      : []),
+    ...(canExport && scope !== "effective" ? [{ label: "Export hooks", icon: Download, onselect: () => void exportHooks() }] : []),
+  ]);
 </script>
 
-<div class="flex flex-wrap items-center gap-2">
-  {#if target}
-    <Button variant="outline" onclick={() => (choosing = true)}><Sparkles /> Ready-made hooks</Button>
-    <Button variant="outline" onclick={() => fileInput?.click()}><Upload /> Import hooks</Button>
-    <input bind:this={fileInput} type="file" accept=".json,application/json" hidden aria-label="Hooks file to import" onchange={importFile} />
-  {/if}
-  {#if canExport && scope !== "effective"}
-    <Button variant="outline" onclick={exportHooks}><Download /> Export hooks</Button>
-  {/if}
-</div>
-
-{#if listed.error}
-  <Notice tone="warning" title="Hooks from plugins, skills and agents could not be listed">
-    {listed.error.message}
-    <Button variant="outline" size="sm" class="ml-2" onclick={() => listed.refetch()}>Try again</Button>
-  </Notice>
+{#if items.length > 0}
+  <RowMenu boxed label="More for hooks" {items} />
 {/if}
-{#if listed.data && listed.data.problems.length > 0}
-  <Notice tone="warning" title="Some hooks are not written in a way Claude Code can use">
-    <ul class="flex flex-col gap-1">
-      {#each listed.data.problems as problem, index (index)}<li>{problem}</li>{/each}
-    </ul>
-  </Notice>
-{/if}
-
-{#if others.length > 0}
-  <Section title="From plugins, skills and agents" description="These come with what provides them and are changed there, not here.">
-    {#each others as hook, index (index)}
-      <div class="px-4 py-3" data-testid="provided-hook">
-        <code class="text-fg block text-xs break-all whitespace-pre-wrap">{showHidden(hook.shown ?? "A kind of hook the app cannot describe.")}</code>
-        <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
-          <Chip>{sourceLabel[hook.source]}: {hook.origin}</Chip>
-          <Chip mono>{hook.event}</Chip>
-          <Chip mono>{hook.matcher === "" || hook.matcher === "*" ? "always" : `when ${hook.matcher}`}</Chip>
-          {#if !hook.active}<Chip tone="warning">Plugin turned off</Chip>{/if}
-        </div>
-        {#if hook.warning}
-          <p class="text-danger-fg mt-2 flex items-start gap-1.5 text-xs"><TriangleAlert class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" /><span>{hook.warning}</span></p>
-        {/if}
-      </div>
-    {/each}
-  </Section>
+{#if target}
+  <input bind:this={fileInput} type="file" accept=".json,application/json" hidden aria-label="Hooks file to import" onchange={importFile} />
 {/if}
 
 <Dialog bind:open={choosing}>

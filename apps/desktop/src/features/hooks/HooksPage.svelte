@@ -1,12 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { createQuery, keepPreviousData } from "@tanstack/svelte-query";
-  import Copy from "@lucide/svelte/icons/copy";
-  import Pencil from "@lucide/svelte/icons/pencil";
   import Plus from "@lucide/svelte/icons/plus";
-  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import Webhook from "@lucide/svelte/icons/webhook";
-  import X from "@lucide/svelte/icons/x";
   import HiddenCredential from "@/components/HiddenCredential.svelte";
   import LevelSentence, { scopeFromQuery } from "@/components/LevelSentence.svelte";
   import {
@@ -25,6 +21,9 @@
     LoadingRows,
     Notice,
     Page,
+    Row,
+    RowMenu,
+    type RowMenuItem,
     Section,
     Segmented,
     Select,
@@ -44,6 +43,7 @@
   import { session } from "@/stores/session.svelte";
   import { layerFor } from "@/components/settings/model";
   import HookExtras from "./HookExtras.svelte";
+  import ProvidedHooks from "./ProvidedHooks.svelte";
   import { type Handler, type HandlerKind, type HookDraft, appendHook, draftOf, isEditable, isRecord, locateHook, removeHook, replaceHook } from "./model";
   import { assessInBatches } from "./assess";
 
@@ -96,6 +96,9 @@
     return result;
   });
   const eventNames = $derived([...new Set(shown.map((hook) => hook.event))]);
+  const entryOf = (name: string) => events.find((candidate) => candidate.name === name);
+  // The moment in plain words; an event nobody has a title for goes by its name.
+  const eventTitle = (name: string) => entryOf(name)?.title ?? name;
   const allDisabled = $derived(isRecord(overview.data?.effective.merged) && overview.data.effective.merged.disableAllHooks === true);
 
   // What a hook runs is free text: a command, an address or a prompt. Any of
@@ -178,6 +181,13 @@
   const selectedEvent = $derived(events.find((event) => event.name === newEvent));
 
   const typeLabels = { command: "Shell command", prompt: "Prompt for Claude", http: "Web request" };
+  const kindOf = (handler: Handler) => (typeof handler.type === "string" ? (typeLabels[handler.type as keyof typeof typeLabels] ?? handler.type) : "Unknown type");
+
+  /** When a hook runs, in a sentence: which tools or situations, and how long it may take. */
+  function when(hook: ShownHook): string {
+    const which = hook.matcher === "" || hook.matcher === "*" ? "Every time." : `Only when ${hook.matcher}.`;
+    return typeof hook.handler.timeout === "number" ? `${which} Stops after ${hook.handler.timeout} seconds.` : which;
+  }
   const textLabel = $derived(newType === "command" ? "Command to run" : newType === "prompt" ? "Prompt" : "Address to send to");
   const dialogTitle = $derived(editing ? "Change a hook" : copiedFrom ? "Duplicate a hook" : "Add a hook");
 
@@ -217,6 +227,28 @@
     dialogOpen = true;
   }
 
+  function menuItems(hook: ShownHook): RowMenuItem[] {
+    return [
+      ...(isEditable(hook.handler)
+        ? [
+            { label: "Change", onselect: () => openWith(hook, "edit") },
+            { label: "Duplicate", onselect: () => openWith(hook, "duplicate") },
+          ]
+        : []),
+      { label: "Remove", danger: true, onselect: () => void remove(hook) },
+    ];
+  }
+
+  const turnedOff = 'The setting "disableAllHooks" is on, so none of these run. Managed hooks may still run.';
+
+  // What a level that cannot be changed says under the sentence.
+  const levelNote = $derived.by((): string | false | undefined => {
+    if (scope === "effective") return "Read only. This is every hook from all your files. Choose a level above to change one.";
+    if (scope === "managed") return layer?.exists ? undefined : "Read only. No managed settings are installed on this computer.";
+    if (layer && !layer.parseProblem && !layer.writable) return layer.readOnlyReason ?? "This file cannot be changed here.";
+    return false;
+  });
+
   function openWith(hook: ShownHook, mode: "edit" | "duplicate") {
     const draft = draftOf(hook.matcher, hook.handler);
     if (!draft) return;
@@ -254,15 +286,16 @@
   }
 </script>
 
-<Page
-  title="Hooks"
-  description="Commands that Claude Code runs automatically at points in a session, such as before a tool is used or when a session starts. ClaudeCodeToys never runs them itself."
->
+<!-- The dot of a row that asks to be looked at. -->
+{#snippet attention()}<span class="rounded-pill bg-warning mt-1.5 size-[calc(var(--spacing)*1.75)]" aria-hidden="true"></span>{/snippet}
+
+<Page title="Hooks" description="Commands that Claude Code runs by itself at set moments of a session; ClaudeCodeToys never runs them.">
   {#snippet actions()}
     {#if editable}<Button onclick={openAdd}><Plus /> Add hook</Button>{/if}
+    <HookExtras projectRoot={project?.path ?? null} {scope} target={editable ? layer : undefined} canExport={scope !== "effective" && shown.length > 0} />
   {/snippet}
   {#snippet level()}
-    <LevelSentence value={scope} note={false} />
+    <LevelSentence value={scope} note={levelNote} />
   {/snippet}
 
   {#if overview.isPending || registry.isPending}
@@ -282,35 +315,29 @@
         <Button variant="outline" size="sm" class="ml-2" onclick={() => assessed.refetch()}>Try again</Button>
       </Notice>
     {/if}
-    {#if editable}
-      <div class="bg-surface rounded-surface shadow-raised flex items-center gap-4 border-[length:var(--border-w)] px-4 py-3">
-        <div class="min-w-0 flex-1">
-          <Label for="hooks-enabled" class="text-fg font-medium">Run hooks</Label>
-          <p class="text-fg-muted mt-0.5 text-xs">Off stops every hook, and the custom status line, without deleting them. Hooks set by an organisation may still run.</p>
-        </div>
-        <Switch id="hooks-enabled" bind:checked={() => !disabledHere, (on) => void setDisabled(!on)} disabled={changes.busy} />
-      </div>
-    {/if}
-    {#if allDisabled}
-      <Notice tone="warning" title="Hooks are turned off">The setting "disableAllHooks" is on, so none of these run. Managed hooks may still run.</Notice>
-    {/if}
-    {#if scope === "managed"}
-      <Notice tone="info" title="Managed hooks are read-only">{layer?.exists ? "These are set by your organisation." : "No managed settings are installed on this computer."}</Notice>
-    {:else if scope !== "effective" && layer?.parseProblem}
+    {#if scope !== "effective" && scope !== "managed" && layer?.parseProblem}
       <Notice tone="danger" title="This settings file is not valid JSON">Fix it on the Claude settings page (JSON view) before changing hooks here.</Notice>
-    {:else if scope !== "effective" && layer && !layer.writable}
-      <Notice tone="info" title="Read-only">{layer.readOnlyReason ?? "This file cannot be changed here."}</Notice>
     {/if}
-
-    <HookExtras
-      projectRoot={project?.path ?? null}
-      {scope}
-      target={editable ? layer : undefined}
-      canExport={scope !== "effective" && shown.length > 0}
-    />
+    {#if editable || allDisabled}
+      <Section>
+        {#if editable}
+          <Row title="Run hooks" description="Off stops every hook, and the custom status line, without deleting them. Hooks set by an organisation may still run.">
+            {#snippet control()}
+              <span class="text-fg-muted text-xs" aria-hidden="true">{disabledHere ? "Off" : "On"}</span>
+              <Switch aria-label="Run hooks" bind:checked={() => !disabledHere, (on) => void setDisabled(!on)} disabled={changes.busy} />
+            {/snippet}
+          </Row>
+        {/if}
+        {#if allDisabled}
+          <div role="alert">
+            <Row title="Hooks are turned off" description={turnedOff} leading={attention} />
+          </div>
+        {/if}
+      </Section>
+    {/if}
 
     {#if shown.length === 0}
-      <div class="bg-surface rounded-surface border-[length:var(--border-w)]">
+      <Section>
         <EmptyState
           icon={Webhook}
           title={scope === "effective" ? "No hooks in your settings files" : `No hooks at the ${scope} level`}
@@ -320,46 +347,33 @@
             {#if editable}<Button onclick={openAdd}><Plus /> Add hook</Button>{/if}
           {/snippet}
         </EmptyState>
-      </div>
+      </Section>
     {/if}
 
     {#each eventNames as event (event)}
-      {const entry = $derived(events.find((candidate) => candidate.name === event))}
-      <Section title={event} description={entry?.description || undefined}>
+      {const entry = $derived(entryOf(event))}
+      {const hooks = $derived(shown.filter((hook) => hook.event === event))}
+      <Section title={eventTitle(event)} count={hooks.length} description={entry?.description || undefined}>
         {#snippet aside()}
+          {#if entry?.title}<code class="text-fg-subtle text-xs">{event}</code>{/if}
           {#if !entry && !registry.error && !registry.isPending}<Chip tone="warning" title="Claude Code skips hooks for events it does not know. Check the spelling.">Unknown event</Chip>{/if}
         {/snippet}
-        {#each shown.filter((hook) => hook.event === event) as hook (`${hook.path}-${hook.groupIndex}-${hook.handlerIndex}`)}
+        {#each hooks as hook (`${hook.path}-${hook.groupIndex}-${hook.handlerIndex}`)}
           {const warning = $derived(warningFor(hook.handler))}
-          <div class="flex items-start gap-3 px-4 py-3">
-            <div class="min-w-0 flex-1">
-              <code class="text-fg block text-xs break-all whitespace-pre-wrap">{summary(hook.handler)}</code>
-              <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
-                <Chip>{typeof hook.handler.type === "string" ? (typeLabels[hook.handler.type as keyof typeof typeLabels] ?? hook.handler.type) : "Unknown type"}</Chip>
-                <Chip mono title="Which tools or situations this hook applies to">{hook.matcher === "" || hook.matcher === "*" ? "always" : `when ${hook.matcher}`}</Chip>
-                {#if typeof hook.handler.timeout === "number"}<Chip>stops after {hook.handler.timeout}s</Chip>{/if}
-                {#if scope === "effective"}<Chip class={scopeMeta[hook.scope].text}>{scopeMeta[hook.scope].label}</Chip>{/if}
-              </div>
-              {#if warning}
-                <p class="text-danger-fg mt-2 flex items-start gap-1.5 text-xs">
-                  <TriangleAlert class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-                  <span>{warning}</span>
-                </p>
-              {/if}
-            </div>
-            {#if editable}
-              <div class="flex shrink-0 items-center">
-                {#if isEditable(hook.handler)}
-                  <Button variant="ghost" size="icon-sm" aria-label={`Change this ${event} hook`} title="Change" disabled={changes.busy} onclick={() => openWith(hook, "edit")}><Pencil /></Button>
-                  <Button variant="ghost" size="icon-sm" aria-label={`Duplicate this ${event} hook`} title="Duplicate" disabled={changes.busy} onclick={() => openWith(hook, "duplicate")}><Copy /></Button>
-                {/if}
-                <Button variant="ghost" size="icon-sm" aria-label={`Remove this ${event} hook`} title="Remove" disabled={changes.busy} onclick={() => remove(hook)}><X /></Button>
-              </div>
-            {/if}
-          </div>
+          {#snippet facts()}
+            <code class="text-fg-subtle block basis-full text-xs break-all whitespace-pre-wrap">{summary(hook.handler)}</code>
+            {#if scope === "effective"}<Chip class={scopeMeta[hook.scope].text}>{scopeMeta[hook.scope].label}</Chip>{/if}
+            {#if warning}<span class="basis-full"><Chip tone="danger" class="whitespace-normal">{warning}</Chip></span>{/if}
+          {/snippet}
+          {#snippet more()}
+            <RowMenu label={`Change, duplicate or remove this ${event} hook`} items={menuItems(hook)} disabled={changes.busy} />
+          {/snippet}
+          <Row title={kindOf(hook.handler)} description={when(hook)} meta={facts} menu={editable ? more : undefined} />
         {/each}
       </Section>
     {/each}
+
+    <ProvidedHooks projectRoot={project?.path ?? null} />
   {/if}
 </Page>
 
@@ -382,10 +396,16 @@
       <div class="flex flex-col gap-1.5">
         <Label for="hook-event">When</Label>
         <Select type="single" value={newEvent} disabled={editing !== null} onValueChange={(value) => (newEvent = value)}>
-          <SelectTrigger id="hook-event" class="w-full">{newEvent}</SelectTrigger>
+          <SelectTrigger id="hook-event" class="w-full">
+            <span class="truncate">{eventTitle(newEvent)}</span>
+            {#if eventTitle(newEvent) !== newEvent}<code class="text-fg-muted text-caption mr-auto">{newEvent}</code>{/if}
+          </SelectTrigger>
           <SelectContent class="max-h-72">
             {#each events as event (event.name)}
-              <SelectItem value={event.name} label={event.name}>{event.name}</SelectItem>
+              <SelectItem value={event.name} label={event.title ?? event.name}>
+                {event.title ?? event.name}
+                {#if event.title}<code class="text-fg-muted text-caption self-center">{event.name}</code>{/if}
+              </SelectItem>
             {/each}
           </SelectContent>
         </Select>

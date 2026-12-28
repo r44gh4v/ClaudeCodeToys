@@ -64,3 +64,14 @@ export function removeEdit(value: JsonValue | undefined, list: RuleList, index: 
   const twice = rulesIn(value, list).filter((item) => item.rule === rule).length > 1;
   return twice ? { op: "remove", path: ["permissions", list, index] } : { op: "arrayRemove", path: ["permissions", list], value: rule };
 }
+
+/**
+ * What a change to a rule is called, on screen and in History: it never names
+ * a rule that holds a credential.
+ */
+export function changeSummary(target: RuleTarget, list: RuleList, rule: string): string {
+  if (target.secret) return `Changed ${target.list === "deny" ? "a" : "an"} ${target.list} rule that holds a credential`;
+  if (rule === target.rule) return `Moved the rule ${rule} from ${target.list} to ${list}`;
+  if (list === target.list) return `Changed the ${list} rule ${target.rule} to ${rule}`;
+  return `Changed the ${target.list} rule ${target.rule} to the ${list} rule ${rule}`;
+}

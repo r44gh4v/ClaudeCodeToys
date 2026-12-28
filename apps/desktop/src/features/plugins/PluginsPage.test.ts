@@ -50,7 +50,12 @@ beforeEach(() => void run.mockClear());
 it("names the folder of the copy it is about to remove", async () => {
   const user = userEvent.setup();
   render(PluginsPage);
-  await user.click(screen.getByRole("button", { name: "Uninstall tools for everyone on this project in /work/b" }));
+  screen.getByRole("button", { name: "More for tools for everyone on this project in /work/b" }).focus();
+  await user.keyboard("{Enter}");
+  // Nothing has a size here, so the menu counts as not placed yet and its entries have no name: find one by its words.
+  const menu = await screen.findByRole("menu", { hidden: true });
+  within(menu).getByText("Uninstall").closest<HTMLElement>('[role="menuitem"]')!.focus();
+  await user.keyboard("{Enter}");
   const dialog = await screen.findByRole("dialog");
   expect(dialog.textContent).toContain("everyone on this project (/work/b)");
   expect(dialog.textContent).not.toContain("/work/a");

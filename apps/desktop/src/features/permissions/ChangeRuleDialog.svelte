@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
-  import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Label, Notice, Segmented } from "@/design-system";
+  import { Button, CodeText, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Label, Notice, Segmented } from "@/design-system";
   import { useCommand } from "@/lib/query";
   import { changes } from "@/stores/changes.svelte";
   import { drafts } from "@/stores/drafts.svelte";
-  import { type RuleTarget, lists, ruleEdits } from "./rules";
+  import { type RuleTarget, changeSummary, lists, ruleEdits } from "./rules";
 
   interface Props {
     /** The rule as it stood when the dialog was opened, and where. */
@@ -58,20 +58,12 @@
     if (await drafts.confirmClose(guard)) onclose();
   }
 
-  function summary(): string {
-    // The summary stays on screen and in History, so it never names a rule that holds a credential.
-    if (start.secret) return `Changed ${start.list === "deny" ? "a" : "an"} ${start.list} rule that holds a credential`;
-    if (rule === start.rule) return `Moved the rule ${rule} from ${start.list} to ${list}`;
-    if (list === start.list) return `Changed the ${list} rule ${start.rule} to ${rule}`;
-    return `Changed the ${start.list} rule ${start.rule} to the ${list} rule ${rule}`;
-  }
-
   async function save() {
     if (blocked) return;
     saving = true;
     const saved = await changes.apply(
       { file: start.file, baseRevision: start.revision, change: { kind: "jsonEdits", edits: ruleEdits(start, list, rule) } },
-      { feature: "permissions", summary: summary() },
+      { feature: "permissions", summary: changeSummary(start, list, rule) },
     );
     saving = false;
     if (saved) onclose();
@@ -118,9 +110,9 @@
           <Notice tone="warning" title="That rule is already there">“{listName(list)}” has this rule already. Remove the one you do not want instead.</Notice>
         {/if}
         {#if preview}
-          <div class="bg-sunken rounded-control px-3 py-2">
-            <p class="text-fg">{preview.explanation}</p>
-            {#each preview.analysis.notes as note (note)}<p class="text-fg-muted mt-1 text-xs">{note}</p>{/each}
+          <div>
+            <p class={preview.analysis.valid ? "text-fg" : "text-danger-fg"}><CodeText text={preview.explanation} /></p>
+            {#each preview.analysis.notes as note (note)}<p class="text-fg-muted mt-1 text-xs"><CodeText text={note} /></p>{/each}
           </div>
         {/if}
       </div>

@@ -2,7 +2,7 @@
   import Download from "@lucide/svelte/icons/download";
   import Upload from "@lucide/svelte/icons/upload";
   import { toast } from "svelte-sonner";
-  import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Label, Notice, Segmented } from "@/design-system";
+  import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Label, Notice, RowMenu, Segmented } from "@/design-system";
   import { showHidden } from "@/lib/hidden";
   import { BackendError, type JsonValue, type McpImport, type McpScope, backend } from "@/lib/ipc";
   import { saveTextFile } from "@/lib/native";
@@ -69,8 +69,14 @@
   }
 </script>
 
-<Button variant="outline" onclick={() => (exporting = true)}><Download /> Export</Button>
-<Button variant="outline" onclick={() => fileInput?.click()}><Upload /> Import</Button>
+<RowMenu
+  boxed
+  label="More for MCP servers"
+  items={[
+    { label: "Import", icon: Upload, onselect: () => fileInput?.click() },
+    { label: "Export", icon: Download, onselect: () => (exporting = true) },
+  ]}
+/>
 <input bind:this={fileInput} type="file" accept=".json,application/json" hidden aria-label="Server file to import" onchange={importFile} />
 
 <Dialog bind:open={exporting}>

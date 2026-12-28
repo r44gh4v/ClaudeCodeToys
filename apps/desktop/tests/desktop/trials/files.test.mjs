@@ -37,6 +37,7 @@ trial("an MCP server is copied to the project without its credential", async (t)
   const app = await launch(t, box);
   await addProject(app);
   await app.ui.open("MCP servers");
+  await app.ui.click(["button", "tickets"]);
   await app.ui.click(["button", "Copy or move tickets"]);
   const dialog = ["dialog", 'Copy the server "tickets"'];
   await app.ui.click(dialog, ["radio", "Project (shared)"]);

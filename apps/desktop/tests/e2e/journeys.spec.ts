@@ -3,7 +3,7 @@
  * interface and checked against what the backend actually holds afterwards.
  */
 import fs from "node:fs";
-import { type Backend, SAMPLE_SECRET, USER_SETTINGS, chooseLevel, closeText, expect, filterSettings, openAsText, openPage, reviewDialog, test, writeOutside } from "./fixtures";
+import { type Backend, SAMPLE_SECRET, USER_SETTINGS, chooseLevel, closeText, expect, filterSettings, openAsText, openPage, openRowMenu, reviewDialog, test, writeOutside } from "./fixtures";
 
 test("understand a setting: search, see its value, and find its documentation", async ({ app }) => {
   await openPage(app, "Claude settings");
@@ -63,7 +63,7 @@ test("a change that weakens protection is shown first and can be refused", async
   await expect(dialog).toContainText(USER_SETTINGS);
   // The save button stays off until the reader says they understand.
   const acknowledge = dialog.getByRole("checkbox");
-  const save = dialog.getByRole("button", { name: "Save change" });
+  const save = dialog.getByRole("button", { name: "Allow without asking" });
   await expect(save).toBeDisabled();
   await acknowledge.click();
   await expect(save).toBeEnabled();
@@ -372,7 +372,7 @@ test("manage hooks: change one, duplicate it, and never show a token typed into 
   await expect(main).toContainText('prettier --write "$CLAUDE_FILE_PATHS"');
 
   // Change: the form opens with what is there, and the change is shown before it is saved.
-  await app.getByRole("button", { name: "Change this PostToolUse hook" }).click();
+  await (await openRowMenu(app, "Change, duplicate or remove this PostToolUse hook")).getByRole("menuitem", { name: "Change" }).click();
   const dialog = app.getByRole("dialog", { name: "Change a hook" });
   await expect(dialog.getByRole("textbox", { name: "Command to run" })).toHaveValue('prettier --write "$CLAUDE_FILE_PATHS"');
   await dialog.getByRole("textbox", { name: "Only for (optional)" }).fill("Edit|Write|MultiEdit");
@@ -385,7 +385,7 @@ test("manage hooks: change one, duplicate it, and never show a token typed into 
   await expect(main).toContainText("when Edit|Write|MultiEdit");
 
   // Duplicate with another command: a command that will run by itself is shown before it is saved.
-  await app.getByRole("button", { name: "Duplicate this PostToolUse hook" }).click();
+  await (await openRowMenu(app, "Change, duplicate or remove this PostToolUse hook")).getByRole("menuitem", { name: "Duplicate" }).click();
   const copy = app.getByRole("dialog", { name: "Duplicate a hook" });
   await copy.getByRole("textbox", { name: "Command to run" }).fill(`curl -H "Authorization: Bearer ${token}" https://example.com/done`);
   await copy.getByRole("button", { name: "Review and add" }).click();
@@ -408,7 +408,8 @@ test("manage hooks: change one, duplicate it, and never show a token typed into 
   await expect(main).not.toContainText(token);
 
   // Remove the copy; the first hook is untouched.
-  await app.getByRole("button", { name: "Remove this PostToolUse hook" }).last().click();
+  await app.getByRole("button", { name: "Change, duplicate or remove this PostToolUse hook" }).last().click();
+  await app.getByRole("menuitem", { name: "Remove" }).click();
   await expect.poll(async () => (await settings()).hooks.PostToolUse?.length).toBe(1);
   expect((await settings()).hooks.PostToolUse?.[0]?.hooks[0]?.command).toBe('prettier --write "$CLAUDE_FILE_PATHS"');
 
@@ -490,6 +491,7 @@ test("change a project's MCP server: only what is named changes, after a review"
   await app.reload();
   await openPage(app, "MCP servers");
 
+  await app.getByRole("button", { name: "filesystem", exact: true }).click();
   await app.getByRole("button", { name: "Change filesystem" }).click();
   const dialog = app.getByRole("dialog", { name: 'Change the server "filesystem"' });
   await expect(dialog.getByRole("textbox", { name: "Program" })).toHaveValue("npx");
@@ -601,8 +603,10 @@ test("check MCP connections: the servers are named first, then each shows its re
   const card = (scope: string, name: string) => app.getByTestId(`mcp-server-${scope}-${name}`);
   await expect(card("user", "issues")).toContainText("Connected");
   await expect(card("user", "search")).toContainText("Could not connect");
+  await card("user", "search").getByRole("button", { name: "search", exact: true }).click();
   await expect(card("user", "search")).toContainText("the sample server is switched off");
   await expect(card("user", "notion")).toContainText("Needs sign-in");
+  await card("user", "notion").getByRole("button", { name: "Sign in to notion" }).click();
   await expect(card("user", "notion")).toContainText("claude mcp login notion");
   await expect(card("user", "notion").getByRole("button", { name: "Copy the sign-in command for notion" })).toBeVisible();
   await expect(card("project", "github")).toContainText("Not checked");

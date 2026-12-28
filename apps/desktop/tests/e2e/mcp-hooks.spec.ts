@@ -3,7 +3,7 @@
  * servers and hooks to a file and back.
  */
 import type { Page } from "@playwright/test";
-import { type Backend, USER_SETTINGS, expect, openPage, test } from "./fixtures";
+import { type Backend, USER_SETTINGS, expect, openPage, openRowMenu, test } from "./fixtures";
 
 async function replace(backend: Backend, path: string, text: string): Promise<void> {
   const state = await backend.call<{ revision: string | null }>("config_read", { environment: "host", path });
@@ -47,6 +47,7 @@ test("a server is copied into the project's shared file", async ({ app, backend 
   try {
     await chooseProject(app, backend);
     await openPage(app, "MCP servers");
+    await app.getByRole("button", { name: "notion", exact: true }).click();
     await app.getByRole("button", { name: "Copy or move notion" }).click();
     const dialog = app.getByRole("dialog", { name: 'Copy the server "notion"' });
     await dialog.getByRole("radio", { name: "Project (shared)" }).click();
@@ -63,7 +64,7 @@ test("a ready-made hook is shown in full, reviewed and added", async ({ app, bac
   const original = await backend.file(USER_SETTINGS);
   try {
     await openPage(app, "Hooks");
-    await app.getByRole("button", { name: "Ready-made hooks" }).click();
+    await (await openRowMenu(app, "More for hooks")).getByRole("menuitem", { name: "Ready-made hooks" }).click();
     const dialog = app.getByRole("dialog", { name: "Ready-made hooks" });
     await expect(dialog).toContainText("prettier.cjs");
     await dialog.getByRole("button", { name: /^Add: (Show a notification|Play a sound)$/ }).click();
@@ -79,7 +80,7 @@ test("hooks go to a file and come back", async ({ app, backend }) => {
   try {
     await openPage(app, "Hooks");
     const downloading = app.waitForEvent("download");
-    await app.getByRole("button", { name: "Export hooks" }).click();
+    await (await openRowMenu(app, "More for hooks")).getByRole("menuitem", { name: "Export hooks" }).click();
     const file = await (await downloading).path();
 
     const settings = JSON.parse(original) as Record<string, unknown>;
@@ -124,7 +125,8 @@ test("a removed hook is put back only after the same question as adding it", asy
     // The same command for two matchers, so that the command text alone does not tell them apart.
     await replace(backend, USER_SETTINGS, JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [run] }, { matcher: "Edit", hooks: [run] }] } }, null, 2));
     await openPage(app, "Hooks");
-    await app.getByRole("button", { name: "Remove this PreToolUse hook" }).nth(1).click();
+    await app.getByRole("button", { name: "Change, duplicate or remove this PreToolUse hook" }).nth(1).click();
+    await app.getByRole("menuitem", { name: "Remove" }).click();
     await expect.poll(hooks).toEqual(["Bash"]);
 
     await openPage(app, "History");

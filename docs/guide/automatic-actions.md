@@ -6,7 +6,7 @@ A hook is something Claude Code does by itself at a certain moment: before it us
 
 ### Start with a ready-made one
 
-On the **Hooks** page, press **Ready-made hooks**. There are two:
+On the **Hooks** page, open the three-dot menu at the top and choose **Ready-made hooks**. There are two:
 
 - a sound or a notification when Claude Code is waiting for you;
 - tidying each file Claude changes with Prettier, a common code formatter. This needs Node.js, and Prettier in the project.
@@ -22,6 +22,8 @@ You see the exact command before it is added.
 5. Press **Review and add**, read what you are about to save, and confirm.
 
 A hook runs with your permissions, without asking each time. Never add a command you do not understand.
+
+The hooks you have are listed by the moment they run at. To change, duplicate or remove one, open the three-dot menu on its row.
 
 Turn off **Run hooks** to stop hooks for a while without deleting them.
 

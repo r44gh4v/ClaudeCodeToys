@@ -2,7 +2,7 @@
 
 Status: describes the feature as built.
 
-Code: `apps/desktop/src/features/hooks` (`HooksPage.svelte`, `model.ts`, `model.test.ts`); `hooks_assess` in `crates/application/src/api.rs`; `crates/domain/src/security.rs`, `redaction.rs`.
+Code: `apps/desktop/src/features/hooks` (`HooksPage.svelte`, `HookExtras.svelte`, `ProvidedHooks.svelte`, `model.ts`, `model.test.ts`); the plain titles of the moments in `crates/domain/src/registry/texts.rs`; `hooks_assess` in `crates/application/src/api.rs`; `crates/domain/src/security.rs`, `redaction.rs`.
 
 ## Purpose
 
@@ -19,10 +19,10 @@ Show the hooks set up in a settings file, say plainly what each one runs and whe
 
 1. The level sentence offers the user, project, local and managed settings and the combined result, "what applies now" (`?scope=`, where the combined result is `effective`). That view ("In effect" below) lists the hooks of every existing, valid settings file with a chip naming the level.
 2. Hooks are read from the `hooks` key: per event, a list of groups; a group has an optional `matcher` and a list of handlers. Each handler is one row, grouped under its event.
-3. A row shows what the handler runs (its `command`, `url`, `prompt` or `tool` text), its type, its matcher ("always" when empty or `*`), and its timeout when set.
+3. Events stand under a plain title, such as "After Claude used a tool", with the event name beside it; one the app has no title for goes by its name. A row is titled with the handler's type and shows its matcher ("Every time." when empty or `*`), its timeout when set, and what it runs (its `command`, `url`, `prompt` or `tool` text). Its actions are in a "..." menu.
 4. What a row displays comes from `hooks_assess`: the text with anything that looks like a credential masked, and, for handlers with a `command`, a warning when the command matches a destructive pattern.
 5. An event name the registry (kind `hook-event`) does not list is marked "Unknown event".
-6. When `disableAllHooks` is on in the effective settings, a notice says hooks are turned off. At an editable level a "Run hooks" switch sets `disableAllHooks` to `true` in that level's file, or removes the key, through the change flow with Undo. The switch reflects that level's file only.
+6. When `disableAllHooks` is on in the effective settings, a row says hooks are turned off. At an editable level a "Run hooks" switch sets `disableAllHooks` to `true` in that level's file, or removes the key, through the change flow with Undo. The switch reflects that level's file only.
 7. Add, Change and Duplicate share one dialog with: event (from the registry; fixed while changing), matcher, what runs (shell command, prompt, or web request), the text, and an optional timeout in seconds.
 8. The list for an event is rebuilt by pure functions in `model.ts` and saved as one edit on `hooks.<event>` (`set`, or `remove` when the list becomes empty):
 
@@ -54,7 +54,7 @@ Show the hooks set up in a settings file, say plainly what each one runs and whe
 11. Managed and In effect are read-only. A settings file that is not valid JSON is read-only here.
 12. In every view, hooks that come from plugins (`hooks/hooks.json`, what `plugin.json` names, and their skills), skills and agents are listed with their source, masked and read-only, with their arguments and every other field that decides what they do. Those of a plugin that is turned off say so. A file that a link leads out of the plugin is not read.
 13. Entries Claude Code cannot use (an event that is not a list, a group without hooks, a hook without a type, a broken plugin file) are reported.
-14. Ready-made hooks are offered when the level can be edited: a notification (macOS, Linux) or sound (Windows, WSL) when Claude Code waits, and formatting a changed file with the project's own Prettier (version 2 or 3). Each command is shown in full, and adding one opens the review.
+14. Ready-made hooks, import and export are in the "..." menu at the top of the page. Ready-made hooks are offered when the level can be edited: a notification (macOS, Linux) or sound (Windows, WSL) when Claude Code waits, and formatting a changed file with the project's own Prettier (version 2 or 3). Each command is shown in full, and adding one opens the review.
 15. One level's hooks can be exported to a file, leaving out any hook that holds a credential; a header that only names a variable, such as `Bearer $TOKEN`, is not one. A hooks file, or a settings file, can be imported: its hooks are listed with everything that decides what they do and their warnings, and added after the review. `hooks_plan_add` adds after the hooks already there, never twice, and only to a settings file.
 
 ## Non-functional requirements

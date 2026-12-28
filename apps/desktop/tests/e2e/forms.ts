@@ -173,7 +173,8 @@ export const forms: Form[] = [
     part: "dialog",
     show: async (app) => {
       await openPage(app, "Permissions");
-      await app.getByRole("button", { name: "Change the rule Read(./.env)" }).click();
+      await app.getByRole("button", { name: "Change, move or remove Read(./.env)" }).click();
+      await app.getByRole("menuitem", { name: "Change" }).click();
       const dialog = app.getByRole("dialog");
       await dialog.getByRole("textbox", { name: "Rule" }).fill("Read(./secrets/**)");
       await expect(dialog.getByText("That rule is already there")).toBeVisible();

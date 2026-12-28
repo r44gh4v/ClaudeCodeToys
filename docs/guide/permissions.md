@@ -38,7 +38,7 @@ A block or an ask is saved straight away, and so is a narrow allow. These are sh
 - an allow that also widens [the sandbox](#the-sandbox): a website, such as `WebFetch(domain:example.com)`, or editing files outside your project;
 - taking a block or an ask away, also with an exception (a rule whose path starts with `!`).
 
-To correct a rule or move it to another list, press **Change** on its row.
+To correct a rule, move it to another list or remove it, open the three-dot menu on its row.
 
 A rule is not a lock. A blocked command is matched by how it is written, and another way of writing it can slip past. Anthropic describes [what each rule really stops](https://code.claude.com/docs/en/permissions).
 

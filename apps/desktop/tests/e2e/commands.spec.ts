@@ -35,6 +35,7 @@ test("an imported server shows the characters that cannot be seen", async ({ app
 
 test("changing a server that holds a key says who could read it before anything runs", async ({ app }) => {
   await openPage(app, "MCP servers");
+  await app.getByRole("button", { name: "issues", exact: true }).click();
   await app.getByRole("button", { name: "Change issues" }).click();
   const dialog = app.getByRole("dialog", { name: 'Change the server "issues"' });
   await dialog.getByLabel("Program").fill("node");
@@ -49,6 +50,7 @@ test("copying a server that holds a key says who could read it before anything r
   await backend.call("prefs_set", { key: "session", value: { environment: "host", projects: { host: project!.id }, advanced: false } });
   await app.reload();
   await openPage(app, "MCP servers");
+  await app.getByRole("button", { name: "issues", exact: true }).click();
   await app.getByRole("button", { name: "Copy or move issues" }).click();
   const dialog = app.getByRole("dialog", { name: 'Copy the server "issues"' });
   await dialog.getByRole("radio", { name: "Me, one project" }).click();

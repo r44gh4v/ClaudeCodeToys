@@ -88,7 +88,7 @@ test("actions with no room beside the title go below the sentence", async ({ app
     return button!.y - (text!.y + text!.height);
   };
 
-  await app.setViewportSize({ width: 800, height: 900 });
+  await app.setViewportSize({ width: 480, height: 900 });
   await expect.poll(below).toBeGreaterThan(0);
   await app.setViewportSize({ width: 1440, height: 900 });
   await expect.poll(below).toBeLessThan(0);

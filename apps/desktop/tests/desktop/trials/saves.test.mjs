@@ -72,7 +72,8 @@ trial("every page that writes Claude Code's files saves, and History undoes it",
   await t.test("Hooks", () =>
     savesAndUndoes(app, SETTINGS, async () => {
       await ui.open("Hooks");
-      await ui.click(["button", "Change this PostToolUse hook"]);
+      await ui.click(["button", "Change, duplicate or remove this PostToolUse hook"]);
+      await ui.click(["menuitem", "Change"]);
       const form = ["dialog", "Change a hook"];
       await ui.fill("Edit|Write", form, ["textbox", "Only for (optional)"]);
       await ui.click(form, ["button", "Review and save"]);
@@ -82,6 +83,7 @@ trial("every page that writes Claude Code's files saves, and History undoes it",
   await t.test("MCP servers", () =>
     savesAndUndoes(app, "project/.mcp.json", async () => {
       await ui.open("MCP servers");
+      await ui.click(["button", "files"]);
       await ui.click(["button", "Change files"]);
       const form = ["dialog", 'Change the server "files"'];
       await ui.fill("./manuals", form, ["textbox", "Arguments, one per line"]);

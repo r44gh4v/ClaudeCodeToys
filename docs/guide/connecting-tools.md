@@ -16,9 +16,9 @@ An MCP server is a program or web service that offers Claude extra tools, such a
 
 **Check connections** asks first, because checking starts your local servers and contacts the remote ones.
 
-Some web services want you to sign in. The server's card then shows a command: copy it, run it in a terminal, and finish in the browser. **Sign out** on the card removes that sign-in again, after asking you.
+Some web services want you to sign in. After a check, the server's row says so: press **Sign in** to see a command, copy it, run it in a terminal, and finish in the browser. **Sign out**, in the server's details, removes that sign-in again after asking you.
 
-A server that a project brings along waits for your say: **Approve** it, or leave it off. On the server's card you can also use **Copy or move**, **Change** and **Remove**.
+A server that a project brings along waits for your say: **Approve** it, or leave it off. Open a server's row to see its details, with **Change**, **Copy or move** and **Remove**. **Import** and **Export** are in the three-dot menu at the top of the page.
 
 A server for **Me, everywhere** or **Me, this project** is kept by Claude Code itself. Adding, changing or removing one is not recorded in **History**, so a removal cannot be undone. Before you remove one, note its address or command and any key it needs. A server under **Project (shared)** is in a file in the project, and changes to that file made here are recorded.
 
@@ -34,11 +34,12 @@ A plugin is a package: it can bring skills, agents, commands, hooks and MCP serv
 
 On the **Plugins** page:
 
+- The sentence at the top says whom a change is for: you, everyone on the project, or only you in it.
 - **Marketplaces** and **Add marketplace** manage where plugins are found.
 - **Browse marketplaces** shows what they offer.
 - **Install a plugin** installs one by name.
 - Before anything is installed, the app asks: which plugin, from which marketplace, and what it brings when that is already known. **Cancel** leaves everything as it was.
-- **Installed** shows what you have, with a switch to turn each one on or off. Turning one on asks you first, because what it brings then runs.
+- **Installed** shows what you have, with a switch to turn each one on or off, and **Update** and **Uninstall** in the three-dot menu of its row. Turning one on asks you first, because what it brings then runs.
 
 Installing, updating and removing plugins and marketplaces are done by Claude Code itself. The app shows the command and what it prints. None of this is recorded in **History**.
 
