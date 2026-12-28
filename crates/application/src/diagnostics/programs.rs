@@ -8,7 +8,7 @@
 use cct_contracts::dto::{EnvironmentInfo, OsFamily, PathStyle};
 use cct_domain::pathutil::join;
 
-use crate::ports::EnvFs;
+use crate::ports::{EnvFs, PortError};
 
 /// Words a shell runs itself, which are no file to look for.
 const BUILTINS: &[&str] = &[
@@ -207,6 +207,8 @@ pub async fn look_up(fs: &dyn EnvFs, env: &EnvironmentInfo, search_path: Option<
             match fs.stat(env, &format!("{candidate}{ending}")).await {
                 Ok(stat) if stat.is_file => return Lookup::Found,
                 Ok(_) => {}
+                // On another computer, which this never asks.
+                Err(PortError::Elsewhere(_)) => return Lookup::Skipped,
                 Err(_) => unsure = true,
             }
         }

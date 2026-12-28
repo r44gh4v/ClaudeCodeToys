@@ -184,3 +184,36 @@ async fn a_credential_inside_a_command_never_reaches_a_profile() {
     assert_eq!(imported.profile.settings, kept);
     assert_eq!(imported.notes, ["3 values that looked like credentials were left out."]);
 }
+
+#[test]
+fn no_ordinary_bundled_name_became_a_credential() {
+    fn names(value: &serde_json::Value, found: &mut std::collections::BTreeSet<String>) {
+        match value {
+            serde_json::Value::Object(map) => {
+                for (key, value) in map {
+                    found.insert(key.clone());
+                    if key == "name" {
+                        found.extend(value.as_str().map(str::to_owned));
+                    }
+                    names(value, found);
+                }
+            }
+            serde_json::Value::Array(items) => items.iter().for_each(|item| names(item, found)),
+            _ => {}
+        }
+    }
+    let mut found = std::collections::BTreeSet::new();
+    for data in [include_str!("../data/documented-capabilities.json"), include_str!("../data/claude-code-settings.schema.json")] {
+        names(&serde_json::from_str(data).expect("bundled data"), &mut found);
+    }
+    // Names told by their last word alone. A new one in the data has to be looked at.
+    let by_last_word: Vec<&str> = found
+        .iter()
+        .map(String::as_str)
+        .filter(|name| {
+            let upper = name.to_ascii_uppercase();
+            ["_KEY", "_PASS", "PASSPHRASE"].iter().any(|end| upper.ends_with(end)) && cct_domain::redaction::is_secret_key(name)
+        })
+        .collect();
+    assert_eq!(by_last_word, ["ANTHROPIC_API_KEY", "ANTHROPIC_AWS_API_KEY", "ANTHROPIC_FOUNDRY_API_KEY", "CLAUDE_CODE_CLIENT_KEY_PASSPHRASE"]);
+}

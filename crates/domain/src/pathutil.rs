@@ -65,6 +65,20 @@ fn split_root(style: PathStyle, path: &str) -> (String, &str) {
     }
 }
 
+/// True for a Windows path that names another computer or a device
+/// (`\\server\share`, `\\?\...`, `\\.\...`, `\??\...`), in either slash
+/// style. Merely looking at such a path makes Windows connect to that
+/// computer and sign in to it, so a path a file names is checked with this
+/// before anything touches it. Elsewhere two leading slashes are an ordinary
+/// path.
+pub fn is_network(style: PathStyle, path: &str) -> bool {
+    if style != PathStyle::Windows {
+        return false;
+    }
+    let lead: Vec<char> = path.chars().take(4).map(|c| if c == '/' { '\\' } else { c }).collect();
+    lead.starts_with(&['\\', '\\']) || lead == ['\\', '?', '?', '\\']
+}
+
 pub fn is_absolute(style: PathStyle, path: &str) -> bool {
     let (root, _) = split_root(style, path);
     match style {
@@ -189,11 +203,17 @@ pub fn windows_to_wsl_mount(path: &str) -> Option<String> {
     }
 }
 
-/// The Windows UNC path that exposes a path inside a WSL distribution.
-pub fn wsl_to_unc(distro: &str, posix_path: &str) -> String {
+/// The Windows UNC path that exposes a path inside a WSL distribution, or
+/// `None` when Windows would read it as another file: in a Linux name `\` is an
+/// ordinary character, `:` starts a stream on Windows, and a dot or space at
+/// the end is dropped.
+pub fn wsl_to_unc(distro: &str, posix_path: &str) -> Option<String> {
     let normal = normalize(PathStyle::Posix, posix_path);
+    if normal.split('/').any(|part| part.contains(['\\', ':']) || (part != "." && part.ends_with(['.', ' ']))) {
+        return None;
+    }
     let tail = normal.trim_start_matches('/').replace('/', "\\");
-    if tail.is_empty() { format!("\\\\wsl.localhost\\{distro}\\") } else { format!("\\\\wsl.localhost\\{distro}\\{tail}") }
+    Some(if tail.is_empty() { format!("\\\\wsl.localhost\\{distro}\\") } else { format!("\\\\wsl.localhost\\{distro}\\{tail}") })
 }
 
 #[cfg(test)]
@@ -251,11 +271,27 @@ mod tests {
     }
 
     #[test]
+    fn knows_a_path_on_another_computer() {
+        for path in
+            [r"\\server\share\x", "//server/share/x", r"\/server\share", r"\\?\UNC\server\share", r"\\.\pipe\x", r"\??\UNC\server\share", r"\\host@80\x"]
+        {
+            assert!(is_network(Windows, path), "{path}");
+            assert!(!is_network(Posix, path), "{path}");
+        }
+        for path in [r"C:\x", r"\x\y", "x/y", "", r"\?x"] {
+            assert!(!is_network(Windows, path), "{path}");
+        }
+    }
+
+    #[test]
     fn converts_between_windows_and_wsl() {
         assert_eq!(windows_to_wsl_mount("D:\\My Projects\\app").as_deref(), Some("/mnt/d/My Projects/app"));
         assert_eq!(windows_to_wsl_mount("C:\\").as_deref(), Some("/mnt/c"));
         assert_eq!(windows_to_wsl_mount("\\\\server\\share\\x"), None);
-        assert_eq!(wsl_to_unc("Ubuntu", "/home/me/.claude"), "\\\\wsl.localhost\\Ubuntu\\home\\me\\.claude");
-        assert_eq!(wsl_to_unc("Ubuntu", "/"), "\\\\wsl.localhost\\Ubuntu\\");
+        assert_eq!(wsl_to_unc("Ubuntu", "/home/me/.claude").as_deref(), Some("\\\\wsl.localhost\\Ubuntu\\home\\me\\.claude"));
+        assert_eq!(wsl_to_unc("Ubuntu", "/").as_deref(), Some("\\\\wsl.localhost\\Ubuntu\\"));
+        for misread in [r"/home/me/.claude/a\..\..\.ssh\id", "/home/me/a:b", "/home/me/dir./file", "/home/me/file "] {
+            assert_eq!(wsl_to_unc("Ubuntu", misread), None, "{misread}");
+        }
     }
 }
