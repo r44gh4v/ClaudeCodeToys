@@ -1,6 +1,7 @@
 <script lang="ts">
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import { toast } from "svelte-sonner";
+  import InstallSteps from "@/components/InstallSteps.svelte";
   import { Button, Chip, CopyButton, ErrorState, LoadingRows, Notice, Page, Row, Section } from "@/design-system";
   import AccountAndUpdates from "./AccountAndUpdates.svelte";
   import { BackendError, type EnvironmentInfo, type EnvironmentStatus, type InstallMethod, backend, toBackendError } from "@/lib/ipc";
@@ -76,16 +77,6 @@
     system: "System package",
     unknown: "Unknown source",
   };
-
-  function installHint(env: EnvironmentInfo): { command: string; note: string } {
-    if (env.os === "windows") {
-      return { command: "irm https://claude.ai/install.ps1 | iex", note: "Run in PowerShell. This is Anthropic's installer." };
-    }
-    return {
-      command: "curl -fsSL https://claude.ai/install.sh | bash",
-      note: env.wsl ? `Run inside ${env.wsl.name}. This is Anthropic's installer.` : "Run in a terminal. This is Anthropic's installer.",
-    };
-  }
 </script>
 
 <Page
@@ -138,19 +129,11 @@
             </div>
           {/if}
           {#if status.installations.length === 0}
-            {const hint = $derived(installHint(env))}
             <div class="flex flex-col gap-3 p-4">
               <Notice tone="warning" title="Claude Code is not installed here">
                 Settings can still be viewed and edited. Options specific to your version appear once it is installed.
               </Notice>
-              <div>
-                <div class="text-fg font-medium">To install</div>
-                <div class="bg-sunken rounded-control mt-1.5 flex items-center gap-2 py-1 pr-1 pl-3">
-                  <code class="text-fg min-w-0 flex-1 truncate text-xs">{hint.command}</code>
-                  <CopyButton text={hint.command} ariaLabel="Copy the install command" />
-                </div>
-                <p class="text-fg-muted mt-1.5 text-xs">{hint.note} Then press Check again.</p>
-              </div>
+              <InstallSteps {env} checking={checking[env.id] ?? false} oncheck={() => check(env, true)} />
             </div>
           {:else}
             {#each status.installations as installation (installation.path)}

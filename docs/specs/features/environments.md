@@ -26,8 +26,9 @@ An environment is one place Claude Code can be installed: the host operating sys
 7. Each executable found is asked for its version (`--version`, 20 second limit). Every run of `claude` gets the shell's `PATH` and the overridden configuration folder. An installation records its path, resolved path, version or the reason there is none, whether it is on `PATH`, and a guessed install method from its location: native installer, npm, Homebrew, WinGet, system package or unknown.
 8. The active installation is the first on `PATH` that reported a version, else the first that reported a version.
 9. The page lists each environment with its kind and, for WSL, version, default flag and state. It checks at once the host, the active environment and any WSL distribution that is already running; any other stopped one waits for the Check button and says that checking will start it.
-10. For a checked environment the page shows each installation (version, method, "Not on PATH", path, problem), a note when more than one works, and the configuration folder with a note when the variable overrides it. With no installation it shows the install command for Anthropic's installer for that platform.
+10. For a checked environment the page shows each installation (version, method, "Not on PATH", path, problem), a note when more than one works, and the configuration folder with a note when the variable overrides it. With no installation it shows the install steps of requirement 12.
 11. "Use this" makes an environment the active one for the whole app.
+12. Where Claude Code is not installed, this page and the Overview say how to install it, for a person who has not used a terminal: how to open one on that system (inside the distribution for WSL); Anthropic's own installer as one command with a copy button; WinGet on Windows and Homebrew on macOS as another way; on Linux that there are apt, dnf and apk packages; on Windows that Git for Windows is recommended; then to run `claude` to sign in, which needs a paid Claude plan, a Console account or a cloud provider; a button that opens Anthropic's setup page in the browser; and **Check again**.
 
 ### File access inside an environment
 
@@ -91,7 +92,7 @@ The page shows a failed check per environment with a retry.
 
 - The WSL script is a constant and distribution names are restricted, so nothing a user or a file supplies becomes shell text.
 - The only key read from the global config file here is `installMethod`.
-- The app does not install Claude Code. It shows the install command for the user to run.
+- The app never runs an installer. Installing means downloading a script or package from the network and running it with the user's rights, so the user should see the command and run it, and the app makes no network connection of its own for it. The setup page opens only when its button is pressed.
 - **Check sign-in** runs `claude auth status` and **Update Claude Code** runs `claude update` (after a confirmation; it cannot be stopped once started, so a package manager is not interrupted part-way), each only when pressed. Nothing about the account is stored or logged; only whether and how it is signed in is shown. Covered by `tests_diagnostics.rs` and `settings-diagnostics.spec.ts`, against a scripted `claude`; neither command has been run for real by the app.
 - Reading through the WSL share and writing from inside the distribution keeps Linux ownership and modes.
 
@@ -126,6 +127,8 @@ The page shows a failed check per environment with a retry.
 | 10 | Journey "work across environments", against sample data |
 | 11 | No test. Writes into WSL are implemented and have not been tried for real |
 | 12 | Journey "each WSL distribution has its own settings, and a stopped one is left alone until asked" (`windows.spec.ts`) |
+
+Requirement 12: `components/InstallSteps.test.ts` and the journey "a distribution without Claude Code is shown how to install it, on both pages" (`windows.spec.ts`). The install commands themselves have not been run by following these steps.
 
 The Unix-only tests run in CI. The app itself has not been opened on macOS or native Linux.
 

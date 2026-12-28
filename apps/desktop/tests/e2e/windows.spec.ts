@@ -97,3 +97,22 @@ test("Usage counts what was recorded in a Windows folder", async ({ app }) => {
   await openPage(app, "Usage");
   await expect(app.getByRole("main").getByTitle("C:\\work\\app")).toBeVisible();
 });
+
+test("a distribution without Claude Code is shown how to install it, on both pages", async ({ app }) => {
+  await openPage(app, "Environments");
+  const debian = app.locator("section").filter({ has: app.getByRole("heading", { name: "Debian (WSL)" }) });
+  await debian.getByRole("button", { name: "Check", exact: true }).click();
+  await expect(debian).toContainText("Claude Code is not installed here");
+  await expect(debian).toContainText("type Debian and press Enter");
+  await expect(debian).toContainText("curl -fsSL https://claude.ai/install.sh | bash");
+
+  await debian.getByRole("button", { name: "Use this" }).click();
+  await openPage(app, "Overview");
+  const main = app.getByRole("main");
+  await expect(main).toContainText("Claude Code is not installed in this environment");
+  await expect(main).toContainText("curl -fsSL https://claude.ai/install.sh | bash");
+  await main.getByRole("button", { name: "Check again" }).click();
+  await expect(app.getByText("Claude Code was not found yet.")).toBeVisible();
+  // The sample is shared, so the choice is put back for what runs next.
+  await switchEnvironment(app, /^Windows/);
+});
