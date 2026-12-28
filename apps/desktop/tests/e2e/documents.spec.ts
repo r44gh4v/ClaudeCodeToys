@@ -165,7 +165,8 @@ test("warn when a copy at another level keeps its name", async ({ app, backend }
 test("a credential in a document is shown only when asked for, and a copy keeps it", async ({ app, backend }) => {
   const source = "/home/me/.claude/commands/publish.md";
   const copy = "/home/me/.claude/commands/publish-copy.md";
-  const text = `---\ndescription: Publish\n---\n\nexport GITHUB_TOKEN=${SAMPLE_SECRET}0123456789abcdefghij\n`;
+  // A header's value is a credential whatever its name says.
+  const text = `---\ndescription: Publish\nheaders:\n  X-Team: plain-value-1\n---\n\nexport GITHUB_TOKEN=${SAMPLE_SECRET}0123456789abcdefghij\n`;
   try {
     await create(backend, source, text);
     await openPage(app, "Skills and commands");
@@ -173,12 +174,21 @@ test("a credential in a document is shown only when asked for, and a copy keeps 
     await list.getByRole("button", { name: /publish Publish$/ }).click();
     await expect(app.getByTestId("hidden-credential")).toBeVisible();
     await expect(app.locator("body")).not.toContainText(SAMPLE_SECRET);
+    await expect(app.locator("body")).not.toContainText("plain-value-1");
+
+    // Agreeing moves to the text that was asked for.
+    const editor = app.getByRole("textbox", { name: "The whole file" });
+    await app.getByRole("button", { name: "Show and edit, including the credential" }).focus();
+    await app.keyboard.press("Enter");
+    await expect(editor).toHaveValue(text);
+    await expect(editor).toBeFocused();
 
     await app.getByRole("button", { name: "Duplicate this command" }).click();
     await app.getByRole("dialog").getByRole("button", { name: "Continue" }).click();
     await expect(app.getByRole("heading", { name: "New command" })).toBeVisible();
     await expect(app.getByTestId("hidden-credential")).toBeVisible();
     await expect(app.locator("body")).not.toContainText(SAMPLE_SECRET);
+    await expect(app.locator("body")).not.toContainText("plain-value-1");
     await app.getByRole("button", { name: "Create command" }).click();
     await expect.poll(() => backend.file(copy).catch(() => "")).toBe(text);
   } finally {

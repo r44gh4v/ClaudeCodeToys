@@ -1065,7 +1065,7 @@ impl DocumentService {
         let mut problems = masked_problems(validate(args.kind, &parsed));
         // A warning only: the text is the user's, and saving it is allowed.
         problems.extend(hidden_note(&args.text).map(|message| DocProblem { level: ProblemLevel::Warning, message }));
-        let masked = Some(redact_text(&args.text)).filter(|masked| *masked != args.text);
+        let masked = Some(frontmatter::redact_document(&args.text)).filter(|masked| *masked != args.text);
         DocInspection { problems, approx_tokens: approx_tokens(&args.text), frontmatter: Json::Object(parsed.fields), masked }
     }
 

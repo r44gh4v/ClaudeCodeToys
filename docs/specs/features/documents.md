@@ -48,7 +48,9 @@ Only certain cases are marked:
 
 ## A document that holds a credential
 
-It opens with the credential masked (`HiddenCredential`), the form of fields hidden too, and "Show and edit, including the credential" reveals it. This applies to copies and imports before they are saved. The text behind stays the real one, so saving never writes the mask. Descriptions and problems in the list are masked as well.
+A document is held back when its text, or a value in its frontmatter (a header's value counts whatever its name, written as text, a number or `true`), is recognised as a credential (`frontmatter::holds_credentials`). When the frontmatter has headers and cannot be read whole (it is not valid YAML, a value has a tag of its own, or a name is written twice), no line of it is shown. It opens with the credential masked (`HiddenCredential`), the form of fields hidden too, and "Show and edit, including the credential" reveals it and moves the focus to the text box. Agreeing counts for one file in one environment. What you type or save yourself stays on screen; a credential that another program writes into the open file is held back like any other, in "Compare" too. Read-only documents, plugin ones included, behave the same way. A new document, copy or import is not shown until `docs_inspect` has answered for its own text; if that fails, it stays off the screen and the page offers to try again. A document without a credential opens at once.
+
+The text behind stays the real one, so saving never writes the mask. It does reach the interface (with `config_read`, and with the commands that plan a new document), because the change flow needs it; it is only not drawn. Descriptions, problems and frontmatter in the list, template summaries, change previews, History and exports are masked.
 
 Three more places are listed:
 
@@ -195,6 +197,7 @@ Failures are shown as a toast; the dialog stays open.
 21. Search matches names, descriptions and text.
 22. A skill is turned off and on without editing it, and its other files are listed.
 23. An export holds no recognised credential; an import writes nothing until saved and refuses bad names, sizes and content.
+24. A document holding a credential is drawn only after the user agrees, with the focus then in the text box, and its value appears in no list, summary, preview or export.
 
 ## Testing
 
@@ -223,6 +226,7 @@ Failures are shown as a toast; the dialog stays open.
 | 21 | `tests_documents::search_looks_in_names_descriptions_and_text`; journey "search the skills, turn one off, and see what else is in its folder" |
 | 22 | `tests_documents::a_skills_other_files_are_listed_without_following_links`; `features/documents/model.test.ts`; the same journey |
 | 23 | `tests_documents::an_export_holds_the_file_with_credentials_masked`, `an_import_is_only_planned_under_the_chosen_name`; journey "export a command, then import it under another name" |
+| 24 | `tests_documents::a_document_that_holds_a_credential_says_so_and_nothing_else_shows_it`, `what_is_checked_before_a_planned_document_is_shown_masks_a_header_value`; `domain/src/frontmatter.rs::a_credential_known_only_by_its_field_is_masked`; `DocumentEditor.test.ts`; journey "a credential in a document is shown only when asked for, and a copy keeps it"; the dialog accessibility audit |
 
 ## Not built
 

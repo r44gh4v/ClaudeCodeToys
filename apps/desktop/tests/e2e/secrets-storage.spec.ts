@@ -221,6 +221,7 @@ test("a file is not opened as text without asking when its text holds a credenti
   await expect(main.locator("textarea")).toHaveCount(0);
   await show.click();
   await expect(main.locator("textarea")).toHaveValue(/9f8a7b6c5d/);
+  await expect(main.locator("textarea")).toBeFocused();
 
   const now = await backend.call<{ revision: string }>("config_read", { environment: "host", path: file });
   await backend.call("config_commit", {
