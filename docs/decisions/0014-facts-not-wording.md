@@ -23,7 +23,7 @@ To know what Claude Code can do, the project reads four of Anthropic's reference
 
 ## Consequences
 
-- Flags are fully described whenever Claude Code is installed. Every setting shown in basic mode and every hook event has a description. About sixty advanced settings and most of the 413 environment variables show a name, a type and a link instead.
+- Flags are fully described whenever Claude Code is installed. Every setting shown in basic mode and every hook event has a description. Dozens of advanced settings and most of the several hundred environment variables show a name, a type and a link instead.
 - The sample-data mode shows stand-in descriptions for most flags, since it has no installed program to ask.
 - Rebuilding the shipped data needs the reference folder, so it is a maintainer's task, not something CI can do.
 - The parser does not treat a sentence after `default:` as a default value.

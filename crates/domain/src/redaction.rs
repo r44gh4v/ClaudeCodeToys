@@ -25,6 +25,8 @@ const NOT_SECRET: &[&str] = &[
     "tokens",
     "apikeyhelper",
     "awscredentialexport",
+    // Names of hosts, which a reader has to see to trust them.
+    "claude_code_google_credential_hosts",
     "otelheadershelper",
     "keybindings",
     "keybindingflavor",
@@ -695,7 +697,17 @@ mod tests {
         {
             assert!(is_secret_key(key), "{key} should be secret");
         }
-        for key in ["model", "MAX_THINKING_TOKENS", "apiKeyHelper", "keybindings", "MAX_MCP_OUTPUT_TOKENS", "command", "url", "monkey"] {
+        for key in [
+            "model",
+            "MAX_THINKING_TOKENS",
+            "apiKeyHelper",
+            "keybindings",
+            "MAX_MCP_OUTPUT_TOKENS",
+            "command",
+            "url",
+            "monkey",
+            "CLAUDE_CODE_GOOGLE_CREDENTIAL_HOSTS",
+        ] {
             assert!(!is_secret_key(key), "{key} should not be secret");
         }
     }
