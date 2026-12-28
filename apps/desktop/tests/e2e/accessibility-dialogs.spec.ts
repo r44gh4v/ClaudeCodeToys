@@ -274,6 +274,20 @@ test("dialogs, menus and forms that open later pass the accessibility rules in e
   await app.getByRole("button", { name: "New profile" }).click();
   await expect(app.getByRole("heading", { level: 2, name: "New profile" })).toBeVisible();
   await check("new profile", "main");
+  // A form with a setting in it, what a search offers, and the question before a delete.
+  const addSetting = app.getByRole("searchbox", { name: "Add a setting" });
+  await addSetting.fill("permissions.allow");
+  await app.getByRole("list", { name: "Settings that can be added" }).getByRole("button").first().click();
+  await addSetting.fill("sandbox");
+  await check("a profile being edited", "main");
+  const made = await backend.call<{ id: string }>("profiles_save", { id: null, name: "To delete", description: "", settings: { model: "opus" } });
+  await openPage(app, "Overview");
+  await openPage(app, "Profiles");
+  await app.getByRole("navigation", { name: "Profiles" }).getByRole("link", { name: /To delete/ }).click();
+  await app.getByRole("button", { name: "Delete the profile To delete" }).click();
+  await check("delete a profile", "alertdialog");
+  await escape();
+  await backend.call("profiles_delete", { id: made.id });
 
   // History: a change of several files with its steps, how long history is
   // kept, and the dialog that deletes it, with something to delete.
