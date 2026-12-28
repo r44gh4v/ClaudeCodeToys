@@ -84,6 +84,105 @@ test("a rule is removed on its own, and the combined view names where each comes
   await expect(rule.locator("..")).toContainText("User");
 });
 
+test("a rule is changed where it stands, or moved to another list with the change shown first", async ({ app, backend }) => {
+  const before = await backend.file(USER_SETTINGS);
+  const lists = async () => (JSON.parse(await backend.file(USER_SETTINGS)) as { permissions: Record<string, string[] | undefined> }).permissions;
+  const dialog = app.getByRole("dialog", { name: "Change a rule" });
+  const box = dialog.getByRole("textbox", { name: "Rule" });
+  const save = dialog.getByRole("button", { name: "Save change" });
+  await openPage(app, "Permissions");
+
+  // New text in the same list: nothing else in the file moves.
+  await app.getByRole("button", { name: "Change the rule Bash(git status)" }).click();
+  await expect(box).toHaveValue("Bash(git status)");
+  await expect(save).toBeDisabled();
+  await box.fill("Bash(git diff)");
+  await save.click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => backend.file(USER_SETTINGS)).toBe(before.replace('"Bash(git status)"', '"Bash(git diff)"'));
+
+  // Allowed to blocked only tightens, so it is saved at once.
+  await app.getByRole("button", { name: "Change the rule Bash(git diff)" }).click();
+  await dialog.getByRole("radio", { name: "Block" }).click();
+  await save.click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(async () => (await lists()).deny).toEqual(["Read(./.env)", "Read(./secrets/**)", "Bash(git diff)"]);
+  expect((await lists()).allow).toEqual(["Bash(npm run *)", "Read(~/.zshrc)"]);
+
+  // Blocked to asked loosens: the whole change is shown, and refusing it writes nothing.
+  const tightened = await backend.file(USER_SETTINGS);
+  await app.getByRole("button", { name: "Change the rule Read(./.env)" }).click();
+  await dialog.getByRole("radio", { name: "Ask" }).click();
+  await save.click();
+  const review = app.getByRole("dialog", { name: "Review before saving" });
+  await expect(review).toContainText("lifts the block");
+  await review.getByRole("button", { name: "Cancel" }).click();
+  await expect(review).toHaveCount(0);
+  expect(await backend.file(USER_SETTINGS)).toBe(tightened);
+
+  // A rule that is in the list already is said to be.
+  await dialog.getByRole("radio", { name: "Block" }).click();
+  await box.fill("Read(./secrets/**)");
+  await expect(dialog.getByText("That rule is already there")).toBeVisible();
+  await expect(save).toBeDisabled();
+
+  // The file changes underneath: nothing is written, and the dialog says why.
+  const outside = tightened.replace('"Read(./.env)",', '"Read(./other)",\n      "Read(./.env)",');
+  await writeOutside(backend, USER_SETTINGS, outside);
+  await box.fill("Read(./.env.local)");
+  await save.click();
+  await expect(dialog.getByText("This file changed since you opened the rule")).toBeVisible();
+  await expect(save).toBeDisabled();
+  expect(await backend.file(USER_SETTINGS)).toBe(outside);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await writeOutside(backend, USER_SETTINGS, before);
+});
+
+test("an exception rule is explained, keeps its place, and a rule written twice is removed once", async ({ app, backend }) => {
+  const before = await backend.file(USER_SETTINGS);
+  const deny = ["Read(*.env)", "Read(!sample.env)", "Read(*.env)"];
+  await writeOutside(backend, USER_SETTINGS, JSON.stringify({ permissions: { deny } }, null, 2));
+  const blocked = async () => (JSON.parse(await backend.file(USER_SETTINGS)) as { permissions: { deny: string[] } }).permissions.deny;
+  await openPage(app, "Permissions");
+
+  await expect(main(app)).toContainText("An exception: the rules above it in this list");
+  await expect(app.getByRole("button", { name: "Change the rule Read(*.env)" })).toHaveCount(2);
+
+  // Without the second copy the exception reaches the block, so it is asked about.
+  await app.getByRole("button", { name: "Remove the rule Read(*.env)" }).last().click();
+  const review = app.getByRole("dialog", { name: "Review before saving" });
+  await expect(review).toContainText("is an exception");
+  await review.getByRole("button", { name: "Save change" }).click();
+  await expect.poll(blocked).toEqual(["Read(*.env)", "Read(!sample.env)"]);
+
+  await app.getByRole("button", { name: "Change the rule Read(*.env)" }).click();
+  const dialog = app.getByRole("dialog", { name: "Change a rule" });
+  await dialog.getByRole("textbox", { name: "Rule" }).fill("Read(*.pem)");
+  await dialog.getByRole("button", { name: "Save change" }).click();
+  // New text for a block lifts the old one, so it is shown first.
+  await expect(review).toContainText("lifts the block");
+  await review.getByRole("button", { name: "Save change" }).click();
+  await expect.poll(blocked).toEqual(["Read(*.pem)", "Read(!sample.env)"]);
+  await writeOutside(backend, USER_SETTINGS, before);
+});
+
+test("a rule that holds a credential is moved without ever being filled in masked", async ({ app, backend }) => {
+  const before = await backend.file(USER_SETTINGS);
+  const rule = "Bash(deploy --password 9f8a7b6c5d)"; // gitleaks:allow (made up)
+  await writeOutside(backend, USER_SETTINGS, JSON.stringify({ permissions: { allow: [rule] } }, null, 2));
+  await openPage(app, "Permissions");
+
+  await app.getByRole("button", { name: "Change the hidden rule" }).click();
+  const dialog = app.getByRole("dialog", { name: "Change a rule" });
+  await expect(dialog.getByRole("textbox", { name: "Rule" })).toHaveValue("");
+  await expect(dialog).not.toContainText("9f8a7b6c5d");
+  await dialog.getByRole("radio", { name: "Block" }).click();
+  await dialog.getByRole("button", { name: "Save change" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(async () => (JSON.parse(await backend.file(USER_SETTINGS)) as { permissions: { deny?: string[] } }).permissions.deny).toEqual([rule]);
+  await writeOutside(backend, USER_SETTINGS, before);
+});
+
 test("the Run hooks switch turns every hook off and back on", async ({ app, backend }) => {
   const before = await backend.file(USER_SETTINGS);
   await openPage(app, "Hooks");
