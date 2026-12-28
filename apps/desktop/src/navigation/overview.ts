@@ -17,6 +17,6 @@ export const overviewSections: readonly OverviewSection[] = [
   { id: "attention", title: "Needs a look", description: "Problems worth fixing. Shown only when there are some" },
   { id: "settings", title: "Where your settings come from", description: "The settings files Claude Code combines" },
   { id: "extensions", title: "What Claude Code has to work with", description: "MCP servers, skills, agents and the profile applied last" },
-  { id: "history", title: "Recent changes", description: "The last changes made here, each with Undo" },
+  { id: "history", title: "Recent changes", description: "The last changes made here, which can be undone" },
   { id: "registry", title: "What ClaudeCodeToys knows about your version", description: "How many options, settings and variables were found" },
 ];

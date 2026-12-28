@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use cct_contracts::dto::{ChangeWarning, Severity};
 use cct_domain::registry::convert::entries_from_schema;
-use cct_domain::registry::{CapabilityKind, DocumentedCapabilities, ValueSpec, ValueType, check_value, merge_entries};
+use cct_domain::registry::{CapabilityKind, DocumentedCapabilities, ValueProblem, ValueSpec, ValueType, check_value, merge_entries};
 use cct_domain::schema::SchemaCatalog;
 use serde_json::Value as Json;
 
@@ -54,6 +54,21 @@ impl SettingValues {
     /// Checks the values that differ between two versions of a settings file.
     pub fn check_change(&self, before: &Json, after: &Json) -> ValueFindings {
         let mut findings = ValueFindings::default();
+        for (name, problem) in self.problems(before, after) {
+            let message = self.describe(name, &problem);
+            if problem.blocks() {
+                findings.problems.push(message);
+            } else {
+                findings.warnings.push(ChangeWarning { severity: Severity::Warning, code: format!("settings.{}", problem.code()), message });
+            }
+        }
+        findings
+    }
+
+    /// What is wrong with the values that differ between two versions, each
+    /// with the name of its setting.
+    pub fn problems(&self, before: &Json, after: &Json) -> Vec<(&str, ValueProblem)> {
+        let mut problems = Vec::new();
         for (name, spec) in &self.specs {
             let Some(value) = value_at(after, name) else { continue };
             let Some(mut touched) = touched_part(&spec.value_type, value_at(before, name), value) else { continue };
@@ -62,20 +77,18 @@ impl SettingValues {
             if let (Some(forms), Json::Object(entries)) = (self.forms.get(name), &mut touched) {
                 entries.retain(|_, entry| !forms.iter().any(|form| check_value(form, entry).iter().all(|problem| !problem.blocks())));
             }
-            for problem in check_value(spec, &touched) {
-                // A choice of shapes is named whole, not only the one the reference describes.
-                let message = match self.forms.get(name).and_then(|forms| choice_of(forms)) {
-                    Some(choice) if problem.blocks() => format!("Each value in {name} must be {choice}."),
-                    _ => problem.describe(name),
-                };
-                if problem.blocks() {
-                    findings.problems.push(message);
-                } else {
-                    findings.warnings.push(ChangeWarning { severity: Severity::Warning, code: format!("settings.{}", problem.code()), message });
-                }
-            }
+            problems.extend(check_value(spec, &touched).into_iter().map(|problem| (name.as_str(), problem)));
         }
-        findings
+        problems
+    }
+
+    /// One of those problems in plain words. A choice of shapes is named
+    /// whole, not only the one the reference describes.
+    pub fn describe(&self, name: &str, problem: &ValueProblem) -> String {
+        match self.forms.get(name).and_then(|forms| choice_of(forms)) {
+            Some(choice) if problem.blocks() => format!("Each value in {name} must be {choice}."),
+            _ => problem.describe(name),
+        }
     }
 
     #[cfg(test)]

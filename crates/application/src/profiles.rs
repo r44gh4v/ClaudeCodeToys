@@ -5,22 +5,26 @@
 //! swapped), and those edits go through the normal preview and commit, so
 //! the user sees the diff and any safety warning first.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use cct_contracts::dto::{
-    ChangeRequest, ConfigScope, ExportedFile, FileChange, FileRef, ImportedProfile, Owner, Profile, ProfileCompareArgs, ProfileCompareRow, ProfileTarget,
-    SaveProfileArgs,
+    ChangeRequest, ConfigScope, ExportedFile, FileChange, FileRef, ImportedProfile, Owner, Profile, ProfileCompareArgs, ProfileCompareRow, ProfileFinding,
+    ProfileTarget, SaveProfileArgs, Severity,
 };
 use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_domain::jsondoc::{JsonEdit, JsonPath, PathSeg, parse_json};
 use cct_domain::redaction::{MASK, mask_credentials};
 use cct_domain::scope::ClaudePaths;
+use cct_domain::security::{Level, assess_settings_change};
 use serde_json::{Value as Json, json};
 
 use crate::config::ConfigService;
 use crate::environments::EnvironmentService;
+use crate::knowledge::Knowledge;
 use crate::ports::{Clock, IdGen, ProfileRepo, ProjectRepo};
 use crate::projects::registered_root;
+use crate::values::SettingValues;
 
 const MAX_PROFILE_BYTES: usize = 64 * 1024;
 
@@ -51,6 +55,10 @@ pub struct ProfileService {
     projects: Arc<dyn ProjectRepo>,
     clock: Arc<dyn Clock>,
     ids: Arc<dyn IdGen>,
+    knowledge: Arc<Knowledge>,
+    /// Profiles deleted since the app started, so that a delete can be taken
+    /// back exactly, even one the rules would no longer let be saved.
+    deleted: Mutex<HashMap<String, Profile>>,
 }
 
 fn built_in(id: &str, name: &str, description: &str, settings: Json) -> Profile {
@@ -236,6 +244,73 @@ pub(crate) fn without_secrets(value: &Json) -> Json {
     strip(value, &mask_credentials(value)).unwrap_or_else(|| Json::Object(serde_json::Map::new()))
 }
 
+/// The object that holds `value` at `path` and nothing else.
+fn only(path: &[String], value: Json) -> Json {
+    path.iter().rev().fold(value, |inner, key| Json::Object(serde_json::Map::from_iter([(key.clone(), inner)])))
+}
+
+/// What a setting could switch off in a file that has it on. Judging a
+/// profile against nothing would not notice that it switches these off.
+fn protected(path: &[String]) -> Json {
+    let on = match path.join(".").as_str() {
+        "sandbox.enabled" => json!(true),
+        "permissions.disableBypassPermissionsMode" => json!("disable"),
+        _ => return json!({}),
+    };
+    only(path, on)
+}
+
+/// What to say beside each setting of a profile: a value of the wrong shape or
+/// outside its limits, a credential, and what the review of applying it would
+/// point out, in the same words.
+pub fn check_settings(values: &SettingValues, settings: &Json) -> Vec<ProfileFinding> {
+    let mut findings: Vec<ProfileFinding> = values
+        .problems(&json!({}), settings)
+        .into_iter()
+        .map(|(name, problem)| ProfileFinding {
+            path: name.split('.').map(str::to_owned).collect(),
+            severity: if problem.blocks() { Severity::Danger } else { Severity::Warning },
+            code: problem.code().to_owned(),
+            message: values.describe(name, &problem),
+            blocks: problem.blocks(),
+        })
+        .collect();
+
+    let masked = mask_credentials(settings);
+    for (path, value) in settings_of(settings) {
+        if value_at(&masked, &path) != Some(value) {
+            findings.push(ProfileFinding {
+                path: path.clone(),
+                severity: Severity::Danger,
+                code: "profile.credential".to_owned(),
+                message: "This looks like a credential. Profiles are meant to be shared, so take it out and keep it in your own settings.".to_owned(),
+                blocks: true,
+            });
+        }
+        for assessment in assess_settings_change(&protected(&path), &only(&path, value.clone())) {
+            findings.push(ProfileFinding {
+                path: path.clone(),
+                severity: match assessment.level {
+                    Level::Info => Severity::Info,
+                    Level::Warning => Severity::Warning,
+                    Level::Danger => Severity::Danger,
+                },
+                code: assessment.code,
+                message: assessment.message,
+                blocks: false,
+            });
+        }
+    }
+    // A rule or a hook written twice is said once.
+    let mut said: Vec<ProfileFinding> = Vec::new();
+    for finding in findings {
+        if !said.contains(&finding) {
+            said.push(finding);
+        }
+    }
+    said
+}
+
 impl ProfileService {
     pub fn new(
         environments: Arc<EnvironmentService>,
@@ -244,8 +319,13 @@ impl ProfileService {
         projects: Arc<dyn ProjectRepo>,
         clock: Arc<dyn Clock>,
         ids: Arc<dyn IdGen>,
+        knowledge: Arc<Knowledge>,
     ) -> Self {
-        Self { environments, config, repo, projects, clock, ids }
+        Self { environments, config, repo, projects, clock, ids, knowledge, deleted: Mutex::default() }
+    }
+
+    pub fn check(&self, settings: &Json) -> Vec<ProfileFinding> {
+        check_settings(&self.knowledge.current().values, settings)
     }
 
     pub async fn list(&self) -> ApiResult<Vec<Profile>> {
@@ -279,6 +359,9 @@ impl ProfileService {
                 "This profile contains what looks like a credential. Profiles are meant to be shared, so remove it and keep credentials in your own settings.",
             ));
         }
+        if let Some(wrong) = self.check(&args.settings).into_iter().find(|finding| finding.blocks) {
+            return Err(ApiError::invalid(wrong.message));
+        }
         let id = match &args.id {
             Some(id) if id.starts_with("builtin:") => {
                 return Err(ApiError::new(ErrorCode::PermissionDenied, "Built-in profiles cannot be changed. Duplicate it first."));
@@ -305,7 +388,20 @@ impl ProfileService {
         if id.starts_with("builtin:") {
             return Err(ApiError::new(ErrorCode::PermissionDenied, "Built-in profiles cannot be deleted."));
         }
-        Ok(self.repo.remove(id).await?)
+        let gone = self.repo.get(id).await?;
+        self.repo.remove(id).await?;
+        if let Some(profile) = gone {
+            self.deleted.lock().unwrap_or_else(PoisonError::into_inner).insert(profile.id.clone(), profile);
+        }
+        Ok(())
+    }
+
+    pub async fn restore(&self, id: &str) -> ApiResult<Profile> {
+        let profile = self.deleted.lock().unwrap_or_else(PoisonError::into_inner).get(id).cloned();
+        let profile = profile.ok_or_else(|| ApiError::not_found("That profile can no longer be brought back."))?;
+        self.repo.upsert(&profile).await?;
+        self.deleted.lock().unwrap_or_else(PoisonError::into_inner).remove(id);
+        Ok(profile)
     }
 
     async fn target_file(&self, target: &ProfileTarget) -> ApiResult<FileRef> {

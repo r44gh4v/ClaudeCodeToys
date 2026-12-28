@@ -438,6 +438,7 @@ test("share a profile: export it to a file, undo a delete, and import a file wit
 
   // Delete, and take it back.
   await app.getByRole("button", { name: "Delete the profile Team defaults" }).click();
+  await app.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
   await expect.poll(async () => (await mine()).length).toBe(0);
   await app.getByRole("button", { name: "Undo" }).click();
   await expect.poll(async () => (await mine()).map((profile) => profile.name)).toEqual(["Team defaults"]);
@@ -451,11 +452,12 @@ test("share a profile: export it to a file, undo a delete, and import a file wit
 
   // It opens as a draft to check. Nothing is saved yet, and the token is not in it.
   await expect(app.getByRole("heading", { level: 2, name: "New profile" })).toBeVisible();
-  await expect(app.getByRole("textbox", { name: "Name" })).toHaveValue("Team defaults");
+  await expect(app.getByRole("textbox", { name: "Name", exact: true })).toHaveValue("Team defaults");
   const main = app.getByRole("main");
   await expect(main).toContainText("One value that looked like a credential was left out.");
   await expect(main).toContainText("Not understood, and left out: icon.");
-  await expect(app.getByRole("textbox", { name: "Settings" })).not.toHaveValue(new RegExp(token));
+  await app.getByRole("radio", { name: "JSON" }).click();
+  await expect(app.getByRole("textbox", { name: "Settings", exact: true })).not.toHaveValue(new RegExp(token));
   expect(await mine()).toEqual([]);
 
   await app.getByRole("button", { name: "Save profile" }).click();

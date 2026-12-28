@@ -169,6 +169,7 @@ impl AppApi {
             ports.projects.clone(),
             ports.clock.clone(),
             ports.ids.clone(),
+            knowledge.clone(),
         ));
         let diagnostics = Arc::new(DiagnosticsService::new(
             environments.clone(),
@@ -985,6 +986,14 @@ impl ApiHandler for AppApi {
 
     async fn profiles_delete(&self, args: IdArgs) -> ApiResult<()> {
         self.profiles.delete(&args.id).await
+    }
+
+    async fn profiles_restore(&self, args: IdArgs) -> ApiResult<Profile> {
+        self.profiles.restore(&args.id).await
+    }
+
+    async fn profiles_check(&self, args: ProfileCheckArgs) -> ApiResult<Vec<ProfileFinding>> {
+        Ok(self.profiles.check(&args.settings))
     }
 
     async fn profiles_plan(&self, args: ProfileTarget) -> ApiResult<ChangeRequest> {
