@@ -138,7 +138,8 @@ export async function launch(t, box, { page = true, env: changes = {}, args = []
         return left.length === 0;
       },
       "everything the app started to end",
-      10_000,
+      // On macOS WebKit gives its processes ten seconds to end by themselves before it stops them.
+      process.platform === "darwin" ? 40_000 : 10_000,
     ).catch((error) => {
       throw new Error(`${error.message}; left: ${left.join(", ")}`);
     });

@@ -76,6 +76,12 @@ pub struct FileStat {
     /// Callers that cache what they read compare it with `size`, since a
     /// file can change without changing length.
     pub modified: Option<std::time::SystemTime>,
+    /// The path itself is a link. What it leads to is described by the
+    /// other fields.
+    pub is_link: bool,
+    /// Set when the path is a link that leads nowhere: where it points.
+    /// `exists` is then false, yet the name is taken.
+    pub link_target: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -107,6 +113,15 @@ pub trait EnvFs: Send + Sync {
     /// The permission bits of a file (`0o755` and the like), or `None` when
     /// the file is missing or the system has none to carry, as on Windows.
     async fn mode(&self, env: &EnvironmentInfo, path: &str) -> PortResult<Option<u32>>;
+    /// [`mode`](Self::mode) of several files that are there, in the same
+    /// order. An adapter for which each question is costly asks once.
+    async fn modes(&self, env: &EnvironmentInfo, paths: &[String]) -> PortResult<Vec<Option<u32>>> {
+        let mut modes = Vec::with_capacity(paths.len());
+        for path in paths {
+            modes.push(self.mode(env, path).await?);
+        }
+        Ok(modes)
+    }
     /// Removes a file. Removing a missing file succeeds.
     async fn remove_file(&self, env: &EnvironmentInfo, path: &str) -> PortResult<()>;
     /// Removes a directory and its contents. Missing is not an error.

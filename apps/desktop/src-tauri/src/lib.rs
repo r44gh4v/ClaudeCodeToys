@@ -107,15 +107,7 @@ fn purge_data() -> Option<String> {
         Ok(places) => places,
         Err(problem) => return Some(datadir::removal_failure_message(&problem, &[])),
     };
-    // The web view's processes can hold files a little longer than the app.
-    let mut outcome = places.remove_app_data();
-    for _ in 0..40 {
-        if outcome.is_ok() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(250));
-        outcome = places.remove_app_data();
-    }
+    let outcome = places.remove_app_data_patiently(|| std::thread::sleep(std::time::Duration::from_millis(250)));
     outcome.err().map(|error| datadir::removal_failure_message(&error.to_string(), &places.removal_list()))
 }
 

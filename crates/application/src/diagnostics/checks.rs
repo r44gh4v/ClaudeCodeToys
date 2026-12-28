@@ -8,6 +8,7 @@ use serde_json::{Value as Json, json};
 
 use super::programs::{Lookup, first_program, look_up, shell_brings};
 use super::{DiagnosticsService, Report, scope_name};
+use crate::documents::{BROKEN_LINK, NOT_OPENED};
 
 pub(super) const PROGRAMS: &str = "Programs named by hooks, the status line and MCP servers can be found";
 
@@ -223,7 +224,12 @@ impl DiagnosticsService {
         let outcome = async {
             let env = self.environments.ready(&query.environment).await?;
             let docs = self.documents.overview(&asked).await?;
-            let skills: Vec<&str> = docs.items.iter().filter(|item| item.kind == DocKind::Skill).map(|item| item.name.as_str()).collect();
+            let skills: Vec<&str> = docs
+                .items
+                .iter()
+                .filter(|item| item.kind == DocKind::Skill && item.note.as_deref() != Some(BROKEN_LINK))
+                .map(|item| item.name.as_str())
+                .collect();
             for item in docs.items.iter().filter(|item| item.owner != Owner::Plugin) {
                 if item.kind == DocKind::Agent {
                     for wanted in listed(item.frontmatter.get("skills")) {
@@ -240,6 +246,9 @@ impl DiagnosticsService {
                             );
                         }
                     }
+                    continue;
+                }
+                if item.note.as_deref() == Some(NOT_OPENED) {
                     continue;
                 }
                 let Some(folder) = parent(env.path_style, &item.file.path) else { continue };

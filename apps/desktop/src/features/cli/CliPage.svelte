@@ -142,6 +142,9 @@
   {/snippet}
 
   {#if registry.isPending}
+    <p class="text-fg-muted" role="status">
+      Reading the options of Claude Code{env ? ` for ${env.label}` : ""}. The first time takes longer, in WSL up to a minute.
+    </p>
     <LoadingRows rows={6} label="Discovering launch options" />
   {:else if registry.error}
     <ErrorState message={registry.error.message} detail={registry.error.detail} onretry={() => registry.refetch()} />

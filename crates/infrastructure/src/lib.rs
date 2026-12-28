@@ -13,6 +13,7 @@ pub mod probe;
 pub mod process;
 pub mod sqlite;
 pub mod system;
+mod wsl;
 
 use std::path::Path;
 use std::sync::Arc;
