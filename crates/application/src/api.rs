@@ -28,7 +28,7 @@ use crate::elsewhere::GuardedFs;
 use crate::environments::EnvironmentService;
 use crate::history::HistoryService;
 use crate::knowledge::Knowledge;
-use crate::mcp::{CheckOutput, McpService, PlannedEdit, connection_outcome, valid_name};
+use crate::mcp::{CheckOutput, McpService, connection_outcome, valid_name};
 use crate::plugins::PluginService;
 use crate::policy::check_file;
 use crate::ports::{
@@ -38,6 +38,7 @@ use crate::ports::{
 use crate::preferences;
 use crate::profiles::ProfileService;
 use crate::projects::{ProjectService, registered_root};
+use crate::recovered::RecoveredServers;
 use crate::reference::ReferenceService;
 use crate::registry::RegistryService;
 use crate::runs::Runs;
@@ -103,6 +104,7 @@ pub struct AppApi {
     pub conversations: Arc<ConversationService>,
     pub profiles: Arc<ProfileService>,
     pub diagnostics: Arc<DiagnosticsService>,
+    recovered: Arc<RecoveredServers>,
     pub templates: Arc<TemplateService>,
     pub reference: Arc<ReferenceService>,
     pub runs: Runs,
@@ -175,6 +177,7 @@ impl AppApi {
             ports.ids.clone(),
             knowledge.clone(),
         ));
+        let recovered = Arc::new(RecoveredServers::new(ports.app_files.clone(), &info));
         let diagnostics = Arc::new(DiagnosticsService::new(
             environments.clone(),
             settings.clone(),
@@ -187,11 +190,13 @@ impl AppApi {
             ports.fs.clone(),
             ports.store.clone(),
             ports.clock.clone(),
+            recovered.clone(),
         ));
         let templates = Arc::new(TemplateService::new(ports.app_files.clone()));
         let reference = Arc::new(ReferenceService::new(knowledge, ports.fetcher.clone(), ports.app_files.clone(), ports.prefs.clone(), ports.clock.clone()));
         Self {
             host: Arc::new(NoHost),
+            recovered,
             info,
             ports,
             environments,
@@ -389,10 +394,30 @@ impl AppApi {
             emit(StreamEvent::Started { command_line: format!("claude mcp add-json {name} {} -s {scope}", McpService::masked(entry)) });
         };
 
+        // Kept before anything is removed: the app or the computer can stop
+        // between the two commands.
+        let kept = match self.recovered.keep(&self.ports.ids.new_id(), &name, planned.root.as_deref(), &planned.original).await {
+            Ok(file) => file,
+            Err(error) => {
+                let error = ApiError::from(error);
+                return Err(ApiError {
+                    message: format!("Nothing was changed: the server could not be kept in the app's data folder first. {}", error.message),
+                    ..error
+                });
+            }
+        };
+        let back = async || {
+            if self.recovered.done(&kept).await.is_err() {
+                say(&format!("A copy of the entry, with its values, could not be deleted: {}. Delete that file yourself.", self.recovered.shown(&kept)));
+            }
+        };
+        let kept_note = format!("The entry as it was, with its values, is kept in {}. Delete that file once the server is back.", self.recovered.shown(&kept));
+
         emit(StreamEvent::Started { command_line: format!("claude mcp remove {name} -s {scope}") });
         match run(remove.clone()).await {
             Ok(Some(0)) => {}
             Ok(code) => {
+                back().await;
                 say("The server was left as it was.");
                 return Ok(code);
             }
@@ -401,12 +426,10 @@ impl AppApi {
                 say("Claude Code did not finish removing the server, so it is being added again in case it is gone.");
                 show_add(&planned.original);
                 if run(add(&planned.original)).await.is_ok_and(|code| code == Some(0)) {
+                    back().await;
                     say("It is back as it was. Nothing changed.");
                 } else {
-                    say(&format!(
-                        "Check that \"{name}\" is still listed. If it is not, add it again with \"Add server\". {}",
-                        self.keep_original(&args, &planned).await
-                    ));
+                    say(&format!("Check that \"{name}\" is still listed. If it is not, add it again with \"Add server\". {kept_note}"));
                 }
                 return Err(error);
             }
@@ -415,6 +438,7 @@ impl AppApi {
         show_add(&planned.next);
         let added = run(add(&planned.next)).await;
         if matches!(added, Ok(Some(0))) {
+            back().await;
             return added;
         }
         say("The changed server could not be added, so it is being put back as it was.");
@@ -425,35 +449,12 @@ impl AppApi {
         }
         show_add(&planned.original);
         if run(add(&planned.original)).await.is_ok_and(|code| code == Some(0)) {
+            back().await;
             say("It is back as it was. Nothing changed.");
         } else {
-            say(&format!("It could not be put back either. Add it again with \"Add server\". {}", self.keep_original(&args, &planned).await));
+            say(&format!("It could not be put back either. Add it again with \"Add server\". {kept_note}"));
         }
         added
-    }
-
-    /// Writes a server that could not be put back to a file in the app's data
-    /// folder, values and all, and says where. "Remove app data" deletes it
-    /// with the rest of the folder.
-    async fn keep_original(&self, args: &McpEditArgs, planned: &PlannedEdit) -> String {
-        // Without the server's name, which can be too long for a file name and
-        // is inside the file anyway.
-        let path = format!("recovered/server-{}.json", self.ports.ids.new_id());
-        let document = serde_json::json!({
-            "projectFolder": planned.root,
-            "mcpServers": { args.name.clone(): planned.original },
-        });
-        let written = match serde_json::to_vec_pretty(&document) {
-            Ok(bytes) => self.ports.app_files.write(&path, &bytes).await.is_ok(),
-            Err(_) => false,
-        };
-        if written {
-            let separator = if self.info.os == OsFamily::Windows { "\\" } else { "/" };
-            let file = [self.info.data_dir.as_str(), "recovered", path.trim_start_matches("recovered/")].join(separator);
-            format!("The entry as it was, with its values, is kept in {file}. Delete that file once the server is back.")
-        } else {
-            format!("It could not be kept in a file either. It was: {}", McpService::masked(&planned.original))
-        }
     }
 
     /// Adds a copy of a server to Claude Code's own records, and for a move

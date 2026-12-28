@@ -120,6 +120,43 @@ async fn a_server_that_cannot_be_put_back_is_kept_in_the_apps_data_folder() {
     assert!(!shown.contains("k-secret-1"), "{shown}");
 }
 
+/// The app or the computer can stop between the two commands.
+#[tokio::test]
+async fn a_server_is_kept_in_a_file_only_while_it_is_being_changed() {
+    let h = harness_on(linux_env(), &server("db", ENTRY));
+    *h.files.fail_writes.lock().expect("lock") = true;
+    let sent = events(&h.api, StreamRequest::McpEdit(change("db"))).await;
+    assert!(matches!(sent.last(), Some(StreamEvent::Failed { error }) if error.message.starts_with("Nothing was changed")), "{sent:?}");
+    assert!(h.runner.calls.lock().expect("lock").iter().all(|(_, args)| args[0] != "mcp"));
+
+    *h.files.fail_writes.lock().expect("lock") = false;
+    h.runner.respond(CLAUDE, &["mcp", "remove", "db", "-s", "user"], "removed\n");
+    h.runner.respond(CLAUDE, &["mcp", "add-json", "db", CHANGED, "-s", "user"], "added\n");
+    events(&h.api, StreamRequest::McpEdit(change("db"))).await;
+    assert_eq!(h.files.paths(), Vec::<String>::new());
+
+    // Put back as it was, after the changed one was refused.
+    h.runner.fail(CLAUDE, &["mcp", "add-json", "db", CHANGED, "-s", "user"], PortError::Io("could not start".into()));
+    h.runner.respond(CLAUDE, &["mcp", "add-json", "db", ENTRY, "-s", "user"], "added\n");
+    events(&h.api, StreamRequest::McpEdit(change("db"))).await;
+    assert_eq!(h.files.paths(), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn diagnostics_name_a_server_whose_change_did_not_finish() {
+    let h = harness_on(linux_env(), "{}");
+    let run = || h.api.diagnostics_run(SettingsQuery { environment: EnvironmentId::host(), project_root: None });
+    let unfinished = |report: DiagnosticsReport| report.findings.into_iter().filter(|finding| finding.id == "mcp.unfinished-change").collect::<Vec<_>>();
+    assert!(unfinished(run().await.expect("report")).is_empty());
+
+    h.files.put("recovered/server-1.json", &server("db", ENTRY));
+    h.files.put("recovered/server-2.json", "cut of");
+    let found = unfinished(run().await.expect("report"));
+    let titles: Vec<&str> = found.iter().map(|finding| finding.title.as_str()).collect();
+    assert_eq!(titles, ["A change to the MCP server \"db\" did not finish", "A change to an MCP server did not finish"]);
+    assert!(found[0].detail.contains("/data/recovered/server-1.json") && !found[0].detail.contains("k-secret-1"), "{found:?}");
+}
+
 #[tokio::test]
 async fn a_very_long_name_still_gives_a_file_the_data_folder_accepts() {
     // Claude Code takes a name of any length, so it cannot be the file's.

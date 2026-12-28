@@ -37,7 +37,7 @@ Copying a server follows the same rule: the backend reads it and writes it, to C
 
 Claude Code takes a server's entry only as an argument of `mcp add-json`, so for a server it keeps itself the real values are on a command line while it runs. On macOS, Linux and inside WSL other accounts can read that (on Windows they cannot). Before an add, change or copy that does this with a credential written out, the app says so and offers a `${NAME}` reference.
 
-A change removes the server first. It is refused when the stored name is one Claude Code would not take again, and when the command that adds the changed entry, or the one that would put the old entry back, could not be started (see process execution rule 7); a move is likewise refused before the copy when either of its two commands could not be. If the changed server cannot be added and the old one cannot be put back, the old entry is written, values included, to `recovered/` in the app's data folder, and the message names the file.
+A change removes the server first. It is refused when the stored name is one Claude Code would not take again, and when the command that adds the changed entry, or the one that would put the old entry back, could not be started (see process execution rule 7); a move is likewise refused before the copy when either of its two commands could not be. Before the removal the old entry is written, values included, to `recovered/` in the app's data folder; when that fails, nothing is changed. The file is deleted once the server is back. If it cannot be put back, the file stays and the message names it. If the app or the computer stops in between, Diagnostics names the file.
 
 ## The app's own files
 
