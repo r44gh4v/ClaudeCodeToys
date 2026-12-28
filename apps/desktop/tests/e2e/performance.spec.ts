@@ -38,7 +38,7 @@ async function timed(page: Page, label: string, act: () => Promise<unknown>, don
   await done();
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))));
   const ms = Date.now() - started;
-  console.log(`[performance] ${label}: ${ms} ms`);
+  process.stdout.write(`[performance] ${label}: ${ms} ms\n`);
   expect(ms, label).toBeLessThan(LIMIT_MS);
 }
 
@@ -158,7 +158,8 @@ test("every advanced setting and 400 variables", async ({ app, backend }) => {
     }).observe({ type: "longtask" });
   });
   await timed(app, "Settings, typed letter by letter", () => filter.pressSequentially("perfSetting1", { delay: 40 }), () => expect(app.getByText("perfSetting199").first()).toBeAttached({ timeout: LIMIT_MS }));
-  console.log(`[performance] Settings, page blocked while typing: ${await app.evaluate(() => Math.round((window as unknown as { blocked: number }).blocked))} ms`);
+  const blocked = await app.evaluate(() => Math.round((window as unknown as { blocked: number }).blocked));
+  process.stdout.write(`[performance] Settings, page blocked while typing: ${blocked} ms\n`);
 });
 
 test("200 launch options", async ({ app }) => {

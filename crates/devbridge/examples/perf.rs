@@ -17,8 +17,8 @@ use std::time::Instant;
 use cct_application::AppApi;
 use cct_application::ports::HistoryRecord;
 use cct_application::testing::{FixedProbe, linux_env};
-use cct_contracts::{CONTRACT_VERSION, Request, dispatch};
 use cct_contracts::dto::{AppInfo, EnvironmentId, FileRef, HistoryEntry, HistoryKind, InstallChannel, InstallInfo, Project};
+use cct_contracts::{CONTRACT_VERSION, Request, dispatch};
 use serde_json::{Value, json};
 
 const HISTORY: usize = 10_000;
@@ -48,7 +48,8 @@ fn transcript(path: &Path, session: usize, bytes: usize, cwd: &str) {
         let day = 1 + (session + turn / 50) % 28;
         let month = 1 + session % 12;
         let at = format!("2026-{month:02}-{day:02}T10:00:00Z");
-        let _ = writeln!(text, r#"{{"type":"user","sessionId":"s{session}","cwd":"{cwd}","timestamp":"{at}","message":{{"role":"user","content":"{output}"}}}}"#);
+        let _ =
+            writeln!(text, r#"{{"type":"user","sessionId":"s{session}","cwd":"{cwd}","timestamp":"{at}","message":{{"role":"user","content":"{output}"}}}}"#);
         let _ = writeln!(
             text,
             r#"{{"type":"assistant","sessionId":"s{session}","cwd":"{cwd}","timestamp":"{at}","message":{{"id":"m{session}-{turn}","model":"model-a","content":[{{"type":"text","text":"{reply}"}}],"usage":{{"input_tokens":10,"output_tokens":20,"cache_read_input_tokens":30,"cache_creation_input_tokens":40}}}}}}"#
@@ -76,7 +77,10 @@ fn generate(home: &Path, megabytes: usize) {
         write(&project(n).join(".claude").join("settings.json"), "{}\n");
     }
     for n in 0..SKILLS {
-        write(&config.join("skills").join(format!("skill-{n}")).join("SKILL.md"), &format!("---\nname: skill-{n}\ndescription: Skill number {n}\n---\n{}\n", filler(4_000)));
+        write(
+            &config.join("skills").join(format!("skill-{n}")).join("SKILL.md"),
+            &format!("---\nname: skill-{n}\ndescription: Skill number {n}\n---\n{}\n", filler(4_000)),
+        );
     }
     for n in 0..COMMANDS {
         write(&config.join("commands").join(format!("command-{n}.md")), &format!("---\ndescription: Command number {n}\n---\n{}\n", filler(2_000)));
@@ -86,7 +90,8 @@ fn generate(home: &Path, megabytes: usize) {
     let variables: serde_json::Map<String, Value> = (0..400).map(|n| (format!("VARIABLE_{n}"), json!(format!("value {n}")))).collect();
     write(&config.join("settings.json"), &serde_json::to_string_pretty(&json!({ "env": variables })).expect("json"));
 
-    let servers: serde_json::Map<String, Value> = (0..SERVERS).map(|n| (format!("server-{n}"), json!({ "command": "npx", "args": ["-y", "pkg"], "env": { "KEY": "v" } }))).collect();
+    let servers: serde_json::Map<String, Value> =
+        (0..SERVERS).map(|n| (format!("server-{n}"), json!({ "command": "npx", "args": ["-y", "pkg"], "env": { "KEY": "v" } }))).collect();
     let history: Vec<Value> = (0..40).map(|_| json!({ "display": filler(500) })).collect();
     let projects: serde_json::Map<String, Value> =
         (0..PROJECTS).map(|n| (project(n).to_string_lossy().into_owned(), json!({ "history": history, "allowedTools": [] }))).collect();
@@ -143,7 +148,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let id = EnvironmentId::host();
     for n in 0..PROJECTS {
         let path = home.join("work").join(format!("project-{n}")).to_string_lossy().into_owned();
-        let project = Project { id: format!("p{n}"), environment: id.clone(), path, name: format!("project-{n}"), favorite: false, last_opened_at: None, exists: true, has_claude_dir: true, has_claude_md: true, has_mcp_json: false };
+        let project = Project {
+            id: format!("p{n}"),
+            environment: id.clone(),
+            path,
+            name: format!("project-{n}"),
+            favorite: false,
+            last_opened_at: None,
+            exists: true,
+            has_claude_dir: true,
+            has_claude_md: true,
+            has_mcp_json: false,
+        };
         ports.projects.upsert(&project).await?;
     }
     let version = serde_json::to_string_pretty(&json!({ "env": { "A": filler(3_000) } }))?;
@@ -198,7 +214,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     measure(&api, "docs_list skills and commands (300)", "docs_list", docs(&["skill", "command"])).await;
     measure(&api, "docs_search", "docs_search", json!({ "query": docs(&["skill", "command"]), "text": "number 14" })).await;
     measure(&api, "docs_list instructions (2 MB)", "docs_list", docs(&["memory"])).await;
-    measure(&api, "config_read CLAUDE.md (2 MB)", "config_read", json!({ "environment": "host", "path": format!("{}/.claude/CLAUDE.md", home.display()) })).await;
+    measure(&api, "config_read CLAUDE.md (2 MB)", "config_read", json!({ "environment": "host", "path": format!("{}/.claude/CLAUDE.md", home.display()) }))
+        .await;
     measure(&api, "projects_discover (200)", "projects_discover", json!({ "environment": "host", "refresh": false })).await;
     measure(&api, "conversations_list, 50", "conversations_list", json!({ "environment": "host", "shell": "posix", "limit": 50 })).await;
     measure(&api, "conversations_list, 2,000", "conversations_list", json!({ "environment": "host", "shell": "posix", "limit": 2000 })).await;

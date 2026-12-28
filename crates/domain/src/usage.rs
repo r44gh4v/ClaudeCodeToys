@@ -399,7 +399,12 @@ mod tests {
     fn repeated_values_are_held_once() {
         let text = [assistant("a", "s1", "2026-11-10", "m", "/work/app", 1, 1), assistant("b", "s1", "2026-11-10", "m", "/work/app", 1, 1)].join("\n");
         let messages = digest_transcript(&text, "s1").messages;
-        let pairs = [(&messages[0].session, &messages[1].session), (&messages[0].date, &messages[1].date), (&messages[0].model, &messages[1].model), (&messages[0].cwd, &messages[1].cwd)];
+        let pairs = [
+            (&messages[0].session, &messages[1].session),
+            (&messages[0].date, &messages[1].date),
+            (&messages[0].model, &messages[1].model),
+            (&messages[0].cwd, &messages[1].cwd),
+        ];
         assert!(pairs.iter().all(|(one, two)| Arc::ptr_eq(one, two)));
     }
 
