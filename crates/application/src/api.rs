@@ -24,6 +24,7 @@ use crate::config::ConfigService;
 use crate::conversations::ConversationService;
 use crate::diagnostics::DiagnosticsService;
 use crate::documents::DocumentService;
+use crate::elsewhere::GuardedFs;
 use crate::environments::EnvironmentService;
 use crate::history::HistoryService;
 use crate::knowledge::Knowledge;
@@ -132,6 +133,10 @@ impl AppApi {
     }
 
     pub fn new(info: AppInfo, ports: Ports) -> Self {
+        // Every service reads through this, so no path a file names can reach
+        // another computer. Only a folder the user picks is looked at as is.
+        let chosen = ports.fs.clone();
+        let ports = Ports { fs: Arc::new(GuardedFs::new(ports.fs.clone(), ports.projects.clone())), ..ports };
         let environments = Arc::new(EnvironmentService::new(ports.probe.clone(), ports.runner.clone(), ports.fs.clone(), ports.clock.clone()));
         let knowledge = Arc::new(Knowledge::bundled());
         let config = Arc::new(ConfigService::new(
@@ -155,7 +160,8 @@ impl AppApi {
             knowledge.clone(),
         ));
         let settings = Arc::new(SettingsService::new(environments.clone(), config.clone(), registry.clone(), ports.projects.clone(), ports.fs.clone()));
-        let projects = Arc::new(ProjectService::new(environments.clone(), ports.fs.clone(), ports.projects.clone(), ports.clock.clone(), ports.ids.clone()));
+        let projects =
+            Arc::new(ProjectService::new(environments.clone(), ports.fs.clone(), chosen, ports.projects.clone(), ports.clock.clone(), ports.ids.clone()));
         let plugins = Arc::new(PluginService::new(environments.clone(), ports.fs.clone(), settings.clone(), ports.projects.clone()));
         let documents = Arc::new(DocumentService::new(environments.clone(), ports.fs.clone(), ports.projects.clone(), config.clone(), plugins.clone()));
         let mcp = Arc::new(McpService::new(environments.clone(), ports.fs.clone(), config.clone(), settings.clone(), ports.projects.clone()));
@@ -711,7 +717,7 @@ impl ApiHandler for AppApi {
             check_file(self.ports.fs.as_ref(), &env, &projects, &args.path, &resolved).await?;
         }
         let host_path = match env.id.wsl_distro() {
-            Some(distro) => wsl_to_unc(distro, &resolved),
+            Some(distro) => wsl_to_unc(distro, &resolved).ok_or_else(|| PortError::Misnamed(resolved.clone()))?,
             None => resolved,
         };
         Ok(self.ports.opener.reveal(&host_path).await?)

@@ -6,14 +6,14 @@
 //! the `wsl` module).
 
 use std::io::{ErrorKind, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
 use cct_application::ports::{DirEntry, EnvFs, FileStat, PortError, PortResult, ProcessOutput};
 use cct_contracts::dto::EnvironmentInfo;
-use cct_domain::pathutil::{PathStyle, normalize, parent, wsl_to_unc};
+use cct_domain::pathutil::{PathStyle, is_network, normalize, parent, wsl_to_unc};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 use crate::process::{SystemRunner, helper};
@@ -32,10 +32,10 @@ impl SystemFs {
 }
 
 /// The path the host uses to reach `path` inside `env`.
-pub(crate) fn host_path(env: &EnvironmentInfo, path: &str) -> PathBuf {
+pub(crate) fn host_path(env: &EnvironmentInfo, path: &str) -> PortResult<PathBuf> {
     match env.id.wsl_distro() {
-        Some(distro) => PathBuf::from(wsl_to_unc(distro, path)),
-        None => PathBuf::from(path),
+        Some(distro) => wsl_to_unc(distro, path).map(PathBuf::from).ok_or_else(|| PortError::Misnamed(path.to_owned())),
+        None => Ok(PathBuf::from(path)),
     }
 }
 
@@ -81,6 +81,74 @@ fn resolve_host(style: PathStyle, path: &str) -> String {
         existing = parent(style, &candidate);
     }
     normal
+}
+
+/// The first link on the way to `path` that leads to another computer, with
+/// where the whole path goes from there. Only links are read, so the other side is never asked.
+fn first_network_link(path: &Path) -> Option<(PathBuf, String)> {
+    let mut pending = path.to_path_buf();
+    // More links than this cannot be followed anyway.
+    for _ in 0..40 {
+        let mut seen = PathBuf::new();
+        let mut parts = pending.components();
+        let mut next = None;
+        while let Some(part) = parts.next() {
+            seen.push(part);
+            if !matches!(part, Component::Normal(_)) {
+                continue;
+            }
+            let metadata = std::fs::symlink_metadata(&seen).ok()?;
+            if !metadata.is_symlink() {
+                continue;
+            }
+            let target = std::fs::read_link(&seen).ok()?;
+            let text = strip_verbatim(&target);
+            if is_network(PathStyle::Windows, &text) {
+                let rest = parts.as_path();
+                let full = if rest.as_os_str().is_empty() { text } else { format!("{}\\{}", text.trim_end_matches(['/', '\\']), rest.to_string_lossy()) };
+                return Some((seen, full));
+            }
+            // A link to a place on this computer: go on from there.
+            let mut full = if target.has_root() { target } else { seen.parent()?.join(target) };
+            full.push(parts.as_path());
+            next = Some(full);
+            break;
+        }
+        pending = next?;
+    }
+    None
+}
+
+/// Whether a folder entry is a link that leads to another computer, directly
+/// or through further links, and if so whether the link found there is one to
+/// a folder. Says it without following it. In a folder that is on a share
+/// already, only the entry's own target is judged.
+fn network_entry(path: &Path, folder_is_away: bool) -> Option<bool> {
+    let target = std::fs::read_link(path).ok()?;
+    if folder_is_away {
+        return is_network(PathStyle::Windows, &strip_verbatim(&target)).then(|| is_folder_link(path));
+    }
+    first_network_link(path).map(|(link, _)| is_folder_link(&link))
+}
+
+#[cfg(windows)]
+fn is_folder_link(path: &Path) -> bool {
+    use std::os::windows::fs::FileTypeExt;
+    std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink_dir())
+}
+
+#[cfg(not(windows))]
+fn is_folder_link(_path: &Path) -> bool {
+    false
+}
+
+/// No file the app reads is larger: the longest are conversation records.
+const MAX_READ: u64 = 256 * 1024 * 1024;
+
+/// Fails for a pipe, a device and the like, before they are opened: opening a
+/// pipe can wait for ever, and a device can go on for ever.
+async fn plain_file(path: &Path) -> std::io::Result<()> {
+    if tokio::fs::metadata(path).await?.is_file() { Ok(()) } else { Err(std::io::Error::other("not a plain file")) }
 }
 
 /// The file is no longer what the caller read.
@@ -144,12 +212,35 @@ fn apply_mode(path: &Path, mode: u32) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Which permissions a new file gets in this folder, for one that has none to
+/// take over: found with an empty file that is removed again.
+fn usual_mode(path: &Path) -> std::io::Result<Option<u32>> {
+    // Named like the temporary file, so one left by a crash is treated as one.
+    let probe = path.with_extension("probe.tmp");
+    let file = std::fs::OpenOptions::new().write(true).create_new(true).open(&probe)?;
+    let usual = file.metadata().map(|metadata| host_mode(&metadata));
+    drop(file);
+    let _ = std::fs::remove_file(&probe);
+    usual
+}
+
+/// Opens a new file that is closed to others from the moment it is there: one
+/// opened before it was closed could be read through that handle afterwards.
+fn open_private(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)
+}
+
 /// Creates the temporary file closed to others, so content that holds a
 /// credential is never readable by them. Also says which permissions a new
-/// file gets here, for one that has none to take over.
+/// file gets here.
 fn create_temp(path: &Path) -> std::io::Result<(std::fs::File, Option<u32>)> {
-    let file = std::fs::OpenOptions::new().write(true).create_new(true).open(path)?;
-    let usual = host_mode(&file.metadata()?);
+    let usual = usual_mode(path)?;
+    let file = open_private(path)?;
+    // Whatever the umask made of it.
     if let Err(error) = set_host_mode(path, 0o600) {
         tracing::warn!(path = %path.display(), %error, "the temporary file could not be closed to others");
     }
@@ -222,7 +313,9 @@ impl SystemFs {
     /// True when the path itself is a link, as far as the host can tell: a
     /// Linux link in the share shows as a reparse point it cannot follow.
     fn is_link(env: &EnvironmentInfo, path: &str) -> bool {
-        std::fs::symlink_metadata(host_path(env, path)).is_ok_and(|metadata| metadata.file_type().is_symlink() || is_reparse_point(&metadata))
+        host_path(env, path)
+            .and_then(|path| std::fs::symlink_metadata(path).map_err(|e| PortError::Io(e.to_string())))
+            .is_ok_and(|metadata| metadata.file_type().is_symlink() || is_reparse_point(&metadata))
     }
 
     /// True when any component of the path is a link. Only then is the slower
@@ -235,17 +328,17 @@ impl SystemFs {
     /// distribution first, because Windows cannot follow them.
     async fn reach(&self, env: &EnvironmentInfo, path: &str) -> PortResult<PathBuf> {
         if env.id.wsl_distro().is_none() {
-            return Ok(host_path(env, path));
+            return host_path(env, path);
         }
         let real = self.links.follow(self, env, path, |part| Self::is_link(env, part)).await?;
-        Ok(host_path(env, &real))
+        host_path(env, &real)
     }
 
     /// The path as seen inside, with the folders above it followed, when the
     /// last part of it is a link.
     async fn link_at(&self, env: &EnvironmentInfo, path: &str) -> PortResult<Option<String>> {
         if env.id.wsl_distro().is_none() {
-            let is_link = tokio::fs::symlink_metadata(host_path(env, path)).await.is_ok_and(|metadata| metadata.file_type().is_symlink());
+            let is_link = tokio::fs::symlink_metadata(host_path(env, path)?).await.is_ok_and(|metadata| metadata.file_type().is_symlink());
             return Ok(is_link.then(|| path.to_owned()));
         }
         let normal = normalize(PathStyle::Posix, path);
@@ -259,7 +352,7 @@ impl SystemFs {
     /// Where a link that leads nowhere points.
     async fn dangling_target(&self, env: &EnvironmentInfo, link: &str) -> PortResult<Option<String>> {
         if env.id.wsl_distro().is_none() {
-            return Ok(tokio::fs::read_link(host_path(env, link)).await.ok().map(|target| strip_verbatim(&target)));
+            return Ok(tokio::fs::read_link(host_path(env, link)?).await.ok().map(|target| strip_verbatim(&target)));
         }
         Ok(Some(self.links.targets(self, env, &[link.to_owned()]).await?.remove(0).unwrap_or_else(|| link.to_owned())))
     }
@@ -277,7 +370,7 @@ impl SystemFs {
             self.links.clear();
             return outcome;
         }
-        let target = host_path(env, path);
+        let target = host_path(env, path)?;
         let outcome = tokio::task::spawn_blocking(move || write_atomic_host(&target, &bytes, mode, expected.as_ref().map(Option::as_deref)))
             .await
             .map_err(|e| PortError::Io(e.to_string()))?;
@@ -301,11 +394,18 @@ pub(crate) fn is_reparse_point(_metadata: &std::fs::Metadata) -> bool {
 impl EnvFs for SystemFs {
     async fn read(&self, env: &EnvironmentInfo, path: &str) -> PortResult<Option<Vec<u8>>> {
         let target = self.reach(env, path).await?;
-        match tokio::fs::read(&target).await {
-            Ok(bytes) => Ok(Some(bytes)),
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(map_io(env, path, &error)),
+        let failed = |error: std::io::Error| map_io(env, path, &error);
+        match plain_file(&target).await {
+            Ok(()) => {}
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(failed(error)),
         }
+        let mut bytes = Vec::new();
+        tokio::fs::File::open(&target).await.map_err(failed)?.take(MAX_READ + 1).read_to_end(&mut bytes).await.map_err(failed)?;
+        if bytes.len() as u64 > MAX_READ {
+            return Err(PortError::Io(format!("{path}: the file is too large to open")));
+        }
+        Ok(Some(bytes))
     }
 
     async fn write_atomic(&self, env: &EnvironmentInfo, path: &str, content: &[u8]) -> PortResult<()> {
@@ -318,7 +418,9 @@ impl EnvFs for SystemFs {
 
     async fn read_ends(&self, env: &EnvironmentInfo, path: &str, head: usize, tail: usize) -> PortResult<(Vec<u8>, Vec<u8>)> {
         let failed = |error: std::io::Error| map_io(env, path, &error);
-        let mut file = tokio::fs::File::open(self.reach(env, path).await?).await.map_err(failed)?;
+        let target = self.reach(env, path).await?;
+        plain_file(&target).await.map_err(failed)?;
+        let mut file = tokio::fs::File::open(&target).await.map_err(failed)?;
         let length = file.metadata().await.map_err(failed)?.len();
         let mut start = Vec::new();
         (&mut file).take(head as u64).read_to_end(&mut start).await.map_err(failed)?;
@@ -350,7 +452,7 @@ impl EnvFs for SystemFs {
                 .map(|mode| Some(mode & 0o777))
                 .map_err(|_| PortError::Io(format!("The permissions of {path} could not be read.")));
         }
-        match tokio::fs::metadata(host_path(env, path)).await {
+        match tokio::fs::metadata(host_path(env, path)?).await {
             Ok(metadata) => Ok(host_mode(&metadata)),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
             Err(error) => Err(map_io(env, path, &error)),
@@ -369,7 +471,7 @@ impl EnvFs for SystemFs {
     }
 
     async fn remove_file(&self, env: &EnvironmentInfo, path: &str) -> PortResult<()> {
-        match tokio::fs::remove_file(host_path(env, path)).await {
+        match tokio::fs::remove_file(host_path(env, path)?).await {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
             Err(error) => Err(map_io(env, path, &error)),
@@ -377,7 +479,7 @@ impl EnvFs for SystemFs {
     }
 
     async fn remove_dir_all(&self, env: &EnvironmentInfo, path: &str) -> PortResult<()> {
-        match tokio::fs::remove_dir_all(host_path(env, path)).await {
+        match tokio::fs::remove_dir_all(host_path(env, path)?).await {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
             Err(error) => Err(map_io(env, path, &error)),
@@ -387,7 +489,7 @@ impl EnvFs for SystemFs {
     async fn remove_dir_if_empty(&self, env: &EnvironmentInfo, path: &str) -> PortResult<bool> {
         // The operating system refuses to remove a folder with anything in
         // it, so a file that appears at the last moment cannot be lost.
-        match tokio::fs::remove_dir(host_path(env, path)).await {
+        match tokio::fs::remove_dir(host_path(env, path)?).await {
             Ok(()) => Ok(true),
             Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::DirectoryNotEmpty) => Ok(false),
             Err(error) => Err(map_io(env, path, &error)),
@@ -402,12 +504,18 @@ impl EnvFs for SystemFs {
             Err(error) => return Err(map_io(env, dir, &error)),
         };
         let mut entries = Vec::new();
+        let folder_is_away = env.path_style == PathStyle::Windows && self.network_link(env, dir).await?.is_some();
         // Links in a WSL folder, asked about together: (entry, path inside).
         let mut links: Vec<(usize, String)> = Vec::new();
         while let Ok(Some(entry)) = reader.next_entry().await {
             let name = entry.file_name().to_string_lossy().into_owned();
-            // Follow links so a linked skill folder counts as a folder.
-            let is_dir = tokio::fs::metadata(entry.path()).await.map(|m| m.is_dir()).unwrap_or(false);
+            // Follow links so a linked skill folder counts as a folder, but
+            // not one that would take Windows to another computer.
+            let elsewhere = (env.path_style == PathStyle::Windows).then(|| network_entry(&entry.path(), folder_is_away)).flatten();
+            let is_dir = match elsewhere {
+                Some(is_dir) => is_dir,
+                None => tokio::fs::metadata(entry.path()).await.map(|m| m.is_dir()).unwrap_or(false),
+            };
             if env.id.wsl_distro().is_some() && entry.file_type().await.is_ok_and(|kind| !kind.is_dir() && !kind.is_file()) {
                 links.push((entries.len(), format!("{}/{name}", normalize(PathStyle::Posix, dir).trim_end_matches('/'))));
             }
@@ -418,7 +526,8 @@ impl EnvFs for SystemFs {
             let targets = self.links.targets(self, env, &paths).await?;
             for ((index, _), target) in links.iter().zip(targets) {
                 let Some(target) = target else { continue };
-                entries[*index].is_dir = tokio::fs::metadata(host_path(env, &target)).await.map(|m| m.is_dir()).unwrap_or(false);
+                let Ok(target) = host_path(env, &target) else { continue };
+                entries[*index].is_dir = tokio::fs::metadata(target).await.map(|m| m.is_dir()).unwrap_or(false);
             }
         }
         entries.sort_by(|a, b| a.name.cmp(&b.name));
@@ -446,6 +555,15 @@ impl EnvFs for SystemFs {
         }
     }
 
+    async fn network_link(&self, env: &EnvironmentInfo, path: &str) -> PortResult<Option<(String, String)>> {
+        if env.id.wsl_distro().is_some() || env.path_style != PathStyle::Windows {
+            return Ok(None);
+        }
+        let path = PathBuf::from(path);
+        let found = tokio::task::spawn_blocking(move || first_network_link(&path)).await.map_err(|e| PortError::Io(e.to_string()))?;
+        Ok(found.map(|(link, target)| (link.to_string_lossy().into_owned(), target)))
+    }
+
     async fn resolve(&self, env: &EnvironmentInfo, path: &str) -> PortResult<String> {
         if env.id.wsl_distro().is_none() {
             let style = env.path_style;
@@ -453,6 +571,9 @@ impl EnvFs for SystemFs {
             return tokio::task::spawn_blocking(move || resolve_host(style, &path)).await.map_err(|e| PortError::Io(e.to_string()));
         }
         let normal = normalize(PathStyle::Posix, path);
+        // Refused here, before the permission check passes a name that reading
+        // would take for another.
+        host_path(env, &normal)?;
         let env_for_check = env.clone();
         let path_for_check = normal.clone();
         let linked =
@@ -599,6 +720,61 @@ mod tests {
     }
 
     #[cfg(unix)]
+    #[test]
+    fn a_link_to_another_computer_is_found_without_being_followed() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let base = dir.path().canonicalize().expect("canonical");
+        std::os::unix::fs::symlink(r"\\evil\share", base.join("away")).expect("symlink");
+        std::os::unix::fs::symlink("away", base.join("first")).expect("symlink");
+        std::fs::write(base.join("here.txt"), "x").expect("write");
+        std::os::unix::fs::symlink("here.txt", base.join("near")).expect("symlink");
+        // Directly, through another link, and as a folder on the way.
+        for name in ["away", "first", "first/deeper/file.md"] {
+            let (link, target) = first_network_link(&base.join(name)).expect(name);
+            assert_eq!(link, base.join("away"), "{name}");
+            assert!(target.starts_with(r"\\evil\share"), "{name}: {target}");
+        }
+        assert_eq!(first_network_link(&base.join("near")), None);
+        assert_eq!(first_network_link(&base.join("missing/x")), None);
+        // A link to a link that leaves: judged by where the chain ends.
+        assert!(network_entry(&base.join("first"), false).is_some());
+        assert!(network_entry(&base.join("near"), false).is_none());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_endless_device_is_not_read() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let link = path_in(&dir, &["SKILL.md"]);
+        std::os::unix::fs::symlink("/dev/zero", &link).expect("symlink");
+        let (fs, env) = (SystemFs::new(), env());
+        let limit = std::time::Duration::from_secs(5);
+        assert!(tokio::time::timeout(limit, fs.read(&env, &link)).await.expect("ends").is_err());
+        assert!(tokio::time::timeout(limit, fs.read_ends(&env, &link, 8, 8)).await.expect("ends").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_temporary_file_is_private_as_soon_as_it_is_there() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("x.tmp");
+        let file = open_private(&path).expect("open");
+        assert_eq!(host_mode(&file.metadata().expect("metadata")).map(|mode| mode & 0o077), Some(0));
+    }
+
+    #[tokio::test]
+    async fn a_wsl_name_windows_would_read_as_another_file_is_refused() {
+        let wsl = EnvironmentInfo { id: EnvironmentId::wsl("Ubuntu"), path_style: PathStyle::Posix, ..env() };
+        let fs = SystemFs::new();
+        let path = r"/home/me/.claude/plugins/x\..\..\..\.ssh\id";
+        let refused = Err(PortError::Misnamed(path.to_owned()));
+        assert_eq!(fs.resolve(&wsl, path).await, refused);
+        assert_eq!(fs.read(&wsl, path).await.map(|_| ()), Err(PortError::Misnamed(path.to_owned())));
+        assert_eq!(fs.remove_file(&wsl, path).await, Err(PortError::Misnamed(path.to_owned())));
+        assert_eq!(fs.remove_dir_all(&wsl, path).await, Err(PortError::Misnamed(path.to_owned())));
+    }
+
+    #[cfg(unix)]
     #[tokio::test]
     async fn resolve_follows_links() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -625,7 +801,7 @@ mod tests {
     fn wsl_paths_map_to_the_share() {
         let mut wsl = env();
         wsl.id = EnvironmentId::wsl("Ubuntu");
-        assert_eq!(host_path(&wsl, "/home/me/.claude/settings.json"), PathBuf::from(r"\\wsl.localhost\Ubuntu\home\me\.claude\settings.json"));
+        assert_eq!(host_path(&wsl, "/home/me/.claude/settings.json"), Ok(PathBuf::from(r"\\wsl.localhost\Ubuntu\home\me\.claude\settings.json")));
         assert_eq!(strip_verbatim(Path::new(r"\\?\C:\Users\me")), r"C:\Users\me");
         assert_eq!(strip_verbatim(Path::new(r"\\?\UNC\wsl.localhost\Ubuntu\home")), r"\\wsl.localhost\Ubuntu\home");
     }
