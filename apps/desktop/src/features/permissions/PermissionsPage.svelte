@@ -281,7 +281,7 @@
       </Section>
     {/if}
 
-    <Section title="Sandbox" description="Runs shell commands in isolation from your files and network, so a mistaken command can do less damage.">
+    <Section title="Sandbox" description="A fence around the commands Claude runs, so that a mistake does less damage. By default it limits where they can write, not what they can read, and they can still run outside it: on a second try, or when the sandbox cannot start.">
       {#if sandboxUnsupported}
         <div class="p-4">
           <Notice tone="warning" title="Not available on Windows">

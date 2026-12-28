@@ -195,7 +195,7 @@ impl DiagnosticsService {
             }
             let git = look_up(&*self.fs, &env, path.as_deref(), "git").await;
             // Git is only a recommendation, so not knowing is no warning.
-            if git != Lookup::Unsure {
+            if matches!(git, Lookup::Found | Lookup::Missing) {
                 report.check("Git is installed");
             }
             if git == Lookup::Missing {

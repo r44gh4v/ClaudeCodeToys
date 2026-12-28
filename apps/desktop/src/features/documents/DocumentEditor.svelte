@@ -12,7 +12,7 @@
   import FolderOpen from "@lucide/svelte/icons/folder-open";
   import Pencil from "@lucide/svelte/icons/pencil";
   import Trash2 from "@lucide/svelte/icons/trash-2";
-  import { onMount, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { toast } from "svelte-sonner";
   import {
     AlertDialog,
@@ -87,11 +87,25 @@
   const dirty = $derived(isNew ? text.trim() !== "" : draft !== undefined && !sameText(draft.text, savedText));
   const changed = $derived(!isNew && loaded.data !== undefined && dirty && draft !== undefined && !sameText(draft.base, savedText));
   // A document holding a credential is put on screen only when asked for. The
-  // text behind stays the real one, so saving never writes the mask.
-  let revealed = $state(false);
+  // text behind stays the real one, so saving never writes the mask. Agreeing
+  // counts for one file: the same path elsewhere is asked about again.
+  let asked = $state<string | null>(null);
+  // What the user typed or saved here themselves stays on screen, whatever it
+  // holds. That is no agreement to see what another program writes into the file.
+  let typed = $state<string | null>(null);
+  let written = $state<string | null>(null);
+  const revealed = $derived(asked === key);
+  let textBox = $state<HTMLTextAreaElement | null>(null);
+  async function reveal() {
+    asked = key;
+    // The button is gone, so the focus moves to what it brought up.
+    await tick();
+    textBox?.focus();
+  }
   function edit(next: string) {
-    // What is being typed is on screen already.
-    revealed = true;
+    // A new document is not on disk, so only the user changes what it holds.
+    if (isNew) asked = key;
+    typed = key;
     drafts.set(key, next, savedText, `the ${noun} "${displayName}"`);
   }
   // Text that now matches the file, saved by another program perhaps, is not unsaved.
@@ -130,9 +144,17 @@
   const values = $derived((inspection.data?.frontmatter ?? {}) as Record<string, JsonValue>);
   const problems = $derived(inspection.data?.problems ?? []);
   const blocking = $derived(problems.filter((problem) => problem.level === "error"));
-  // A new document can be a copy or an imported file, so it is checked before it is shown.
-  const screening = $derived(isNew && !revealed && inspection.data === undefined && !inspection.error);
-  const concealed = $derived(!revealed && (isNew ? typeof inspection.data?.masked === "string" : loaded.data?.holdsCredentials === true));
+  // A new document can be a copy or an imported file, so it is checked before it
+  // is shown: only an answer about its own text counts, and without one it stays
+  // off the screen.
+  const checked = $derived(inspected !== null && inspection.data !== undefined && !inspection.isPlaceholderData);
+  const screening = $derived(isNew && !revealed && !checked);
+  // The file holds a credential the user has not agreed to see.
+  const unseen = $derived(!revealed && loaded.data?.holdsCredentials === true);
+  const ownText = $derived(draft !== undefined ? typed === key : written !== null && sameText(savedText, written));
+  const concealed = $derived(isNew ? !revealed && typeof inspection.data?.masked === "string" : unseen && !ownText);
+  // "Compare" shows the file itself, so it is masked for as long as that is unseen.
+  const onDisk = useCommand("docs_inspect", () => ({ kind, text: savedText }), { enabled: () => changed && unseen });
 
   let showAll = $state(false);
   const primary = $derived(fields.filter((field) => field.primary));
@@ -190,6 +212,7 @@
     if (changed) return;
     const target = key;
     const sent = text;
+    written = sent;
     const saved = await changes.apply(
       { file, baseRevision: isNew ? null : (loaded.data?.revision ?? null), change: { kind: "replaceText", text: sent } },
       { feature: "documents", summary: isNew ? `Created the ${noun} "${displayName}"` : `Edited the ${noun} "${displayName}"` },
@@ -279,10 +302,16 @@
     {/if}
   </div>
 
-  {#if (!isNew && loaded.isPending) || screening}
+  {#if (!isNew && loaded.isPending) || (screening && !inspection.error)}
     <p class="text-fg-muted" aria-busy="true">Reading the file…</p>
   {:else if loaded.error}
     <ErrorState message={loaded.error.message} detail={loaded.error.detail} onretry={() => loaded.refetch()} />
+  {:else if screening && inspection.error}
+    <ErrorState
+      message="The text could not be checked for passwords or keys, so it is not shown yet."
+      detail={inspection.error.detail ?? inspection.error.message}
+      onretry={() => inspection.refetch()}
+    />
   {:else}
     {#if !writable}
       <Notice tone="info" title="Read-only">
@@ -291,7 +320,7 @@
       </Notice>
     {/if}
     {#if changed && !concealed}
-      <ChangedOnDisk current={savedText} onkeep={() => drafts.rebase(key, savedText)} onreload={() => drafts.delete(key)} />
+      <ChangedOnDisk current={unseen ? (onDisk.data?.masked ?? "…") : savedText} onkeep={() => drafts.rebase(key, savedText)} onreload={() => drafts.delete(key)} />
     {/if}
     {#each problems as problem (problem.message)}
       <Notice tone={problem.level === "error" ? "danger" : problem.level === "warning" ? "warning" : "info"}>{problem.message}</Notice>
@@ -401,12 +430,13 @@
     {/if}
 
     {#if concealed}
-      <HiddenCredential shown={inspection.data?.masked ?? "…"} onreveal={() => (revealed = true)} />
+      <HiddenCredential shown={inspection.data?.masked ?? "…"} onreveal={reveal} />
     {:else}
       <div class="flex flex-col gap-2">
         <Label for="document-text" class="text-fg text-base font-medium">{fields.length > 0 ? "The whole file" : "Contents"}</Label>
         <Textarea
           id="document-text"
+          bind:ref={textBox}
           class="min-h-72 font-mono text-xs leading-5"
           spellcheck={false}
           value={text}

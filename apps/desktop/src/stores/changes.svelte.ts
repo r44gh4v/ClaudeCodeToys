@@ -20,6 +20,12 @@ export interface ApplyOptions {
   review?: boolean;
   /** Wording of the confirm button. */
   confirmLabel?: string;
+  /**
+   * The person already read and confirmed an earlier step of the same choice,
+   * so what has to be confirmed is not asked a second time. A change that
+   * would be invalid, or that rewrites the file, is still shown.
+   */
+  confirmedAlready?: boolean;
 }
 
 interface Written {
@@ -129,7 +135,8 @@ class ChangeFlow {
       }
 
       const blocked = preview.problems.length > 0;
-      const needsReview = options.review === true || preview.requiresConfirmation || blocked || preview.reformatted;
+      const toConfirm = preview.requiresConfirmation && options.confirmedAlready !== true;
+      const needsReview = options.review === true || toConfirm || blocked || preview.reformatted;
       if (needsReview) {
         toast.dismiss(notice);
         const confirmed = await this.review(preview, options.summary ?? "Review this change", options.confirmLabel ?? "Save change");
@@ -139,7 +146,7 @@ class ChangeFlow {
 
       const result = await backend.call("config_commit", {
         request,
-        confirmed: needsReview,
+        confirmed: needsReview || options.confirmedAlready === true,
         feature: options.feature,
         summary: options.summary ?? null,
       });

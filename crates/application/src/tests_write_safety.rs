@@ -299,6 +299,7 @@ async fn a_temporary_file_left_by_a_crash_is_not_carried_along() {
             source: format!("{folder}/SKILL.md"),
             scope: ConfigScope::User,
             name: "second".into(),
+            confirmed: None,
         })
         .await
         .expect("copy");

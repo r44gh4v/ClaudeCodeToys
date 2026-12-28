@@ -46,6 +46,8 @@ A file that holds what looks like a password or key opens with it masked. Press 
 
 With a file open you can export or delete it, and most kinds can also be duplicated or renamed. Deleting asks first, and History keeps the text. **Import** buttons on these pages bring in a file that somebody shared with you: it opens unsaved, so you can read it first.
 
+Some skills, commands and agents do more than give instructions: they can let Claude use tools without asking, set a freer permission mode, or run commands on your computer. Saving such a file shows you what it would let happen and asks you first.
+
 Read what you import. A skill or an agent is a set of instructions Claude will follow, so treat one from a stranger with the same care as a program.
 
 Files that come with a plugin, or from your organisation, can be read here but not changed. A file that is really a link to a file elsewhere is not renamed or deleted here, so that neither is left broken.

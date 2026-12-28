@@ -5,6 +5,7 @@
 //! and the development bridge.
 
 pub mod appfiles;
+mod command_line;
 pub mod crash;
 pub mod datadir;
 pub mod fetch;

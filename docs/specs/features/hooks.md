@@ -37,15 +37,17 @@ Show the hooks set up in a settings file, say plainly what each one runs and whe
 
    Keys the form does not know, on a group or a handler, are kept. Changing the kind drops the other kinds' text keys; a timeout that is empty, zero or negative removes `timeout`.
 9. Change and Duplicate are offered only for handlers the form can represent: type `command`, `prompt` or `http` with its text key present. Other handlers can be removed here and edited in the Settings JSON view.
-10. Saving goes through the change flow. `assess_settings_change` compares hook commands by event and text:
+10. Saving goes through the change flow. `assess_settings_change` compares each handler whole, with its event and its matcher (none, empty and `*` are the same). A command is judged and shown together with its `args`.
 
-    | New or changed text | Warning | Confirmation |
+    | A handler that was not there before | Warning | Confirmation |
     |---|---|---|
     | Matches a destructive pattern | Danger: `hooks.destructive-command` | Yes, with a tick box |
     | Reaches the network only | Warning: `hooks.network-command` | Yes |
     | Anything else | Warning: `hooks.command-added` | Yes |
-    | Same event and text as before (matcher or timeout changed) | None | No tick box |
+    | Every part as before, only moved or reordered | None | No |
     | Hook removed | None | No; saved at once with Undo |
+
+    A change of the command, its arguments, the event, the matcher, the timeout or any other key makes it a handler that was not there before.
 
     Every addition, duplicate or change made in the dialog opens the review before it is saved, whether or not the backend asks for confirmation, so the user always sees the exact change. Removing a hook is saved at once with Undo.
 
@@ -125,7 +127,7 @@ Requirements 12 to 15 are criteria of their own, numbered as in the table below.
 | 1 | `features/hooks/model.test.ts` ("reading a hook into the form") |
 | 2 | `model.test.ts` ("writing the form back") |
 | 3 | `model.test.ts` ("changing the list for an event") |
-| 4 | `domain/src/security.rs::hooks_are_flagged_and_secrets_masked`, `destructive_patterns` |
+| 4 | `domain/src/security.rs::hooks_are_flagged_and_secrets_masked`, `destructive_patterns`, `a_hooks_arguments_are_part_of_what_it_runs`, `a_hook_that_reaches_more_or_does_otherwise_is_asked_about_again` |
 | 5 | `feature_tests::destructive_hook_commands_are_flagged_wherever_they_already_exist` |
 | 6 | `pipeline_tests::a_credential_inside_a_command_is_masked_in_previews_and_history` |
 | 7 | Journey "manage hooks: change one, duplicate it, and never show a token typed into a command" |

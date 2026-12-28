@@ -94,7 +94,7 @@ test("a value typed for one level stays there, and survives a cancelled save", a
 test("undo after a later change shows what else it would take back", async ({ app, backend }) => {
   const before = await backend.file(USER_SETTINGS);
   await openPage(app, "Settings");
-  const model = app.getByRole("textbox", { name: "Model", exact: true });
+  const model = app.getByRole("textbox", { name: "Default model", exact: true });
   await model.fill("sonnet");
   await model.press("Enter");
   await expect(app.getByRole("button", { name: "Undo" })).toBeVisible();

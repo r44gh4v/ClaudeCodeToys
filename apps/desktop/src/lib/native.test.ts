@@ -68,3 +68,55 @@ it("asks the system for one folder, and gives nothing when the user backs out or
   await pickFolder("Choose", "\\\\wsl.localhost\\Ubuntu\\home\\dev");
   expect(open).toHaveBeenLastCalledWith({ directory: true, multiple: false, title: "Choose", defaultPath: "\\\\wsl.localhost\\Ubuntu\\home\\dev" });
 });
+
+function press(key: string, init: KeyboardEventInit = {}): boolean {
+  const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+  document.body.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+
+function openMenu(target: EventTarget): boolean {
+  const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+  target.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+
+const RELOAD: [string, KeyboardEventInit][] = [
+  ["F5", {}],
+  ["F5", { ctrlKey: true }],
+  ["r", { ctrlKey: true }],
+  ["R", { ctrlKey: true, shiftKey: true }],
+  ["r", { metaKey: true }],
+  // The R key of a layout without Latin letters.
+  ["к", { ctrlKey: true, code: "KeyR" }],
+];
+
+it("does nothing on a reload key while something is unsaved", () => {
+  desktop();
+  let unsaved = true;
+  const stop = guardWindowClose(() => unsaved, async () => false);
+  for (const [key, init] of RELOAD) expect(press(key, init), `${key} ${JSON.stringify(init)}`).toBe(true);
+  expect(press("r")).toBe(false);
+  expect(press("c", { ctrlKey: true })).toBe(false);
+  // AltGr with R types a character on some keyboards.
+  expect(press("r", { ctrlKey: true, altKey: true })).toBe(false);
+  unsaved = false;
+  for (const [key, init] of RELOAD) expect(press(key, init), `${key} ${JSON.stringify(init)}`).toBe(false);
+  unsaved = true;
+  stop();
+  expect(press("F5")).toBe(false);
+});
+
+it("holds back the web view's menu, which offers Reload, outside text fields only", () => {
+  desktop();
+  let unsaved = true;
+  const stop = guardWindowClose(() => unsaved, async () => false);
+  const field = document.body.appendChild(document.createElement("textarea"));
+  const text = document.body.appendChild(document.createElement("p"));
+  expect(openMenu(text)).toBe(true);
+  expect(openMenu(field)).toBe(false);
+  unsaved = false;
+  expect(openMenu(text)).toBe(false);
+  stop();
+  document.body.replaceChildren();
+});

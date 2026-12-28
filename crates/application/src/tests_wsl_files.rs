@@ -229,6 +229,7 @@ async fn folder_changes_ask_for_permissions_once_however_many_files() {
             source,
             scope: ConfigScope::Project,
             name: name.into(),
+            confirmed: None,
         };
 
         let before = asked(&fs);

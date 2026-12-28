@@ -26,7 +26,7 @@ What you type when you start Claude Code can change things for that one session.
 ## Make a change
 
 1. Open **Settings** and choose where the change belongs. **User** is a good first choice.
-2. Find the setting. You can type in the filter box. Turn on **Only what is set** to see just what is already in that file.
+2. Find the setting. You can type in the filter box. Turn on **Only what is set** to see just what is already in that file. Each row has a plain title, one sentence and the name Claude Code uses in the file. For the longer explanation, open the menu at the end of the row and choose **Show the full description**.
 3. Change it. Most changes are saved straight away, and a small message offers **Undo**.
 4. To remove a value from a file, open the menu at the end of its row. Claude Code then uses the value from elsewhere, or its own default.
 
@@ -36,7 +36,7 @@ If you prefer the file itself, choose **JSON**. Edit the text, then press **Revi
 
 ## The look before saving
 
-Some changes can reduce your protection, for example allowing Claude to run any command. The app then shows **Review before saving**: what the file says now, what it will say, and why this needs a look. For the more serious ones you also tick a box to say you understand. Press **Save change**, or **Cancel** to leave the file as it was.
+Some changes can reduce your protection, for example allowing Claude to run any command, sending your work to another address, or turning a plugin on. The app then shows **Review before saving**: what the file says now, what it will say, and why this needs a look. For the more serious ones you also tick a box to say you understand. Press **Save change**, or **Cancel** to leave the file as it was.
 
 ## Things the app does not understand
 

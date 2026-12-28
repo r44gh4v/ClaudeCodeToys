@@ -3,6 +3,7 @@
   review dialog, so the exact diff is seen before anything is written.
 -->
 <script lang="ts">
+  import { tick } from "svelte";
   import ChangedOnDisk from "@/components/ChangedOnDisk.svelte";
   import { Button, ErrorState, Notice, Textarea } from "@/design-system";
   import type { FileRef } from "@/lib/ipc";
@@ -44,6 +45,14 @@
   let asked = $state<string | null>(null);
   const concealed = $derived(!revealed && asked !== key && loaded.data?.holdsCredentials === true);
 
+  let textBox = $state<HTMLTextAreaElement | null>(null);
+  async function reveal() {
+    asked = key;
+    // The button is gone, so the focus moves to what it brought up.
+    await tick();
+    textBox?.focus();
+  }
+
   async function save() {
     if (!loaded.data || !draft || changed) return;
     const target = key;
@@ -66,7 +75,7 @@
   <Notice tone="warning" title="This file holds credentials">
     It is shown exactly as it is written, so they would be on screen. Check that no one else can see your screen first.
     {#snippet actions()}
-      <Button variant="outline" size="sm" onclick={() => (asked = key)}>Show the file, including credentials</Button>
+      <Button variant="outline" size="sm" onclick={reveal}>Show the file, including credentials</Button>
     {/snippet}
   </Notice>
 {:else if loaded.data}
@@ -88,6 +97,7 @@
       <ChangedOnDisk current={saved} onkeep={() => drafts.rebase(key, saved)} onreload={() => drafts.delete(key)} />
     {/if}
     <Textarea
+      bind:ref={textBox}
       aria-label={`Contents of ${loaded.data.file.path}`}
       class="font-mono text-xs leading-5"
       {rows}

@@ -215,6 +215,10 @@ pub struct CopyDocArgs {
     /// The level the copy is made at.
     pub scope: ConfigScope,
     pub name: String,
+    /// What copying a skill's folder asked about was read and accepted.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub confirmed: Option<bool>,
 }
 
 /// Where a copy goes and what it holds. Nothing is written until the

@@ -5,7 +5,7 @@
  * that reads the code fails when something that opens is missing from it.
  */
 import type { Locator, Page } from "@playwright/test";
-import { type Backend, expect, openPage, USER_SETTINGS, writeOutside } from "./fixtures";
+import { type Backend, createFile, expect, openPage, removeFile, USER_SETTINGS, writeOutside } from "./fixtures";
 
 export interface Overlay {
   name: string;
@@ -87,6 +87,13 @@ async function hookFile(backend: Backend) {
   const exported = await backend.call<{ text: string }>("hooks_export", { environment: "host", projectRoot: null, scope: "user" });
   return json("hooks.json", exported.text.replace("prettier --write", "echo imported"));
 }
+
+/** A skill with a second file, so that a copy of it is written at once, and one that may run any command. */
+const RUNNER = "/home/me/.claude/skills/runs-anything";
+const RUNNER_FILES = {
+  "SKILL.md": "---\nname: runs-anything\ndescription: Runs things\nallowed-tools: Bash\n---\n\nSee notes.md.\n",
+  "notes.md": "Notes.\n",
+};
 
 const forDeleting = changedSettings();
 const forCopying = changedSettings();
@@ -215,7 +222,7 @@ export const overlays: Overlay[] = [
     opener: async (app) => {
       await openPage(app, "Settings");
       await app.getByRole("searchbox", { name: "Filter settings" }).fill("model");
-      return button(app, "More actions for Model");
+      return button(app, "More actions for Default model");
     },
   },
   {
@@ -272,6 +279,32 @@ export const overlays: Overlay[] = [
     source: "features/documents/SkillVisibility.svelte Select 1",
     part: "listbox",
     opener: async (app) => (await skill(app, "Delete this skill"), app.getByRole("main").getByLabel("Use of this skill")),
+  },
+  {
+    name: "the question before copying a skill that may run any command",
+    source: "features/documents/DocumentsView.svelte AlertDialog 1",
+    part: "alertdialog",
+    title: 'Copy the skill "shared-runner"?',
+    opener: async (app, backend) => {
+      for (const [file, text] of Object.entries(RUNNER_FILES)) await createFile(backend, `${RUNNER}/${file}`, text);
+      // With a project chosen, so that the copy has somewhere to widen what Claude may do.
+      const projects = await backend.call<{ id: string; path: string }[]>("projects_list", { environment: "host" });
+      const project = projects.find((item) => item.path === "/work/app")!;
+      await backend.call("prefs_set", { key: "session", value: { environment: "host", projects: { host: project.id }, advanced: false } });
+      await app.reload();
+      await expect(button(app, /^Project:/)).not.toContainText("No project");
+      await openPage(app, "Skills and commands");
+      await app.getByRole("navigation", { name: "Skills and commands" }).getByRole("button", { name: /runs-anything/ }).click();
+      await button(app, "Duplicate this skill").click();
+      const dialog = app.getByRole("dialog");
+      await dialog.getByRole("radio", { name: "Project" }).click();
+      await dialog.getByRole("textbox", { name: "Name of the copy" }).fill("shared-runner");
+      return inDialog(app, "Continue");
+    },
+    returnsTo: (app) => button(app, "Duplicate this skill"),
+    restore: async (_app, backend) => {
+      for (const file of Object.keys(RUNNER_FILES)) await removeFile(backend, `${RUNNER}/${file}`);
+    },
   },
   {
     name: "saving a skill as a template",

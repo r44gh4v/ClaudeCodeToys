@@ -219,7 +219,7 @@ A skill is a folder: `SKILL.md` and whatever it keeps beside it, in folders belo
 - **Duplicate** adds a copy as a new group, at the same point in the session or another, carrying the original's extra keys.
 - The form covers three kinds of handler: a shell command, a prompt, a web request. A handler of another kind offers no change or duplicate button, because the form could not show all of it; it can be removed, and edited in the JSON view.
 - Reordering is not offered: the hooks for one event run at the same time, so order has no meaning.
-- Adding, changing or duplicating a hook goes through the review flow. Removing one is saved at once, with Undo. A new or changed command is shown before it is saved, with what stands out about it, and so is one that Undo or History puts back. A hook counts as new when the moment, what it applies to or anything it runs differs, and so does a second copy of one that is there.
+- Adding, changing or duplicating a hook goes through the review flow. Removing one is saved at once, with Undo. A new or changed command is shown before it is saved, with what stands out about it, and so is one that Undo or History puts back. A hook counts as new when anything about it differs from every one that is there; an identical copy adds nothing that runs.
 
 ## Ownership and MCP servers as built
 

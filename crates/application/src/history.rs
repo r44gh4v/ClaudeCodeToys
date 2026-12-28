@@ -8,8 +8,9 @@ use cct_contracts::dto::{
     HistoryDetail, HistoryEntry, HistoryKind, HistoryQuery, PurgeCount, PurgeHistoryArgs, PurgeResult, RestoreArgs, RestoreBatchArgs,
 };
 use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
+use cct_domain::frontmatter;
 use cct_domain::history::{RETENTION_PREF, check_days, days_before, retention_days};
-use cct_domain::redaction::{redact_text, secret_strings};
+use cct_domain::redaction::secret_strings;
 
 use crate::config::{ConfigService, history_diff, revision_of};
 use crate::ports::{Clock, HistoryRecord, HistoryRepo, PrefRepo};
@@ -67,10 +68,16 @@ impl BatchPlan {
     fn file(&self, file: &FileRef) -> Option<&BatchFile> {
         self.files.iter().find(|candidate| candidate.file == *file)
     }
+
+    /// What the files of the batch hold now. Undoing a rename or a move puts
+    /// this content back where it was, which lets nothing new happen.
+    fn on_disk(&self) -> Vec<String> {
+        self.files.iter().filter_map(|file| file.current.as_ref().ok()).filter(|state| state.exists).map(|state| state.text.clone()).collect()
+    }
 }
 
 fn holds_secrets(text: &str) -> bool {
-    redact_text(text) != text || cct_domain::jsondoc::parse_json(text).is_ok_and(|parsed| !secret_strings(&parsed.value).is_empty())
+    frontmatter::holds_credentials(text) || cct_domain::jsondoc::parse_json(text).is_ok_and(|parsed| !secret_strings(&parsed.value).is_empty())
 }
 
 /// A restore preview that says why there can be none.
@@ -142,7 +149,7 @@ impl HistoryService {
         let (restore_preview, current_revision) = match self.config.read(&record.entry.file).await {
             Ok(current) => {
                 let request = ChangeRequest { file: record.entry.file.clone(), base_revision: current.revision.clone(), change: Self::undo_change(&record) };
-                let preview = self.config.preview_restore(&request).await.unwrap_or_else(|error| cannot_restore(&record.entry.file, error));
+                let preview = self.config.preview_restore(&request, &[]).await.unwrap_or_else(|error| cannot_restore(&record.entry.file, error));
                 (preview, current.revision)
             }
             Err(error) => (cannot_restore(&record.entry.file, error), None),
@@ -178,21 +185,28 @@ impl HistoryService {
 
     /// The normal restore: the file goes back to how it was before the
     /// recorded change, through the write path, recorded as a change itself.
-    async fn restore_record(&self, record: &HistoryRecord, base_revision: Option<String>, confirmed: bool, batch: Option<&str>) -> ApiResult<CommitResult> {
+    async fn restore_record(
+        &self,
+        record: &HistoryRecord,
+        base_revision: Option<String>,
+        confirmed: bool,
+        batch: Option<&str>,
+        on_disk: &[String],
+    ) -> ApiResult<CommitResult> {
         let commit = CommitRequest {
             request: ChangeRequest { file: record.entry.file.clone(), base_revision, change: Self::undo_change(record) },
             confirmed,
             feature: "history".to_owned(),
             summary: Some(format!("Undid: {}", record.entry.summary)),
         };
-        self.config.commit_in(&commit, Some(HistoryKind::Restored), batch, record.mode).await
+        self.config.commit_in(&commit, Some(HistoryKind::Restored), batch, record.mode, on_disk).await
     }
 
     /// Puts the file back to how it was before the recorded change. The
     /// restore is itself a recorded change, so it can be undone too.
     pub async fn restore(&self, args: &RestoreArgs) -> ApiResult<CommitResult> {
         let record = self.record(&args.id).await?;
-        self.restore_record(&record, args.base_revision.clone(), args.confirmed, None).await
+        self.restore_record(&record, args.base_revision.clone(), args.confirmed, None, &[]).await
     }
 
     async fn plan_batch(&self, batch: &str) -> ApiResult<BatchPlan> {
@@ -230,6 +244,7 @@ impl HistoryService {
     async fn check_batch(&self, plan: &BatchPlan) -> (Vec<String>, bool) {
         let mut problems = Vec::new();
         let mut requires_confirmation = false;
+        let on_disk = plan.on_disk();
         for file in plan.files.iter().filter(|file| !file.settled()) {
             let name = file_name(&file.file.path);
             let current = match &file.current {
@@ -243,7 +258,8 @@ impl HistoryService {
                 Some(text) => FileChange::ReplaceText { text: text.clone() },
                 None => FileChange::Delete,
             };
-            match self.config.preview_restore(&ChangeRequest { file: file.file.clone(), base_revision: current.revision.clone(), change }).await {
+            let request = ChangeRequest { file: file.file.clone(), base_revision: current.revision.clone(), change };
+            match self.config.preview_restore(&request, &on_disk).await {
                 Ok(preview) => {
                     requires_confirmation |= preview.requires_confirmation && !file.only_added();
                     problems.extend(preview.problems.into_iter().map(|problem| format!("\"{name}\": {problem}")));
@@ -296,6 +312,7 @@ impl HistoryService {
             plan.records.iter().rev().filter(|record| plan.file(&record.entry.file).is_some_and(|file| !file.settled())).collect();
         // Judged now, before the first restore changes what the files hold.
         let only_added: Vec<FileRef> = plan.files.iter().filter(|file| file.only_added()).map(|file| file.file.clone()).collect();
+        let on_disk = plan.on_disk();
         let undo = self.config.new_batch();
         let mut restored = 0u32;
         let mut failure = None;
@@ -303,7 +320,7 @@ impl HistoryService {
             let outcome = match self.config.read(&record.entry.file).await {
                 Ok(current) => {
                     let confirmed = args.confirmed || only_added.contains(&record.entry.file);
-                    self.restore_record(record, current.revision, confirmed, Some(&undo)).await
+                    self.restore_record(record, current.revision, confirmed, Some(&undo), &on_disk).await
                 }
                 Err(error) => Err(error),
             };

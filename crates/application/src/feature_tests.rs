@@ -219,7 +219,7 @@ async fn a_new_document_can_start_from_a_template_the_user_saved() {
 }
 
 fn copy_args(kind: DocKind, source: &str, scope: ConfigScope, name: &str) -> CopyDocArgs {
-    CopyDocArgs { environment: EnvironmentId::host(), project_root: Some(ROOT.into()), kind, source: source.into(), scope, name: name.into() }
+    CopyDocArgs { environment: EnvironmentId::host(), project_root: Some(ROOT.into()), kind, source: source.into(), scope, name: name.into(), confirmed: None }
 }
 
 fn rename_args(kind: DocKind, source: &str, name: &str) -> RenameDocArgs {

@@ -16,6 +16,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - The MCP servers page says when your own or your organisation's server file cannot be read, instead of showing no servers from it, and Diagnostics does not count those servers as checked.
 - Settings shows what Claude Code keeps in its own file (read-only), lists every organisation settings file (hidden ones are left out, as Claude Code does), finds environment variables by name or description, compares the files side by side, and resets a file or a group, or removes settings your version of Claude Code no longer reads or has replaced, as one change you review first.
 - A setting that does nothing while another one is off, such as the sandbox options while the sandbox is off, says so on its row and links to the other setting.
+- Every setting has a short plain title and one sentence saying what it changes, with the longer description a click away. Searching finds a setting by its title, its sentence, its long description, its key or the name made from its key.
 - Where Claude Code is not installed, Environments and the Overview walk you through installing it: how to open a terminal, the command to copy, other ways to install, signing in and checking again. The app does not run the installer.
 - Environments shows where a linked installation really is, that the way it was installed is a guess, when it was last checked and, where Claude Code is not found, which folders were searched. With several installations it says which one a terminal runs.
 - Environments can check whether you are signed in and update Claude Code, each only when you press its button.
@@ -41,11 +42,10 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - The skills, commands, agents and output styles that your plugins bring are listed, read-only.
 - When two skills, commands or agents share a name, the list says which one Claude Code does not use, why, and opens the one it does. Creating, duplicating and renaming warn before you make such a pair.
 - Auto memory is read from the folder Claude Code uses: the one of the project's git repository, shared by its subfolders and worktrees, or the folder that your own or your organisation's `autoMemoryDirectory` names. The page says which folder that is. A project's own settings never open a folder, and a home folder, a drive or a folder of keys is never opened.
-- A document that holds what looks like a credential is shown with it masked until you ask to see it. A copy or a save keeps the real text.
+- A document that holds what looks like a credential, the value of a header in its front matter included, is shown with it masked until you ask to see it, and lists, change previews, History and exports mask it too. A copy or a save keeps the real text.
 - A skill can be turned off, or limited, from its page without editing it, and the page lists the other files in its folder. Your choice is never written into the settings file a project shares with its team.
 - A skill, command, agent, output style, rule or instruction file can be exported to a file, with anything that looks like a credential masked, and imported again. An import opens for checking and is written only when you save it.
 - A hook can be changed and duplicated, not only added and removed. Changing one keeps everything about it that the form does not show.
-- Putting a removed hook back, with Undo or from History, is shown first and asks, as adding it did, also when another hook runs the same command.
 - The whole app can be used with the keyboard alone: focus returns to where you were after a review, a running command or a notice, and the difference shown before a change can be scrolled.
 - Every page and dialog fits the smallest window and 200% zoom. Columns and buttons wrap, lists of commands and setting categories stay available, and a tall dialog scrolls.
 - With reduced animation, chosen here or in your system, nothing keeps moving.
@@ -59,8 +59,12 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - Before one of your own MCP servers is added, changed or copied on macOS, Linux or WSL with a password or key written out, the app says that other accounts on the computer could read it while Claude Code saves it, and how a `${NAME}` reference avoids that.
 - Characters that cannot be seen, or that show a line in another order, are pointed out on MCP servers, hooks and documents, and written out as codes such as `\u{202E}` where you review an import or a change.
 - MCP servers and hooks can be exported to a file without credentials, and imported after you have seen them.
+- Saving a project's `.mcp.json` as text now warns about a password or key written into it, as the server forms do, and waits for you to confirm.
 - Anything you cannot change (built in, from a plugin, set by your organisation, kept by Claude Code) is marked as such and says why.
 - A project inside WSL can be chosen with the folder dialog, including a folder on a Windows drive. A WSL folder typed or chosen while Windows is in use is offered to its distribution instead of being added as a Windows folder.
+- Fixed: in a WSL project, a folder with an unusual name could make the app run something other than the command it meant to, and a folder that had been renamed or deleted let the command run somewhere else instead. Now nothing runs unless the folder can be opened.
+- Fixed: with Claude Code installed through npm on Windows, a command for a project on a network share ran in the Windows folder instead. Such a command is now refused with the reason, and the Projects page says so beside the project.
+- Fixed: changing an MCP server whose entry was too long to add again removed it. A change or move is now refused before anything is removed when one of its commands could not be started.
 - Projects can be renamed in the app; the folder is not touched.
 - All hooks can be switched off and on from the Hooks page.
 - The Hooks page lists the hooks of every organisation settings file. Two files with a hook in the same place used to leave the list empty.
@@ -129,6 +133,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - A linked or junctioned Claude Code folder or project (also a mapped drive, or a folder under `/tmp` on macOS) works. A single linked file that leads outside those places opens read-only and says why. A link to a session, password or token file is not opened at all.
 - Applying a profile never empties a list or a group of settings because the profile holds an empty one.
 - Text you have typed is kept when the file changes underneath it: you can compare the two, keep yours or take the new one. Leaving an editor, a form, a project or an environment, or closing the window, asks before anything unsaved is thrown away, as does closing a filled-in form with Escape or a click beside it. In a text editor or an "add" box, a save that you cancel or that fails leaves what you typed; a box that saves a single value shows the stored value again.
+- While something is unsaved, F5 and Ctrl+R (Cmd+R) no longer reload the desktop window and throw it away, and the right-click menu that offers Reload opens only in text boxes. On macOS, Cmd+Q and Quit in the app's menu now ask about unsaved text, as closing the window does.
 - A form that is open while another program changes the same file does not undo that change: a hook is found again where it moved to, and you are asked what to do when what you are changing is no longer as it was.
 - Changes made by other programs show when you switch back to the window.
 - A project whose folder was moved or deleted cannot be chosen from the top bar, and nothing is saved into it, so its folders are not created again at the old place. Choosing a project from the top bar now counts it as opened.
@@ -148,6 +153,9 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - Saving a new or changed setting that names a command Claude Code or Claude Desktop runs by itself (a status line, a credential helper, the host command of an SSH connection, a marketplace's sign-in or plugin command, a program put around other programs and the like) is confirmed first, as a new hook is. This holds for the pages, the JSON view, profiles, imports and History.
 - New settings files, temporary files written during a save and the app's database can be read only by their owner on macOS, Linux and WSL.
 - Changes to permission and sandbox settings that let more happen are shown and confirmed first, including new allowed domains, commands run outside the sandbox, weaker credential protection and a freer starting mode. So are allow rules that are very broad or that also open the sandbox; other allow rules are saved at once. A change that only holds more back is not questioned.
+- A new or changed environment variable that moves Claude Code's traffic, carries a credential, decides which programs or code run, changes the trusted certificates or switches a safety check off is shown and confirmed first, with credentials masked. So are a new or moved plugin marketplace, a plugin switched on and a project server approved ahead. Taking any of these away asks nothing.
+- A hook is confirmed again when anything about it changes, its arguments and matcher included, and the warning about a destructive command reads the arguments too.
+- A skill, command or agent that would let Claude do more without asking (a freer permission mode, broad allowed tools, hooks, its own MCP server, or commands that run while it is loaded) is shown and confirmed before it is saved, imported, copied to another level or restored. Only what is new against the file on disk is asked about.
 - A permission rule that starts with `!` is explained as the exception it is, and adding one to the block or ask list is confirmed.
 - The command line copied for Command Prompt or PowerShell can no longer run a second command or lose quotes when an argument holds special characters.
 - If changing an MCP server fails or gets no answer, the server is added back as it was; when even that fails, you are shown what it was, with credentials masked.
@@ -155,11 +163,14 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - On Windows, a program lying in a project folder is no longer run in place of one Claude Code starts by name, such as `node`.
 - The result of Check connections hides the same values as the server list, and coloured command output no longer lets a token through unmasked.
 - The window no longer keeps what you type into forms as suggestions.
+- The window shows only the app: it refuses to go to any other address and to open further windows.
 - An address that only begins with `localhost` or `127.0.0.1` is warned about as unencrypted, like any other.
 - On macOS another account on the computer can no longer keep the app from opening.
 - Approving a project server now works when another settings file had turned it off, and says why when it cannot be approved here.
 - Adding an MCP server is refused when one of that name is already there, instead of replacing it.
+- The Permissions page says what the sandbox does by default: it limits where commands can write, not what they can read, and they can still run outside it.
 - On Windows, a network path that a project's files, hooks, MCP servers or plugin records name is not looked at, so reading a project never signs you in to another computer. Such an import, plugin or marketplace says it was not checked. A folder you add as a project may still be on a share.
+- On Windows, a network folder early in the search path no longer stops Diagnostics from looking for a program in the folders after it.
 - Claude Code's state file and its backup copies are never opened as files, also when `CLAUDE_CONFIG_DIR` moves them into the configuration folder.
 - Values named like `DB_PASS`, `OPENAI_KEY` or `X-Auth-Key` are hidden, and left out of profiles and exports.
 - What is removed from History, an entry taken back after a failed save included, is overwritten in the app's database.
@@ -170,6 +181,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - In WSL, a file whose name Windows would read as a different file (one holding a backslash or colon, or ending in a dot or space) is not opened or removed.
 - A credential that follows its name, as in `--api-key VALUE` or `x-api-key: VALUE`, is masked wherever commands and settings are shown, also when nothing about the value gives it away. Adding an MCP server shows its command line with the credentials masked, and masks them in what Claude Code prints.
 - A credential typed inside a hook command is masked in the list of hooks, in the review before saving and in History. The forms for changing a hook or the status line hide such a command until you ask to see it. A password or token inside a web address is masked too, including the address and arguments of an MCP server.
+- A variable that lists request headers, such as `OTEL_EXPORTER_OTLP_HEADERS` or `ANTHROPIC_CUSTOM_HEADERS`, is treated as a credential and masked wherever it is shown.
 - A credential typed inside any setting, such as the status line command or a permission rule, is hidden on the Settings and Permissions pages until you ask to see it, and the Settings JSON view and the project's `.mcp.json` opened as text ask before showing a file that holds one, also when it is only in a comment. Showing it in the "In effect" view holds for that project only.
 - A credential written in backticks, brackets or bold, as in instruction files, is masked too.
 - A password given with a one-letter option, as in `mysql -pVALUE`, `sshpass -p VALUE`, `docker login -p VALUE` or `curl -u name:VALUE`, is masked too, also when a hook or MCP server gives its arguments as a list. The same letters after other programs, as in `mkdir -p`, are left alone.
@@ -185,6 +197,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 
 - The desktop app has been used by hand on Windows only. No installer has been published.
 - Nobody has used the app on a Mac or a Linux desktop yet. Automated runs have tried its real window on Linux, and on macOS only started and quit it. Saving into WSL and following its links have been tried against Ubuntu without the desktop window.
+- On macOS, Quit from the Dock and logging out do not ask about unsaved text.
 - The MCP connection check has been tested only against made-up `claude mcp list` output.
 - There is no updater. The installers have been installed, started and removed by automated runs on throwaway machines; by hand, only the Windows installer and a Microsoft Store test package have been tried, in Windows Sandbox.
 - A skill folder holding a file that is not text, a file over 4 MB, a link, a key file or JSON with comments, or more than 200 files, 8 levels or 8 MB, cannot be renamed or duplicated in the app.

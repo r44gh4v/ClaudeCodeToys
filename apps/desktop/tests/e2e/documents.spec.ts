@@ -4,27 +4,7 @@
  */
 import type { Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { type Backend, SAMPLE_SECRET, USER_SETTINGS, expect, openPage, test, writeOutside } from "./fixtures";
-
-async function create(backend: Backend, path: string, text: string) {
-  await backend.call("config_commit", {
-    request: { file: { environment: "host", path }, baseRevision: null, change: { kind: "replaceText", text } },
-    confirmed: true,
-    feature: "tests",
-    summary: null,
-  });
-}
-
-async function remove(backend: Backend, path: string) {
-  const state = await backend.call<{ exists: boolean; revision: string }>("config_read", { environment: "host", path });
-  if (!state.exists) return;
-  await backend.call("config_commit", {
-    request: { file: { environment: "host", path }, baseRevision: state.revision, change: { kind: "delete" } },
-    confirmed: true,
-    feature: "tests",
-    summary: null,
-  });
-}
+import { type Backend, SAMPLE_SECRET, USER_SETTINGS, expect, openPage, test, writeOutside, createFile as create, removeFile as remove } from "./fixtures";
 
 async function chooseProject(page: Page, backend: Backend) {
   const projects = await backend.call<{ id: string; path: string }[]>("projects_list", { environment: "host" });
@@ -165,7 +145,8 @@ test("warn when a copy at another level keeps its name", async ({ app, backend }
 test("a credential in a document is shown only when asked for, and a copy keeps it", async ({ app, backend }) => {
   const source = "/home/me/.claude/commands/publish.md";
   const copy = "/home/me/.claude/commands/publish-copy.md";
-  const text = `---\ndescription: Publish\n---\n\nexport GITHUB_TOKEN=${SAMPLE_SECRET}0123456789abcdefghij\n`;
+  // A header's value is a credential whatever its name says.
+  const text = `---\ndescription: Publish\nheaders:\n  X-Team: plain-value-1\n---\n\nexport GITHUB_TOKEN=${SAMPLE_SECRET}0123456789abcdefghij\n`;
   try {
     await create(backend, source, text);
     await openPage(app, "Skills and commands");
@@ -173,12 +154,21 @@ test("a credential in a document is shown only when asked for, and a copy keeps 
     await list.getByRole("button", { name: /publish Publish$/ }).click();
     await expect(app.getByTestId("hidden-credential")).toBeVisible();
     await expect(app.locator("body")).not.toContainText(SAMPLE_SECRET);
+    await expect(app.locator("body")).not.toContainText("plain-value-1");
+
+    // Agreeing moves to the text that was asked for.
+    const editor = app.getByRole("textbox", { name: "The whole file" });
+    await app.getByRole("button", { name: "Show and edit, including the credential" }).focus();
+    await app.keyboard.press("Enter");
+    await expect(editor).toHaveValue(text);
+    await expect(editor).toBeFocused();
 
     await app.getByRole("button", { name: "Duplicate this command" }).click();
     await app.getByRole("dialog").getByRole("button", { name: "Continue" }).click();
     await expect(app.getByRole("heading", { name: "New command" })).toBeVisible();
     await expect(app.getByTestId("hidden-credential")).toBeVisible();
     await expect(app.locator("body")).not.toContainText(SAMPLE_SECRET);
+    await expect(app.locator("body")).not.toContainText("plain-value-1");
     await app.getByRole("button", { name: "Create command" }).click();
     await expect.poll(() => backend.file(copy).catch(() => "")).toBe(text);
   } finally {
@@ -200,5 +190,49 @@ test("a link from Diagnostics opens the right file, whatever characters its name
     await expect(app.getByRole("textbox", { name: "The whole file" })).toHaveValue(/The odd one\./);
   } finally {
     await remove(backend, agent);
+  }
+});
+
+test("copying a skill that may run any command into a project is asked about first", async ({ app, backend }) => {
+  const folder = "/home/me/.claude/skills/runs-anything";
+  const copy = "/work/app/.claude/skills/shared-runner";
+  const files = ["SKILL.md", "notes.md"];
+  const exists = async (path: string) => (await backend.call<{ exists: boolean }>("config_read", { environment: "host", path })).exists;
+  try {
+    // A block with two equal lines: the warning about it runs over several.
+    const block = "```!\necho one\n\n\necho one\n```";
+    await create(backend, `${folder}/SKILL.md`, `---\nname: runs-anything\ndescription: Runs things\nallowed-tools: Bash\n---\n\nSee notes.md.\n\n${block}\n`);
+    await create(backend, `${folder}/notes.md`, "Notes.\n");
+    await chooseProject(app, backend);
+    await openPage(app, "Skills and commands");
+    await app.getByRole("navigation", { name: "Skills and commands" }).getByRole("button", { name: /runs-anything/ }).click();
+    await app.getByRole("button", { name: "Duplicate this skill" }).click();
+    const dialog = app.getByRole("dialog");
+    await dialog.getByRole("radio", { name: "Project" }).click();
+    // The folder cannot be copied the first time: what was typed stays.
+    let fail = true;
+    await app.route("**/__cct/call", async (route) => {
+      if (!fail || route.request().postDataJSON()?.cmd !== "docs_copy_folder") return route.fallback();
+      fail = false;
+      await route.fulfill({ json: { error: { code: "UNSUPPORTED", message: "A file in this folder cannot be copied." } } });
+    });
+    await dialog.getByRole("textbox", { name: "Name of the copy" }).fill("shared-runner");
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    await expect(app.getByText("A file in this folder cannot be copied.")).toBeVisible();
+    await expect(dialog.getByRole("textbox", { name: "Name of the copy" })).toHaveValue("shared-runner");
+    await dialog.getByRole("button", { name: "Continue" }).click();
+
+    const question = app.getByRole("alertdialog", { name: 'Copy the skill "shared-runner"?' });
+    await expect(question).toContainText("without asking");
+    await expect(question).toContainText("echo one");
+    expect(await exists(`${copy}/SKILL.md`)).toBe(false);
+    await question.getByRole("button", { name: "Copy anyway" }).click();
+    await expect(app.getByRole("heading", { level: 2, name: "shared-runner" })).toBeVisible();
+    expect(await exists(`${copy}/notes.md`)).toBe(true);
+  } finally {
+    for (const file of files) {
+      await remove(backend, `${copy}/${file}`);
+      await remove(backend, `${folder}/${file}`);
+    }
   }
 });

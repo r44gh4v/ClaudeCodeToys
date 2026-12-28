@@ -14,6 +14,7 @@ use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_domain::appdata::relative_parts;
 use cct_domain::documents::{check_name, noun, template, uses_frontmatter, with_name};
 use cct_domain::frontmatter;
+use cct_domain::redaction::redact_text;
 
 use crate::ports::AppFiles;
 
@@ -42,7 +43,7 @@ fn summary_of(kind: DocKind, text: &str) -> String {
     let line = described
         .map(str::to_owned)
         .unwrap_or_else(|| body.lines().map(|line| line.trim().trim_start_matches('#').trim()).find(|line| !line.is_empty()).unwrap_or_default().to_owned());
-    line.chars().take(120).collect()
+    redact_text(&line).chars().take(120).collect()
 }
 
 fn built_in(kind: DocKind) -> DocTemplate {

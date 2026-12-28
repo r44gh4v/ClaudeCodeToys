@@ -17,7 +17,7 @@ use cct_domain::distribution::InstallChannel;
 use cct_domain::mcp_health::strip_terminal_codes;
 use cct_domain::pathutil::wsl_to_unc;
 use cct_domain::permissions::{analyse_rule, explain_rule};
-use cct_domain::redaction::{MASK, mask_secrets_in_output, redact_text};
+use cct_domain::redaction::{MASK, mask_credentials, mask_secrets_in_output, redact_text};
 
 use crate::cli;
 use crate::config::ConfigService;
@@ -305,6 +305,22 @@ impl AppApi {
         Ok(())
     }
 
+    /// The command [`run_claude`](Self::run_claude) runs for `args`.
+    async fn claude_spec(&self, env: &EnvironmentInfo, program: &str, args: Vec<String>, cwd: Option<String>, timeout: Duration) -> ProcessSpec {
+        let env_vars = self.environments.claude_env(env).await;
+        ProcessSpec { program: program.to_owned(), args, cwd, env_vars, timeout }
+    }
+
+    /// Refuses a change made of several commands before the first of them runs
+    /// when one could not be started at all.
+    async fn check_all_start(&self, env: &EnvironmentInfo, program: &str, commands: Vec<(Vec<String>, Option<String>)>) -> ApiResult<()> {
+        for (args, cwd) in commands {
+            let spec = self.claude_spec(env, program, args, cwd, MCP_EDIT_TIMEOUT).await;
+            self.ports.runner.check_start(env, &spec).await?;
+        }
+        Ok(())
+    }
+
     /// Runs `claude` with an argument vector and forwards its output. What
     /// Claude Code prints can repeat a server's command line or address, so
     /// every line is masked before it leaves the backend.
@@ -317,10 +333,9 @@ impl AppApi {
         timeout: Duration,
         emit: &(dyn Fn(StreamEvent) + Send + Sync),
     ) -> ApiResult<Option<i32>> {
-        let env_vars = self.environments.claude_env(env).await;
         // A credential given to the command may come back in what it prints.
         let (_, hidden) = masked_command(&args);
-        let spec = ProcessSpec { program, args, cwd, env_vars, timeout };
+        let spec = self.claude_spec(env, &program, args, cwd, timeout).await;
         struct Forward<'a>(&'a (dyn Fn(StreamEvent) + Send + Sync), Vec<String>);
         impl OutputSink for Forward<'_> {
             fn send(&self, chunk: OutputChunk) {
@@ -364,6 +379,9 @@ impl AppApi {
         let remove = vec!["mcp".to_owned(), "remove".to_owned(), name.clone(), "-s".to_owned(), scope.to_owned()];
         let say = |line: &str| emit(StreamEvent::Stderr { line: line.to_owned() });
         let run = |command: Vec<String>| self.run_claude(&env, installation.path.clone(), command, cwd.clone(), MCP_EDIT_TIMEOUT, emit);
+        // Both ways of adding it, so that there is a way back.
+        let commands = [remove.clone(), add(&planned.next), add(&planned.original)].map(|command| (command, cwd.clone()));
+        self.check_all_start(&env, &installation.path, commands.to_vec()).await?;
         // The line that is shown carries the masked entry; the real one goes only to Claude Code.
         let show_add = |entry: &serde_json::Value| {
             emit(StreamEvent::Started { command_line: format!("claude mcp add-json {name} {} -s {scope}", McpService::masked(entry)) });
@@ -449,15 +467,19 @@ impl AppApi {
         let name = &args.name;
         let entry = copy.entry.to_string();
         let add = ["mcp", "add-json", name, &entry, "-s", to].map(str::to_owned).to_vec();
+        let to_cwd = if args.to_scope == McpScope::Local { copy.to_root.clone() } else { None };
+        let from = from.filter(|_| args.remove_source);
+        let remove = from.map(|from| ["mcp", "remove", name, "-s", from].map(str::to_owned).to_vec());
+        let cwd = if args.scope == McpScope::Local { copy.root.clone() } else { None };
+        // A move whose second half cannot be started would leave two servers.
+        let commands = [Some((add.clone(), to_cwd.clone())), remove.clone().map(|remove| (remove, cwd.clone()))];
+        self.check_all_start(&env, &installation.path, commands.into_iter().flatten().collect()).await?;
         emit(StreamEvent::Started { command_line: format!("claude mcp add-json {name} {} -s {to}", McpService::masked(&copy.entry)) });
-        let cwd = if args.to_scope == McpScope::Local { copy.to_root.clone() } else { None };
-        let added = self.run_claude(&env, installation.path.clone(), add, cwd, MCP_EDIT_TIMEOUT, emit).await?;
-        let Some(from) = from.filter(|_| args.remove_source && added == Some(0)) else {
+        let added = self.run_claude(&env, installation.path.clone(), add, to_cwd, MCP_EDIT_TIMEOUT, emit).await?;
+        let (Some(from), Some(remove), Some(0)) = (from, remove, added) else {
             return Ok(added);
         };
-        let remove = ["mcp", "remove", name, "-s", from].map(str::to_owned).to_vec();
         emit(StreamEvent::Started { command_line: format!("claude mcp remove {name} -s {from}") });
-        let cwd = if args.scope == McpScope::Local { copy.root.clone() } else { None };
         let removed = self.run_claude(&env, installation.path, remove, cwd, MCP_EDIT_TIMEOUT, emit).await;
         if !matches!(removed, Ok(Some(0))) {
             emit(StreamEvent::Stderr { line: "The copy was added, but the original could not be removed. It is still where it was.".to_owned() });
@@ -840,7 +862,13 @@ impl ApiHandler for AppApi {
     }
 
     async fn docs_list(&self, args: DocsQuery) -> ApiResult<DocsOverview> {
-        self.documents.overview(&args).await
+        let mut overview = self.documents.overview(&args).await?;
+        // A list is handed out without being asked for; descriptions and
+        // problems are masked where they are read, the fields here.
+        for item in &mut overview.items {
+            item.frontmatter = mask_credentials(&item.frontmatter);
+        }
+        Ok(overview)
     }
 
     async fn docs_new(&self, args: NewDocArgs) -> ApiResult<NewDoc> {

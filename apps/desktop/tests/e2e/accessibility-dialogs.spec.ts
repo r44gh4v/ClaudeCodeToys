@@ -253,6 +253,44 @@ const forms: Form[] = [
     },
     restore: async (backend) => writeOutside(backend, USER_SETTINGS, settingsBefore),
   },
+  {
+    name: "changing a rule into one that is there already",
+    part: "dialog",
+    show: async (app) => {
+      await openPage(app, "Permissions");
+      await app.getByRole("button", { name: "Change the rule Read(./.env)" }).click();
+      const dialog = app.getByRole("dialog");
+      await dialog.getByRole("textbox", { name: "Rule" }).fill("Read(./secrets/**)");
+      await expect(dialog.getByText("That rule is already there")).toBeVisible();
+    },
+  },
+  {
+    name: "a profile being edited, with settings on offer",
+    part: "main",
+    show: async (app) => {
+      await openPage(app, "Profiles");
+      await app.getByRole("button", { name: "New profile" }).click();
+      const addSetting = app.getByRole("searchbox", { name: "Add a setting" });
+      await addSetting.fill("permissions.allow");
+      await app.getByRole("list", { name: "Settings that can be added" }).getByRole("button").first().click();
+      await addSetting.fill("sandbox");
+      await expect(app.getByRole("list", { name: "Settings that can be added" })).toBeVisible();
+    },
+  },
+  {
+    name: "the notice before a document holding a credential",
+    part: "main",
+    show: async (app) => {
+      await openPage(app, "Skills and commands");
+      const chooser = app.waitForEvent("filechooser");
+      await app.getByRole("navigation", { name: "Skills and commands" }).getByRole("button", { name: "Import command from a file" }).click();
+      const text = "---\ndescription: Deploy\n---\nSend `Authorization: Bearer plain-value-1`\n";
+      await (await chooser).setFiles({ name: "deploy-held.md", mimeType: "text/markdown", buffer: Buffer.from(text) });
+      await app.getByRole("dialog", { name: "Import command" }).getByRole("button", { name: "Continue" }).click();
+      await expect(app.getByRole("main").getByRole("button", { name: "Show and edit, including the credential" })).toBeVisible();
+      await expect(app.getByRole("dialog")).toHaveCount(0);
+    },
+  },
 ];
 
 for (const form of forms) {

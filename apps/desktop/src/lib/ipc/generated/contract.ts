@@ -107,7 +107,12 @@ aliases: Array<string>,
 /**
  * Friendly title for beginners, when the catalog provides one.
  */
-title?: string | null, description: string, value?: ValueSpec | null, 
+title?: string | null, 
+/**
+ * One plain sentence on what it changes, shown in place of the longer
+ * description where there is one.
+ */
+summary?: string | null, description: string, value?: ValueSpec | null, 
 /**
  * Command the entry belongs to: `[]` for the root, `["mcp","add"]` for a subcommand.
  */
@@ -377,7 +382,11 @@ source: string,
 /**
  * The level the copy is made at.
  */
-scope: ConfigScope, name: string, };
+scope: ConfigScope, name: string, 
+/**
+ * What copying a skill's folder asked about was read and accepted.
+ */
+confirmed?: boolean | null, };
 
 /**
  * Why the app's own database cannot be used.

@@ -27,6 +27,8 @@ const NOT_SECRET: &[&str] = &[
     "awscredentialexport",
     // Names of hosts, which a reader has to see to trust them.
     "claude_code_google_credential_hosts",
+    // A switch, although its name ends like a list of headers.
+    "claude_code_gateway_hint_headers",
     "otelheadershelper",
     "keybindings",
     "keybindingflavor",
@@ -72,6 +74,11 @@ pub fn is_secret_key(key: &str) -> bool {
         return false;
     }
     if SECRET_EXACT.contains(&compact.as_str()) {
+        return true;
+    }
+    // A list of request headers, such as `OTEL_EXPORTER_OTLP_HEADERS`, is
+    // where the sign-in goes, under whatever name the other side wants.
+    if lower.ends_with("_headers") {
         return true;
     }
     if compact.ends_with("key") && (compact.contains("api") || compact.contains("access") || compact.contains("private") || compact.contains("secret")) {
@@ -207,7 +214,7 @@ pub fn passwords_in_args<S: AsRef<str>>(command: &str, args: &[S]) -> Vec<Option
     options::in_arguments(command, args.iter().map(AsRef::as_ref))
 }
 
-/// Containers whose every string value is treated as secret. HTTP headers
+/// Containers whose every value is treated as secret. HTTP headers
 /// routinely carry credentials under arbitrary names. Environment maps are
 /// not included: their values are masked by key name and value shape, so
 /// harmless entries such as `NODE_ENV` stay readable.
@@ -246,13 +253,33 @@ fn redact_inner(value: &Json, key_is_secret: bool, in_secret_container: bool) ->
             map.iter()
                 .map(|(key, child)| {
                     let masked =
-                        if in_secret_container { redact_inner(child, true, false) } else { redact_inner(child, is_secret_key(key), is_secret_container(key)) };
+                        if in_secret_container { redact_inner(child, true, true) } else { redact_inner(child, is_secret_key(key), is_secret_container(key)) };
                     (key.clone(), mask_passwords_in_args(map, key, child, masked))
                 })
                 .collect(),
         ),
+        // A header's value need not be written as text.
+        Json::Number(_) | Json::Bool(_) if in_secret_container => Json::String(MASK.to_owned()),
         other => other.clone(),
     }
+}
+
+/// The numbers, `true` and `false` that [`redact_json`] hides, as they read.
+/// [`secret_strings`] holds the texts only.
+pub fn secret_non_strings(value: &Json) -> Vec<String> {
+    fn walk(original: &Json, redacted: &Json, out: &mut Vec<String>) {
+        match (original, redacted) {
+            (Json::Number(_) | Json::Bool(_), Json::String(_)) => out.push(original.to_string()),
+            (Json::Array(items), Json::Array(masked)) => items.iter().zip(masked).for_each(|(item, masked)| walk(item, masked, out)),
+            (Json::Object(map), Json::Object(masked)) => {
+                map.iter().filter_map(|(key, child)| Some((child, masked.get(key)?))).for_each(|(child, masked)| walk(child, masked, out));
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    walk(value, &redact_json(value), &mut out);
+    out
 }
 
 /// The `args` beside a `command`, as hooks and MCP servers have them, with the
@@ -658,6 +685,9 @@ mod tests {
             "X-Auth-Key",
             "SMTPPass",
             "openaiKey",
+            "ANTHROPIC_CUSTOM_HEADERS",
+            "OTEL_EXPORTER_OTLP_HEADERS",
+            "OTEL_EXPORTER_OTLP_LOGS_HEADERS",
         ] {
             assert!(is_secret_key(name), "{name}");
         }
@@ -669,6 +699,7 @@ mod tests {
             "sshPublicKey",
             "CLAUDE_CODE_CLIENT_KEY",
             "OTEL_EXPORTER_OTLP_CLIENT_KEY",
+            "CLAUDE_CODE_GATEWAY_HINT_HEADERS",
             "sortKey",
             "keys",
             "KEY_PATH",
@@ -718,6 +749,13 @@ mod tests {
             assert_eq!(redact_text(rule), rule);
         }
         assert!(secret_paths(&json!({ "permissions": { "deny": ["Bash(npm token:*)", "Bash(aws secretsmanager:*)"] } })).is_empty());
+    }
+
+    #[test]
+    fn a_header_is_hidden_whatever_kind_of_value_it_is() {
+        let input = json!({ "headers": { "X-Pin": 48213977, "X-On": true, "X-None": null }, "timeout": 30, "env": { "PORT": 8080 } });
+        let hidden = json!({ "headers": { "X-Pin": MASK, "X-On": MASK, "X-None": null }, "timeout": 30, "env": { "PORT": 8080 } });
+        assert_eq!(redact_json(&input), hidden);
     }
 
     #[test]
