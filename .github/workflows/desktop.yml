@@ -61,12 +61,13 @@ jobs:
       - name: Build the app
         run: pnpm --filter @cct/desktop tauri build --debug --no-bundle
 
+      # Each trial has its own limit of three minutes; the one here is for a whole file.
       - name: Try the app
         shell: bash
         working-directory: apps/desktop/tests/desktop
         env:
           CCT_TRIAL_DIR: ${{ runner.temp }}/trials
-        run: node --test --test-concurrency=1 --test-timeout=180000 --test-reporter=spec trials/*.test.mjs
+        run: node --test --test-concurrency=1 --test-timeout=600000 --test-reporter=spec trials/*.test.mjs
 
       # These use the account's real data folders, which only a thrown-away machine allows.
       - name: Try moving and removing the app's data
@@ -76,7 +77,7 @@ jobs:
         env:
           CCT_TRIAL_DIR: ${{ runner.temp }}/trials
           CCT_DESTRUCTIVE_TRIALS: "1"
-        run: node --test --test-concurrency=1 --test-timeout=180000 --test-reporter=spec ci-only/*.test.mjs
+        run: node --test --test-concurrency=1 --test-timeout=600000 --test-reporter=spec ci-only/*.test.mjs
 
       - name: Keep the screenshots
         if: always()
@@ -127,7 +128,7 @@ jobs:
         working-directory: apps/desktop/tests/desktop
         env:
           CCT_TRIAL_DIR: ${{ runner.temp }}/trials
-        run: dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" sh ./on-virtual-screen.sh node --test --test-concurrency=1 --test-timeout=180000 --test-reporter=spec trials/*.test.mjs
+        run: dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" sh ./on-virtual-screen.sh node --test --test-concurrency=1 --test-timeout=600000 --test-reporter=spec trials/*.test.mjs
 
       - name: Try removing the app's data
         if: ${{ !cancelled() }}
@@ -135,7 +136,7 @@ jobs:
         env:
           CCT_TRIAL_DIR: ${{ runner.temp }}/trials
           CCT_DESTRUCTIVE_TRIALS: "1"
-        run: dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" sh ./on-virtual-screen.sh node --test --test-concurrency=1 --test-timeout=180000 --test-reporter=spec ci-only/*.test.mjs
+        run: dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" sh ./on-virtual-screen.sh node --test --test-concurrency=1 --test-timeout=600000 --test-reporter=spec ci-only/*.test.mjs
 
       - name: Keep the screenshots
         if: always()
@@ -181,7 +182,7 @@ jobs:
         working-directory: apps/desktop/tests/desktop
         env:
           CCT_TRIAL_DIR: ${{ runner.temp }}/trials
-        run: node --test --test-concurrency=1 --test-timeout=180000 --test-reporter=spec trials/smoke.test.mjs
+        run: node --test --test-concurrency=1 --test-timeout=600000 --test-reporter=spec trials/smoke.test.mjs
 
       - name: Keep the screenshots
         if: always()

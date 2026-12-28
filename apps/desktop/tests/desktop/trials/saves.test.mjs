@@ -1,9 +1,9 @@
 // One save on every page that saves, checked in the file on disk, and its undo.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { launch, sandbox } from "../lib/app.mjs";
 import { addProject, openInstructions, savesAndUndoes } from "../lib/steps.mjs";
+import { trial } from "../lib/trial.mjs";
 import { until } from "../lib/wait.mjs";
 
 const SETTINGS = "config/settings.json";
@@ -16,7 +16,7 @@ async function confirm(ui, label) {
   await ui.click(review, ["button", label]);
 }
 
-test("every page that writes Claude Code's files saves, and History undoes it", async (t) => {
+trial("every page that writes Claude Code's files saves, and History undoes it", async (t) => {
   const box = sandbox("saves");
   const app = await launch(t, box);
   const { ui } = app;
@@ -88,6 +88,12 @@ test("every page that writes Claude Code's files saves, and History undoes it", 
       await confirm(ui, "Save server");
     }, "./manuals"));
 
+  await t.test("Plugins", () =>
+    savesAndUndoes(app, SETTINGS, async () => {
+      await ui.open("Plugins");
+      await ui.click(["switch", "Turn formatter on or off"]);
+    }, '"formatter@shop": false'));
+
   await t.test("Profiles (applying one)", () =>
     savesAndUndoes(app, SETTINGS, async () => {
       await ui.open("Profiles");
@@ -101,7 +107,7 @@ test("every page that writes Claude Code's files saves, and History undoes it", 
   assert.deepEqual(await ui.errors(), []);
 });
 
-test("what the app keeps for itself is still there after a restart", async (t) => {
+trial("what the app keeps for itself is still there after a restart", async (t) => {
   const box = sandbox("own-data");
   let app = await launch(t, box);
   await addProject(app);

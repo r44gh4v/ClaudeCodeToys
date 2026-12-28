@@ -47,6 +47,8 @@ function windowsSystem() {
     minimise: (id) => ask("show", { id, command: 7 }),
     restore: (id) => ask("show", { id, command: 9 }),
     processes: () => ask("processes"),
+    /** The processes whose command line names the folder, as every one of the web view's does. */
+    using: (folder) => ask("using", { folder }),
     /** Types a path into a file or folder dialog, or presses a button of a message. */
     answerDialog: (id, { text = null, button = "", cancel = false } = {}) => ask("dialog", { id, text, button, cancel }),
     stop: () => helper?.stdin.end(),
@@ -63,7 +65,7 @@ function linuxSystem() {
           const stat = fs.readFileSync(`/proc/${name}/stat`, "utf8");
           const after = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
           if (after[0] === "Z") return [];
-          return [{ pid: Number(name), ppid: Number(after[1]), name: stat.slice(stat.indexOf("(") + 1, stat.lastIndexOf(")")) }];
+          return [{ pid: Number(name), ppid: Number(after[1]), name: stat.slice(stat.indexOf("(") + 1, stat.lastIndexOf(")")), born: Number(after[19]) }];
         } catch {
           return [];
         }
@@ -89,15 +91,32 @@ function linuxSystem() {
     minimise: async (id) => void run("xdotool", ["windowminimize", String(id)]),
     restore: async (id) => void run("xdotool", ["windowmap", String(id), "windowactivate", String(id)]),
     processes,
+    /** The processes that were given the folder, in their arguments or their environment. */
+    using: async (folder) =>
+      (await processes())
+        .map((process) => process.pid)
+        .filter((pid) => {
+          try {
+            return ["cmdline", "environ"].some((file) => fs.readFileSync(`/proc/${pid}/${file}`, "utf8").includes(folder));
+          } catch {
+            return false;
+          }
+        }),
     async answerDialog(id, { text = null, cancel = false } = {}) {
+      // Keys go to whichever window is active, so nothing is typed unless that is the dialog.
+      const type = (...keys) => {
+        const active = ids(["getactivewindow"])[0];
+        if (active !== id) throw new Error(`window ${active} is active, not the dialog ${id}`);
+        run("xdotool", keys);
+      };
       run("xdotool", ["windowactivate", "--sync", String(id)]);
       await sleep(300);
       if (text !== null) {
-        run("xdotool", ["key", "ctrl+a"]);
-        run("xdotool", ["type", "--delay", "10", text]);
+        type("key", "ctrl+a");
+        type("type", "--delay", "10", text);
         await sleep(500);
       }
-      run("xdotool", ["key", cancel ? "Escape" : "Return"]);
+      type("key", cancel ? "Escape" : "Return");
     },
     stop() {},
   };
@@ -117,7 +136,7 @@ function macSystem() {
         .split("\n")
         .flatMap((line) => {
           const match = line.match(/^\s*(\d+)\s+(\d+)\s+(.+)$/);
-          return match ? [{ pid: Number(match[1]), ppid: Number(match[2]), name: path.basename(match[3]) }] : [];
+          return match ? [{ pid: Number(match[1]), ppid: Number(match[2]), name: path.basename(match[3]), born: 0 }] : [];
         }),
     stop() {},
   };
@@ -125,22 +144,34 @@ function macSystem() {
 
 export const system = process.platform === "win32" ? windowsSystem() : process.platform === "darwin" ? macSystem() : linuxSystem();
 
-/** The processes started by `pid`, at any depth. */
-export async function descendants(pid) {
-  const all = await system.processes();
+/** The process with this id now, or undefined. */
+export const processOf = async (pid) => (await system.processes()).find((process) => process.pid === pid);
+
+/**
+ * The processes started by `root`, at any depth. Windows keeps a parent's id
+ * after the parent has ended and gives ids out again, so a process counts only
+ * when it was started after its parent and before the id went to somebody else.
+ */
+export function startedBy(root, all) {
   const found = [];
-  const queue = [pid];
+  const queue = [root];
   while (queue.length) {
     const parent = queue.shift();
-    for (const process of all.filter((other) => other.ppid === parent && other.pid !== parent)) {
+    const next = all.find((other) => other.pid === parent.pid && other.born !== parent.born);
+    for (const process of all) {
+      if (process.ppid !== parent.pid || process.pid === parent.pid || found.includes(process)) continue;
+      if (process.born < parent.born || (next && process.born >= next.born)) continue;
       found.push(process);
-      queue.push(process.pid);
+      queue.push(process);
     }
   }
   return found;
 }
 
-export async function alive(pids) {
-  const running = new Set((await system.processes()).map((process) => process.pid));
-  return pids.filter((pid) => running.has(pid));
+export const descendants = async (root) => startedBy(root, await system.processes());
+
+/** Those of the processes that still run, and are not others with the same id. */
+export async function alive(processes) {
+  const running = new Map((await system.processes()).map((process) => [process.pid, process.born]));
+  return processes.filter((process) => running.get(process.pid) === process.born);
 }

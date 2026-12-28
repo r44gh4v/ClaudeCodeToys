@@ -1,10 +1,10 @@
 // Closing with text that is not saved, and with a page that no longer runs.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { launch, sandbox } from "../lib/app.mjs";
-import { openInstructions, question } from "../lib/steps.mjs";
-import { system, descendants } from "../lib/system.mjs";
+import { answer, openDialog, openInstructions, question } from "../lib/steps.mjs";
+import { system } from "../lib/system.mjs";
+import { trial } from "../lib/trial.mjs";
 import { sleep, until } from "../lib/wait.mjs";
 
 const typed = "# Half written\n";
@@ -27,7 +27,7 @@ for (const [kind, write] of [
   ["an editor", editor],
   ["a form", form],
 ]) {
-  test(`closing with unsaved text in ${kind} asks, keeps it or discards it`, async (t) => {
+  trial(`closing with unsaved text in ${kind} asks, keeps it or discards it`, async (t) => {
     const app = await launch(t, sandbox("closing"));
     const field = await write(app);
     const before = await app.ui.value(field);
@@ -51,7 +51,7 @@ for (const [kind, write] of [
   });
 }
 
-test("a minimised window comes back to ask about unsaved text", async (t) => {
+trial("a minimised window comes back to ask about unsaved text", async (t) => {
   const app = await launch(t, sandbox("minimised"));
   await editor(app);
   await sleep(500);
@@ -67,12 +67,12 @@ test("a minimised window comes back to ask about unsaved text", async (t) => {
 /** Ends the page's process, as a crash of the web view would. */
 async function kill(app) {
   if (app.driver.crash) return app.driver.crash();
-  const page = (await descendants(app.pid)).find((each) => each.name.startsWith("WebKitWebProc"));
+  const page = (await app.started()).find((each) => each.name.startsWith("WebKitWebProc"));
   assert.ok(page, "no web process to end");
   process.kill(page.pid, "SIGKILL");
 }
 
-test("the window closes when the page is dead", async (t) => {
+trial("the window closes when the page is dead", async (t) => {
   const app = await launch(t, sandbox("dead"));
   await kill(app);
   await sleep(1500);
@@ -80,7 +80,7 @@ test("the window closes when the page is dead", async (t) => {
   await app.exited();
 });
 
-test("a dead page with unsaved text is answered for by the system's dialog", async (t) => {
+trial("a dead page with unsaved text is answered for by the system's dialog", async (t) => {
   const app = await launch(t, sandbox("dead-unsaved"));
   await editor(app);
   await sleep(800);
@@ -90,6 +90,6 @@ test("a dead page with unsaved text is answered for by the system's dialog", asy
   const dialog = await app.dialog("the system's question");
   assert.match(dialog.title, /not responding/);
   await app.shot("not-responding");
-  await system.answerDialog(dialog.id, { button: "Close anyway" });
+  await answer(openDialog(app), { button: "Close anyway" });
   await app.exited();
 });

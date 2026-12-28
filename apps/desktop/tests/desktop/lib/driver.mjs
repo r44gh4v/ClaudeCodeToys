@@ -36,8 +36,9 @@ const KEYS = { Enter: "\uE007", Tab: "\uE004", Escape: "\uE00C", Shift: "\uE008"
  * WebKitWebDriver starts the app itself, so the environment the app runs in is
  * the driver's.
  */
-export async function webkitDriver(app, env, port) {
-  const driver = spawn("WebKitWebDriver", [`--port=${port}`], { env: { ...env, TAURI_AUTOMATION: "true", TAURI_WEBVIEW_AUTOMATION: "true" }, stdio: "inherit" });
+export const startWebkitDriver = (env, port) => spawn("WebKitWebDriver", [`--port=${port}`], { env: { ...env, TAURI_AUTOMATION: "true", TAURI_WEBVIEW_AUTOMATION: "true" }, stdio: "inherit" });
+
+export async function webkitDriver(app, driver, port) {
   const base = `http://127.0.0.1:${port}`;
   const send = async (method, path, body) => {
     const reply = await fetch(base + path, { method, body: body && JSON.stringify(body), headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(30_000) });
@@ -51,7 +52,6 @@ export async function webkitDriver(app, env, port) {
   const element = async (selector) => Object.values(await send("POST", `${at}/element`, { using: "css selector", value: selector }))[0];
   return {
     kind: "webdriver",
-    process: driver,
     errors: [],
     evaluate: (fn, arg) => send("POST", `${at}/execute/sync`, { script: `return (${fn}).apply(null, arguments);`, args: arg === undefined ? [] : [arg] }),
     async click(selector) {

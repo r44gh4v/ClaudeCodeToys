@@ -80,7 +80,15 @@ function Invoke-Request($r) {
       return [Win]::PostMessage($dialog, 0x111, [IntPtr]$command, [IntPtr]::Zero)
     }
     'processes' {
-      $list = foreach ($p in Get-CimInstance Win32_Process) { @{ pid = $p.ProcessId; ppid = $p.ParentProcessId; name = $p.Name } }
+      $epoch = [DateTime]::new(1970, 1, 1, 0, 0, 0, [DateTimeKind]::Utc)
+      $list = foreach ($p in Get-CimInstance Win32_Process) {
+        $born = if ($p.CreationDate) { ($p.CreationDate.ToUniversalTime() - $epoch).TotalMilliseconds } else { 0 }
+        @{ pid = $p.ProcessId; ppid = $p.ParentProcessId; name = $p.Name; born = $born }
+      }
+      return , @($list)
+    }
+    'using' {
+      $list = foreach ($p in Get-CimInstance Win32_Process) { if ($p.CommandLine -and $p.CommandLine.IndexOf($r.folder, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $p.ProcessId } }
       return , @($list)
     }
   }

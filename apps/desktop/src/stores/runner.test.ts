@@ -57,9 +57,10 @@ describe("running a command", () => {
     const held = openStream();
     const finished = runner.run("Updating", ["plugin", "update", "x"]);
     call.mockRejectedValueOnce(new Error("no answer"));
+    held.send({ type: "stdout", line: "printed before" });
     await runner.cancel();
     expect(runner.current?.cancelling).toBe(false);
-    expect(runner.current?.lines.at(-1)?.text).toBe("The command could not be stopped.");
+    expect(runner.current?.lines.map((line) => line.text)).toEqual(["printed before", "The command could not be stopped."]);
     held.send({ type: "exit", code: 0, success: true });
     held.end();
     expect(await finished).toBe(true);

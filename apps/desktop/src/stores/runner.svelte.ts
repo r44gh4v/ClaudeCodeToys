@@ -35,6 +35,8 @@ const FLUSH_EVERY_MS = 50;
 class Runner {
   /** The run shown in the dialog, if any. */
   current = $state<Run | null>(null);
+  /** Shows the output of that run that has arrived and waits to be drawn. */
+  #flush: () => void = () => {};
 
   get busy(): boolean {
     return this.current?.status === "running";
@@ -77,6 +79,7 @@ class Runner {
       for (const line of waiting) live.lines.push(line);
       waiting = [];
     };
+    this.#flush = flush;
     const add = (stream: RunLine["stream"], text: string) => {
       waiting.push({ stream, text });
       timer ??= setTimeout(flush, FLUSH_EVERY_MS);
@@ -132,6 +135,8 @@ class Runner {
       await backend.call("run_cancel", { id: run.id });
     } catch (error) {
       run.cancelling = false;
+      // What arrived before stays above it.
+      this.#flush();
       run.lines.push({ stream: "err", text: error instanceof BackendError ? error.message : "The command could not be stopped." });
     }
   }

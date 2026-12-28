@@ -1,13 +1,14 @@
 // One run of the real app against throwaway folders: its own configuration,
 // data, home, project and a stand-in for `claude`.
+import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { cdpDriver, webkitDriver } from "./driver.mjs";
+import { cdpDriver, startWebkitDriver, webkitDriver } from "./driver.mjs";
 import { install } from "./page.mjs";
-import { alive, descendants, system } from "./system.mjs";
+import { alive, descendants, processOf, startedBy, system } from "./system.mjs";
 import { sleep, until } from "./wait.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -52,6 +53,12 @@ export function sandbox(name) {
     fs.writeFileSync(at(file), text);
   }
   for (const each of ["data", "home", "state", "bin"]) fs.mkdirSync(at(each), { recursive: true });
+  // An installed plugin, as Claude Code records one.
+  const plugin = at("config/plugins/cache/shop/formatter/1.0.0");
+  fs.mkdirSync(path.join(plugin, ".claude-plugin"), { recursive: true });
+  fs.writeFileSync(path.join(plugin, ".claude-plugin", "plugin.json"), JSON.stringify({ name: "formatter", version: "1.0.0", description: "Formats files" }));
+  const record = { scope: "user", installPath: plugin, version: "1.0.0", installedAt: "2026-01-01T00:00:00.000Z" };
+  fs.writeFileSync(at("config/plugins/installed_plugins.json"), JSON.stringify({ version: 2, plugins: { "formatter@shop": [record] } }, null, 2));
   const standIn = path.join(here, "..", "stand-in", "claude.mjs");
   if (windows) fs.writeFileSync(at("bin", "claude.cmd"), `@"${process.execPath}" "${standIn}" %*\r\n`);
   else fs.writeFileSync(at("bin", "claude"), `#!/bin/sh\nexec "${process.execPath}" "${standIn}" "$@"\n`, { mode: 0o755 });
@@ -99,22 +106,18 @@ let port = 9400 + (process.pid % 200);
  */
 export async function launch(t, box, { page = true, env: changes = {}, args = [] } = {}) {
   if (!fs.existsSync(APP)) throw new Error(`no app at ${APP}: build it first (pnpm --filter @cct/desktop tauri build --debug --no-bundle)`);
+  if (page && process.platform === "darwin") throw new Error("no driver reaches the web view on macOS: only trials/smoke.test.mjs runs there");
+  if (process.platform === "linux" && !process.env.CCT_VIRTUAL_SCREEN) throw new Error("these trials type and press keys: run them through on-virtual-screen.sh inside xvfb-run (docs/testing/desktop.md)");
   const env = environment(box, changes);
   const app = { box, code: undefined, driver: undefined, pid: undefined };
   const debugPort = ++port;
-  if (page && process.platform === "linux") {
-    app.driver = await webkitDriver(APP, env, debugPort);
-    app.pid = (await until(async () => (await descendants(app.driver.process.pid)).find((each) => each.name === "ClaudeCodeToys"), "the app's process")).pid;
-  } else {
-    if (page) env.CCT_WEBVIEW_DEBUG_PORT = String(debugPort);
-    const child = spawn(APP, args, { env, cwd: box.project, stdio: "ignore" });
-    child.on("exit", (code, signal) => (app.code = code ?? signal));
-    app.child = child;
-    app.pid = child.pid;
-    if (page) app.driver = await cdpDriver(debugPort);
-  }
+  const viaDriver = page && process.platform === "linux";
+  if (page && !viaDriver) env.CCT_WEBVIEW_DEBUG_PORT = String(debugPort);
+  const child = viaDriver ? startWebkitDriver(env, debugPort) : spawn(APP, args, { env, cwd: box.project, stdio: "ignore" });
+  // Looked up at once: later the id alone could belong to somebody else's program.
+  const begun = processOf(child.pid).catch(() => undefined);
 
-  app.running = async () => (app.child ? app.code === undefined : (await alive([app.pid])).length > 0);
+  app.running = async () => (viaDriver ? (await alive([app.process])).length > 0 : app.code === undefined);
   app.windows = () => system.windows(app.pid);
   app.mainWindow = () => until(async () => (await app.windows()).find((window) => window.title === "ClaudeCodeToys" && !window.dialog), "the app's window", 30_000);
   app.dialog = (what = "a dialog of the system's own", timeout = 20_000) => until(async () => (await app.windows()).find((window) => window.dialog), what, timeout);
@@ -123,17 +126,40 @@ export async function launch(t, box, { page = true, env: changes = {}, args = []
     await until(async () => !(await app.running()), "the app to end", timeout);
     return app.code;
   };
-  /** After the app ended: nothing it started is left. */
-  app.nothingLeft = async (pids) => until(async () => (await alive(pids)).length === 0, `these processes to end: ${pids.join(", ")}`, 10_000);
-  app.started = async () => (await descendants(app.pid)).map((each) => each.pid);
+  // The driver has the trial's folders too, and ends with the trial instead.
+  const namesFolder = async () => (system.using ? (await system.using(box.folder)).filter((pid) => !viaDriver || pid !== child.pid) : []);
+  /** None of these is left, nor, once the app has ended, any other process with this trial's folders. */
+  app.nothingLeft = async (processes) => {
+    let left = [];
+    await until(
+      async () => {
+        left = (await alive(processes)).map((each) => `${each.name} ${each.pid}`);
+        if (!(await app.running())) left.push(...(await namesFolder()));
+        return left.length === 0;
+      },
+      "everything the app started to end",
+      10_000,
+    ).catch((error) => {
+      throw new Error(`${error.message}; left: ${left.join(", ")}`);
+    });
+  };
+  /** What the app itself has started so far. */
+  app.started = async () => {
+    const own = app.process ?? (await begun);
+    return own ? descendants(own) : [];
+  };
+  /** Processes that carry this trial's folders: the web view's among them. */
+  app.namesFolder = namesFolder;
   app.shot = async (name) => {
     fs.mkdirSync(OUT, { recursive: true });
     if (app.driver) await app.driver.screenshot(path.join(OUT, `${name}.png`)).catch(() => {});
   };
   app.stop = async () => {
-    const left = await app.started().catch(() => []);
+    const own = [await begun, app.process].filter(Boolean);
+    const all = await system.processes().catch(() => []);
     app.driver?.close();
-    for (const pid of [app.pid, ...left]) {
+    const left = (await alive([...own, ...own.flatMap((root) => startedBy(root, all))]).catch(() => [])).map((each) => each.pid);
+    for (const pid of new Set([...left, ...(await namesFolder().catch(() => []))])) {
       try {
         process.kill(pid, "SIGKILL");
       } catch {
@@ -153,11 +179,22 @@ export async function launch(t, box, { page = true, env: changes = {}, args = []
     await app.stop();
   });
 
+  // From here on a failure ends in the clean-up above.
+  if (viaDriver) {
+    app.driver = await webkitDriver(APP, child, debugPort);
+    const host = await begun;
+    app.process = await until(async () => (await descendants(host)).find((each) => each.name === "ClaudeCodeToys"), "the app's process");
+    app.pid = app.process.pid;
+  } else {
+    child.on("exit", (code, signal) => (app.code = code ?? signal));
+    app.pid = child.pid;
+    if (page) app.driver = await cdpDriver(debugPort);
+  }
   if (page) app.ui = await interfaceOf(app);
   return app;
 }
 
-const step = (role, name) => (name instanceof RegExp ? { role, match: name.source } : { role, name });
+const step = (role, name) => (name instanceof RegExp ? { role, match: name.source, flags: name.flags } : { role, name });
 
 /**
  * The interface, by role and name. A place is a list such as
@@ -192,11 +229,27 @@ async function interfaceOf(app) {
     },
     errors: async () => [...driver.errors, ...(await driver.evaluate(() => window.__trial.errors))],
   };
-  // The welcome is shown once for each data folder.
-  await sleep(1000);
-  if (await ui.count(["dialog", /Welcome/])) {
-    await ui.press("Escape");
-    await ui.gone(["dialog", /Welcome/]);
+  // The welcome is shown once for each data folder, and only after the app has
+  // looked that up. The same question is asked here to know whether it will come.
+  await driver.evaluate(() => {
+    const call = (cmd) => window.__TAURI_INTERNALS__.invoke("cct_call", { request: { cmd, args: null } });
+    Promise.all([call("prefs_all"), call("database_status")]).then(
+      ([prefs, database]) => (window.__trial.welcome = !prefs.some((pref) => pref.key === "welcome") && !database.problem ? "comes" : "stays away"),
+      (error) => (window.__trial.welcome = `cannot tell: ${JSON.stringify(error)}`),
+    );
+  });
+  const welcome = await until(() => driver.evaluate(() => window.__trial.welcome), "the answer whether the welcome is shown", 45_000);
+  assert.match(welcome, /^(comes|stays away)$/);
+  if (welcome === "comes") {
+    const shown = async () => (await ui.count(["dialog", /Welcome/])) > 0;
+    await until(shown, "the welcome", 45_000);
+    // It is seen a moment before it listens to the keyboard, so Escape is pressed until it has gone.
+    await until(async () => {
+      if (!(await shown())) return true;
+      await ui.press("Escape");
+      await sleep(400);
+      return false;
+    }, "the welcome to close");
   }
   return ui;
 }

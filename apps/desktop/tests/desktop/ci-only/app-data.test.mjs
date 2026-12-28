@@ -8,12 +8,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { test } from "node:test";
 
 import { launch, sandbox } from "../lib/app.mjs";
-import { addProject } from "../lib/steps.mjs";
+import { addProject, answer } from "../lib/steps.mjs";
 import { system } from "../lib/system.mjs";
-import { sleep, until } from "../lib/wait.mjs";
+import { trial } from "../lib/trial.mjs";
+import { until } from "../lib/wait.mjs";
 
 const allowed = process.env.GITHUB_ACTIONS === "true" && process.env.RUNNER_ENVIRONMENT === "github-hosted" && process.env.CCT_DESTRUCTIVE_TRIALS === "1";
 if (!allowed) throw new Error("refusing to run: these trials remove the app's real data and run only on GitHub's machines (GITHUB_ACTIONS, RUNNER_ENVIRONMENT=github-hosted and CCT_DESTRUCTIVE_TRIALS=1)");
@@ -79,11 +79,11 @@ async function projectIsThere(t, box) {
   assert.ok(!fs.existsSync(path.join(earlier, DATABASE)), "the old database is still there");
 }
 
-test("an earlier data folder with a real database moves to the new place", { skip: !windows && "only Windows had an earlier place" }, async (t) => {
+trial("an earlier data folder with a real database moves to the new place", { skip: !windows && "only Windows had an earlier place" }, async (t) => {
   await projectIsThere(t, await earlierData(t));
 });
 
-test("a move that stopped half way is finished on the next start", { skip: !windows && "only Windows had an earlier place" }, async (t) => {
+trial("a move that stopped half way is finished on the next start", { skip: !windows && "only Windows had an earlier place" }, async (t) => {
   const box = await earlierData(t);
   fs.rmSync(current, { recursive: true, force: true });
   fs.mkdirSync(current, { recursive: true });
@@ -104,7 +104,7 @@ async function removeAppData(app) {
 
 const appProcesses = async () => (await system.processes()).filter((each) => each.name.startsWith("ClaudeCodeToys"));
 
-test("Remove app data removes everything of the app's and nothing of Claude Code's", async (t) => {
+trial("Remove app data removes everything of the app's and nothing of Claude Code's", async (t) => {
   clear();
   const before = claudeFolder();
   const app = await launch(t, sandbox("remove"), { env: { ...real, CLAUDE_CONFIG_DIR: claude } });
@@ -133,7 +133,7 @@ async function hold(t) {
   t.after(() => fs.existsSync(stuck) && fs.chmodSync(stuck, 0o700));
 }
 
-test("when something cannot be removed, a dialog says what is left", async (t) => {
+trial("when something cannot be removed, a dialog says what is left", async (t) => {
   clear();
   const before = claudeFolder();
   const app = await launch(t, sandbox("stuck"), { env: { ...real, CLAUDE_CONFIG_DIR: claude } });
@@ -141,9 +141,9 @@ test("when something cannot be removed, a dialog says what is left", async (t) =
   await removeAppData(app);
   const purge = await until(async () => (await appProcesses())[0], "the removing run");
   // The removing run can own other windows of no interest before the dialog.
-  const dialog = await until(async () => (await system.windows(purge.pid)).find((window) => window.title === "ClaudeCodeToys"), "the failure dialog", 60_000);
-  await sleep(500);
-  await system.answerDialog(dialog.id, { button: "OK" });
+  const dialog = async () => (await system.windows(purge.pid)).find((window) => window.title === "ClaudeCodeToys");
+  await until(dialog, "the failure dialog", 60_000);
+  await answer(dialog, { button: "OK" });
   await until(async () => (await appProcesses()).length === 0, "the removing run to end");
   assert.ok(fs.existsSync(path.join(current, "held")));
   assert.deepEqual(contents(claude), before);

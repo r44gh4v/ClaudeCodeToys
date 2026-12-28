@@ -1,11 +1,11 @@
 // Every page, the keyboard, zoom and a database that cannot be used.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { launch, sandbox } from "../lib/app.mjs";
+import { trial } from "../lib/trial.mjs";
 import { until } from "../lib/wait.mjs";
 
-test("every page opens without an error", async (t) => {
+trial("every page opens without an error", async (t) => {
   const app = await launch(t, sandbox("pages"));
   // The first link is the app's name, which leads to the Overview.
   const titles = (await app.ui.names(["navigation", "Main"], ["link"])).filter((name) => name !== "ClaudeCodeToys");
@@ -13,11 +13,12 @@ test("every page opens without an error", async (t) => {
   for (const title of titles) {
     await app.ui.open(title);
     assert.deepEqual(await app.ui.errors(), [], `errors on ${title}`);
+    assert.equal(await app.ui.text(["main"], ["[data-failed]"]), null, `${title} could not be shown`);
     assert.equal(await app.ui.count(["main"], ["alert", /could not|went wrong/i]), 0, `${title} says something failed`);
   }
 });
 
-test("one setting is saved with the keyboard alone", async (t) => {
+trial("one setting is saved with the keyboard alone", async (t) => {
   const box = sandbox("keyboard");
   const app = await launch(t, box);
   const { ui, driver } = app;
@@ -41,7 +42,7 @@ test("one setting is saved with the keyboard alone", async (t) => {
   await until(() => box.read("config/settings.json").includes('"fastMode": true'), "the setting in the file");
 });
 
-test("at 200% zoom every control of three pages can be reached", async (t) => {
+trial("at 200% zoom every control of three pages can be reached", async (t) => {
   const app = await launch(t, sandbox("zoom"));
   if (!app.driver.zoom) return t.skip("this driver cannot zoom the page");
   await app.driver.zoom(640, 410);
@@ -64,7 +65,7 @@ test("at 200% zoom every control of three pages can be reached", async (t) => {
   }
 });
 
-test("a damaged database is said plainly, and nothing is written over it", async (t) => {
+trial("a damaged database is said plainly, and nothing is written over it", async (t) => {
   const box = sandbox("damaged");
   box.write("data/claudecodetoys.db", "this is not a database".repeat(400));
   const app = await launch(t, box);

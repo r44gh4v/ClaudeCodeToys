@@ -44,11 +44,11 @@ export function install() {
   };
   const visible = (element) => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden";
 
-  /** `steps` narrows from the outside in: [{ role, name, match }]. */
+  /** `steps` narrows from the outside in: [{ role, name, match, flags }]. */
   const find = (steps) => {
     let scopes = [document];
-    for (const { role, name, match } of steps) {
-      const pattern = match ? new RegExp(match) : null;
+    for (const { role, name, match, flags } of steps) {
+      const pattern = match ? new RegExp(match, flags) : null;
       scopes = scopes.flatMap((scope) =>
         [...scope.querySelectorAll(roles[role] ?? role)].filter((element) => {
           if (!visible(element)) return false;

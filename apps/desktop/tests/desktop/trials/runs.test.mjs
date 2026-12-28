@@ -1,9 +1,9 @@
 // The run dialog with a real process behind it.
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { launch, sandbox } from "../lib/app.mjs";
-import { alive } from "../lib/system.mjs";
+import { alive, system } from "../lib/system.mjs";
+import { trial } from "../lib/trial.mjs";
 import { sleep, until } from "../lib/wait.mjs";
 
 async function addMarketplace(app, source) {
@@ -16,37 +16,42 @@ async function addMarketplace(app, source) {
 }
 
 /** The stand-in and the program it started, once both have said who they are. */
-const started = (box) => until(() => box.exists("state/pids") && box.read("state/pids").trim().split("\n").map(Number), "the command to start");
+async function started(box) {
+  const pids = await until(() => box.exists("state/pids") && box.read("state/pids").trim().split("\n").map(Number), "the command to start");
+  const both = (await system.processes()).filter((each) => pids.includes(each.pid));
+  assert.equal(both.length, 2, "the command and the program it started");
+  return both;
+}
 
-test("Escape leaves a running command alone; Cancel ends it and everything it started", async (t) => {
+trial("Escape leaves a running command alone; Cancel ends it and everything it started", async (t) => {
   const box = sandbox("cancel");
   const app = await launch(t, box);
   const dialog = await addMarketplace(app, "example/never-answers");
-  const pids = await started(box);
+  const command = await started(box);
   await app.ui.press("Escape");
   await sleep(500);
   assert.equal(await app.ui.count(dialog), 1, "Escape closed the dialog");
-  assert.equal((await alive(pids)).length, 2, "Escape ended the command");
+  assert.equal((await alive(command)).length, 2, "Escape ended the command");
 
   await app.ui.click(dialog, ["button", "Cancel command"]);
   await app.ui.see(dialog, ["alert", /You stopped this command/]);
-  await app.nothingLeft(pids);
+  await app.nothingLeft(command);
   // Once it has ended, Escape closes the dialog.
   await app.ui.press("Escape");
   await app.ui.gone(dialog);
 });
 
-test("closing the window ends a running command and everything it started", async (t) => {
+trial("closing the window ends a running command and everything it started", async (t) => {
   const box = sandbox("close-running");
   const app = await launch(t, box);
   await addMarketplace(app, "example/never-answers");
-  const pids = await started(box);
+  const command = await started(box);
   await app.closeWindow();
   await app.exited();
-  await app.nothingLeft(pids);
+  await app.nothingLeft(command);
 });
 
-test("a flood of output arrives complete and in order, from the very start", async (t) => {
+trial("a flood of output arrives complete and in order, from the very start", async (t) => {
   const app = await launch(t, sandbox("flood"));
   for (const round of [1, 2, 3]) {
     const dialog = await addMarketplace(app, "example/floods");
