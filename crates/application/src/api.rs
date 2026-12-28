@@ -14,6 +14,7 @@ use cct_contracts::dto::*;
 use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_contracts::stream::{ClaudeManageArgs, ClaudeUpdateArgs, StreamEvent, StreamRequest};
 use cct_domain::distribution::InstallChannel;
+use cct_domain::mcp_health::strip_terminal_codes;
 use cct_domain::pathutil::wsl_to_unc;
 use cct_domain::permissions::{analyse_rule, explain_rule};
 use cct_domain::redaction::{MASK, mask_secrets_in_line, redact_text};
@@ -26,7 +27,7 @@ use crate::documents::DocumentService;
 use crate::environments::EnvironmentService;
 use crate::history::HistoryService;
 use crate::knowledge::Knowledge;
-use crate::mcp::{CheckOutput, McpService, connection_outcome};
+use crate::mcp::{CheckOutput, McpService, PlannedEdit, connection_outcome, valid_name};
 use crate::plugins::PluginService;
 use crate::policy::check_file;
 use crate::ports::{
@@ -316,7 +317,8 @@ impl AppApi {
         struct Forward<'a>(&'a (dyn Fn(StreamEvent) + Send + Sync), Vec<String>);
         impl OutputSink for Forward<'_> {
             fn send(&self, chunk: OutputChunk) {
-                let mask = |line: String| redact_text(&mask_secrets_in_line(&line, &self.1));
+                // Colour codes first: one glued to a token hides its shape.
+                let mask = |line: String| redact_text(&mask_secrets_in_line(&strip_terminal_codes(&line), &self.1));
                 (self.0)(match chunk {
                     OutputChunk::Stdout(line) => StreamEvent::Stdout { line: mask(line) },
                     OutputChunk::Stderr(line) => StreamEvent::Stderr { line: mask(line) },
@@ -340,6 +342,14 @@ impl AppApi {
         check_server_name(&args.name)?;
         self.require_database()?;
         let planned = self.mcp.planned(&args).await?;
+        // The change removes the server first. A name Claude Code no longer
+        // takes could be neither added nor put back.
+        if !valid_name(&args.name) {
+            return Err(ApiError::invalid(format!(
+                "Nothing was changed: Claude Code cannot add a server called \"{}\" again, so changing it would lose it. Rename it in the file first, using only letters, digits, hyphens and underscores.",
+                args.name
+            )));
+        }
         let (env, installation) = self.environments.active_claude(&args.environment).await?;
         let cwd = if args.scope == McpScope::Local { planned.root.clone() } else { None };
         let name = args.name.clone();
@@ -367,8 +377,8 @@ impl AppApi {
                     say("It is back as it was. Nothing changed.");
                 } else {
                     say(&format!(
-                        "Check that \"{name}\" is still listed. If it is not, add it again with \"Add server\". It was: {}",
-                        McpService::masked(&planned.original)
+                        "Check that \"{name}\" is still listed. If it is not, add it again with \"Add server\". {}",
+                        self.keep_original(&args, &planned).await
                     ));
                 }
                 return Err(error);
@@ -390,9 +400,33 @@ impl AppApi {
         if run(add(&planned.original)).await.is_ok_and(|code| code == Some(0)) {
             say("It is back as it was. Nothing changed.");
         } else {
-            say(&format!("It could not be put back either. Add it again with \"Add server\". It was: {}", McpService::masked(&planned.original)));
+            say(&format!("It could not be put back either. Add it again with \"Add server\". {}", self.keep_original(&args, &planned).await));
         }
         added
+    }
+
+    /// Writes a server that could not be put back to a file in the app's data
+    /// folder, values and all, and says where. "Remove app data" deletes it
+    /// with the rest of the folder.
+    async fn keep_original(&self, args: &McpEditArgs, planned: &PlannedEdit) -> String {
+        // Without the server's name, which can be too long for a file name and
+        // is inside the file anyway.
+        let path = format!("recovered/server-{}.json", self.ports.ids.new_id());
+        let document = serde_json::json!({
+            "projectFolder": planned.root,
+            "mcpServers": { args.name.clone(): planned.original },
+        });
+        let written = match serde_json::to_vec_pretty(&document) {
+            Ok(bytes) => self.ports.app_files.write(&path, &bytes).await.is_ok(),
+            Err(_) => false,
+        };
+        if written {
+            let separator = if self.info.os == OsFamily::Windows { "\\" } else { "/" };
+            let file = [self.info.data_dir.as_str(), "recovered", path.trim_start_matches("recovered/")].join(separator);
+            format!("The entry as it was, with its values, is kept in {file}. Delete that file once the server is back.")
+        } else {
+            format!("It could not be kept in a file either. It was: {}", McpService::masked(&planned.original))
+        }
     }
 
     /// Adds a copy of a server to Claude Code's own records, and for a move
@@ -501,6 +535,7 @@ impl AppApi {
                 }
             }
         }
+        let (names, hidden) = self.mcp.hidden(&env, root.as_deref()).await?;
         let collected = Collect(std::sync::Mutex::new(Vec::new()));
         let (exit_code, timed_out) = match self.ports.runner.run_streaming(&env, spec, &collected).await {
             Ok(code) => (code, false),
@@ -508,7 +543,7 @@ impl AppApi {
             Err(error) => return Err(error.into()),
         };
         let output = collected.0.into_inner().unwrap_or_default();
-        let (servers, output) = connection_outcome(&output);
+        let (servers, output) = connection_outcome(&output, &names, &hidden);
         Ok(McpConnectionReport {
             environment: env.id,
             project_root: root,
@@ -918,6 +953,10 @@ impl ApiHandler for AppApi {
 
     async fn mcp_check(&self, args: McpCheckArgs) -> ApiResult<Vec<String>> {
         self.mcp.check(&args).await
+    }
+
+    async fn mcp_cautions(&self, args: McpCautionArgs) -> ApiResult<Vec<String>> {
+        self.mcp.cautions(&args).await
     }
 
     async fn mcp_plan_copy(&self, args: McpCopyArgs) -> ApiResult<McpCopyPlan> {
