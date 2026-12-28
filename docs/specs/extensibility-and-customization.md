@@ -88,7 +88,7 @@ App-owned settings are stored through the existing preferences repository (`pref
 
 | Key | Content | State |
 |---|---|---|
-| `appearance` | Theme, mode, density, typeface, motion | Built |
+| `appearance` | Light or dark, spacing, typeface, movement | Built |
 | `session` | Active environment and project | Built |
 | `shortcuts` | Map of action id to key combination, `null` for turned off; absent means default | Built |
 | `sidebar` | Order and hidden page ids | Built |
@@ -98,11 +98,11 @@ App-owned settings are stored through the existing preferences repository (`pref
 
 Rules for shortcuts: actions are registered once with an id, a title and a default combination; the command palette and the shortcut editor both read that registry. A combination that is already taken is refused with the name of the action that holds it. Keys the system or text boxes keep for themselves are refused in the editor and also left out when they arrive another way (an imported file, a hand-edited value). "Reset" removes the key from preferences.
 
-The pages these operations are offered on are specified in [features/](features/README.md), among them [Overview](features/overview.md), [History](features/history.md) and [Appearance](features/appearance.md).
+The pages these operations are offered on are specified in [features/](features/README.md), among them [Overview](features/overview.md), [History](features/history.md) and [Settings](features/app-settings.md).
 
-Preferences as built (full detail in [features/preferences.md](features/preferences.md)):
+Preferences as built (full detail in [features/app-settings.md](features/app-settings.md)):
 
-- A Preferences page, next to Appearance, is made of sections; a new one is a component and one line. It edits the shortcuts, the sidebar and the Overview, and exports and imports them.
+- One Settings page holds the app's own choices. It edits the look, the shortcuts, the sidebar and the Overview, and exports and imports the last three.
 - The registry (`apps/desktop/src/navigation/shortcuts.ts`) holds search, the light and dark switch, and a "Go to" action for every page. Combinations are stored as `Mod+Shift+K`, where `Mod` is Ctrl on Windows and Linux and Cmd on macOS (from `app_info.os`). The recorder also refuses keys kept for editing text or by the system, plain keys, the Windows or Super key and AltGr, saying why. In a text box only shortcuts with the command key run.
 - The user's choices win over a default that wants the same keys, such as one added by an update; that action is left without keys and the page says why.
 - The project order is a preference rather than a field of the project records: it is how the app arranges its own list, like the sidebar, needs no migration or contract change, and resets the same way.
@@ -141,10 +141,10 @@ As built for profiles:
 | Stage | Content | Depends on |
 |---|---|---|
 | Built | Ownership value in the contract; delete, rename, duplicate for documents, skill folders included; change and duplicate for hooks; profile import and export, which also covers exporting settings; edit for MCP servers | Nothing new |
-| Built | Preferences page; shortcut registry and editor; sidebar and dashboard order and visibility; project ordering; import and export of shortcuts and layouts | A general Preferences page |
+| Built | Settings page; shortcut registry and editor; sidebar and dashboard order and visibility; project ordering; import and export of shortcuts and layouts | A general Settings page |
 | Built | User templates (2026-12-01) | Import and export |
 | Planned | Switching documents on or off where Claude Code has a switch; comparing two levels of the same name; import and export of documents, hooks, permission rules and MCP servers; an `editable` flag on entries | Nothing new |
-| Planned later | Saved launch commands, profile order, import and export of the project list | A general Preferences page |
+| Planned later | Saved launch commands, profile order, import and export of the project list | A general Settings page |
 | Later | Third-party extensions | Evidence of demand; a decision record first |
 
 ## Documents as built
@@ -229,7 +229,7 @@ A plugin framework for the app itself. It would be too early, and the provider a
 2. A backend test for each forbidden operation shows it is refused when called directly.
 3. Deleting, renaming or duplicating a document produces History entries, and undoing them returns every file byte for byte. Renaming or duplicating a skill whose folder holds other files is one batch, undone with Undo all. Built: `batch_tests::renaming_a_skill_moves_every_file_and_undo_all_puts_each_back_byte_for_byte` and `duplicating_a_skill_with_other_files_writes_them_all_at_once_as_one_change` (against `MemoryFs`), and the journeys "rename a skill with the files in its folder, then undo all of it from History" and "duplicate a skill with the files in its folder".
 4. An exported profile imported on a clean installation yields the same profile; a profile containing a credential-looking value cannot be exported with the value in it.
-5. Adding a setting to a registry fixture makes it appear in the Settings page with a suitable control, with no change under `apps/desktop/src/features`.
+5. Adding a setting to a registry fixture makes it appear on the Claude settings page with a suitable control, with no change under `apps/desktop/src/features`.
 6. Changing a shortcut takes effect without a restart and survives one; resetting returns the default. Covered by the journey "change a keyboard shortcut: refused while taken, works at once and after a restart, then reset" in `apps/desktop/tests/e2e/preferences.spec.ts`.
 7. A document saved as a template starts a new document of its kind with the new name in its `name` line, and a built-in template cannot be deleted.
 
@@ -237,6 +237,6 @@ A plugin framework for the app itself. It would be too early, and the provider a
 
 Application tests with in-memory ports for every new operation and its refusals; a fixture-driven test for criterion 5; frontend component tests for the shortcut editor; browser tests covering export then import. Skill folders, batches and deleting history are covered by `crates/application/src/batch_tests.rs` (including writes and removals that fail half-way), `crates/domain/src/skill_files.rs` and `history.rs`, the SQLite tests in `crates/infrastructure/src/sqlite.rs` (batches, a purge that never splits a batch, an upgrade from a database without batches), `apps/desktop/src/features/history/model.test.ts`, three journeys and the dialog audit.
 
-Preferences are covered by the domain and application tests of `preferences.rs`; `ShortcutsSection.test.ts` (the shortcut editor as a component); unit tests of the registry, key combinations, ordering, reading stored preferences and the store; and the journeys in `preferences.spec.ts`, one of which exports the preferences and imports them back.
+Preferences are covered by the domain and application tests of `preferences.rs`; `ShortcutsEditor.test.ts` (the shortcut editor as a component); unit tests of the registry, key combinations, ordering, reading stored preferences and the store; and the journeys in `preferences.spec.ts`, one of which exports the preferences and imports them back.
 
 User templates as built: `cct_domain::appdata` (paths), `cct_application::templates` (every operation and refusal, against `MemoryAppFiles`), `feature_tests::a_new_document_can_start_from_a_template_the_user_saved`, `cct_infrastructure::appfiles` (a real folder, paths that leave it, a link inside it); the journey in `apps/desktop/tests/e2e/templates.spec.ts` for criterion 7, and the template dialogs in the dialog accessibility audit.

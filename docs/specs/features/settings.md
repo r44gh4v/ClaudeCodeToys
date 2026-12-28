@@ -1,4 +1,4 @@
-# Settings
+# Claude settings
 
 Status: describes the feature as built.
 

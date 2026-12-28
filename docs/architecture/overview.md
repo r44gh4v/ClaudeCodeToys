@@ -130,9 +130,9 @@ One wire type: a code, a user-safe message, optional detail. Codes: `NotFound`, 
 ```text
 app/            bootstrap and root component
 navigation/     hash router; page registry built from features/**/*Page.svelte; shortcut registry; the Overview's sections
-layouts/        AppShell (runs shortcuts), Sidebar, TopBar, CommandPalette, ReviewDialog, RunDialog
+layouts/        AppShell (runs shortcuts; a drawer replaces the sidebar in a narrow window), Sidebar, TopBar, CommandPalette, ReviewDialog, RunDialog
 design-system/  tokens, vendored primitives, composed components, generated index
-themes/         registry, appearance state, contrast pairs, one folder per theme
+themes/         registry, appearance state, contrast pairs, the one theme in its own folder
 components/     shared product components: raw file editor, scope picker, value editors, key combinations, lists arranged by hand
 features/<x>/   one folder per page
 stores/         session (environment, project), context, changes (the save path), runner, preferences (shortcuts and layouts), platform
@@ -161,8 +161,8 @@ What has been added across layers, and what is planned.
 | An `Ownership` value on every listed entity | contract, application | Done, except for plugins. One model for "whose is this and may I change it" ([extensibility spec](../specs/extensibility-and-customization.md)) |
 | Delete, rename and duplicate as operations of the write path | application | Done, skill folders included. The write path handles edits only; removing or moving a file must get the same history and review |
 | Import and export as preview-then-commit operations with redaction | application | Done for profiles and preferences. Reuses the review flow or a preview; nothing imported is applied directly |
-| An action registry in the frontend, read by the command palette and the shortcut editor | frontend | Done: `navigation/shortcuts.ts`; the shell runs it, search and the Preferences page read it |
-| Preference keys for shortcuts, sidebar and dashboard | frontend, existing repository | Done, with `projects.order`; their shape is checked in the domain when stored ([preferences spec](../specs/features/preferences.md)) |
+| An action registry in the frontend, read by the command palette and the shortcut editor | frontend | Done: `navigation/shortcuts.ts`; the shell runs it, search and the Settings page read it |
+| Preference keys for shortcuts, sidebar and dashboard | frontend, existing repository | Done, with `projects.order`; their shape is checked in the domain when stored ([settings spec](../specs/features/app-settings.md)) |
 | A network port, added only with the first feature that needs it, with its setting | application, infrastructure | [Decision 0012](../decisions/0012-local-first-no-telemetry.md) |
 | Layer check script and CI | tooling | Done: the script runs locally and in CI, on every pull request |
 | Shipped reference data kept apart from test fixtures | application | Done: `crates/application/data/` holds the settings schema and the facts read from the reference pages |
@@ -180,5 +180,5 @@ What each layer covers and how to run it: [testing strategy](../testing/strategy
 | Infrastructure | `cargo test`, temporary folders, a real SQLite file | Run on Windows |
 | Contract | Regenerate and compare | In place |
 | Frontend unit | Vitest, Testing Library | In place. One component covered so far, the shortcut editor |
-| Browser journeys | Playwright against the sample-data bridge | In place, with the accessibility audit of every page and dialog in every theme (`pnpm e2e`) |
+| Browser journeys | Playwright against the sample-data bridge | In place, with the accessibility audit of every page and dialog in light and dark (`pnpm e2e`) |
 | Desktop end to end | Playwright attached to the web view on Windows; the WebDriver route on macOS and Linux | Not written |

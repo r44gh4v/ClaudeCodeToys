@@ -43,7 +43,7 @@ A change removes the server first. It is refused when the stored name is one Cla
 
 Document templates and a downloaded copy of the reference information (`reference/`) are files in the app's data folder (`templates/<kind>/<name>.md`), reached only through the `AppFiles` port. A path is relative to the data folder and made of plain names (letters, digits, `-`, `_`, `.`): no `..`, no leading `/`, no drive or `\`, no hidden names, no names Windows reserves for devices (`cct_domain::appdata`). The adapter walks the path from the data folder down and refuses it when any part is a link or junction, so a link planted inside the folder cannot lead a write outside it.
 
-On macOS and Linux the data folder itself is closed to other users, which covers everything in it: database, logs, themes, templates and the web view's storage.
+On macOS and Linux the data folder itself is closed to other users, which covers everything in it: database, logs, templates and the web view's storage.
 
 ## Writing an export
 

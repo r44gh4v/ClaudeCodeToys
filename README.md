@@ -18,7 +18,7 @@ A desktop toolbox for Claude Code: see what is installed, change settings safely
 - **Explains usage.** Token use per day, model and project, read from Claude Code's own session records on your machine.
 - **Checks for problems.** A diagnostics page that reads your configuration and points at what to fix.
 
-Pages: Overview, Settings, Launch options, Permissions, Instructions, Status line, Skills and commands, Agents, Hooks, MCP servers, Plugins, Projects, Profiles, Environments, History, Usage, Conversations, Diagnostics, Appearance, Preferences.
+Pages: Overview, Claude settings, Launch options, Permissions, Instructions, Status line, Skills and commands, Agents, Hooks, MCP servers, Plugins, Projects, Profiles, Environments, History, Usage, Conversations, Diagnostics, Settings.
 
 New to it? The [user guide](docs/guide/README.md) explains, in plain words, how to do things with it.
 
@@ -58,7 +58,7 @@ What will be there, for 64-bit x64 and ARM64 computers:
 | Fedora and others with WebKitGTK 4.1 | `sudo dnf install ./ClaudeCodeToys_<version>_linux_<x86_64 or aarch64>.rpm` | `sudo dnf remove claude-code-toys` |
 | Arch Linux | the release's `PKGBUILD`: `makepkg -Csi` | `sudo pacman -Rns claudecodetoys-bin` |
 
-The builds are not signed, so Windows and macOS warn before the first start. Claude Code inside WSL is managed from the Windows app. The app does not update itself. To delete what it stored, use "Remove app data" under About (on the Appearance page) before uninstalling; Claude Code's own files are never touched.
+The builds are not signed, so Windows and macOS warn before the first start. Claude Code inside WSL is managed from the Windows app. The app does not update itself. To delete what it stored, use "Remove app data" on the Settings page before uninstalling; Claude Code's own files are never touched.
 
 What has been tried so far: on Windows 11, an x64 installer of an earlier design was installed, started, installed over and uninstalled in Windows Sandbox. In a trial of the release workflow, automated jobs on GitHub built the installers above and installed, started and removed them on throwaway x64 and ARM64 machines. No file has been published, and none has been used by a person on macOS, Linux or an ARM64 computer.
 

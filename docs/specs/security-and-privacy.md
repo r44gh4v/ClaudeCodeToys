@@ -63,7 +63,7 @@ Network activity that can follow from using the app, all started by an explicit 
 
 | Action | What contacts the network | What is sent |
 |---|---|---|
-| **Update** under Reference information in Preferences, after turning downloading on (off by default) | `curl`, run by the app, for exactly: the settings reference, environment variables, command line and hooks pages under `https://code.claude.com/docs/en/`, and `https://www.schemastore.org/claude-code-settings.json`. https only, no redirects, 30 seconds and 2 MB per page | An ordinary page request. Nothing about the user or the setup |
+| **Update** on the Settings page, after turning downloading on (off by default) | `curl`, run by the app, for exactly: the settings reference, environment variables, command line and hooks pages under `https://code.claude.com/docs/en/`, and `https://www.schemastore.org/claude-code-settings.json`. https only, no redirects, 30 seconds and 2 MB per page | An ordinary page request. Nothing about the user or the setup |
 | Opening a documentation link, or the releases or privacy page from About | The user's browser | An ordinary page request |
 | Installing or updating a plugin, adding a marketplace, adding an MCP server | The `claude` command, run by the app with its output shown | Whatever Claude Code sends for that command |
 | Check connections on the MCP servers page, after confirmation | The `claude mcp list` command, which starts local servers and contacts remote ones | Whatever Claude Code and each server send |

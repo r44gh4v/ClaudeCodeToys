@@ -14,9 +14,13 @@ It runs in the page because the app is a single page with its own router: one sc
 pnpm e2e
 ```
 
-runs it with the browser journeys: `apps/desktop/tests/e2e/accessibility.spec.ts` starts the sample backend and the dev server, selects the sample project, evaluates the audit script in the page, and fails on any violation. There is one test for each theme and mode, together a little over three minutes; `pnpm e2e accessibility.spec -g "standard, dark"` runs one of them.
+runs it with the browser journeys: `apps/desktop/tests/e2e/accessibility.spec.ts` starts the sample backend and the dev server, selects the sample project, evaluates the audit script in the page, and fails on any violation. There is one test for light and one for dark; `pnpm e2e accessibility.spec -g "standard, dark"` runs one of them.
 
 To run it by hand in any page of the app, for instance in the real desktop window through its debugging port: evaluate the contents of `audit-in-page.js`, wait until `window.__axeReport.done` is `true`, and read `window.__axeReport.report`. Set `window.__axeOptions = { themes: ["standard"], modes: ["dark"] }` first to check a subset.
+
+### Result on 2026-12-28
+
+Every page, the one theme in light and dark, and the dialogs, menus and forms listed below: **no violations**.
 
 ### Result on 2026-11-18
 
@@ -69,7 +73,7 @@ The hover colours come from `apps/desktop/src/design-system/states.css`, not fro
 
 ## What the system asks for
 
-`apps/desktop/tests/e2e/system-settings.spec.ts` uses the browser's emulation of two system settings. With forced colours it checks that the selected entry, both states of a switch, the focused control and the edge of a dialog stay visible. With more contrast it checks that lines, quiet text, the focus ring and field edges change in both modes. Neither has been tried against a real Windows contrast theme or on the desktop window.
+`apps/desktop/tests/e2e/system-settings.spec.ts` uses the browser's emulation of two system settings. With forced colours it checks that the selected entry, both states of a switch, the focused control and the edge of a dialog stay visible, and that in search only the chosen result has a ring and the matched letters can be read. With more contrast it checks that lines, quiet text, the focus ring and field edges change in both modes. Neither has been tried against a real Windows contrast theme or on the desktop window.
 
 ## What the audit does not cover
 
@@ -81,7 +85,7 @@ axe finds what can be decided by a machine, roughly a third to a half of accessi
 | Keyboard-only pass of every page: order, visible focus, no traps | Done informally on the default theme; not recorded page by page |
 | A screen reader (NVDA on Windows, VoiceOver on macOS, Orca on Linux) | Not done |
 | 200% zoom and the minimum window size (940 by 600) | Not done |
-| Reduced motion | Built; not re-verified since the themes changed |
+| Reduced motion | Built; a journey covers the "Less movement" switch, the system's own setting is not tested |
 | The real desktop window | The accessibility tree was inspected on Windows: landmarks, named links and controls are exposed. The audit script has not yet been run there |
 
 ## In CI

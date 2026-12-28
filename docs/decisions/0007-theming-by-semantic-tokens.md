@@ -27,6 +27,6 @@ Full description: [specs/theme-and-design-system.md](../specs/theme-and-design-s
 - A design idea that needs different markup per theme is out of reach by design.
 - Token names are an API. Renaming one touches every theme.
 
-## Later: one theme (2026-12-28)
+## Later: one theme
 
-The four built-in themes and the themes people could make are removed before the first release. The app ships one theme, `standard`, in light and dark. Each further theme multiplied what had to be looked at and checked, and the theme editor carried its own commands, file format and checks for little use. The decision above stands: the contract is kept, and a later look is a folder under `themes/`.
+The app now ships one theme and offers no theme editor: [decision 0017](0017-one-theme.md). The decision above stands.

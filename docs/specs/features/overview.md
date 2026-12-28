@@ -17,7 +17,7 @@ The first page: say what the user is working with, what needs attention and what
 
 ## Functional requirements
 
-1. The page is made of six sections, listed in `navigation/overview.ts`: Claude Code status, Needs a look, Where your settings come from, What Claude Code has to work with, Recent changes, What ClaudeCodeToys knows about your version. Their order and which are shown come from the preference `dashboard` ([preferences.md](preferences.md), requirements 17 and 18). "Arrange" in the header opens that part of Preferences.
+1. The page is made of six sections, listed in `navigation/overview.ts`: Claude Code status, Needs a look, Where your settings come from, What Claude Code has to work with, Recent changes, What ClaudeCodeToys knows about your version. Their order and which are shown come from the preference `dashboard` ([app-settings.md](app-settings.md), requirements 25 and 26). "Arrange" in the header opens that part of Settings.
 2. A hidden section asks the backend for nothing. With every section hidden the page says so and offers to arrange them.
 3. **Claude Code status** names the environment and shows one of: that it is checking; the error, with a way to retry; the version, path and "Installed" of the installation in use; "Found, but it did not report a version", with the path and "See why" (to Environments), when programs were found and none reported a version; or "Not installed". Beside it: the chosen project, or none, with a link to Projects.
 4. **Needs a look** is drawn only when there is something to say. In this order: each source that could not be read (Diagnostics, MCP servers, settings, the list of changes in Claude Code), with a way to retry; Claude Code not installed; each settings file that is not valid JSON; up to three settings set where Claude Code ignores them; up to four further problems that Diagnostics found outside settings; a count of the rest; and the newest unread notice of a changed Claude Code version. A problem already said by an earlier item is not repeated, and notes that are only informative are left to Diagnostics. Under "Claude Code not installed" are the steps to install it ([environments.md](environments.md), requirement 12), with **Check again**.
@@ -47,7 +47,7 @@ The first page: say what the user is working with, what needs attention and what
 
 ## Dependencies
 
-The pages it links to, History, Diagnostics, the capability registry and Preferences.
+The pages it links to, History, Diagnostics, the capability registry and Settings.
 
 ## Edge cases
 
@@ -60,7 +60,7 @@ The pages it links to, History, Diagnostics, the capability registry and Prefere
 | Situation | Behaviour |
 |---|---|
 | The environment cannot be checked | The error and "retry" in the status section |
-| Settings, History or the registry cannot be read | The error in its section |
+| Claude Code's settings, History or the registry cannot be read | The error in its section |
 | A check behind "Needs a look" fails | Said there: a check that could not run is not a check that passed |
 | Skills and agents, or the profile applied last, cannot be read | "Could not be read" in that row |
 | "Mark as read" fails | A message; the notice stays |

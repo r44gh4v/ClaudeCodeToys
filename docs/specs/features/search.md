@@ -4,7 +4,7 @@ Code: `apps/desktop/src/layouts/CommandPalette.svelte`, `layouts/palette.ts`.
 
 ## Functional requirements
 
-1. It finds pages, actions, settings (those with a row on the Settings page, advanced ones marked), launch options, environment variables, skills, commands, agents, output styles, instruction files and rules, MCP servers, hooks, plugins, projects and profiles.
+1. It finds pages, actions, settings (those with a row on the Claude settings page, advanced ones marked), launch options, environment variables, skills, commands, agents, output styles, instruction files and rules, MCP servers, hooks, plugins, projects and profiles.
 2. Entries hold names and descriptions. No value of a setting, server or hook is offered.
 3. Every typed word must appear. A match in the name comes first. Each group draws at most 30 entries and says how many more there are.
 4. A document opens in its editor, a setting and a launch option are shown on their pages, a profile is selected, a project becomes the current one. Servers, hooks and plugins open their page.
