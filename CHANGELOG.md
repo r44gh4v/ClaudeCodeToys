@@ -92,10 +92,10 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - Search shows each page's keyboard shortcut and lists pages in the sidebar's order.
 - No shortcut runs while a dialog or menu is open. In a text box, only shortcuts that use Ctrl or Cmd run.
 - A setting of the wrong type, or a number outside its limits, is refused before a save, from the form, the JSON view and the launch command builder.
-- A plugin turned on with a list of versions, which the settings schema allows, is accepted and shown as on with its versions. A change that would drop the list says so first.
+- A plugin turned on with a list of versions, which the settings schema allows, is accepted and shown as on with its versions. A change that would drop the list says so and asks first, from whichever page or file it comes.
 - A running plugin or MCP command, and a running connection check, can be cancelled. Cancelling, running out of time and quitting the app also end the processes the command started, inside WSL too. A change to an existing MCP server is the exception: it is allowed to finish, and quitting waits for it.
 - A command that prints thousands of lines at once no longer stops the window while its output is shown.
-- The last line a command prints is shown even when it has no line ending: also when the command is cancelled or runs out of time, or leaves something running behind.
+- The last line a command prints is shown even when it has no line ending: also when the command is cancelled or runs out of time, or leaves something running behind. A password or token you gave the command stays masked when such a line stops half way through it.
 - A link from Diagnostics opens the right file or setting when its name holds characters such as `&`, `+`, `%` or `#`.
 - A plugin list or marketplace file that is not valid JSON is reported in plain words, with the file, the line and what to do.
 - The app runs the `claude` your terminal runs, with your shell's `PATH` and configuration folder, on Linux and WSL, including installations made with a Node version manager. macOS is handled the same way but has not been run.
@@ -122,7 +122,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 
 ### Security
 
-- Saving a new or changed setting that names a command Claude Code runs by itself (a status line, a credential helper, a marketplace's sign-in command, a program put around other programs and the like) is confirmed first, as a new hook is. This holds for the pages, the JSON view, profiles, imports and History.
+- Saving a new or changed setting that names a command Claude Code or Claude Desktop runs by itself (a status line, a credential helper, the host command of an SSH connection, a marketplace's sign-in or plugin command, a program put around other programs and the like) is confirmed first, as a new hook is. This holds for the pages, the JSON view, profiles, imports and History.
 - New settings files, temporary files written during a save and the app's database can be read only by their owner on macOS, Linux and WSL.
 - The command line copied for Command Prompt or PowerShell can no longer run a second command or lose quotes when an argument holds special characters.
 - If changing an MCP server fails or gets no answer, the server is added back as it was; when even that fails, you are shown what it was, with credentials masked.
