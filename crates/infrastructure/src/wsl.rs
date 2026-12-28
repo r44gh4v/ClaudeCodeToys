@@ -151,6 +151,38 @@ pub(crate) async fn write_atomic(
     }
 }
 
+/// The most characters of paths handed to one process: Windows limits a
+/// command line to 32767.
+const ARGUMENT_BUDGET: usize = 8000;
+
+/// The permission bits of files that are there, in as few processes as the
+/// command line allows.
+pub(crate) async fn modes(distro: &dyn Distro, env: &EnvironmentInfo, paths: &[String]) -> PortResult<Vec<Option<u32>>> {
+    let mut modes = Vec::with_capacity(paths.len());
+    let mut rest = paths;
+    while !rest.is_empty() {
+        let mut length = 0;
+        let fitting = rest.iter().take_while(|path| {
+            length += path.len() + 3;
+            length <= ARGUMENT_BUDGET
+        });
+        let (now, later) = rest.split_at(fitting.count().max(1));
+        let mut args = vec!["-L", "-c", "%a", "--"];
+        args.extend(now.iter().map(String::as_str));
+        let output = distro.run(env, "stat", &args, None).await?;
+        if !output.success() {
+            return Err(failure("stat", &output));
+        }
+        let answers: Vec<Option<u32>> = output.stdout.lines().map(|line| u32::from_str_radix(line.trim(), 8).ok().map(|mode| mode & 0o777)).collect();
+        if answers.len() != now.len() {
+            return Err(PortError::Io("The permissions could not be read from the distribution.".to_owned()));
+        }
+        modes.extend(answers);
+        rest = later;
+    }
+    Ok(modes)
+}
+
 /// Where each of `paths` really leads inside the distribution. `None` when
 /// that cannot be told, or when the answer is a name this app cannot work
 /// with: one with a line break, or with a backslash, which Windows would read

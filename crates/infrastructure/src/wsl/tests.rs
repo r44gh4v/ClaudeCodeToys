@@ -280,3 +280,23 @@ mod script {
         }
     }
 }
+
+#[tokio::test]
+async fn permissions_of_several_files_are_asked_in_as_few_processes_as_fit() {
+    let distro = FakeDistro { stdout: "640\n755\n".into(), ..FakeDistro::default() };
+    let paths = ["/home/me/a b".to_owned(), "/home/me/$(x)".to_owned()];
+    assert_eq!(modes(&distro, &env(), &paths).await, Ok(vec![Some(0o640), Some(0o755)]));
+    let calls = distro.calls.lock().expect("lock");
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].1, ["-L", "-c", "%a", "--", "/home/me/a b", "/home/me/$(x)"]);
+}
+
+#[tokio::test]
+async fn a_long_list_of_paths_is_split_and_a_short_answer_is_refused() {
+    let distro = FakeDistro { stdout: "600\n".into(), ..FakeDistro::default() };
+    let paths = vec![format!("/{}", "a".repeat(ARGUMENT_BUDGET)), format!("/{}", "b".repeat(ARGUMENT_BUDGET))];
+    assert_eq!(modes(&distro, &env(), &paths).await, Ok(vec![Some(0o600); 2]));
+    assert_eq!(distro.count(), 2);
+    let short = ["/a".to_owned(), "/b".to_owned()];
+    assert!(modes(&distro, &env(), &short).await.is_err());
+}
