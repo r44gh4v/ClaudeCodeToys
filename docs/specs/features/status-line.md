@@ -2,7 +2,7 @@
 
 Status: describes the feature as built on 2026-12-11.
 
-Code: `apps/desktop/src/features/statusline` (`StatusLinePage.svelte`, `model.ts`, `model.test.ts`); `hooks_assess` in `crates/application/src/api.rs`; the `statusLine.command` rule in `assess_settings_change` (`crates/domain/src/security.rs`); the status line check in `crates/application/src/diagnostics.rs`.
+Code: `apps/desktop/src/features/statusline` (`StatusLinePage.svelte`, `model.ts`, `model.test.ts`); `hooks_assess` in `crates/application/src/api.rs`; the rule for settings that name a command in `assess_settings_change` (`crates/domain/src/security.rs`, listed in `registry/overlay.rs`); the status line check in `crates/application/src/diagnostics.rs`.
 
 ## Purpose
 
@@ -22,7 +22,7 @@ Claude Code can show a line of the user's own under its prompt, printed by a com
 3. Saving writes each field on its own (`set` or `remove` on `statusLine.<field>`), so keys the form does not show stay as they are. When the setting is absent or not an object, the whole object is set. An empty optional field removes its key.
 4. Number fields are checked before saving: a number, a whole number where required, at least the minimum.
 5. The command is shown through `hooks_assess`: the display text has anything that looks like a credential masked, and a command that matches a destructive pattern gets the same warning a hook gets. In the form the warning follows what is typed (after a short pause).
-6. Saving goes through the change flow with a review. `assess_settings_change` raises `statusline.destructive-command` (danger, needs the tick box) for a new or changed command that destroys data, and `settings.command-setting` (warning) for any other new or changed command.
+6. Saving goes through the change flow with a review, and a new or changed command is confirmed there, as a new hook is, whatever writes the file (this page, the JSON view, a profile, an import or History). `assess_settings_change` raises `statusline.destructive-command` (danger, needs the tick box) for a command that destroys data, and `settings.command-setting` (warning) for any other. Saving the same command again, or removing it, asks nothing. The same holds for every other setting whose value is a command Claude Code runs by itself (`COMMAND_SETTINGS`), for the `headersHelper` command and the `command` plugin source of a marketplace declared in a settings file, and for the commands of `sshHostCommands`, which Claude Desktop runs when a connection is created.
 7. Turn off removes the `statusLine` key in one edit, without a review, with Undo in the toast.
 8. In effect shows the command and the level it comes from. At a level whose value is replaced by a higher level, a chip says so.
 9. Notices: hooks turned off (`disableAllHooks`) also hide the status line, except one from managed settings, unless the organisation turned hooks off itself; `allowManagedHooksOnly` limits it to the organisation's own. Managed and In effect are read-only; a settings file that is not valid JSON is read-only here. When the registry does not list `statusLine`, a notice says the setting may have no effect. The form cannot be opened or saved while the registry has not loaded or has no `command` field, so an empty `statusLine` is never written.
@@ -63,7 +63,10 @@ Settings (layers and resolutions), Projects, the capability registry, the change
 | Fields come from the registry, command first, fixed `type` kept | `model.test.ts` |
 | Saving changes only the fields that changed and keeps unknown keys | `model.test.ts` |
 | Number checks | `model.test.ts` |
-| A destructive command needs the tick; a plain one only warns; the command is masked | `security.rs` `a_status_line_that_destroys_data_needs_the_same_tick_as_a_hook` |
+| A destructive command needs the tick; a plain one is confirmed; the command is masked | `security.rs` `a_status_line_that_destroys_data_needs_the_same_tick_as_a_hook` |
+| A new or changed command is confirmed for every setting that names one; the same value or a removal asks nothing | `security.rs` `a_new_or_changed_command_that_runs_by_itself_is_confirmed_like_a_hook`, `every_setting_of_the_bundled_schema_that_speaks_of_a_command_is_sorted` |
+| So are the commands of a marketplace in a settings file and of an SSH connection | `security.rs` `a_marketplaces_new_header_command_is_confirmed_too`, `a_plugin_sources_new_command_is_confirmed_too`, `an_ssh_connections_new_host_command_is_confirmed_too`; `pipeline_tests.rs` `a_command_inside_a_list_or_an_object_is_confirmed_too` |
+| The same whatever writes the file | `pipeline_tests.rs` `a_command_that_runs_by_itself_is_confirmed_however_it_is_written` |
 | Diagnostics reports a destructive status line | `feature_tests.rs` |
 | Set up at user level, warning while typing, masked token, turn off restores the file | Playwright `journeys.spec.ts` "set up a status line, see the warning for a risky command, and turn it off" |
 | The form passes the accessibility rules in light and dark | Playwright `accessibility-dialogs.spec.ts` |

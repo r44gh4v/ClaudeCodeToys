@@ -338,7 +338,9 @@ pub struct ChangePreview {
     pub warnings: Vec<ChangeWarning>,
     /// Problems that block saving (invalid JSON, schema violations).
     pub problems: Vec<String>,
-    /// True when the change loosens protection: commit needs `confirmed`.
+    /// True when the change loosens protection, or drops a list of plugin
+    /// versions that switching the plugin on again would not bring back:
+    /// commit needs `confirmed`.
     pub requires_confirmation: bool,
     pub unchanged: bool,
     /// The file will be created by this change.
@@ -484,7 +486,7 @@ pub struct HistoryBatch {
     /// Every file is already as it was before the change, so there is
     /// nothing to undo.
     pub undone: bool,
-    /// Undoing the change loosens protection and needs confirmation.
+    /// Undoing the change needs confirmation, for the same reasons as a single one.
     pub requires_confirmation: bool,
     /// What stops the change from being undone at all.
     pub problems: Vec<String>,

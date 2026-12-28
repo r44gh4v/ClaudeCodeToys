@@ -94,10 +94,35 @@ pub fn is_essential_setting(key: &str) -> bool {
     ESSENTIAL_SETTINGS.contains(&key)
 }
 
+/// Settings whose text Claude Code runs as a command by itself, with the
+/// user's permissions: a new or changed one is confirmed like a new hook
+/// (hooks, and commands inside a list or an object, have their own rules in
+/// `security.rs`). The `env.` ones are variables a settings
+/// file sets. How the list is kept complete is told by the test
+/// `every_setting_of_the_bundled_schema_that_speaks_of_a_command_is_sorted`.
+pub const COMMAND_SETTINGS: &[&str] = &[
+    "apiKeyHelper",
+    "awsAuthRefresh",
+    "awsCredentialExport",
+    "gcpAuthRefresh",
+    "otelHeadersHelper",
+    "processWrapper",
+    "statusLine.command",
+    "subagentStatusLine.command",
+    "fileSuggestion.command",
+    "sandbox.ripgrep.command",
+    "env.CLAUDE_CODE_PROCESS_WRAPPER",
+    "env.CLAUDE_CODE_SHELL",
+    "env.CLAUDE_CODE_SHELL_PREFIX",
+    "env.CLAUDE_CODE_GIT_BASH_PATH",
+    "env.CLAUDE_ENV_FILE",
+];
+
 /// Settings whose change can reduce protection and so deserves a warning.
 pub fn is_security_sensitive_setting(key: &str, topic: &str) -> bool {
     let topic = topic.to_ascii_lowercase();
-    key.starts_with("permissions")
+    COMMAND_SETTINGS.contains(&key)
+        || key.starts_with("permissions")
         || key.starts_with("sandbox")
         || key.starts_with("autoMode")
         || topic.contains("permission")
@@ -109,11 +134,6 @@ pub fn is_security_sensitive_setting(key: &str, topic: &str) -> bool {
                 | "enableAllProjectMcpServers"
                 | "enabledMcpjsonServers"
                 | "disableAllHooks"
-                | "apiKeyHelper"
-                | "awsCredentialExport"
-                | "awsAuthRefresh"
-                | "gcpAuthRefresh"
-                | "otelHeadersHelper"
                 | "allowedHttpHookUrls"
                 | "httpHookAllowedEnvVars"
                 | "skipWebFetchPreflight"

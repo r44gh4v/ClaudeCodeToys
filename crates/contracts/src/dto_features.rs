@@ -679,6 +679,10 @@ pub struct McpEditArgs {
 pub struct PluginEnablement {
     pub scope: ConfigScope,
     pub enabled: bool,
+    /// The versions the file names, when it turns the plugin on with a list
+    /// of them instead of `true`.
+    #[ts(optional = nullable)]
+    pub versions: Option<Vec<String>>,
 }
 
 /// One record of an installed plugin.
@@ -734,6 +738,9 @@ pub struct PluginInfo {
     /// The effective state, when any settings file sets it.
     #[ts(optional = nullable)]
     pub enabled: Option<bool>,
+    /// The versions listed for it, when the effective value is a list.
+    #[ts(optional = nullable)]
+    pub versions: Option<Vec<String>>,
     /// Which settings files turn it on or off.
     pub enablement: Vec<PluginEnablement>,
     pub skills: u32,

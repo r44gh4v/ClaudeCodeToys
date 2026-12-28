@@ -18,6 +18,15 @@ describe("router addresses", () => {
     expect(router.location).toEqual({ path: "instructions", rest: [], query: { file: value, scope: "user" } });
   });
 
+  it("takes a parameter named __proto__ as an ordinary entry", async () => {
+    window.location.hash = "#/settings?__proto__=x&key=model";
+    await settled();
+    expect(Object.keys(router.location.query)).toEqual(["__proto__", "key"]);
+    expect(Object.getOwnPropertyDescriptor(router.location.query, "__proto__")?.value).toBe("x");
+    router.replaceQuery({ scope: "user" });
+    expect(window.location.hash).toBe("#/settings?__proto__=x&key=model&scope=user");
+  });
+
   it("reads further segments, and leaves out values that are missing or empty", async () => {
     router.navigate("/skills/review%20pr", { scope: undefined, q: "" });
     await settled();
