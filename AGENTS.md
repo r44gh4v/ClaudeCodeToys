@@ -61,6 +61,7 @@ Run from the repository root.
 | Task | Command |
 |---|---|
 | Rust tests | `cargo test --workspace` |
+| Time the backend against a large made-up setup ([figures](docs/testing/performance.md)) | `cargo run --release -p cct-devbridge --example perf -- 2000` |
 | Rust lint | `cargo clippy --workspace --all-targets -- -D warnings` |
 | Rust format | `cargo fmt --all` |
 | Frontend type-check | `pnpm check` |
