@@ -1,19 +1,21 @@
 # Permissions
 
-Status: describes the feature as built on 2026-11-23.
+Status: describes the feature as built on 2026-12-28.
 
-Code: `apps/desktop/src/features/permissions/PermissionsPage.svelte`, `components/ScopePicker.svelte`, `components/settings/SettingRow.svelte`; `permissions_explain` in `crates/application/src/api.rs`; `crates/domain/src/permissions.rs`, `security.rs`.
+Code: `apps/desktop/src/features/permissions/` (`PermissionsPage.svelte`, `ChangeRuleDialog.svelte`, `rules.ts`), `components/ScopePicker.svelte`, `components/settings/SettingRow.svelte`; `permissions_explain` and `sandbox_check` in `crates/application/src/api.rs`, `diagnostics/sandbox.rs`; `crates/domain/src/permissions.rs`, `security.rs`, `protection.rs`.
 
 ## Purpose
 
-Show the permission rules in a settings file in plain language, let the user add and remove them, and make sure a change that lets Claude do more without asking is seen and confirmed first.
+Show the permission rules in a settings file in plain language, let the user add, change and remove them, make sure a change that loosens protection is seen and confirmed first, and say when a sandbox that is turned on cannot run.
 
 ## User stories
 
 - As a beginner I can read what a rule such as `Bash(npm run *)` means before I add it.
 - As a careful user I can block a file or command and have that take effect without ceremony.
-- As a user I am stopped and shown the consequence before a broad allow rule is saved.
+- As a user I am stopped and shown the consequence before a broad allow rule, or one that also opens the sandbox, is saved.
 - As a user I can see, in one combined list, which file each rule comes from.
+- As a user I can correct a rule, or move it to another list, without typing it again.
+- As a user on Linux or WSL I am told when the sandbox I turned on is not working.
 
 ## Functional requirements
 
@@ -22,38 +24,96 @@ Show the permission rules in a settings file in plain language, let the user add
 3. In effect lists the rules of every existing, valid file once per list, with a chip for each level that holds the rule.
 4. Every shown rule is sent to `permissions_explain`. The page shows the returned sentence, any notes, "Not valid" when Claude Code would skip the rule, and "Very broad" for a risky allow rule.
 5. Adding a rule: choose Allow, Ask or Block, type the rule. The draft is explained 200 ms after typing stops. The Add button is off while the draft is empty, invalid, or a change is in progress. Adding is one `arrayAdd` edit on `permissions.<list>`.
-6. Removing a rule is one `arrayRemove` edit, started from the cross on its row.
-7. "How sessions start" shows the registry's `permissions.*` settings other than the three lists, using the same rows as the Settings page. Advanced ones appear only when set in this file or when the advanced switch is on. "Sandbox" shows `sandbox.enabled` and every `sandbox.*` setting that is set in this file or in effect; the rest need the advanced switch.
-8. When the environment's operating system is Windows, the Sandbox section says the sandbox has no effect there.
-9. Managed and In effect are read-only. A file that is not valid JSON is read-only here and points to the JSON view on the Settings page.
+6. In the view of one level every entry has its own row, also a text written twice. Removing is started from the cross on a row: one `arrayRemove` edit, or, where the same text stands more than once, a `remove` of that place alone.
+7. "Change" on a row, in the view of one level only, opens a dialog with the rule and its list. In the same list the entry is replaced where it stands (`set` with its index), so the file's layout and the rule's place are kept. Another list is one change: `remove` of the place and `arrayAdd` to the other list. A text that the target list already holds is said to be there and cannot be saved. A rule that holds a credential and has not been shown is not filled in: an empty box keeps it, and a masked text is never written. If the file changed since the dialog was opened, the dialog says so and saves nothing; a save that races with an outside change is refused as a conflict.
+8. "How sessions start" shows the registry's `permissions.*` settings other than the three lists, using the same rows as the Settings page. Advanced ones appear only when set in this file or when the advanced switch is on. "Sandbox" shows `sandbox.enabled` and every `sandbox.*` setting that is set in this file or in effect; the rest need the advanced switch.
+9. When the environment's operating system is Windows, the Sandbox section says the sandbox has no effect there. On Linux and WSL, when the sandbox is on in effect, the section says so if it cannot run: bubblewrap or socat is not found, or the distribution runs on WSL 1. It names what is missing, how to install it, and whether commands then run without the sandbox or Claude Code refuses to start (`sandbox.failIfUnavailable`). The programs are looked for on the `PATH` (or at the path the organisation's settings give), never run; when that cannot be done, the section says the check was not made. Diagnostics reports the same.
+10. Managed and In effect are read-only. A file that is not valid JSON is read-only here and points to the JSON view on the Settings page.
 
 ### What the analysis says about a rule
 
 A rule is a tool name, optionally followed by a specifier in parentheses. The analysis is in `domain/src/permissions.rs` and does not evaluate rules the way Claude Code does at run time.
+
+A rule that matches a deny rule is refused, whatever else matches it; otherwise one that matches an ask rule is asked about, whatever allow rules match it. Where a rule stands in its list matters in one case only. In a deny or ask list, a `Read` or `Edit` rule whose path starts with `!` is an exception: files it matches are taken out of the rules above it, in the same list of the same file, that have a plain or `./` path. The public documentation does not say whether an exception for `Read` also reaches `Edit` rules, or the other way round: such a change is confirmed, and worded as a possibility. An exception does nothing as the first rule, does not reach rules whose path starts with `/`, `~/` or `//` (also when one of these follows the `!`), does not change the rules of another file, and cannot reopen a folder that is covered as a whole. In an allow list and on other tools the app claims nothing about a `!`.
 
 | Result | Meaning |
 |---|---|
 | `valid` false | Malformed: empty, unbalanced parentheses, no tool name, a tool name with other characters, or an MCP rule with parentheses |
 | `breadth` | `exact`, `pattern` (has a wildcard), `wholeTool`, `everything` |
 | `covers` | What the rule applies to, in words, per tool (shell commands, reading, editing, web fetches by domain, skills, subagents, MCP servers and tools) |
-| `notes` | Pitfalls: path rules on `Write`, `Glob`, `Grep` or `NotebookEdit` that never match; a shell wildcard with no space before it; shell deny rules matching text only |
+| `notes` | Pitfalls: path rules on `Write`, `Glob`, `Grep` or `NotebookEdit` that never match; a shell wildcard with no space before it; shell deny rules matching text only; an exception whose path starts with `/`, `~/` or `//` |
 | `riskyToAllow` | Every tool; a whole shell, `Edit`, `Write`, `WebFetch`, subagent or MCP tool; or a shell rule that starts with a command from a fixed list (for example `rm`, `sudo`, `curl`, `git push`) |
 
 ### What needs confirmation
 
-Decided by `assess_settings_change` on the file before and after, so the same rules hold for this page, the Settings form and the JSON view.
+Decided by `assess_settings_change` on one file before and after, told whether it is your own file or one of a project's, so the same rules hold for this page, the Settings form, the JSON view, profiles and History. A change to the starting mode or to a sandbox or permission setting that lets more happen is confirmed, and so is an allow rule that is very broad or also opens the sandbox. Other allow rules are saved at once. A change that only holds more back never asks. Values named in a message are masked.
+
+Rules:
 
 | Change | Warning | Confirmation |
 |---|---|---|
 | Allow rule added, risky | Danger: `permissions.broad-allow` | Yes, with a tick box |
 | Allow rule added, not valid | Warning: `permissions.invalid-rule` | No |
+| Allow rule added that also opens the sandbox, since Claude Code adds these to the sandbox's lists: `WebFetch(domain:...)`, or `Edit(...)` with a path that leaves the project (`//`, `~/`, a `..` step, and in your own settings a single `/`) | Warning: `permissions.sandbox-opened` | Yes |
 | Allow rule added, otherwise | Info: `permissions.allow-added` | No; saved at once |
-| Deny or ask rule removed | Warning: `permissions.protection-removed` | Yes |
-| Default mode set to `bypassPermissions` | Danger: `permissions.bypass-mode` | Yes, with a tick box |
-| Default mode set to `auto` | Warning: `permissions.auto-mode` | Yes |
-| Bypass guard removed, bypass prompt skipped, sandbox switched off, sandbox file isolation off | Warning or danger | Yes |
+| Deny rule removed, also when it becomes an ask or allow rule | Warning: `permissions.protection-removed` | Yes |
+| Ask rule removed, also when it becomes an allow rule | Warning: `permissions.protection-removed` | Yes |
+| Ask rule that is a deny rule afterwards, with no exception taking from it | None | No: stricter |
+| Exception (`!`) in a deny or ask list that reaches a rule it did not reach before: added, moved below the rule, or the copy of the rule after it removed | Warning: `permissions.exception-added` | Yes |
+| Exception removed, or added where it reaches no rule that was there before | None | No |
+| Deny or ask rule added, allow rule removed | None | No; saved at once with Undo |
 
-Adding a deny or ask rule, and removing an allow rule, save at once with Undo.
+The starting mode, `permissions.defaultMode`. In a project's two files Claude Code ignores `auto` and `bypassPermissions`, so there they count as not set before a change, and removing one asks nothing. With none set, Claude Code chooses one, and which one differs between versions and ways of starting it (it can be auto mode). So "not set" is read as the manual mode before a change and as auto mode after it, unless `disableAutoMode` is set.
+
+| Change | Confirmation |
+|---|---|
+| To `bypassPermissions` | Yes, with a tick box |
+| To `auto` from anything but `bypassPermissions` | Yes |
+| To `acceptEdits` from `default`, `manual`, `plan`, `dontAsk` or not set | Yes |
+| Removed, when it was `default`, `manual`, `plan`, `dontAsk` or `acceptEdits` | Yes |
+| To `default`, `manual`, `plan` or `dontAsk`; from a freer mode to a less free one | No. Leaving `dontAsk` turns refusals into questions; nothing runs without a yes |
+
+Every other permission and sandbox setting of the settings reference (`protection.rs`):
+
+| Setting | Asks when |
+|---|---|
+| `skipDangerousModePermissionPrompt` | Turned on (tick box) |
+| `skipAutoPermissionPrompt` | Turned on |
+| `permissions.disableBypassPermissionsMode` | `disable` is removed |
+| `disableAutoMode`, `permissions.disableAutoMode` | `disable` is removed from both places |
+| `useAutoModeDuringPlan` | In effect again after it was `false` |
+| `permissions.denyInsteadOfPrompting` | Never: turning it off only brings questions back |
+| `permissions.additionalDirectories` | A folder is added |
+| `permissions.blockReadsOutsideWorkingDirectories`, `permissions.blockWritesOutsideWorkingDirectories` | It goes from `true` to anything else |
+| `allowManagedPermissionRulesOnly` | It goes from `true` to anything else |
+| `autoMode.allow`, `autoMode.environment` | An entry is added |
+| `autoMode.soft_deny`, `autoMode.hard_deny` | An entry is removed, or the built-in rules (`$defaults`) are left out |
+| `autoMode.classifyAllShell` | It goes from `true` to anything else |
+| `sandbox.enabled`, `sandbox.failIfUnavailable` | It goes from `true` to anything else. In a project or local file, also when `false` is written where the key was not set: it counts over your own `true` |
+| `sandbox.autoAllowBashIfSandboxed` | Turned on, or a `false` is removed while the file does not turn the sandbox off (before Claude Code 2.1.324 it was on unless set) |
+| `sandbox.excludedCommands` | A command is added |
+| `sandbox.allowUnsandboxedCommands` | In effect again after it was `false` |
+| `sandbox.filesystem.allowWrite`, `allowRead` | A path is added |
+| `sandbox.filesystem.denyRead`, `denyWrite` | A path is removed |
+| `sandbox.filesystem.disabled` | Turned on |
+| `sandbox.filesystem.ask` | A path is removed, asked about for writing only, or its approval can now be kept beyond the session |
+| `sandbox.filesystem.allowManagedReadPathsOnly` | It goes from `true` to anything else |
+| `sandbox.ignoreViolations` | Never: it silences reports, the sandbox blocks as before |
+| `sandbox.enableWeakerNestedSandbox`, `enableWeakerNetworkIsolation`, `allowNewRepositories` | Turned on |
+| `sandbox.allowAppleEvents`, `allowNestedUserNamespaces` | Turned on (tick box) |
+| `sandbox.ripgrep`, `bwrapPath`, `socatPath` | Set or changed. Removing it goes back to the usual program and does not ask |
+| `sandbox.network.allowedDomains`, `allowUnixSockets`, `allowMachLookup` | An entry is added |
+| `sandbox.network.deniedDomains` | A domain is removed |
+| `sandbox.network.strictAllowlist`, `allowManagedDomainsOnly` | It goes from `true` to anything else |
+| `sandbox.network.allowLocalBinding`, `allowAllUnixSockets` | Turned on |
+| `sandbox.network.httpProxyPort`, `socksProxyPort`, `tlsTerminate` | Set or changed. Removing it goes back to the built-in behaviour and does not ask |
+| `sandbox.credentials.files`, `envVars` | A protected entry is removed, a `deny` becomes a `mask`, or a `mask` lets more through (more hosts, fewer masked claims, a weaker fallback, another pattern) |
+| `sandbox.credentials.preset` | Set to `none` |
+| `sandbox.credentials.allowPlaintextInject` | Turned on |
+| `sandbox.credentials.awsPairs` | A pair is added |
+| `sandbox.credentials.sigv4.streaming`, `presigned`, `sigv4a` | Set to `passthrough` |
+
+Not judged: what another settings file says. The comparison is of the one file being changed.
 
 ## Non-functional requirements
 
@@ -66,7 +126,7 @@ Adding a deny or ask rule, and removing an allow rule, save at once with Undo.
 | Input | Output |
 |---|---|
 | Environment, optional project, level | Rules per list with explanation, notes and flags |
-| A rule and a list | The settings file with the rule added or removed, a history entry |
+| A rule and a list | The settings file with the rule added, changed, moved or removed, a history entry |
 
 ## Data contracts
 
@@ -76,6 +136,7 @@ Adding a deny or ask rule, and removing an allow rule, save at once with Undo.
 | `registry_get` | `RegistryQuery` with kind `setting` | `RegistryView` |
 | `permissions_explain` | `ExplainRulesArgs` (`RuleQuery[]` with `RuleList`) | `RuleReport[]` (`RuleAnalysis` with `RuleBreadth`, `explanation`) |
 | `config_preview`, `config_commit` | `ChangeRequest` with `JsonEdit` `arrayAdd`, `arrayRemove`, `set`, `remove` | `ChangePreview`, `CommitResult` |
+| `sandbox_check` | `SettingsQuery` | `Finding[]` (empty when nothing stands in the way, or the sandbox is off) |
 
 ## Dependencies
 
@@ -84,6 +145,10 @@ Settings (layers and rows), Projects, the capability registry, the change flow, 
 ## Edge cases
 
 - Adding a rule that is already in the list changes nothing and writes nothing.
+- A change queued behind a removal in the same list is not moved on to the new content, since places have shifted; the backend refuses it as a conflict.
+- A `true` for `sandbox.allowUnsandboxedCommands` written to a project's file where it was not set is not asked about: Claude Code 2.1.285 and later keep your own `false` over it, older versions do not.
+- New text for a deny or ask rule lifts the old one, so it is confirmed even when the new rule covers more.
+- Programs that are found may still fail to start (Ubuntu can restrict bubblewrap with AppArmor); the check does not claim the sandbox works.
 - The same rule text in two lists is two rows.
 - In In effect, rules from a file whose `permissions.defaultMode` is ignored are still listed: only that key is ignored.
 - A rule beyond the 500th has no explanation.
@@ -114,6 +179,10 @@ The change flow's errors apply: conflict on disk, malformed file, read-only file
 10. Removing a rule from the page removes only that rule.
 11. In effect shows each rule once with the levels it comes from.
 12. The Windows sandbox notice appears only for a Windows environment.
+13. Every permission and sandbox setting that loosens is confirmed, and the way back is not. So is an allow rule that also opens the sandbox.
+14. An exception rule is explained as one, and adding one that reaches a rule is confirmed while removing it is not.
+15. A rule can be changed in place or moved to another list, keeping the file's layout, without ever writing a masked text, and nothing is written when the file changed meanwhile.
+16. A sandbox that is on without its programs is reported on Linux and WSL, on the page and in Diagnostics, and a check that could not be made says so.
 
 ## Testing
 
@@ -131,11 +200,14 @@ The change flow's errors apply: conflict on disk, malformed file, read-only file
 | 10 | Journey "a rule is removed on its own, and the combined view names where each comes from"; `jsondoc.rs::array_add_is_idempotent_and_remove_works` |
 | 11 | The same journey |
 | 12 | Journey "the sandbox is said not to work on Windows" (`windows.spec.ts`) |
+| 13 | `domain/src/protection.rs` tests, one group per kind of setting; `security.rs::a_rule_may_become_stricter_without_a_question_and_no_other_way`, `a_starting_mode_is_asked_about_when_it_can_let_more_happen`, `a_mode_a_project_file_cannot_set_was_not_set_there`, `an_allow_rule_that_also_opens_the_sandbox_is_asked_about`; `pipeline_tests::what_a_value_means_depends_on_whose_settings_file_it_is_written_to` |
+| 14 | `permissions.rs::a_rule_that_starts_with_an_exclamation_mark_is_an_exception_not_a_block`; `security.rs::an_exception_is_asked_about_when_it_is_added_and_not_when_it_goes`, `the_place_of_an_exception_decides_what_it_reaches`, `an_exception_of_one_tool_only_may_reach_the_rules_of_the_other` |
+| 15 | Journeys "a rule is changed where it stands, or moved to another list with the change shown first", "an exception rule is explained, keeps its place, and a rule written twice is removed once", "a rule that holds a credential is moved without ever being filled in masked"; `jsondoc.rs::replacing_a_list_entry_changes_only_that_entry`; `changes.test.ts` |
+| 16 | `tests_diagnostics` (the sandbox tests); journey "a sandbox that is on without its programs is said not to run, on the page and in Diagnostics" |
 
-The add-rule review dialog is in the dialog accessibility audit (`accessibility-dialogs.spec.ts`).
+The add-rule review dialog and the change-rule dialog are in the dialog accessibility audit (`accessibility-dialogs.spec.ts`).
 
 ## Not built
 
-- Editing a rule in place, or moving it between lists: remove and add again.
-- Testing a rule against a sample command or path.
-- Reordering. Position has no meaning: deny wins over ask, ask over allow.
+- Testing a rule against a sample command or path. The app would have to match rules exactly as Claude Code does, and a result that disagreed with it would be a false promise.
+- Reordering controls. Deny wins over ask and ask over allow wherever a rule stands; only a `!` rule depends on its place, and changing a rule keeps its place.

@@ -45,7 +45,7 @@ Rules:
 | Instruction file (CLAUDE.md) | Built | Built | No: the name is fixed | No | No | No | No: it is a plain file | No | No | Built | Built (History) |
 | Hook | Built | Built (kinds the form knows; others in the JSON view) | No | Built | Built (global switch) | Built (a level to a file and back) | Planned | No | No | Built | Built |
 | Status line | Built | Built (fields from the registry; others kept) | No: one per settings file | No | Built (turn off removes it; the global hook switch also hides it) | No | Planned (with settings) | No | No | Built (turn off) | Built (History) |
-| Permission rule | Built | Built | No | No | No | No: precedence is deny, ask, allow, not position | Planned (with settings) | Built | No | Built | Built |
+| Permission rule | Built | Built (its text, its list, or both) | No | No | No | No: deny beats ask and ask beats allow wherever a rule stands; only a rule starting with `!` depends on its place, which changing it keeps | Planned (with settings) | Built | No | Built | Built |
 | MCP server | Built (through the CLI) | Built (a project's server in its file; one Claude Code keeps, through the CLI) | No: the name is the identity | Built (copy or move to another level or project) | Built (project servers: approve or reject) | No | Built (a level to a file and back) | No | Built (reset project choices, through the CLI) | Built | Built for a project's server (History); no for one Claude Code keeps, because removal runs in the CLI |
 | Plugin, marketplace | Built (install) | No: owned by its author | No | No | Built | No | No | No | No | Built (uninstall) | No |
 | Project | Built | Built | Built (display name) | No | No | Built (per environment) | Later | No | No | Built (unregister; files untouched) | No |

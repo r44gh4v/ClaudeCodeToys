@@ -244,7 +244,7 @@ fn only(path: &[String], value: Json) -> Json {
 /// profile against nothing would not notice that it switches these off.
 fn protected(path: &[String]) -> Json {
     let on = match path.join(".").as_str() {
-        "sandbox.enabled" => json!(true),
+        "sandbox.enabled" | "sandbox.failIfUnavailable" => json!(true),
         "permissions.disableBypassPermissionsMode" => json!("disable"),
         _ => return json!({}),
     };
@@ -278,7 +278,7 @@ pub fn check_settings(values: &SettingValues, settings: &Json) -> Vec<ProfileFin
                 blocks: true,
             });
         }
-        for assessment in assess_settings_change(&protected(&path), &only(&path, value.clone())) {
+        for assessment in assess_settings_change(&protected(&path), &only(&path, value.clone()), ConfigScope::User) {
             findings.push(ProfileFinding {
                 path: path.clone(),
                 severity: match assessment.level {
@@ -590,7 +590,7 @@ mod tests {
             assert!(profile.settings.is_object(), "{}", profile.id);
             assert_eq!(credentials_in(&profile.settings), 0, "{}", profile.id);
             let outcome = apply_edits("{}", &edits_for(&profile.settings)).expect("applies to an empty file");
-            let findings = assess_settings_change(&json!({}), &outcome.value);
+            let findings = assess_settings_change(&json!({}), &outcome.value, ConfigScope::User);
             assert!(findings.iter().all(|f| f.level != cct_domain::security::Level::Danger), "{} raises a danger warning: {findings:?}", profile.id);
         }
     }

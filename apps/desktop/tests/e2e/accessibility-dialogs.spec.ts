@@ -169,6 +169,14 @@ test("dialogs, menus and forms that open later pass the accessibility rules in e
   // The rule is still in its box, and leaving with it would ask first.
   await app.getByRole("textbox", { name: "Rule" }).fill("");
 
+  // Changing a rule, with what it would say and the notice about a rule that is there already.
+  await app.getByRole("button", { name: "Change the rule Read(./.env)" }).click();
+  await dialog.getByRole("textbox", { name: "Rule" }).fill("Read(./secrets/**)");
+  await expect(dialog.getByText("That rule is already there")).toBeVisible();
+  await check("change a rule", "dialog");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+
   // Skills: new, duplicate, rename, delete, and the form of a skill not saved yet.
   await openPage(app, "Skills and commands");
   await app.getByRole("button", { name: "New skill" }).click();

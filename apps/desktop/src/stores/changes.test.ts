@@ -49,6 +49,14 @@ describe("saving changes", () => {
     expect(committed()).toEqual(["r1", "r1"]);
   });
 
+  it("does not move on a change to a list entry whose place an earlier removal shifted", async () => {
+    const remove: JsonEdit = { op: "remove", path: ["permissions", "ask", 0] };
+    const replace: JsonEdit = { op: "set", path: ["permissions", "ask", 1], value: "Read(x)" };
+    await Promise.all([changes.apply(request("r1", remove), { feature: "t" }), changes.apply(request("r1", replace), { feature: "t" })]);
+    // The second still names the content it was made from, so the backend refuses it.
+    expect(committed()).toEqual(["r1", "r1"]);
+  });
+
   it("says it is saving, and that it saved before the views are read again", async () => {
     let finish = () => {};
     refreshAll.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));

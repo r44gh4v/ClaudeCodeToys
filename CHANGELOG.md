@@ -54,6 +54,8 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - Installers for x64 and ARM64: one Windows installer for both, a universal macOS disk image (macOS 13.3 or later), `.deb` and `.rpm` packages and an Arch `PKGBUILD`. All of the app's own data is in one folder per system.
 - "Remove app data" asks about unsaved text first, is not offered when a folder overlaps one of Claude Code's, and shows a message naming what is left if something cannot be deleted.
 - "Delete the application data" in the Windows uninstaller removes the data the same way: it closes the app first, removes a link and never what it points to, and says what is left if something cannot be deleted. A silent uninstall shows no message and never waits for an answer.
+- A permission rule can be changed: its text, its list, or both. A rule that stays in its list keeps its place, and a rule written twice is shown twice.
+- Diagnostics and the Permissions page say when the sandbox is turned on on Linux or WSL but cannot run, and how to put it right.
 - Ready-made hooks: a notification or sound when Claude Code is waiting for you, and formatting changed files with the project's Prettier. You see the command before adding it.
 - The Hooks page also lists the hooks that plugins, skills and agents bring, and says which entries Claude Code cannot use.
 - A welcome on first run that says what the app is, what it found on this computer and why it is safe to try.
@@ -120,6 +122,8 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 ### Security
 
 - New settings files, temporary files written during a save and the app's database can be read only by their owner on macOS, Linux and WSL.
+- Changes to permission and sandbox settings that let more happen are shown and confirmed first, including new allowed domains, commands run outside the sandbox, weaker credential protection and a freer starting mode. So are allow rules that are very broad or that also open the sandbox; other allow rules are saved at once. A change that only holds more back is not questioned.
+- A permission rule that starts with `!` is explained as the exception it is, and adding one to the block or ask list is confirmed.
 - The command line copied for Command Prompt or PowerShell can no longer run a second command or lose quotes when an argument holds special characters.
 - If changing an MCP server fails or gets no answer, the server is added back as it was; when even that fails, you are shown what it was, with credentials masked.
 - A change to an MCP server whose name Claude Code would not take again is refused before anything is removed. If a server cannot be put back after a failed change, its entry is kept in a file in the app's data folder and the message names it.
