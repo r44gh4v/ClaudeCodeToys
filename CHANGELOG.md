@@ -36,7 +36,8 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - A skill, command, agent, output style, rule or instruction file can be exported to a file, with anything that looks like a credential masked, and imported again. An import opens for checking and is written only when you save it.
 - A hook can be changed and duplicated, not only added and removed. Changing one keeps everything about it that the form does not show.
 - A profile can be exported to a file and shared, and a profile file imported. An imported profile opens for checking first; credentials in it are left out (a hook or status line with one in its command is left out whole), and nothing is applied until you choose to. To share your current settings, start a profile from them and export it.
-- Deleting a profile can be undone from the message that confirms it.
+- A profile is edited with the same controls as Settings: search for a setting to add it, or switch to JSON, which shows the same draft. A value of the wrong type or outside its limits is refused beside its setting, and what weakens protection or names a command is marked while you edit.
+- Deleting a profile asks first and offers to export it, and can be undone from the message that follows.
 - An MCP server can be changed after it is added. Credentials it already has stay hidden and are kept; you name only what to add, replace or remove.
 - An MCP server can be copied or moved between your own entries and projects. A shared project file only ever receives references such as `${API_KEY}` in place of credentials.
 - Values given to an MCP server with `-H`, `--header`, `-e` or `--env` are hidden like its variables and headers, and are never written into a shared or exported file.
@@ -59,7 +60,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - The app records how it was installed and shows how updates reach that kind of installation. It will only ever update itself where it owns its own files.
 - A Windows installer that installs ClaudeCodeToys for your user account only, without administrator rights, and adds it to the Start menu and Apps and Features. It downloads Microsoft's WebView2 runtime only if none is registered.
 - Every installer includes the app's license and the licenses of the open-source software inside it, including the installer's own runtime on Windows.
-- Each release comes with SHA-256 checksums, a list of the open-source components (a CycloneDX SBOM), license notices and release notes that state the project's independence.
+- Each release comes with SHA-256 checksums, a list of the open-source components (a CycloneDX SBOM), license notices and release notes that state the project's independence. A release is drafted only from a commit that passed the project's checks, and only with the files that were built and tried.
 - Themes of your own. On the Appearance page you can make a theme from any theme and change its colours, type, shape and motion. A live preview shows each change, and you are warned when text gets hard to read. You can rename, delete, export or import a theme.
 - A theme folder copied into the app's data folder appears once it is checked, also while the app is running, when you open Appearance. A theme that tries to do more than set design tokens is refused, with the reason.
 - Document templates. Save an open skill, command, agent, output style, rule or instruction file as a template, start new ones from it, and delete it when you no longer need it.
@@ -144,8 +145,8 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 
 ### Known limitations
 
-- The desktop app has run on Windows only: a development build has loaded its pages, except Status line and Preferences, and a save and an undo were performed there against trial folders. A Microsoft Store test package of the release build installs and starts in Windows Sandbox. No installer has been published.
-- The app has not been opened on macOS or native Linux yet. It builds and passes its automated tests there. Saving into WSL and following its links have been tried against Ubuntu without the desktop window.
+- The desktop app has been used by hand on Windows only. No installer has been published.
+- Nobody has used the app on a Mac or a Linux desktop yet. Automated runs have tried its real window on Linux, and on macOS only started and quit it. Saving into WSL and following its links have been tried against Ubuntu without the desktop window.
 - The MCP connection check has been tested only against made-up `claude mcp list` output.
-- There is no updater. The Windows installer has been tried only in Windows Sandbox, and no macOS or Linux installer has been built. The automated interface tests run in a browser against sample data, not yet against the desktop window.
+- There is no updater. The installers have been installed, started and removed by automated runs on throwaway machines; by hand, only the Windows installer and a Microsoft Store test package have been tried, in Windows Sandbox.
 - A skill folder holding a file that is not text, a file over 4 MB, a link, a key file or JSON with comments, or more than 200 files, 8 levels or 8 MB, cannot be renamed or duplicated in the app.
