@@ -336,6 +336,88 @@ pub fn explain_rule(analysis: &RuleAnalysis, list: RuleList) -> String {
     }
 }
 
+/// A few words for what a rule is about, such as "Reading ./.env": the title
+/// of its row. Who may or may not do it is said by the list it stands in, so
+/// this names only the thing. The rule itself is shown with it.
+pub fn rule_title(analysis: &RuleAnalysis, list: RuleList) -> String {
+    if !analysis.valid {
+        return "A rule with a mistake".to_owned();
+    }
+    let tool = analysis.tool.as_str();
+    let spec = analysis.specifier.as_deref().filter(|spec| !is_wild(spec));
+    let excepted = spec.and_then(|spec| exception_path(tool, spec)).filter(|_| list != RuleList::Allow);
+    if let Some(path) = excepted {
+        let verb = if tool == "Read" { "reading" } else { "changing" };
+        return format!("Exception: {verb} {}", files(path));
+    }
+    if tool == "*" {
+        return "Using any tool".to_owned();
+    }
+    if let Some(rest) = tool.strip_prefix("mcp__") {
+        // Parentheses of an MCP rule hold one parameter and its value.
+        let with = spec.map_or_else(String::new, |spec| format!(" with {spec}"));
+        return match rest.split_once("__") {
+            _ if rest == "*" => "Using any tool of any MCP server".to_owned(),
+            Some((server, "*" | "")) if !server.contains('*') => format!("Using any tool of the server {server}"),
+            Some((server, name)) if !server.contains('*') && !name.contains('*') => format!("Using {name} of the server {server}{with}"),
+            Some(_) => format!("Using tools named {tool}"),
+            None => format!("Using any tool of the server {rest}"),
+        };
+    }
+    if tool.contains('*') {
+        return format!("Using tools named {tool}");
+    }
+    match (tool, spec) {
+        ("Bash", None) => "Running any shell command".to_owned(),
+        ("PowerShell", None) => "Running any PowerShell command".to_owned(),
+        ("Bash" | "PowerShell", Some(spec)) => command_title(spec),
+        ("Read", None) => "Reading any file".to_owned(),
+        ("Read", Some(path)) => format!("Reading {}", files(path)),
+        ("Edit", None) => "Changing any file".to_owned(),
+        ("Edit", Some(path)) => format!("Changing {}", files(path)),
+        ("Write", None) => "Writing any file".to_owned(),
+        ("Write", Some(path)) => format!("Writing {}", files(path)),
+        ("NotebookEdit", None) => "Changing any notebook".to_owned(),
+        ("Glob", None) => "Looking for files by name".to_owned(),
+        ("Grep", None) => "Searching inside files".to_owned(),
+        ("WebFetch", None) => "Opening any web page".to_owned(),
+        ("WebFetch", Some(spec)) => match spec.strip_prefix("domain:") {
+            Some(domain) => format!("Opening pages on {domain}"),
+            None => format!("Opening web pages like {spec}"),
+        },
+        ("WebSearch", None) => "Searching the web".to_owned(),
+        ("WebSearch", Some(words)) => format!("Searching the web for {words}"),
+        ("Skill", None) => "Using any skill".to_owned(),
+        ("Skill", Some(name)) => format!("Using the skill {}", name.strip_prefix("skill:").unwrap_or(name)),
+        ("Agent" | "Task", None) => "Starting any subagent".to_owned(),
+        ("Agent" | "Task", Some(name)) if name.contains('*') => format!("Starting subagents like {name}"),
+        ("Agent" | "Task", Some(name)) => format!("Starting the subagent {name}"),
+        (_, None) => format!("Using the {tool} tool"),
+        (_, Some(spec)) => format!("Using {tool} on {spec}"),
+    }
+}
+
+/// A command as a title: `npm run *` reads as "Running npm run commands".
+/// A wildcard anywhere else changes what matches, so it is shown as written.
+fn command_title(spec: &str) -> String {
+    // `*` stays a plain character in front of `:*`, as in the explanation.
+    let family = spec.strip_suffix(":*").or_else(|| spec.strip_suffix(" *"));
+    match family {
+        Some(start) if !start.contains('*') && !start.trim().is_empty() => format!("Running {start} commands"),
+        _ if spec.contains('*') => format!("Running commands like {spec}"),
+        _ => format!("Running {spec}"),
+    }
+}
+
+/// A file pattern as a title: a whole folder is said to be one.
+fn files(path: &str) -> String {
+    match path.strip_suffix("/**") {
+        Some(folder) if !folder.contains('*') && !folder.is_empty() => format!("anything in {folder}"),
+        _ if path.contains('*') => format!("files like {path}"),
+        _ => path.to_owned(),
+    }
+}
+
 /// Turns "every use of the Bash tool" into "using ..." style phrasing where
 /// the cover text is a noun phrase.
 fn gerund(covers: &str) -> String {
@@ -372,6 +454,66 @@ mod tests {
         assert_eq!(analyse("mcp__github").breadth, RuleBreadth::WholeTool);
         assert_eq!(analyse("mcp__github__create_issue").breadth, RuleBreadth::Exact);
         assert_eq!(analyse("mcp__*").breadth, RuleBreadth::Everything);
+    }
+
+    #[test]
+    fn every_tool_has_a_short_title() {
+        for (rule, title) in [
+            ("Bash", "Running any shell command"),
+            ("Bash(*)", "Running any shell command"),
+            ("PowerShell(*)", "Running any PowerShell command"),
+            ("Bash(git status)", "Running git status"),
+            ("Bash(npm run *)", "Running npm run commands"),
+            ("Bash(npm run:*)", "Running npm run commands"),
+            ("Bash(ls*)", "Running commands like ls*"),
+            ("Bash(git * main)", "Running commands like git * main"),
+            ("PowerShell(Get-ChildItem *)", "Running Get-ChildItem commands"),
+            ("Read", "Reading any file"),
+            ("Read(./.env)", "Reading ./.env"),
+            ("Read(./secrets/**)", "Reading anything in ./secrets"),
+            ("Read(**/*.pem)", "Reading files like **/*.pem"),
+            ("Read(~/.zshrc)", "Reading ~/.zshrc"),
+            ("Edit", "Changing any file"),
+            ("Edit(src/**)", "Changing anything in src"),
+            ("Write", "Writing any file"),
+            ("Write(notes.md)", "Writing notes.md"),
+            ("NotebookEdit", "Changing any notebook"),
+            ("Glob", "Looking for files by name"),
+            ("Grep", "Searching inside files"),
+            ("Glob(src/**)", "Using Glob on src/**"),
+            ("WebFetch", "Opening any web page"),
+            ("WebFetch(domain:docs.rs)", "Opening pages on docs.rs"),
+            ("WebSearch", "Searching the web"),
+            ("WebSearch(rust async)", "Searching the web for rust async"),
+            ("Skill", "Using any skill"),
+            ("Skill(skill:review-pr)", "Using the skill review-pr"),
+            ("Agent", "Starting any subagent"),
+            ("Agent(test-writer)", "Starting the subagent test-writer"),
+            ("Task(test-*)", "Starting subagents like test-*"),
+            ("TodoWrite", "Using the TodoWrite tool"),
+            ("LSP(x)", "Using LSP on x"),
+            ("mcp__github", "Using any tool of the server github"),
+            ("mcp__github__*", "Using any tool of the server github"),
+            ("mcp__github__create_issue", "Using create_issue of the server github"),
+        ] {
+            assert_eq!(rule_title(&analyse(rule), RuleList::Allow), title, "{rule}");
+        }
+        for (rule, list, title) in [
+            ("*", RuleList::Deny, "Using any tool"),
+            ("mcp__*", RuleList::Deny, "Using any tool of any MCP server"),
+            ("mcp__*__write", RuleList::Deny, "Using tools named mcp__*__write"),
+            ("mcp__github__create_issue(repo:app)", RuleList::Ask, "Using create_issue of the server github with repo:app"),
+            ("Read(!sample.env)", RuleList::Deny, "Exception: reading sample.env"),
+            ("Edit(!docs/**)", RuleList::Ask, "Exception: changing anything in docs"),
+            // Only a block or an ask list makes an exception of the "!".
+            ("Read(!sample.env)", RuleList::Allow, "Reading !sample.env"),
+        ] {
+            assert_eq!(rule_title(&analyse_rule(rule, list), list), title, "{rule}");
+        }
+        // The title of a rule Claude Code skips claims nothing about what it covers.
+        for skipped in ["bash(ls)", "Bash(", "mcp__github(x)", ""] {
+            assert_eq!(rule_title(&analyse(skipped), RuleList::Allow), "A rule with a mistake", "{skipped}");
+        }
     }
 
     #[test]

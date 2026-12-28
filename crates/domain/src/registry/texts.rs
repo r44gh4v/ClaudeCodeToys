@@ -1,4 +1,5 @@
-//! A plain title and one sentence for each setting, written for this project.
+//! A plain title and one sentence for each setting, written for this project,
+//! and a plain title for each moment a hook can run at.
 //!
 //! The sources say which settings exist and hold the long explanations. This
 //! provider only adds to what they found: it never adds a setting, and the
@@ -47,6 +48,55 @@ impl SettingTexts {
     }
 }
 
+/// A moment a hook can run at, in plain words.
+const HOOK_TITLES: &[(&str, &str)] = &[
+    ("SessionStart", "When a session starts"),
+    ("Setup", "During one-time setup"),
+    ("UserPromptSubmit", "When you send a message"),
+    ("UserPromptExpansion", "When a command you typed is filled in"),
+    ("PreSkillShellCommand", "Before a skill runs a command"),
+    ("PreToolUse", "Before Claude uses a tool"),
+    ("PermissionRequest", "When Claude asks for permission"),
+    ("PermissionDenied", "When auto mode refuses a tool"),
+    ("PostToolUse", "After Claude used a tool"),
+    ("PostToolUseFailure", "After a tool failed"),
+    ("PostToolBatch", "After a group of tools has run"),
+    ("Notification", "When Claude Code notifies you"),
+    ("MessageDisplay", "While a reply is shown"),
+    ("SubagentStart", "When a subagent starts"),
+    ("SubagentStop", "When a subagent finishes"),
+    ("TaskCreated", "When a task is created"),
+    ("TaskCompleted", "When a task is marked done"),
+    ("Stop", "When Claude finishes answering"),
+    ("StopFailure", "When an answer ends in an error"),
+    ("Interrupt", "When you stop Claude"),
+    ("TeammateIdle", "When a teammate is about to wait"),
+    ("InstructionsLoaded", "When instructions are read"),
+    ("ConfigChange", "When a settings file changes"),
+    ("CwdChanged", "When the working folder changes"),
+    ("DirectoryAdded", "When a folder is added"),
+    ("FileChanged", "When a watched file changes"),
+    ("WorktreeCreate", "When a worktree is made"),
+    ("WorktreeRemove", "When a worktree is removed"),
+    ("PreCompact", "Before the conversation is shortened"),
+    ("PostCompact", "After the conversation was shortened"),
+    ("PreModelSwitch", "Before the model is changed"),
+    ("PostModelSwitch", "After the model was changed"),
+    ("Elicitation", "When a server asks you something"),
+    ("ElicitationResult", "After you answered a server"),
+    ("SessionEnd", "When a session ends"),
+];
+
+/// Gives every hook event this app knows its plain title. One it does not know
+/// keeps none, and is shown by its own name.
+pub fn annotate_hook_events(entries: &mut [CapabilityEntry]) {
+    for entry in entries.iter_mut().filter(|entry| entry.kind == CapabilityKind::HookEvent) {
+        if let Some((_, title)) = HOOK_TITLES.iter().find(|(name, _)| *name == entry.name) {
+            entry.title = Some((*title).to_owned());
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -65,6 +115,28 @@ mod tests {
         assert_eq!(entries[0].summary.as_deref(), Some("The model used."));
         assert_eq!(entries[0].description, "The long explanation");
         assert_eq!(entries[1..], [without, variable]);
+    }
+
+    #[test]
+    fn a_known_hook_event_gets_a_title_and_an_unknown_one_none() {
+        let mut entries = vec![
+            CapabilityEntry::new(CapabilityKind::HookEvent, &[], "PostToolUse"),
+            CapabilityEntry::new(CapabilityKind::HookEvent, &[], "SomethingNew"),
+            // A setting of the same name is not the event.
+            CapabilityEntry::new(CapabilityKind::Setting, &[], "Stop"),
+        ];
+        annotate_hook_events(&mut entries);
+        assert_eq!(entries[0].title.as_deref(), Some("After Claude used a tool"));
+        assert_eq!(entries[1].title, None);
+        assert_eq!(entries[2].title, None);
+    }
+
+    #[test]
+    fn every_hook_title_is_its_own() {
+        for (index, (name, title)) in HOOK_TITLES.iter().enumerate() {
+            assert!(!title.is_empty());
+            assert!(HOOK_TITLES[index + 1..].iter().all(|(other, words)| other != name && words != title), "{name}");
+        }
     }
 
     #[test]

@@ -1666,6 +1666,10 @@ export type RuleQuery = { rule: string, list: RuleList, };
 
 export type RuleReport = { analysis: RuleAnalysis, 
 /**
+ * A few words naming what the rule is about, such as "Reading ./.env".
+ */
+title: string, 
+/**
  * One plain-language sentence saying what the rule does in its list.
  */
 explanation: string, };
