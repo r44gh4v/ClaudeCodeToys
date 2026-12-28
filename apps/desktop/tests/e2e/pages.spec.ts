@@ -82,6 +82,8 @@ test("a rule is removed on its own, and the combined view names where each comes
   const rule = main(app).getByText("Bash(npm run *)", { exact: true });
   await expect(rule).toHaveCount(1);
   await expect(rule.locator("..")).toContainText("User");
+  // The combined view is for reading: a rule is changed in the file that holds it.
+  await expect(app.getByRole("button", { name: /^(Change|Remove) the / })).toHaveCount(0);
 });
 
 test("a rule is changed where it stands, or moved to another list with the change shown first", async ({ app, backend }) => {
