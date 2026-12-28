@@ -7,7 +7,7 @@ use crate::Json;
 use crate::frontmatter::{self, Frontmatter};
 use crate::permissions::{RuleList, analyse_rule};
 use crate::redaction::{mask_credentials, redact_text};
-use crate::security::{Assessment, CommandRisk, Level, command_risk, finding, new_hooks};
+use crate::security::{Assessment, CommandRisk, Level, command_risk, finding, mode_freedom, new_hooks};
 
 /// A document that Claude Code acts on by itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -134,10 +134,12 @@ pub fn assess_document(kind: LoadedKind, before: &[&str], after: &str) -> Vec<As
     let mut findings = Vec::new();
 
     let mode = |document: &Frontmatter| document.fields.get("permissionMode").and_then(Json::as_str).map(str::to_owned);
-    if let Some(chosen) = mode(&new).filter(|chosen| old.iter().all(|document| mode(document).as_deref() != Some(chosen))) {
+    let freest = old.iter().filter_map(mode).map(|mode| mode_freedom(&mode)).max().unwrap_or(0);
+    if let Some(chosen) = mode(&new).filter(|chosen| mode_freedom(chosen) > freest) {
         let said = match chosen.as_str() {
             "bypassPermissions" => Some((Level::Danger, "runs every command and edits any file without asking")),
             "auto" => Some((Level::Warning, "stops asking for routine approvals and lets a background classifier decide")),
+            "acceptEdits" => Some((Level::Warning, "changes, moves and deletes files without asking")),
             _ => None,
         };
         if let Some((level, does)) = said {
@@ -235,6 +237,8 @@ mod tests {
         let bypass = asked(LoadedKind::Agent, "document.permission-mode", PLAIN, &with("permissionMode: bypassPermissions"));
         assert_eq!(bypass.level, Level::Danger);
         asked(LoadedKind::Agent, "document.permission-mode", PLAIN, &with("permissionMode: auto"));
+        asked(LoadedKind::Agent, "document.permission-mode", PLAIN, &with("permissionMode: acceptEdits"));
+        asked(LoadedKind::Agent, "document.permission-mode", &with("permissionMode: acceptEdits"), &with("permissionMode: auto"));
         assert_eq!(assess_document(LoadedKind::Agent, &[PLAIN], &with("permissionMode: plan")), []);
     }
 

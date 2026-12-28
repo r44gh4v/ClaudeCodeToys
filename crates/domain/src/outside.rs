@@ -54,10 +54,12 @@ const CREDENTIALS: &[&str] = &[
 
 /// Variables that decide which programs, libraries or scripts are used: by the
 /// system, by the shell, by Node, Python and the like, by git and the package
-/// managers, and by Claude Code itself.
+/// managers, and by Claude Code itself. An editor, a pager or a program that
+/// asks for a password is named by a variable of its own.
 const CODE: &[&str] = &[
     "APPDATA",
     "BASH_ENV",
+    "BROWSER",
     "CLAUDE_CODE_GIT_BASH_PATH",
     "CLAUDE_CODE_PLUGIN_CACHE_DIR",
     "CLAUDE_CODE_PLUGIN_DIRS",
@@ -68,14 +70,26 @@ const CODE: &[&str] = &[
     "CLAUDE_CONFIG_DIR",
     "CLAUDE_ENV_FILE",
     "COMSPEC",
+    "EDITOR",
     "ENV",
+    "GIT_ASKPASS",
+    "GIT_EDITOR",
     "GIT_EXEC_PATH",
+    "GIT_EXTERNAL_DIFF",
+    "GIT_PAGER",
+    "GIT_PROXY_COMMAND",
+    "GIT_SEQUENCE_EDITOR",
     "GIT_SSH",
     "GIT_SSH_COMMAND",
+    "GIT_TEMPLATE_DIR",
     "HOME",
     "JAVA_TOOL_OPTIONS",
+    "LESSCLOSE",
+    "LESSOPEN",
+    "MANPAGER",
     "NODE_OPTIONS",
     "NODE_PATH",
+    "PAGER",
     "PATH",
     "PATHEXT",
     "PERL5LIB",
@@ -89,8 +103,11 @@ const CODE: &[&str] = &[
     "RUBYLIB",
     "RUBYOPT",
     "SHELL",
+    "SSH_ASKPASS",
+    "SUDO_ASKPASS",
     "USERPROFILE",
     "USE_BUILTIN_RIPGREP",
+    "VISUAL",
     "XDG_CONFIG_HOME",
     "ZDOTDIR",
 ];
@@ -411,6 +428,9 @@ mod tests {
             ("Path", "C:\\tools"),
             ("BASH_ENV", "/tmp/x.sh"),
             ("GIT_SSH_COMMAND", "/tmp/ssh"),
+            ("GIT_ASKPASS", "/tmp/ask"),
+            ("EDITOR", "/tmp/edit"),
+            ("PAGER", "/tmp/page"),
             ("npm_config_registry", "https://registry.example"),
         ] {
             asked_once("env.code", json!({}), env(name, value));

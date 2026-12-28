@@ -124,7 +124,7 @@ What a change brings in from outside is asked about too (`outside.rs`), in every
 | `env`, a variable that moves traffic: a name ending `_BASE_URL`, `_PROXY` or `_ENDPOINT`, `OTEL_EXPORTER_...`, the switches to another provider and the like | Set or changed (a switch: turned on) |
 | `env`, the `OTEL_LOG_...` switches that add what was typed or read to monitoring data | Turned on |
 | `env`, a credential: a name that reads like one, or one of the variables that pick an account or a client certificate | Set or changed; the value is masked |
-| `env`, a variable that decides what runs: `PATH`, `NODE_OPTIONS`, `LD_...`, `DYLD_...`, shell start-up files, git's commands, the package managers' settings, the folders Claude Code loads plugins and its configuration from | Set or changed. A variable that names a command is asked about as that command |
+| `env`, a variable that decides what runs: `PATH`, `NODE_OPTIONS`, `LD_...`, `DYLD_...`, shell start-up files, git's commands, the editor, pager and password programs (`EDITOR`, `PAGER`, `GIT_ASKPASS` and the like), the package managers' settings, the folders Claude Code loads plugins and its configuration from | Set or changed. A variable that names a command is asked about as that command |
 | `env`, trusted certificates such as `NODE_EXTRA_CA_CERTS` | Set or changed |
 | `env`, `NODE_TLS_REJECT_UNAUTHORIZED` set to `0`, or `GIT_SSL_NO_VERIFY` turned on | Set (tick box) |
 | `env`, switches that take a check away, such as `CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS` | Turned on (tick box) |

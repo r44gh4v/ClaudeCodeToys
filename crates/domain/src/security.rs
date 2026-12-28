@@ -345,7 +345,7 @@ fn command_setting_finding(what: &str, runs: Runs, command: &str) -> Assessment 
 }
 
 /// How much a starting mode runs without asking, by its name.
-fn mode_freedom(mode: &str) -> u8 {
+pub(crate) fn mode_freedom(mode: &str) -> u8 {
     match mode {
         "bypassPermissions" => 3,
         "auto" => 2,
