@@ -1,7 +1,7 @@
 /**
- * The release workflows cannot be run here, and release.yml only runs for a release. So the lines
- * that guard the draft are taken out of the workflow and run on made-up files, and the way files
- * pass between jobs is read from the workflow text.
+ * Workflows cannot be run here, and release.yml only runs for a release. So the lines that guard
+ * the draft are taken out of the workflow and run on made-up files, and the rest of what matters is
+ * read from the workflow text.
  */
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -17,6 +17,7 @@ import { formatSha256sums } from "./release.mjs";
 const workflow = (name) => readFileSync(fileURLToPath(new URL(`../../.github/workflows/${name}`, import.meta.url)), "utf8").replace(/\r\n/g, "\n");
 const release = workflow("release.yml");
 const installers = workflow("installers.yml");
+const ci = workflow("ci.yml");
 
 /** The text of each step of a workflow. */
 const steps = (text) => text.split(/^ {6}- /m).slice(1).map((step) => step.split(/^ {2}\S/m)[0]);
@@ -130,4 +131,20 @@ test("release.yml asks installers.yml only for what it hands on", () => {
   const asked = [...release.matchAll(/needs\.installers\.outputs\.([\w-]+)/g)].map((match) => match[1]);
   assert.ok(asked.length > 0);
   for (const name of asked) assert.match(declared, new RegExp(`^ {6}${name}:`, "m"), name);
+});
+
+test("cargo-deny is a named release file, checked against its checksum before it runs", () => {
+  const step = steps(ci).find((candidate) => candidate.startsWith("name: Rust dependencies against deny.toml\n"));
+  assert.match(step, /^ {10}CARGO_DENY_VERSION: \d+\.\d+\.\d+$/m);
+  assert.match(step, /^ {10}CARGO_DENY_SHA256: [0-9a-f]{64}$/m);
+  const lines = runLines(ci, "Rust dependencies against deny.toml");
+  const at = (part) => {
+    assert.ok(lines.includes(part), part);
+    return lines.indexOf(part);
+  };
+  assert.ok(at("curl -fsSL") < at("| sha256sum -c -"));
+  assert.ok(at("| sha256sum -c -") < at("tar -xzf"));
+  assert.ok(at("tar -xzf") < at("--all-features check"));
+  // The rules of main wait for this job by its name.
+  assert.match(ci, /^ {4}name: Dependency licenses and advisories$/m);
 });
