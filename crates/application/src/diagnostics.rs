@@ -318,8 +318,8 @@ impl DiagnosticsService {
                     "settings.removed",
                     Severity::Warning,
                     "Settings",
-                    format!("\"{}\" was removed in Claude Code {version}", entry.name),
-                    format!("It no longer does anything. {}", entry.description),
+                    format!("\"{}\" does nothing from Claude Code {version} on", entry.name),
+                    entry.summary.clone().unwrap_or_else(|| "It no longer does anything.".to_owned()),
                     route,
                     Some("Show the setting"),
                 );

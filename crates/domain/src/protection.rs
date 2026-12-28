@@ -83,12 +83,6 @@ const SETTINGS: &[Setting] = &[
         "Claude Code will enter bypass mode without showing its confirmation dialog.",
     ),
     warn(
-        "skipAutoPermissionPrompt",
-        WhenOn,
-        "permissions.skip-auto-prompt",
-        "Claude Code will not show its one-time notice about auto mode before you first use it.",
-    ),
-    warn(
         "useAutoModeDuringPlan",
         WhenNotFalse,
         "permissions.auto-mode-in-plan",
@@ -498,7 +492,6 @@ mod tests {
     fn switches_that_are_off_unless_set_ask_when_turned_on() {
         for (key, code) in [
             ("skipDangerousModePermissionPrompt", "permissions.skip-bypass-prompt"),
-            ("skipAutoPermissionPrompt", "permissions.skip-auto-prompt"),
             ("sandbox.autoAllowBashIfSandboxed", "sandbox.auto-allow"),
             ("sandbox.filesystem.disabled", "sandbox.filesystem-disabled"),
             ("sandbox.enableWeakerNestedSandbox", "sandbox.weaker-nested"),
@@ -564,6 +557,11 @@ mod tests {
         quiet(&json!({}), &sandbox(json!({"autoAllowBashIfSandboxed": false})));
         let findings = assess(&sandbox(json!({"autoAllowBashIfSandboxed": false})), &json!({}));
         assert!(findings[0].message.contains("before 2.1.324"), "{}", findings[0].message);
+    }
+
+    #[test]
+    fn a_switch_that_no_longer_does_anything_is_not_asked_about() {
+        quiet(&json!({}), &holding("skipAutoPermissionPrompt", json!(true)));
     }
 
     #[test]

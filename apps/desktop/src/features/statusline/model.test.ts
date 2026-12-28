@@ -51,6 +51,11 @@ describe("the form follows the registry", () => {
     expect(shape.fields.find((field) => field.key === "padding")?.description).toBe("Extra space.");
   });
 
+  it("heads a field with its plain title and short sentence where it has them", () => {
+    const worded = { ...entry("statusLine.padding", { type: "number" }, { description: "A much longer description." }), title: "Space around status line", summary: "Extra spaces beside the line." };
+    expect(shapeFrom([worded]).fields[0]).toMatchObject({ label: "Space around status line", description: "Extra spaces beside the line." });
+  });
+
   it("is empty when the registry knows nothing about the setting", () => {
     expect(shapeFrom([entry("model", { type: "string" })])).toEqual({ fields: [], fixed: {} });
   });
