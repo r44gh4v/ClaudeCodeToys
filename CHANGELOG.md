@@ -159,6 +159,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - On macOS another account on the computer can no longer keep the app from opening.
 - Approving a project server now works when another settings file had turned it off, and says why when it cannot be approved here.
 - Adding an MCP server is refused when one of that name is already there, instead of replacing it.
+- The Permissions page says what the sandbox does by default: it limits where commands can write, not what they can read, and they can still run outside it.
 - On Windows, a network path that a project's files, hooks, MCP servers or plugin records name is not looked at, so reading a project never signs you in to another computer. Such an import, plugin or marketplace says it was not checked. A folder you add as a project may still be on a share.
 - Claude Code's state file and its backup copies are never opened as files, also when `CLAUDE_CONFIG_DIR` moves them into the configuration folder.
 - Values named like `DB_PASS`, `OPENAI_KEY` or `X-Auth-Key` are hidden, and left out of profiles and exports.
