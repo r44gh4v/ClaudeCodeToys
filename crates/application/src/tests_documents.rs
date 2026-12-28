@@ -15,13 +15,13 @@ const CLAUDE: &str = "/home/me/.local/bin/claude";
 const ROOT: &str = "/work/app";
 const CONFIG: &str = "/home/me/.claude";
 
-async fn harness(files: &[(&str, &str)]) -> (AppApi, Arc<MemoryFs>) {
+pub(crate) async fn harness(files: &[(&str, &str)]) -> (AppApi, Arc<MemoryFs>) {
     let (api, fs) = harness_on(linux_env(), &[&[("/work/app/README.md", "# App\n")], files].concat()).await;
     api.projects_add(AddProjectArgs { environment: EnvironmentId::host(), path: ROOT.into(), name: None }).await.expect("project");
     (api, fs)
 }
 
-async fn harness_on(env: EnvironmentInfo, files: &[(&str, &str)]) -> (AppApi, Arc<MemoryFs>) {
+pub(crate) async fn harness_on(env: EnvironmentInfo, files: &[(&str, &str)]) -> (AppApi, Arc<MemoryFs>) {
     let fs = Arc::new(MemoryFs::new());
     for (path, content) in files {
         fs.put(&env, path, content);
@@ -61,7 +61,7 @@ async fn harness_on(env: EnvironmentInfo, files: &[(&str, &str)]) -> (AppApi, Ar
     (api, fs)
 }
 
-fn query(kinds: &[DocKind]) -> DocsQuery {
+pub(crate) fn query(kinds: &[DocKind]) -> DocsQuery {
     DocsQuery { environment: EnvironmentId::host(), project_root: Some(ROOT.into()), kinds: kinds.to_vec() }
 }
 
@@ -310,24 +310,26 @@ async fn a_document_that_holds_a_credential_says_so_and_nothing_else_shows_it() 
 }
 
 #[tokio::test]
-async fn a_planned_document_says_whether_it_holds_a_credential() {
+async fn what_is_checked_before_a_planned_document_is_shown_masks_a_header_value() {
     let path = format!("{CONFIG}/agents/held.md");
-    let plain = format!("{CONFIG}/agents/plain.md");
-    let (api, _) = harness(&[(&path, HELD), (&plain, "---\nname: plain\ndescription: d\n---\nBody.\n")]).await;
-    let copy = |source: &str| CopyDocArgs {
-        environment: EnvironmentId::host(),
-        project_root: Some(ROOT.into()),
-        kind: DocKind::Agent,
-        source: source.into(),
-        name: "second".into(),
-        scope: ConfigScope::User,
-    };
-    assert!(api.docs_copy(copy(&path)).await.expect("copy").holds_credentials);
-    assert!(!api.docs_copy(copy(&plain)).await.expect("copy").holds_credentials);
-    assert!(api.docs_import(import_args(DocKind::Agent, "brought", HELD)).await.expect("import").holds_credentials);
+    let (api, _) = harness(&[(&path, HELD)]).await;
+    let inspect = |text: String| api.docs_inspect(DocInspectArgs { kind: DocKind::Agent, text });
+    // A new document, a copy or an import, is shown only after this answer.
+    let copy = api
+        .docs_copy(CopyDocArgs {
+            environment: EnvironmentId::host(),
+            project_root: Some(ROOT.into()),
+            kind: DocKind::Agent,
+            source: path.clone(),
+            name: "second".into(),
+            scope: ConfigScope::User,
+        })
+        .await
+        .expect("copy");
+    let masked = inspect(copy.text).await.expect("inspect").masked.expect("masked");
+    assert!(masked.contains("X-Team") && !masked.contains("plain-value"), "{masked}");
+    assert_eq!(inspect("---\nname: plain\ndescription: d\n---\nBody.\n".into()).await.expect("inspect").masked, None);
 
-    let new = NewDocArgs { environment: EnvironmentId::host(), project_root: None, kind: DocKind::Agent, scope: ConfigScope::User, name: "fresh".into() };
-    assert!(!api.docs_new(new.clone()).await.expect("new").holds_credentials);
     api.templates_save(SaveTemplateArgs {
         kind: DocKind::Agent,
         name: "mine".into(),
@@ -336,20 +338,6 @@ async fn a_planned_document_says_whether_it_holds_a_credential() {
     })
     .await
     .expect("template");
-    let template = TemplateRef { kind: DocKind::Agent, owner: Owner::User, name: "mine".into() };
-    assert!(
-        api.docs_new_from_template(NewFromTemplateArgs {
-            environment: new.environment,
-            project_root: new.project_root,
-            kind: new.kind,
-            scope: new.scope,
-            name: new.name,
-            template,
-        })
-        .await
-        .expect("from template")
-        .holds_credentials
-    );
     let summaries = serde_json::to_string(&api.templates_list(TemplatesQuery { kinds: vec![DocKind::Agent] }).await.expect("templates")).expect("json");
     assert!(summaries.contains("mine") && !summaries.contains("plain-value"), "{summaries}");
 }

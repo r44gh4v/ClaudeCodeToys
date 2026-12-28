@@ -2,8 +2,7 @@
   Edits one Markdown document: its documented frontmatter fields as a form,
   and the whole file as text. The text is the source of truth; a field
   change rewrites only that field's lines (done by the backend), so
-  comments, unknown fields and the body stay exactly as they were. A
-  document holding a credential is drawn only when asked for.
+  comments, unknown fields and the body stay exactly as they were.
 -->
 <script lang="ts">
   import BookmarkPlus from "@lucide/svelte/icons/bookmark-plus";
@@ -39,7 +38,7 @@
     scopeMeta,
   } from "@/design-system";
   import ChangedOnDisk from "@/components/ChangedOnDisk.svelte";
-  import HeldCredentials from "@/components/HeldCredentials.svelte";
+  import HiddenCredential from "@/components/HiddenCredential.svelte";
   import OwnerChip, { ownerMeta } from "@/components/OwnerChip.svelte";
   import { cn } from "@/lib/cn";
   import { BackendError, type DocItem, type DocKind, type FieldSpec, type FileRef, type JsonValue, backend } from "@/lib/ipc";
@@ -59,10 +58,6 @@
     item: DocItem | null;
     /** Starting text for a new document. */
     template?: string;
-    /** The starting text holds a credential. */
-    holdsCredentials?: boolean;
-    /** The user has this document's text on screen already, having just written it. */
-    revealed?: boolean;
     fields: readonly FieldSpec[];
     /** What to call this kind of thing, e.g. "skill". */
     noun: string;
@@ -79,7 +74,7 @@
     onsaveastemplate?: (text: string) => void;
   }
 
-  let { kind, file, item, template = "", holdsCredentials = false, revealed = false, fields, noun, projectRoot, onopen, onsaved, ondeleted, onduplicate, onrename, onsaveastemplate }: Props = $props();
+  let { kind, file, item, template = "", fields, noun, projectRoot, onopen, onsaved, ondeleted, onduplicate, onrename, onsaveastemplate }: Props = $props();
 
   const isNew = $derived(item === null);
   const loaded = useCommand("config_read", () => file, { enabled: () => !isNew });
@@ -91,7 +86,23 @@
   const text = $derived(draft?.text ?? (isNew ? template : savedText));
   const dirty = $derived(isNew ? text.trim() !== "" : draft !== undefined && !sameText(draft.text, savedText));
   const changed = $derived(!isNew && loaded.data !== undefined && dirty && draft !== undefined && !sameText(draft.base, savedText));
-  const edit = (next: string) => drafts.set(key, next, savedText, `the ${noun} "${displayName}"`);
+  // A document holding a credential is put on screen only when asked for. The
+  // text behind stays the real one, so saving never writes the mask. Agreeing
+  // counts for one file: the same path elsewhere is asked about again.
+  let asked = $state<string | null>(null);
+  const revealed = $derived(asked === key);
+  let textBox = $state<HTMLTextAreaElement | null>(null);
+  async function reveal() {
+    asked = key;
+    // The button is gone, so the focus moves to what it brought up.
+    await tick();
+    textBox?.focus();
+  }
+  function edit(next: string) {
+    // What is being typed is on screen already.
+    asked = key;
+    drafts.set(key, next, savedText, `the ${noun} "${displayName}"`);
+  }
   // Text that now matches the file, saved by another program perhaps, is not unsaved.
   $effect(() => {
     if (!isNew && loaded.data && draft && sameText(draft.text, savedText)) drafts.delete(key);
@@ -104,17 +115,6 @@
       discard: () => ondeleted(),
     }),
   );
-
-  // A document holding credentials is put on screen only when asked for.
-  let asked = $state<string | null>(null);
-  const concealed = $derived(!revealed && asked !== key && (isNew ? holdsCredentials : loaded.data?.holdsCredentials === true));
-  let textBox = $state<HTMLTextAreaElement | null>(null);
-  async function reveal() {
-    asked = key;
-    // The button is gone, so the focus moves to what it brought up.
-    await tick();
-    textBox?.focus();
-  }
 
   // The draft is checked by the backend: at once when the text first
   // arrives, then shortly after typing stops. Nothing is checked before the
@@ -132,13 +132,19 @@
     return () => clearTimeout(timer);
   });
   const inspection = useCommand("docs_inspect", () => ({ kind, text: inspected ?? "" }), {
-    enabled: () => kind !== "memory" && inspected !== null,
+    enabled: () => inspected !== null,
     // The last result stays on screen while the next one is fetched, so the form does not blink while typing.
     keepPrevious: true,
   });
   const values = $derived((inspection.data?.frontmatter ?? {}) as Record<string, JsonValue>);
   const problems = $derived(inspection.data?.problems ?? []);
   const blocking = $derived(problems.filter((problem) => problem.level === "error"));
+  // A new document can be a copy or an imported file, so it is checked before it
+  // is shown: only an answer about its own text counts, and without one it stays
+  // off the screen.
+  const checked = $derived(inspected !== null && inspection.data !== undefined && !inspection.isPlaceholderData);
+  const screening = $derived(isNew && !revealed && !checked);
+  const concealed = $derived(!revealed && (isNew ? typeof inspection.data?.masked === "string" : loaded.data?.holdsCredentials === true));
 
   let showAll = $state(false);
   const primary = $derived(fields.filter((field) => field.primary));
@@ -196,8 +202,6 @@
     if (changed) return;
     const target = key;
     const sent = text;
-    // What was just typed is on screen already, so saving does not hide it.
-    asked = target;
     const saved = await changes.apply(
       { file, baseRevision: isNew ? null : (loaded.data?.revision ?? null), change: { kind: "replaceText", text: sent } },
       { feature: "documents", summary: isNew ? `Created the ${noun} "${displayName}"` : `Edited the ${noun} "${displayName}"` },
@@ -275,7 +279,7 @@
       {#if onduplicate}
         <Button variant="ghost" size="icon-sm" aria-label={`Duplicate this ${noun}`} title={finishFirst ?? "Duplicate"} disabled={dirty} onclick={onduplicate}><Copy /></Button>
       {/if}
-      {#if onsaveastemplate && ready && !concealed}
+      {#if onsaveastemplate && ready}
         <Button variant="ghost" size="icon-sm" aria-label={`Save this ${noun} as a template`} title="Save as a template" onclick={() => onsaveastemplate(text)}><BookmarkPlus /></Button>
       {/if}
       {#if writable}
@@ -287,10 +291,16 @@
     {/if}
   </div>
 
-  {#if !isNew && loaded.isPending}
+  {#if (!isNew && loaded.isPending) || (screening && !inspection.error)}
     <p class="text-fg-muted">Reading the file…</p>
   {:else if loaded.error}
     <ErrorState message={loaded.error.message} detail={loaded.error.detail} onretry={() => loaded.refetch()} />
+  {:else if screening && inspection.error}
+    <ErrorState
+      message="The text could not be checked for passwords or keys, so it is not shown yet."
+      detail={inspection.error.detail ?? inspection.error.message}
+      onretry={() => inspection.refetch()}
+    />
   {:else}
     {#if !writable}
       <Notice tone="info" title="Read-only">
@@ -298,17 +308,14 @@
         {#if onduplicate}Duplicate it to make a version of your own.{/if}
       </Notice>
     {/if}
-    {#if concealed}
-      <HeldCredentials onreveal={reveal} />
-    {/if}
     {#if changed && !concealed}
       <ChangedOnDisk current={savedText} onkeep={() => drafts.rebase(key, savedText)} onreload={() => drafts.delete(key)} />
     {/if}
-    {#each concealed ? [] : problems as problem (problem.message)}
+    {#each problems as problem (problem.message)}
       <Notice tone={problem.level === "error" ? "danger" : problem.level === "warning" ? "warning" : "info"}>{problem.message}</Notice>
     {/each}
 
-    {#if item && item.imports.length > 0 && !concealed}
+    {#if item && item.imports.length > 0}
       <div>
         <h3 class="text-fg mb-1.5 text-base">Imported files</h3>
         <ul class="divide-line-subtle rounded-control divide-y border">
@@ -411,7 +418,9 @@
       <SkillVisibility skill={item.name} scope={item.scope} {projectRoot} />
     {/if}
 
-    {#if !concealed}
+    {#if concealed}
+      <HiddenCredential shown={inspection.data?.masked ?? "…"} onreveal={reveal} />
+    {:else}
       <div class="flex flex-col gap-2">
         <Label for="document-text" class="text-fg text-base font-medium">{fields.length > 0 ? "The whole file" : "Contents"}</Label>
         <Textarea
@@ -430,7 +439,7 @@
       <SkillFiles source={file.path} {projectRoot} />
     {/if}
 
-    {#if writable && !concealed}
+    {#if writable}
       <!--
         Sticks to the very bottom of the page body: the negative offset and
         margin take up the body's bottom padding (py-6), which would otherwise

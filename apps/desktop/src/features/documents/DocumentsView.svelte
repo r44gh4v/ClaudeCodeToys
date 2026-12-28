@@ -25,6 +25,7 @@
   import { toast } from "svelte-sonner";
   import {
     Button,
+    Chip,
     Dialog,
     DialogContent,
     DialogDescription,
@@ -50,7 +51,8 @@
   import { useProjects } from "@/stores/context.svelte";
   import { session } from "@/stores/session.svelte";
   import DocumentEditor from "./DocumentEditor.svelte";
-  import { suggestName } from "./model";
+  import { replacedBy, suggestName } from "./model";
+  import NameWarnings from "./NameWarnings.svelte";
   import SaveTemplateDialog from "./SaveTemplateDialog.svelte";
   import TemplatePicker, { STARTER_KEY, templateKey } from "./TemplatePicker.svelte";
 
@@ -100,12 +102,7 @@
   );
 
   // A document being created: planned by the backend, not yet on disk.
-  let creating = $state<{ kind: DocKind; file: FileRef; template: string; holdsCredentials: boolean } | null>(null);
-  // The document just created: its text was on screen as it was saved.
-  let written = $state<string | null>(null);
-  $effect(() => {
-    if (selectedPath !== null && selectedPath !== written) written = null;
-  });
+  let creating = $state<{ kind: DocKind; file: FileRef; template: string } | null>(null);
   const showingNew = $derived(creating !== null && (selectedPath === null || selectedPath === creating.file.path) && selected === null);
 
   function fieldsFor(kind: DocKind) {
@@ -197,7 +194,7 @@
           });
       dialogOpen = false;
       if (!(await drafts.confirmLeave())) return;
-      creating = { kind: newKind, file: planned.file, template: planned.template, holdsCredentials: planned.holdsCredentials };
+      creating = { kind: newKind, file: planned.file, template: planned.template };
       router.replaceQuery({ file: undefined });
     } catch (error) {
       toast.error(error instanceof BackendError ? error.message : "That could not be created.");
@@ -242,7 +239,7 @@
         const copy = await backend.call("docs_copy", { ...target, scope: actingScope });
         if (copy.otherFiles === 0) {
           // A single file opens unsaved, like a new document.
-          creating = { kind: item.kind, file: copy.file, template: copy.text, holdsCredentials: copy.holdsCredentials };
+          creating = { kind: item.kind, file: copy.file, template: copy.text };
           router.replaceQuery({ file: undefined });
         } else {
           // A skill with other files in its folder is copied whole, at once.
@@ -334,13 +331,26 @@
                         <CircleAlert class="text-danger mt-0.5 size-4 shrink-0" aria-label={`${errors} ${errors === 1 ? "problem" : "problems"}`} />
                       {/if}
                     </button>
+                    {#if item.shadowedBy}
+                      {const winner = $derived(item.shadowedBy)}
+                      {const used = $derived(items.find((other) => other.file.path === winner.path))}
+                      <div class="flex flex-col items-start gap-1 pr-3 pb-2 pl-[1.625rem]">
+                        <Chip tone="warning" title={winner.why}>{replacedBy(item.kind, winner)}</Chip>
+                        <p class="text-fg-muted text-xs">{winner.why}</p>
+                        {#if used}
+                          <button type="button" class="text-brand-fg text-left text-xs font-medium hover:underline" aria-label={`Open ${used.name}, used instead of this ${label?.noun}`} onclick={() => select(used)}>
+                            Open the one that is used
+                          </button>
+                        {/if}
+                      </div>
+                    {/if}
                   </li>
                 {/each}
               </ul>
             {/if}
           </div>
         {/each}
-        {#each docs.data?.notes ?? [] as note (note)}<p class="text-fg-muted px-1 text-xs">{note}</p>{/each}
+        {#each docs.data?.notes ?? [] as note (note)}<p class="text-fg-muted px-1 text-xs break-words">{note}</p>{/each}
       </nav>
 
       <div class="min-w-0 flex-1">
@@ -351,14 +361,12 @@
               file={creating.file}
               item={null}
               template={creating.template}
-              holdsCredentials={creating.holdsCredentials}
               fields={fieldsFor(creating.kind)}
               noun={labels[creating.kind]?.noun ?? "file"}
               projectRoot={project?.path ?? null}
               onopen={() => undefined}
               onsaved={() => {
                 const path = creating?.file.path;
-                written = path ?? null;
                 creating = null;
                 // What was typed while saving stays with the file, so there is nothing to ask about.
                 router.replaceQuery({ file: path }, { keepDrafts: true });
@@ -372,7 +380,6 @@
               kind={selected.kind}
               file={selected.file}
               item={selected}
-              revealed={selected.file.path === written}
               fields={fieldsFor(selected.kind)}
               noun={labels[selected.kind]?.noun ?? "file"}
               projectRoot={project?.path ?? null}
@@ -440,6 +447,7 @@
           <Label for="new-doc-name">Name</Label>
           <Input id="new-doc-name" bind:value={newName} placeholder="lowercase-with-hyphens" spellcheck={false} autocomplete="off" class="font-mono" />
           <p class="text-fg-muted text-xs">Lowercase letters, digits, hyphens and underscores. This becomes the file name.</p>
+          {#if dialogOpen && scopesFor.length > 0}<NameWarnings kind={newKind} scope={newScope} name={newName} projectRoot={project?.path ?? null} />{/if}
         </div>
       {/if}
       {#if !imported}
@@ -499,6 +507,17 @@
           <Label for="doc-action-name">{acting.mode === "duplicate" ? "Name of the copy" : "New name"}</Label>
           <Input id="doc-action-name" bind:value={actingName} placeholder="lowercase-with-hyphens" spellcheck={false} autocomplete="off" class="font-mono" />
           <p class="text-fg-muted text-xs">Lowercase letters, digits, hyphens and underscores. This becomes the file name.</p>
+          <!-- A rename that keeps the name changes nothing; a copy under it makes a second one. -->
+          {#if acting.mode === "duplicate" || actingName.trim() !== diskName(acting.item)}
+            <NameWarnings
+              kind={acting.item.kind}
+              scope={acting.mode === "duplicate" ? actingScope : acting.item.scope}
+              name={actingName}
+              projectRoot={project?.path ?? null}
+              source={acting.item.file.path}
+              renaming={acting.mode === "rename"}
+            />
+          {/if}
         </div>
         <DialogFooter>
           <Button type="button" variant="outline" onclick={() => (acting = null)}>Cancel</Button>

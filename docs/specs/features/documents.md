@@ -2,7 +2,7 @@
 
 Status: describes the feature as built on 2026-12-28, templates, search and sharing included.
 
-Code: `apps/desktop/src/features/documents` (three pages on `DocumentsView.svelte` and `DocumentEditor.svelte`; `TemplatePicker.svelte`, `SaveTemplateDialog.svelte`, `SkillVisibility.svelte`, `SkillFiles.svelte`, `model.ts`), `components/OwnerChip.svelte`, `components/HeldCredentials.svelte`; `crates/application/src/documents.rs`, `documents/sharing.rs`, `templates.rs`, `config.rs`; `crates/domain/src/documents.rs`, `skill_files.rs`, `frontmatter.rs`, `ownership.rs`.
+Code: `apps/desktop/src/features/documents` (three pages on `DocumentsView.svelte` and `DocumentEditor.svelte`; `TemplatePicker.svelte`, `SaveTemplateDialog.svelte`, `NameWarnings.svelte`, `SkillVisibility.svelte`, `SkillFiles.svelte`, `model.ts`), `components/OwnerChip.svelte`, `components/HiddenCredential.svelte`; `crates/application/src/documents.rs`, `documents/sharing.rs`, `documents/precedence.rs`, `documents/memory.rs`, `templates.rs`, `config.rs`, `policy.rs`; `crates/domain/src/documents.rs`, `precedence.rs`, `memory.rs`, `skill_files.rs`, `frontmatter.rs`, `ownership.rs`.
 
 ## Purpose
 
@@ -12,11 +12,45 @@ List the Markdown files Claude Code reads, show what is wrong with each, and let
 
 | Page (route) | Kinds | Where they are looked for |
 |---|---|---|
-| Instructions (`instructions`) | Instruction files (`memory`), rules (`rule`) | Fixed instruction files, the project's auto-memory folder, `rules` folders |
+| Instructions (`instructions`) | Instruction files (`memory`), rules (`rule`) | Fixed instruction files, the auto-memory folder (below), `rules` folders |
 | Skills and commands (`skills`) | `skill`, `command`, `output-style` | `skills`, `commands`, `output-styles` folders |
 | Agents (`agents`) | `agent` | `agents` folders |
 
-Folders are searched in the user configuration folder, in `<project>/.claude` when a project is chosen, and, for skills, agents and output styles, in the organisation's policy folder. Instruction files are `CLAUDE.md` for the organisation, the user and the project (root and `.claude`), the project's `AGENTS.md` and `CLAUDE.local.md`, and the Markdown files of the project's auto-memory folder.
+Folders are searched in the user configuration folder, in `<project>/.claude` when a project is chosen, and, for skills, commands, agents and output styles, in the organisation's policy folder. Instruction files are `CLAUDE.md` for the organisation, the user and the project (root and `.claude`), the project's `AGENTS.md` and `CLAUDE.local.md`, and the Markdown files of the auto-memory folder.
+
+## Auto memory
+
+The notes are read from one folder, and the list says which:
+
+1. The folder `autoMemoryDirectory` names in the organisation's settings, else in your user settings. It is listed with or without a project. A value the file policy refuses ([security](../../architecture/security.md#file-access-policy)) is shown with the reason, and nothing is listed for it.
+2. Otherwise, with a project, `<config>/projects/<name>/memory`, where `<name>` is made from the root of the project's git repository: the folder itself, a folder above it holding `.git`, or for a worktree the main repository its `.git` file leads to. A submodule is its own root. Without git, or when git's files cannot be followed, it is the registered folder. Outside Windows links are followed first.
+3. A name longer than 200 characters is cut and given a hash by Claude Code. The app takes the one folder that starts the same; with none or several it says that it could not be told.
+
+A project's settings files are never followed; the list says when one names a folder of its own. `CLAUDE_CODE_PROJECT_DIR_NAME` is not honoured: Claude Code reads it only from the environment it is started from, never from a settings file, and the app cannot see that environment. Settings given on the command line or by device management are not read either.
+
+## Two of the same name
+
+The order is written once, in `cct_domain::precedence`, and the backend sets `shadowedBy` on what is passed over; the page only shows it, as "Replaced by", with the reason and a button that opens the one that is used.
+
+| Names compared | Order, the first one used |
+|---|---|
+| Skills (by folder name) and commands (by path below `commands`, `:` between folders) | Skill: organisation, user, project; then command: organisation, user, project |
+| Agents (by the `name` in the frontmatter) | Organisation, project, user, plugin |
+
+Only certain cases are marked:
+
+- A plugin's skills and commands carry the plugin's name and never collide. A plugin's agent is marked when the plugin is on and the agent sits directly in its `agents` folder; its full `plugin:name` still reaches it, and the reason says so.
+- A file that cannot be read, or a skill or command with broken frontmatter, hides nothing. An agent without a readable `name` and `description` is not loaded by Claude Code, so it takes no part.
+- A skill whose frontmatter gives it another name may still be reached by that name, so it is not marked. Skills synced from claude.ai are left out.
+- Nothing is claimed for output styles, rules, instruction files or memory, for two files at one level, or for nested project folders, added folders and agents given at launch, which the app does not see.
+
+`docs_check_name` says, for a name about to be used, whether the file would be passed over or would replace another. The New, Duplicate, Rename and Import dialogs show it while the name is typed.
+
+## A document that holds a credential
+
+A document is held back when its text, or a value in its frontmatter (a header's value counts whatever its name), is recognised as a credential (`frontmatter::holds_credentials`). It opens with the credential masked (`HiddenCredential`), the form of fields hidden too, and "Show and edit, including the credential" reveals it and moves the focus to the text box. Agreeing counts for one file in one environment. Read-only documents, plugin ones included, behave the same way. A new document, copy or import is not shown until `docs_inspect` has answered for its own text; if that fails, it stays off the screen and the page offers to try again. A document without a credential opens at once.
+
+The text behind stays the real one, so saving never writes the mask. It does reach the interface (with `config_read`, and with the commands that plan a new document), because the change flow needs it; it is only not drawn. Descriptions, problems and frontmatter in the list, template summaries, change previews, History and exports are masked.
 
 Three more places are listed:
 
@@ -57,7 +91,6 @@ Three more places are listed:
 18. Other files: a skill's page lists the files in its folder besides `SKILL.md`, with sizes, up to 200 files and 8 levels. A link is named and not followed.
 19. Export: `docs_export` gives the document's main file under its own name, with anything that looks like a credential masked, and says how many lines were masked. It is saved where the user chooses. A skill's other files are not part of it, and the page says so.
 20. Import: the user chooses a file (at most 512 KiB of text), a name (suggested from the file) and a level. `docs_import` checks them and returns the target and the text with the `name` line set, writing nothing. It opens unsaved, like a new document.
-21. A document holding something the app recognises as a credential, in its text or in the values of its frontmatter (a header's value counts whatever its name), is not drawn until the user presses **Show it anyway**; the focus then moves to the text box. `config_read` says so (`holdsCredentials`), and so do `docs_new`, `docs_new_from_template`, `docs_import` and `docs_copy` for a text not saved yet, plugin documents and other read-only ones included. Until then there is no text box, form, problem list, import list, comparison with a changed file, save bar or "Save as a template". A document without one opens at once, and a new document stays on screen when it is created. The text itself does reach the interface with `config_read` (and with the four planning commands), as the change flow needs it, and `docs_inspect` reads it there; it is only not drawn. The list, the command palette, the template summaries, change previews, History and exports show such values masked; `docs_list` also masks them in the frontmatter it returns.
 
 ## Non-functional requirements
 
@@ -90,6 +123,7 @@ Three more places are listed:
 | `docs_skill_files` | `DocFileArgs` | `SkillFiles` |
 | `docs_export` | `DocFileArgs` | `ExportedFile`, then `export_save` |
 | `docs_import` | `ImportDocArgs` | `NewDoc` |
+| `docs_check_name` | `DocNameArgs` | Sentences: what the name would hide or be hidden by |
 | `reveal_path` | `FileRef` | Nothing |
 | `templates_list` | `TemplatesQuery` (kinds) | `DocTemplate[]` (kind, name, owner, summary) |
 | `templates_save` | `SaveTemplateArgs` (kind, name, text, replace) | `DocTemplate` |
@@ -163,7 +197,7 @@ Failures are shown as a toast; the dialog stays open.
 21. Search matches names, descriptions and text.
 22. A skill is turned off and on without editing it, and its other files are listed.
 23. An export holds no recognised credential; an import writes nothing until saved and refuses bad names, sizes and content.
-24. A document holding a credential is drawn only after **Show it anyway**, with the focus then in the text box, and its value appears in no list, summary, preview or export (`tests_documents`, `frontmatter.rs`, `DocumentEditor.test.ts`, journey "a document holding a credential is shown only when asked", and the dialog accessibility audit).
+24. A document holding a credential is drawn only after the user agrees, with the focus then in the text box, and its value appears in no list, summary, preview or export.
 
 ## Testing
 
@@ -192,6 +226,7 @@ Failures are shown as a toast; the dialog stays open.
 | 21 | `tests_documents::search_looks_in_names_descriptions_and_text`; journey "search the skills, turn one off, and see what else is in its folder" |
 | 22 | `tests_documents::a_skills_other_files_are_listed_without_following_links`; `features/documents/model.test.ts`; the same journey |
 | 23 | `tests_documents::an_export_holds_the_file_with_credentials_masked`, `an_import_is_only_planned_under_the_chosen_name`; journey "export a command, then import it under another name" |
+| 24 | `tests_documents::a_document_that_holds_a_credential_says_so_and_nothing_else_shows_it`, `what_is_checked_before_a_planned_document_is_shown_masks_a_header_value`; `domain/src/frontmatter.rs::a_credential_known_only_by_its_field_is_masked`; `DocumentEditor.test.ts`; journey "a credential in a document is shown only when asked for, and a copy keeps it"; the dialog accessibility audit |
 
 ## Not built
 

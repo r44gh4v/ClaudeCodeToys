@@ -9,24 +9,28 @@ use std::sync::Arc;
 use cct_contracts::dto::{
     ChangeRequest, CommitRequest, ConfigScope, CopiedDoc, CopyDocArgs, DocCopy, DocFieldSet, DocImport, DocInspectArgs, DocInspection, DocItem, DocKind,
     DocLocation, DocsOverview, DocsQuery, EnvironmentId, EnvironmentInfo, FileChange, FileRef, FrontmatterEditArgs, HistoryKind, NewDoc, NewDocArgs, Owner,
-    RenameDocArgs, RenamedDoc, TextResult,
+    Project, RenameDocArgs, RenamedDoc, TextResult,
 };
 use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_domain::documents::{DocProblem, ProblemLevel, approx_tokens, check_name, field_specs, find_imports, noun, template, validate, with_name};
 use cct_domain::frontmatter;
 use cct_domain::hidden::hidden_note;
 use cct_domain::pathutil::{file_name, is_absolute, is_within, join, normalize, parent, same_path};
-use cct_domain::scope::{ClaudePaths, project_slug};
+use cct_domain::precedence::Claim;
+use cct_domain::redaction::redact_text;
+use cct_domain::scope::ClaudePaths;
 use cct_domain::skill_files::{self, MAIN_FILE, MAX_DEPTH, MAX_FILES, MAX_TOTAL_BYTES, Obstacle};
 use serde_json::Value as Json;
 
 use crate::config::{ConfigService, MAX_FILE_BYTES};
 use crate::environments::EnvironmentService;
 use crate::plugins::PluginService;
-use crate::policy::{Checked, check_access, read_checked};
+use crate::policy::{Checked, check_listed, read_checked};
 use crate::ports::{EnvFs, PortError, ProjectRepo};
 use crate::projects::registered_root;
 
+mod memory;
+mod precedence;
 pub(crate) mod sharing;
 
 /// Documents larger than this are listed but not parsed.
@@ -116,6 +120,14 @@ fn reason(error: &ApiError, action: Action) -> String {
     if error.code == ErrorCode::Conflict { format!("Something else changed it while the {} was under way.", action.verb) } else { error.message.clone() }
 }
 
+/// A problem can quote what it found wrong, a credential included.
+fn masked_problems(mut problems: Vec<DocProblem>) -> Vec<DocProblem> {
+    for problem in &mut problems {
+        problem.message = redact_text(&problem.message);
+    }
+    problems
+}
+
 /// A folder that holds documents of one kind.
 struct Source {
     kind: DocKind,
@@ -131,12 +143,6 @@ struct SingleFile {
     scope: ConfigScope,
     path: String,
     note: Option<&'static str>,
-}
-
-/// A document that is planned and not written.
-pub(crate) fn planned_doc(file: FileRef, template: String) -> NewDoc {
-    let holds_credentials = frontmatter::holds_credentials(&template);
-    NewDoc { file, template, holds_credentials }
 }
 
 fn subfolder(kind: DocKind) -> Option<(&'static str, usize)> {
@@ -171,21 +177,20 @@ impl DocumentService {
         if let Some(root) = root {
             sources.push(Source { kind, scope: ConfigScope::Project, dir: paths.project_dir(root, folder), depth, note: None });
         }
-        // Organisations can deploy skills, agents and output styles.
-        if matches!(kind, DocKind::Skill | DocKind::Agent | DocKind::OutputStyle) {
+        // Organisations can deploy skills, commands, agents and output styles.
+        if matches!(kind, DocKind::Skill | DocKind::Command | DocKind::Agent | DocKind::OutputStyle) {
             sources.push(Source { kind, scope: ConfigScope::Managed, dir: join(style, &paths.managed_dir(), &[".claude", folder]), depth, note: None });
         }
         sources
     }
 
-    fn memory_files(env: &EnvironmentInfo, root: Option<&str>) -> (Vec<SingleFile>, Vec<Source>) {
+    fn memory_files(env: &EnvironmentInfo, root: Option<&str>) -> Vec<SingleFile> {
         let paths = ClaudePaths::new(env);
         let style = env.path_style;
         let mut files = vec![
             SingleFile { scope: ConfigScope::Managed, path: join(style, &paths.managed_dir(), &["CLAUDE.md"]), note: Some("Organisation instructions") },
             SingleFile { scope: ConfigScope::User, path: paths.user_file("CLAUDE.md"), note: None },
         ];
-        let mut folders = Vec::new();
         if let Some(root) = root {
             files.push(SingleFile { scope: ConfigScope::Project, path: join(style, root, &["CLAUDE.md"]), note: None });
             files.push(SingleFile { scope: ConfigScope::Project, path: join(style, root, &[".claude", "CLAUDE.md"]), note: None });
@@ -199,16 +204,8 @@ impl DocumentService {
                 path: join(style, root, &["CLAUDE.local.md"]),
                 note: Some("Yours only: keep it out of version control"),
             });
-            // Claude Code's own notes about this project.
-            folders.push(Source {
-                kind: DocKind::Memory,
-                scope: ConfigScope::Local,
-                dir: join(style, &paths.transcripts_dir(), &[&project_slug(root), "memory"]),
-                depth: 1,
-                note: Some("Auto memory: written by Claude Code as it works"),
-            });
         }
-        (files, folders)
+        files
     }
 
     /// Markdown files below `dir`, as paths, to `depth` levels.
@@ -256,7 +253,7 @@ impl DocumentService {
                 for synced in self.fs.list(env, &folder).await.unwrap_or_default() {
                     if synced.is_dir {
                         let path = join(env.path_style, &folder, &[&synced.name, "SKILL.md"]);
-                        found.push((synced.name, path, Some("Synced from your claude.ai account")));
+                        found.push((synced.name, path, Some(precedence::SYNCED)));
                     }
                 }
                 continue;
@@ -276,7 +273,7 @@ impl DocumentService {
         name: Option<String>,
         path: &str,
         note: Option<&'static str>,
-    ) -> Option<DocItem> {
+    ) -> Option<(DocItem, Option<Claim>)> {
         let mut stat = self.fs.stat(env, path).await.ok()?;
         // For a skill the link can be its folder, which the file's own look
         // does not show.
@@ -291,7 +288,7 @@ impl DocumentService {
         if stat.is_dir || (!stat.exists && stat.link_target.is_none()) {
             return None;
         }
-        let owner = Owner::at(scope, check_access(env, projects, path).is_ok_and(|access| access.writable()));
+        let owner = Owner::at(scope, check_listed(self.fs.as_ref(), env, projects, path).await.is_ok_and(|access| access.writable()));
         // There is nothing to change in a skill whose folder is not there.
         let writable = owner.editable() && !folder_gone;
         let file = FileRef { environment: env.id.clone(), path: path.to_owned() };
@@ -312,11 +309,12 @@ impl DocumentService {
             approx_tokens: 0,
             note: note.map(str::to_owned),
             imports: Vec::new(),
+            shadowed_by: None,
         };
         if let Some(target) = stat.link_target {
             item.problems.push(DocProblem { level: ProblemLevel::Warning, message: format!("This is a link to \"{target}\", which is not there.") });
             item.note = Some(BROKEN_LINK.to_owned());
-            return Some(item);
+            return Some((item, None));
         }
         // A link, on the file or on a folder above it, can lead to a file
         // that is never opened, such as a key, or outside, where nothing is
@@ -329,12 +327,12 @@ impl DocumentService {
             Checked::Refused | Checked::NotAFile => {
                 item.writable = false;
                 item.note = Some(NOT_OPENED.to_owned());
-                return Some(item);
+                return Some((item, None));
             }
             Checked::TooLarge(access) => {
                 item.writable &= access.writable();
                 item.note = Some("Too large to analyse here".to_owned());
-                return Some(item);
+                return Some((item, None));
             }
             Checked::Missing => return None,
         };
@@ -342,14 +340,9 @@ impl DocumentService {
         item.approx_tokens = approx_tokens(&text);
 
         if kind == DocKind::Memory {
-            item.description = text
-                .lines()
-                .map(|line| line.trim().trim_start_matches('#').trim())
-                .find(|line| !line.is_empty())
-                .unwrap_or_default()
-                .chars()
-                .take(120)
-                .collect();
+            let first = text.lines().map(|line| line.trim().trim_start_matches('#').trim()).find(|line| !line.is_empty()).unwrap_or_default();
+            // Masked before it is cut short, which could hide what it is.
+            item.description = redact_text(first).chars().take(120).collect();
             let base = parent(env.path_style, path).unwrap_or_default();
             for import in find_imports(&text) {
                 let resolved = if let Some(rest) = import.raw.strip_prefix("~/") {
@@ -365,14 +358,15 @@ impl DocumentService {
                 };
                 item.imports.push(DocImport { raw: import.raw, resolved, exists, elsewhere, openable: false, line: import.line });
             }
-            return Some(item);
+            return Some((item, None));
         }
 
         let parsed = frontmatter::parse(&text);
-        item.problems = validate(kind, &parsed);
+        item.problems = masked_problems(validate(kind, &parsed));
         if let Some(Json::String(description)) = parsed.fields.get("description") {
-            item.description.clone_from(description);
+            item.description = redact_text(description);
         }
+        let claim = precedence::claim(kind, scope, &item, note, &parsed);
         // Agents and output styles are known by their frontmatter name.
         if matches!(kind, DocKind::Agent | DocKind::OutputStyle)
             && let Some(Json::String(declared)) = parsed.fields.get("name")
@@ -381,7 +375,7 @@ impl DocumentService {
             item.name = declared.trim().to_owned();
         }
         item.frontmatter = Json::Object(parsed.fields);
-        Some(item)
+        Some((item, claim))
     }
 
     /// The text of a listed document, when it may be read.
@@ -409,22 +403,25 @@ impl DocumentService {
             field_sets: kinds.iter().map(|kind| DocFieldSet { kind: *kind, fields: field_specs(*kind) }).collect(),
             notes: Vec::new(),
         };
+        // What each item claims to be called, in the order of the items.
+        let mut claims = Vec::new();
 
-        for kind in kinds {
+        for kind in precedence::with_rivals(&kinds) {
             if kind == DocKind::Memory {
-                let (files, folders) = Self::memory_files(&env, root.as_deref());
-                for file in files {
-                    if let Some(item) = self.describe(&env, &projects, kind, file.scope, None, &file.path, file.note).await {
+                for file in Self::memory_files(&env, root.as_deref()) {
+                    if let Some((item, _)) = self.describe(&env, &projects, kind, file.scope, None, &file.path, file.note).await {
                         overview.items.push(item);
                     }
                 }
-                for folder in folders {
-                    for path in self.markdown_files(&env, &folder.dir, folder.depth).await {
-                        if let Some(item) = self.describe(&env, &projects, kind, folder.scope, None, &path, folder.note).await {
+                let auto = self.auto_memory(&env, root.as_deref(), &projects).await;
+                if let Some((scope, dir)) = auto.folder {
+                    for path in self.markdown_files(&env, &dir, 1).await {
+                        if let Some((item, _)) = self.describe(&env, &projects, kind, scope, None, &path, Some(memory::AUTO_MEMORY_NOTE)).await {
                             overview.items.push(item);
                         }
                     }
                 }
+                overview.notes.extend(auto.notes);
                 if let Some(root) = &root {
                     self.nested_memory(&env, root, &projects, &mut overview).await;
                 }
@@ -433,36 +430,59 @@ impl DocumentService {
                         overview.locations.push(DocLocation { kind, scope, dir: parent(env.path_style, &path).unwrap_or_default() });
                     }
                 }
+                claims.resize(overview.items.len(), None);
                 continue;
             }
-            for source in Self::sources(&env, root.as_deref(), kind) {
-                if source.scope.is_writable() {
-                    overview.locations.push(DocLocation { kind: source.kind, scope: source.scope, dir: source.dir.clone() });
-                }
-                if kind == DocKind::Skill {
-                    for (name, path, note) in self.skill_files(&env, &source.dir).await {
-                        if let Some(item) = self.describe(&env, &projects, kind, source.scope, Some(name), &path, note.or(source.note)).await {
-                            overview.items.push(item);
-                        }
-                    }
-                } else {
-                    for path in self.markdown_files(&env, &source.dir, source.depth).await {
+            self.documents_of(&env, root.as_deref(), &projects, kind, &mut overview, &mut claims).await;
+        }
+        precedence::mark(env.path_style, &mut overview.items, &claims);
+        overview.items.retain(|item| kinds.contains(&item.kind));
+        overview.locations.retain(|location| kinds.contains(&location.kind));
+        // Last, so that an imported file another kind lists (a rule) is not listed twice.
+        self.imported_memory(&env, root.as_deref(), &projects, &mut overview).await;
+        Ok(overview)
+    }
+
+    /// Adds the documents of one kind, other than instruction files: those in
+    /// its folders and those plugins bring. `claims` gets one entry for each.
+    async fn documents_of(
+        &self,
+        env: &EnvironmentInfo,
+        root: Option<&str>,
+        projects: &[Project],
+        kind: DocKind,
+        overview: &mut DocsOverview,
+        claims: &mut Vec<Option<Claim>>,
+    ) {
+        for source in Self::sources(env, root, kind) {
+            if source.scope.is_writable() {
+                overview.locations.push(DocLocation { kind: source.kind, scope: source.scope, dir: source.dir.clone() });
+            }
+            let files: Vec<(Option<String>, String, Option<&'static str>)> = if kind == DocKind::Skill {
+                let skills = self.skill_files(env, &source.dir).await;
+                skills.into_iter().map(|(name, path, note)| (Some(name), path, note.or(source.note))).collect()
+            } else {
+                let paths = self.markdown_files(env, &source.dir, source.depth).await;
+                paths
+                    .into_iter()
+                    .map(|path| {
                         // Commands in subfolders are named by their relative path.
                         let name = (kind == DocKind::Command)
                             .then(|| cct_domain::pathutil::relative_to(env.path_style, &path, &source.dir))
                             .flatten()
                             .map(|relative| relative.trim_end_matches(".md").to_owned());
-                        if let Some(item) = self.describe(&env, &projects, kind, source.scope, name, &path, source.note).await {
-                            overview.items.push(item);
-                        }
-                    }
+                        (name, path, source.note)
+                    })
+                    .collect()
+            };
+            for (name, path, note) in files {
+                if let Some((item, claim)) = self.describe(env, projects, kind, source.scope, name, &path, note).await {
+                    overview.items.push(item);
+                    claims.push(claim);
                 }
             }
-            self.plugin_documents(&env, root.as_deref(), &projects, kind, &mut overview).await;
         }
-        // Last, so that an imported file another kind lists (a rule) is not listed twice.
-        self.imported_memory(&env, root.as_deref(), &projects, &mut overview).await;
-        Ok(overview)
+        self.plugin_documents(env, root, projects, kind, overview, claims).await;
     }
 
     fn memory_path(env: &EnvironmentInfo, root: Option<&str>, scope: ConfigScope) -> ApiResult<String> {
@@ -512,7 +532,7 @@ impl DocumentService {
         if self.fs.stat(&env, &path).await?.exists {
             return Err(ApiError::invalid(format!("\"{}\" already exists. Open it from the list instead.", file_name(env.path_style, &path))));
         }
-        Ok(planned_doc(FileRef { environment: env.id, path }, template(args.kind, name)))
+        Ok(NewDoc { file: FileRef { environment: env.id, path }, template: template(args.kind, name) })
     }
 
     /// Finds an existing document among the folders of its kind. A path
@@ -659,8 +679,7 @@ impl DocumentService {
         }
         let text = with_name(&original.text, name).map_err(|error| ApiError::invalid(error.to_string()))?;
         let other_files = if args.kind == DocKind::Skill { self.beside_skill(env, &located.path).await? } else { 0 };
-        let holds_credentials = frontmatter::holds_credentials(&text);
-        Ok(DocCopy { file: FileRef { environment: env.id.clone(), path: target }, text, other_files, holds_credentials })
+        Ok(DocCopy { file: FileRef { environment: env.id.clone(), path: target }, text, other_files })
     }
 
     /// Copies a skill with every file in its folder, written at once
@@ -1043,10 +1062,11 @@ impl DocumentService {
     /// Reads and validates a draft. A pure transformation.
     pub fn inspect(args: &DocInspectArgs) -> DocInspection {
         let parsed = frontmatter::parse(&args.text);
-        let mut problems = validate(args.kind, &parsed);
+        let mut problems = masked_problems(validate(args.kind, &parsed));
         // A warning only: the text is the user's, and saving it is allowed.
         problems.extend(hidden_note(&args.text).map(|message| DocProblem { level: ProblemLevel::Warning, message }));
-        DocInspection { problems, approx_tokens: approx_tokens(&args.text), frontmatter: Json::Object(parsed.fields) }
+        let masked = Some(frontmatter::redact_document(&args.text)).filter(|masked| *masked != args.text);
+        DocInspection { problems, approx_tokens: approx_tokens(&args.text), frontmatter: Json::Object(parsed.fields), masked }
     }
 
     /// Changes frontmatter fields in a text. A pure transformation.

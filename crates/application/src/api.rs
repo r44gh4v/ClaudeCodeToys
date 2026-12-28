@@ -23,7 +23,7 @@ use crate::cli;
 use crate::config::ConfigService;
 use crate::conversations::ConversationService;
 use crate::diagnostics::DiagnosticsService;
-use crate::documents::{DocumentService, planned_doc};
+use crate::documents::DocumentService;
 use crate::elsewhere::GuardedFs;
 use crate::environments::EnvironmentService;
 use crate::history::HistoryService;
@@ -841,10 +841,9 @@ impl ApiHandler for AppApi {
 
     async fn docs_list(&self, args: DocsQuery) -> ApiResult<DocsOverview> {
         let mut overview = self.documents.overview(&args).await?;
-        // A list shows these without being asked; the text itself is only
-        // shown by opening the document.
+        // A list is handed out without being asked for; descriptions and
+        // problems are masked where they are read, the fields here.
         for item in &mut overview.items {
-            item.description = redact_text(&item.description);
             item.frontmatter = mask_credentials(&item.frontmatter);
         }
         Ok(overview)
@@ -890,6 +889,10 @@ impl ApiHandler for AppApi {
         self.documents.other_files(&args).await
     }
 
+    async fn docs_check_name(&self, args: DocNameArgs) -> ApiResult<Vec<String>> {
+        self.documents.check_new_name(&args).await
+    }
+
     async fn templates_list(&self, args: TemplatesQuery) -> ApiResult<Vec<DocTemplate>> {
         self.templates.list(&args.kinds).await
     }
@@ -914,7 +917,7 @@ impl ApiHandler for AppApi {
             })
             .await?;
         let template = self.templates.text_for(args.kind, &args.template, args.name.trim()).await?;
-        Ok(planned_doc(planned.file, template))
+        Ok(NewDoc { file: planned.file, template })
     }
 
     async fn hooks_assess(&self, args: AssessCommandsArgs) -> ApiResult<Vec<CommandAssessment>> {

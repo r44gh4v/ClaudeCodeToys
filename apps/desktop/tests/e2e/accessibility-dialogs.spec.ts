@@ -326,7 +326,7 @@ test("the notice before a document holding a credential passes the accessibility
   const text = "---\ndescription: Deploy\n---\nSend `Authorization: Bearer plain-value-1`\n";
   await (await chooser).setFiles({ name: "deploy-held.md", mimeType: "text/markdown", buffer: Buffer.from(text) });
   await app.getByRole("dialog", { name: "Import command" }).getByRole("button", { name: "Continue" }).click();
-  await expect(app.getByRole("main").getByRole("button", { name: "Show it anyway" })).toBeVisible();
+  await expect(app.getByRole("main").getByRole("button", { name: "Show and edit, including the credential" })).toBeVisible();
   await expect(app.getByRole("dialog")).toHaveCount(0);
   expect(await audit(app, "credentials notice before a document", "main")).toEqual([]);
 });

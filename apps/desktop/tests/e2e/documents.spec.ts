@@ -4,7 +4,7 @@
  */
 import type { Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { type Backend, USER_SETTINGS, expect, openPage, test, writeOutside } from "./fixtures";
+import { type Backend, SAMPLE_SECRET, USER_SETTINGS, expect, openPage, test, writeOutside } from "./fixtures";
 
 async function create(backend: Backend, path: string, text: string) {
   await backend.call("config_commit", {
@@ -123,6 +123,80 @@ test("a plugin's skill is listed and cannot be changed", async ({ app }) => {
   await expect(app.getByRole("button", { name: "Duplicate this skill" })).toHaveCount(0);
 });
 
+test("say which of two skills of one name is used, and warn before making another", async ({ app, backend }) => {
+  const theirs = "/work/app/.claude/skills/review-pr/SKILL.md";
+  try {
+    await create(backend, theirs, "---\ndescription: The team's way to review\n---\n");
+    await chooseProject(app, backend);
+    await openPage(app, "Skills and commands");
+    const list = app.getByRole("navigation", { name: "Skills and commands" });
+    await expect(list.getByText('Replaced by "User"')).toBeVisible();
+    await list.getByRole("button", { name: "Open review-pr, used instead of this skill" }).click();
+    await expect(app.getByRole("textbox", { name: "The whole file" })).not.toHaveValue(/The team's way/);
+
+    await list.getByRole("button", { name: "New skill" }).click();
+    const dialog = app.getByRole("dialog");
+    await dialog.getByRole("radio", { name: "Project" }).click();
+    await dialog.getByRole("textbox", { name: "Name" }).fill("release-notes");
+    await expect(dialog.getByText(/^Claude Code would not use it\./)).toBeVisible();
+  } finally {
+    await remove(backend, theirs);
+  }
+});
+
+test("warn when a copy at another level keeps its name", async ({ app, backend }) => {
+  const theirs = "/work/app/.claude/agents/release-checker.md";
+  try {
+    await create(backend, theirs, "---\nname: release-checker\ndescription: Checks a release\n---\nCheck it.\n");
+    await chooseProject(app, backend);
+    await openPage(app, "Agents");
+    await app.getByRole("main").getByRole("button", { name: /release-checker/ }).click();
+    await app.getByRole("button", { name: "Duplicate this agent" }).click();
+    const dialog = app.getByRole("dialog");
+    await dialog.getByRole("radio", { name: "User" }).click();
+    await dialog.getByRole("textbox", { name: "Name of the copy" }).fill("release-checker");
+    // A project's agent comes before yours, so this copy would be passed over.
+    await expect(dialog.getByText(/^Claude Code would not use it\./)).toBeVisible();
+  } finally {
+    await remove(backend, theirs);
+  }
+});
+
+test("a credential in a document is shown only when asked for, and a copy keeps it", async ({ app, backend }) => {
+  const source = "/home/me/.claude/commands/publish.md";
+  const copy = "/home/me/.claude/commands/publish-copy.md";
+  // A header's value is a credential whatever its name says.
+  const text = `---\ndescription: Publish\nheaders:\n  X-Team: plain-value-1\n---\n\nexport GITHUB_TOKEN=${SAMPLE_SECRET}0123456789abcdefghij\n`;
+  try {
+    await create(backend, source, text);
+    await openPage(app, "Skills and commands");
+    const list = app.getByRole("navigation", { name: "Skills and commands" });
+    await list.getByRole("button", { name: /publish Publish$/ }).click();
+    await expect(app.getByTestId("hidden-credential")).toBeVisible();
+    await expect(app.locator("body")).not.toContainText(SAMPLE_SECRET);
+    await expect(app.locator("body")).not.toContainText("plain-value-1");
+
+    // Agreeing moves to the text that was asked for.
+    const editor = app.getByRole("textbox", { name: "The whole file" });
+    await app.getByRole("button", { name: "Show and edit, including the credential" }).focus();
+    await app.keyboard.press("Enter");
+    await expect(editor).toHaveValue(text);
+    await expect(editor).toBeFocused();
+
+    await app.getByRole("button", { name: "Duplicate this command" }).click();
+    await app.getByRole("dialog").getByRole("button", { name: "Continue" }).click();
+    await expect(app.getByRole("heading", { name: "New command" })).toBeVisible();
+    await expect(app.getByTestId("hidden-credential")).toBeVisible();
+    await expect(app.locator("body")).not.toContainText(SAMPLE_SECRET);
+    await expect(app.locator("body")).not.toContainText("plain-value-1");
+    await app.getByRole("button", { name: "Create command" }).click();
+    await expect.poll(() => backend.file(copy).catch(() => "")).toBe(text);
+  } finally {
+    await remove(backend, source);
+    await remove(backend, copy);
+  }
+});
+
 test("a link from Diagnostics opens the right file, whatever characters its name has", async ({ app, backend }) => {
   // Each of these means something in an address.
   const agent = "/home/me/.claude/agents/R&D +1 100% #2 café.md";
@@ -136,42 +210,5 @@ test("a link from Diagnostics opens the right file, whatever characters its name
     await expect(app.getByRole("textbox", { name: "The whole file" })).toHaveValue(/The odd one\./);
   } finally {
     await remove(backend, agent);
-  }
-});
-
-test("a document holding a credential is shown only when asked", async ({ app, backend }) => {
-  const agent = "/home/me/.claude/agents/held.md";
-  const text = "---\nname: held\ndescription: Calls the api with token=plain-value-2\nmcpServers:\n  - api:\n      headers:\n        X-Team: plain-value-1\n---\nAsk the server.\n";
-  try {
-    await create(backend, agent, text);
-    await openPage(app, "Agents");
-    await app.getByRole("navigation", { name: "Agents" }).getByRole("button", { name: /held Calls/ }).click();
-    const main = app.getByRole("main");
-    const editor = main.getByRole("textbox", { name: "The whole file" });
-    const show = main.getByRole("button", { name: "Show it anyway" });
-    await expect(main.getByRole("alert").filter({ hasText: "This file holds credentials" })).toBeVisible();
-    await expect(editor).toHaveCount(0);
-    await expect(app.locator("body")).not.toContainText("plain-value");
-
-    await show.focus();
-    await app.keyboard.press("Enter");
-    await expect(editor).toHaveValue(text);
-    await expect(editor).toBeFocused();
-
-    // A copy starts from the same text, so it asks again.
-    await app.getByRole("button", { name: "Duplicate this agent" }).click();
-    await app.getByRole("dialog").getByRole("button", { name: "Continue" }).click();
-    await expect(main.getByRole("heading", { level: 2, name: "New agent" })).toBeVisible();
-    await expect(show).toBeVisible();
-    await expect(editor).toHaveCount(0);
-    await show.click();
-    await app.getByRole("button", { name: "Create agent" }).click();
-    // Just saved from the screen, so it stays there.
-    await expect(main.getByRole("heading", { level: 2, name: "held-copy" })).toBeVisible();
-    await expect(editor).toBeVisible();
-    await expect(show).toHaveCount(0);
-  } finally {
-    await remove(backend, agent);
-    await remove(backend, "/home/me/.claude/agents/held-copy.md");
   }
 });

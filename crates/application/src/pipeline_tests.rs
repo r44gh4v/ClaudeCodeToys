@@ -527,6 +527,7 @@ async fn settings_overview_reports_provenance() {
     h.fs.put(&h.env, "/work/app/.claude/settings.local.json", "{ broken");
     h.fs.put(&h.env, "/etc/claude-code/managed-settings.json", r#"{"cleanupPeriodDays": 7}"#);
     h.fs.put(&h.env, "/etc/claude-code/managed-settings.d/10-team.json", r#"{"cleanupPeriodDays": 14}"#);
+    h.fs.put(&h.env, "/etc/claude-code/managed-settings.d/.20-off.json", r#"{"cleanupPeriodDays": 30}"#);
 
     // The project must be registered first.
     let query = SettingsQuery { environment: EnvironmentId::host(), project_root: Some("/work/app".into()) };

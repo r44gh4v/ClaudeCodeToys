@@ -5,7 +5,6 @@
 <script lang="ts">
   import { tick } from "svelte";
   import ChangedOnDisk from "@/components/ChangedOnDisk.svelte";
-  import HeldCredentials from "@/components/HeldCredentials.svelte";
   import { Button, ErrorState, Notice, Textarea } from "@/design-system";
   import type { FileRef } from "@/lib/ipc";
   import { useCommand } from "@/lib/query";
@@ -73,7 +72,12 @@
 {:else if loaded.error}
   <ErrorState message={loaded.error.message} detail={loaded.error.detail} onretry={() => loaded.refetch()} />
 {:else if concealed}
-  <HeldCredentials action="Show the file, including credentials" onreveal={reveal} />
+  <Notice tone="warning" title="This file holds credentials">
+    It is shown exactly as it is written, so they would be on screen. Check that no one else can see your screen first.
+    {#snippet actions()}
+      <Button variant="outline" size="sm" onclick={reveal}>Show the file, including credentials</Button>
+    {/snippet}
+  </Notice>
 {:else if loaded.data}
   <div class="flex flex-col gap-3">
     {#if loaded.data.parseProblem}
