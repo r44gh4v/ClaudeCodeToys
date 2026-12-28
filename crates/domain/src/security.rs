@@ -862,6 +862,14 @@ mod tests {
         }
     }
 
+    /// The bundled schema does not know this one, so the test that sorts the
+    /// schema's settings cannot find it.
+    #[test]
+    fn a_new_gateway_header_command_is_confirmed_too() {
+        let findings = assess(&json!({}), &json!({"customHeadersHelper": "/bin/get-headers"}));
+        assert!(findings.iter().any(|finding| finding.code == "settings.command-setting" && finding.needs_confirmation), "{findings:?}");
+    }
+
     /// A marketplace may name a command that makes the request headers for its
     /// downloads; Claude Code runs it when it refreshes or installs from it.
     /// The bundled schema does not list it yet, so it has a rule of its own.

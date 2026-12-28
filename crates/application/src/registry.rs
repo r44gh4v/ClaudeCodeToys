@@ -401,9 +401,13 @@ impl RegistryService {
                     continue;
                 };
                 let doc = parse_help(&strip_ansi(&text));
-                // An unknown command falls back to the parent's help; skip it.
+                // An unknown command, or one without a page of its own, answers
+                // with the page of a command above it. It holds nothing about
+                // this one, and only a page about neither counts as no answer.
                 if !path.is_empty() && !usage_names(&doc.usage, &path) {
-                    crawl.failed += 1;
+                    if !usage_names(&doc.usage, &path[..path.len() - 1]) {
+                        crawl.failed += 1;
+                    }
                     continue;
                 }
                 crawl.commands += 1;
@@ -521,10 +525,30 @@ mod tests {
         // The app ships facts about Claude Code, never the documentation's wording.
         for entry in &documented.entries {
             assert!(entry.description.is_empty() && entry.title.is_none() && entry.raw.is_none(), "{} carries wording", entry.id);
-            assert!(entry.deprecated.as_deref().is_none_or(|note| note == cct_domain::registry::DEPRECATED_NOTE), "{}", entry.id);
+            let notes = [cct_domain::registry::DEPRECATED_NOTE, cct_domain::registry::REMOVED_NOTE];
+            assert!(entry.deprecated.as_deref().is_none_or(|note| notes.contains(&note)), "{}", entry.id);
             assert!(entry.value.iter().flat_map(|value| &value.accepted).all(|accepted| accepted.description.is_none()), "{}", entry.id);
         }
         assert!(knowledge.schema.properties.len() > 150);
+    }
+
+    /// Every hook event and every sandbox setting is explained, and no text of
+    /// the project's own is left behind for something that no longer exists.
+    #[test]
+    fn hook_events_and_sandbox_settings_are_all_explained() {
+        let knowledge = ReferenceData::bundled();
+        let entries = merge_entries(vec![knowledge.documented.entries.clone(), entries_from_schema(&knowledge.schema, "2026-11-17T00:00:00Z")]);
+        let silent: Vec<&str> = entries
+            .iter()
+            .filter(|entry| entry.kind == CapabilityKind::HookEvent || entry.kind == CapabilityKind::Setting && entry.name.starts_with("sandbox."))
+            .filter(|entry| entry.description.is_empty())
+            .map(|entry| entry.name.as_str())
+            .collect();
+        assert!(silent.is_empty(), "no description: {silent:?}");
+
+        for (kind, name, _) in cct_domain::registry::overlay::own_descriptions() {
+            assert!(entries.iter().any(|entry| entry.kind == kind && entry.name == name), "{name} is described and is not there");
+        }
     }
 
     /// The table of settings that need another one must not outlive either of them.

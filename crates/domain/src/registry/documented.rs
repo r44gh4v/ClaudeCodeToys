@@ -16,6 +16,8 @@ use crate::docs_catalog::DocsCatalog;
 
 /// Replaces the documentation's own sentence about a deprecation.
 pub const DEPRECATED_NOTE: &str = "Marked as deprecated in Anthropic's documentation.";
+/// The same for something the documentation says is gone.
+pub const REMOVED_NOTE: &str = "Anthropic's documentation says this has been removed, so it no longer does anything.";
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -62,8 +64,9 @@ pub fn strip_wording(entry: &mut CapabilityEntry) {
     entry.summary = None;
     // Holds the source text the entry was read from.
     entry.raw = None;
-    if entry.deprecated.is_some() {
-        entry.deprecated = Some(DEPRECATED_NOTE.to_owned());
+    if let Some(said) = &entry.deprecated {
+        let gone = said == REMOVED_NOTE || said.to_ascii_lowercase().starts_with("removed ");
+        entry.deprecated = Some(if gone { REMOVED_NOTE } else { DEPRECATED_NOTE }.to_owned());
     }
     if let Some(value) = &mut entry.value {
         value.accepted.iter_mut().for_each(|accepted| accepted.description = None);
