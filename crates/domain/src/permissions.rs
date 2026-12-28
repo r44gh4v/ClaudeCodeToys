@@ -129,11 +129,49 @@ const RISKY_COMMANDS: &[&str] = &[
 ];
 
 fn is_wild(specifier: &str) -> bool {
-    matches!(specifier.trim(), "*" | "**" | ":*" | "*:*" | "")
+    matches!(specifier.trim(), "*" | "**" | ":*" | "")
 }
 
 fn shell_tool(tool: &str) -> bool {
     matches!(tool, "Bash" | "PowerShell")
+}
+
+/// Why Claude Code leaves a rule out of the list it is in, if it does. These
+/// are what the program itself was seen to reject;
+/// `apps/desktop/tests/claude-code` asks it about them again.
+fn skipped_because(written: &str, rule: &PermissionRule, list: RuleList) -> Option<&'static str> {
+    let tool = rule.tool.as_str();
+    let mcp = tool.strip_prefix("mcp__");
+    if written.ends_with(char::is_whitespace) && written.trim_end().ends_with(')') {
+        return Some("Nothing may follow the closing parenthesis, not even a space.");
+    }
+    if mcp.is_none() && tool.starts_with(char::is_lowercase) {
+        return Some("Tool names start with a capital letter, as in Bash or Read.");
+    }
+    // A wildcard is taken in an allow rule only after the name of one server.
+    let one_server = mcp.and_then(|rest| rest.split_once("__")).is_some_and(|(server, _)| !server.contains('*'));
+    if list == RuleList::Allow && tool.contains('*') && !one_server {
+        return Some("An allow rule may use `*` in a tool name only after one MCP server, as in mcp__server__*. Ask and deny rules may use it anywhere.");
+    }
+    let specifier = rule.specifier.as_deref()?;
+    if specifier.is_empty() {
+        return Some("The parentheses are empty. Write what the rule is about, or leave them out.");
+    }
+    if mcp.is_some() {
+        let one_tool = mcp.is_some_and(|rest| rest.contains("__")) && !tool.contains('*');
+        let parameter = specifier.split_once(':').is_some_and(|(name, value)| !name.trim().is_empty() && !value.trim().is_empty());
+        return (list == RuleList::Allow || !one_tool || !parameter).then_some(
+            "Parentheses after an MCP name work only in ask and deny rules about one tool, as in mcp__server__tool(parameter:value). Otherwise use the bare name.",
+        );
+    }
+    match tool {
+        "Bash" if specifier == ":*" => Some("There is no command before `:*`."),
+        "Read" | "Edit" | "Write" | "Glob" | "NotebookEdit" if specifier.contains(":*") => Some("`:*` is for shell commands only. For files, use `*` or `**`."),
+        "WebSearch" if specifier != "*" && specifier.contains(['*', '?']) => Some("Web search rules take exact search words, without `*` or `?`."),
+        "WebFetch" if specifier.contains("://") => Some("Web fetch rules name a domain, not an address, as in domain:example.com."),
+        "WebFetch" if specifier != "*" && !specifier.starts_with("domain:") => Some("Write `domain:` before the name, as in domain:example.com."),
+        _ => None,
+    }
 }
 
 /// Analyses one rule as it would appear in `list`.
@@ -155,7 +193,9 @@ pub fn analyse_rule(text: &str, list: RuleList) -> RuleAnalysis {
     };
     let tool = rule.tool.as_str();
     let mut notes = Vec::new();
-    let mut valid = true;
+    let skipped = skipped_because(text, &rule, list);
+    let mut valid = skipped.is_none();
+    notes.extend(skipped.map(str::to_owned));
 
     let (breadth, covers) = match rule.specifier.as_deref() {
         None if tool == "*" => (RuleBreadth::Everything, "every tool".to_owned()),
@@ -171,6 +211,11 @@ pub fn analyse_rule(text: &str, list: RuleList) -> RuleAnalysis {
         None if tool.contains('*') => (RuleBreadth::Pattern, format!("every tool whose name matches {tool}")),
         None => (RuleBreadth::WholeTool, format!("every use of the {tool} tool")),
         Some(spec) if is_wild(spec) => (RuleBreadth::WholeTool, format!("every use of the {tool} tool")),
+        // `*` stays a plain character in front of `:*`.
+        Some(spec) if shell_tool(tool) && spec.strip_suffix(":*").is_some_and(|prefix| prefix.contains('*')) => {
+            notes.push(format!("`*` does not stand for anything in front of `:*`. To cover every command, write `{tool}(*)`."));
+            (RuleBreadth::Exact, "only shell commands that contain a `*` in that very place".to_owned())
+        }
         Some(spec) => {
             let pattern = spec.contains('*');
             let breadth = if pattern { RuleBreadth::Pattern } else { RuleBreadth::Exact };
@@ -199,13 +244,6 @@ pub fn analyse_rule(text: &str, list: RuleList) -> RuleAnalysis {
     };
 
     if let Some(spec) = rule.specifier.as_deref() {
-        if tool.starts_with("mcp__") {
-            valid = false;
-            notes.push(
-                "MCP rules cannot have parentheses in settings files. Claude Code skips this rule. Use the bare name, for example mcp__server__tool."
-                    .to_owned(),
-            );
-        }
         if matches!(tool, "Write" | "Glob" | "Grep" | "NotebookEdit") && !is_wild(spec) {
             notes.push(format!("{tool} rules with a path are accepted but never match. Use Edit(...) for writing and Read(...) for reading instead."));
         }
@@ -216,7 +254,7 @@ pub fn analyse_rule(text: &str, list: RuleList) -> RuleAnalysis {
             notes.push("Shell deny rules match the command text. The same action written another way (for example `git -C . push`) is not covered.".to_owned());
         }
     }
-    if !tool.is_empty() && !tool.starts_with("mcp__") && tool != "*" && !tool.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '*') {
+    if valid && !tool.starts_with("mcp__") && !tool.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '*') {
         valid = false;
         notes.push("Tool names contain only letters, digits and underscores.".to_owned());
     }
@@ -327,5 +365,87 @@ mod tests {
         assert_eq!(explain_rule(&ask, RuleList::Ask), "Claude always asks before fetching web pages from example.com.");
         let colon = analyse_rule("Bash(git commit:*)", RuleList::Allow);
         assert_eq!(colon.covers, "shell commands matching `git commit *`");
+    }
+
+    #[test]
+    fn rules_claude_code_skips_are_not_valid() {
+        let valid = |rule: &str, list| analyse_rule(rule, list).valid;
+        let every = [RuleList::Allow, RuleList::Ask, RuleList::Deny];
+        // Skipped wherever they stand.
+        for rule in [
+            "bash",
+            "lsp",
+            "trial(x)",
+            "é",
+            "b*",
+            "Bash()",
+            "Tool()",
+            "Bash(:*)",
+            "Read(a:*)",
+            "Edit(a:*b)",
+            "Write(a:*)",
+            "Glob(a:*)",
+            "NotebookEdit(a:*)",
+            "WebSearch(**)",
+            "WebSearch(a?)",
+            "WebSearch(a*)",
+            "WebFetch(example.com)",
+            "WebFetch(https://x.test)",
+            "WebFetch(domain:https://x.test)",
+            "WebFetch(**)",
+            "Bash(ls) ",
+            "mcp__a(x:y)",
+            "mcp__a__*(x:y)",
+            "mcp__a__b(*)",
+            "mcp__a__b(x:)",
+            "mcp__a__b(:y)",
+            "mcp__a__b(xy)",
+            "mcp__a__b()",
+        ] {
+            for list in every {
+                assert!(!valid(rule, list), "{rule} in {}", list.key());
+                assert!(!analyse_rule(rule, list).notes[0].is_empty(), "{rule} says why");
+            }
+        }
+        // Skipped as allow rules only: a wildcard or a parameter there.
+        for rule in ["*", "**", "B*", "*Search", "mcp__*", "mcp__a*", "mcp__a*__b", "MCP__a__*", "*__x", "mcp__a__b(x:y)", "mcp__a__b(x:*)"] {
+            assert!(!valid(rule, RuleList::Allow), "{rule} as allow");
+            assert!(valid(rule, RuleList::Ask) && valid(rule, RuleList::Deny), "{rule} as ask and deny");
+        }
+        // Taken everywhere.
+        for rule in [
+            "Trial",
+            "_X",
+            "1a",
+            "Bash( )",
+            "Bash(*)",
+            "Bash(npm:*)",
+            "PowerShell(:*)",
+            "Grep(a:*)",
+            "Agent(a:*)",
+            "Skill",
+            "Edit(a:b)",
+            "WebSearch(*)",
+            "WebFetch",
+            "WebFetch(*)",
+            "WebFetch(domain:*)",
+            "WebFetch(domain:*.x.test)",
+            "mcp__a__b",
+            "mcp__a__*",
+            "mcp__a__get_*",
+            "mcp__a__b__*",
+        ] {
+            for list in every {
+                assert!(valid(rule, list), "{rule} in {}", list.key());
+            }
+        }
+    }
+
+    #[test]
+    fn a_star_before_the_colon_form_is_not_a_wildcard() {
+        let analysis = analyse_rule("Bash(*:*)", RuleList::Deny);
+        assert_eq!(analysis.breadth, RuleBreadth::Exact);
+        assert_eq!(analysis.covers, "only shell commands that contain a `*` in that very place");
+        assert!(analysis.notes[0].contains("`Bash(*)`"), "{:?}", analysis.notes);
     }
 }
