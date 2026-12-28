@@ -28,6 +28,7 @@ The app edits files that can run code (hooks, MCP server commands, status lines)
 | S16 | "Remove app data" deletes only the app's own places | A fixed list named after the app, worked out by the removing process itself; links are removed, never followed; a place overlapping Claude Code's is refused; the backend refuses it for a Store copy; an overlap is said before anything is offered, and what cannot be deleted after the app has closed is named in a system dialog | `cct_infrastructure::datadir` and `tests_distribution` |
 | S17 | No network or device path that a file names is touched, so reading a project never makes Windows sign in to another computer | One guard in front of every file read and look-up, and links are read, not followed; allowed only in the configuration folder, the home folder or a registered project that is itself on the share | `tests_elsewhere` and the link test in `cct_infrastructure::fs` |
 | S18 | The app's data folder is private to its owner | On macOS and Linux it is created with, or tightened to, owner-only access; on Windows it lies in the user's profile | `cct_infrastructure::crash` tests |
+| S19 | A downloaded schema cannot expand without limit | Reading stops at a fixed number of settings and amount of text, and such a download is refused | `cct_domain::schema` and `tests_reference` |
 
 ## Data inventory
 
