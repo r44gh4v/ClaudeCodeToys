@@ -17,7 +17,7 @@ The first release. ClaudeCodeToys shows how Claude Code is set up on your comput
 
 - Every setting has a plain title and one sentence saying what it changes. You can see where its value comes from, compare your settings files, reset them, or edit a file as text.
 - The options offered follow the Claude Code you have installed, and the app tells you what an update added, removed or changed. Newer information about Claude Code can be downloaded if you turn that on.
-- Settings that your version no longer uses can be removed after you have seen the change. Settings the app does not know are kept.
+- Settings that Claude Code no longer uses can be removed after you have seen the change. Settings the app does not know are kept.
 - Build a `claude` command with its options, save it under a name and copy it.
 - A status line page sets up the command that prints your own status line.
 

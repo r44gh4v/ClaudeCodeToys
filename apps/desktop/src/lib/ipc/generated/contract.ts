@@ -3,6 +3,9 @@
 
 export const CONTRACT_VERSION = "1.0.0";
 
+/** The `deprecated` text of an entry the reference says was removed. */
+export const REMOVED_NOTE = "Anthropic's documentation says this has been removed, so it no longer does anything.";
+
 export type AcceptedValue = { value: string, description?: string | null, };
 
 export type AddProjectArgs = { environment: EnvironmentId, path: string, name?: string | null, };

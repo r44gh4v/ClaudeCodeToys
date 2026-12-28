@@ -10,6 +10,8 @@ use std::collections::{BTreeMap, HashSet};
 
 use ts_rs::{Config, TS, TypeVisitor};
 
+use cct_domain::registry::REMOVED_NOTE;
+
 use crate::api::{CONTRACT_VERSION, command_specs, visit_api_types};
 use crate::stream::{StreamEvent, StreamRequest};
 
@@ -55,6 +57,8 @@ pub fn generate() -> String {
     out.push_str("// Generated from crates/contracts by `pnpm contracts`. Do not edit by hand.\n");
     out.push_str("/* eslint-disable */\n\n");
     out.push_str(&format!("export const CONTRACT_VERSION = \"{CONTRACT_VERSION}\";\n\n"));
+    out.push_str("/** The `deprecated` text of an entry the reference says was removed. */\n");
+    out.push_str(&format!("export const REMOVED_NOTE = {};\n\n", serde_json::Value::from(REMOVED_NOTE)));
     for declaration in collector.declarations.values() {
         out.push_str(declaration);
         out.push_str("\n\n");
