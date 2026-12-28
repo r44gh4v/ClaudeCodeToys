@@ -85,12 +85,12 @@ Environments (the active installation), Settings (enablement), the change flow. 
 
 ## Edge cases
 
-- No `installed_plugins.json`: an empty list. A file that does not parse: an empty list and a note with the parse error.
+- No `installed_plugins.json`: an empty list. A file that does not parse (this one or `known_marketplaces.json`): an empty list and a note with the file, the line and what to do, without the parser's words or anything from the file.
 - A plugin id without `@` has an empty marketplace, shown as "no marketplace".
 - A plugin that no settings file mentions has `enabled` absent and its switch shows on.
 - A plugin set by a managed file adds a note that some plugins cannot be changed here. The switch still writes the chosen level's file.
 - `cwd`, when given, must be the path of a registered project. The page sends it for project and local commands.
-- A marketplace that has not been downloaded, or whose manifest cannot be read, adds a note.
+- A marketplace that has not been downloaded, or whose manifest cannot be read, adds a note that names the file and says what to do (for one that is not valid JSON, also the line).
 - A stream that ends without `exit` or `failed` is shown as failed.
 
 ## Error handling

@@ -200,6 +200,34 @@ async fn a_damaged_list_of_marketplaces_is_reported() {
     assert!(catalog.notes.iter().any(|note| note.contains("list of marketplaces could not be read")), "{:?}", catalog.notes);
 }
 
+/// A file that does not parse is named with the line and what to do, without
+/// the parser's words or anything out of the file.
+#[tokio::test]
+async fn a_file_that_is_not_valid_json_is_named_with_its_line_and_what_to_do() {
+    let broken = "{\n \"token\": \"ghp_0123456789abcdefghijklmnopqrstuvwxyz\" oops\n}";
+    let plain = |note: &str, path: &str, advice: &str| {
+        assert!(note.contains(path) && note.contains("line 2") && note.contains(advice), "{note}");
+        assert!(!note.contains("ghp_") && !note.contains("expected") && !note.contains("column"), "{note}");
+    };
+
+    let h = harness().await;
+    let market = marketplace(&h, broken);
+    let catalog = h.api.plugins_catalog(view(None)).await.expect("catalogue");
+    plain(&catalog.notes[0], &format!("{market}/.claude-plugin/marketplace.json"), "Refresh the marketplace");
+    // One the user keeps on this computer is corrected by hand.
+    put(&h, &format!("{PLUGINS}/known_marketplaces.json"), &format!(r#"{{"m":{{"installLocation":"{market}","source":{{"source":"directory"}}}}}}"#));
+    let catalog = h.api.plugins_catalog(view(None)).await.expect("catalogue");
+    plain(&catalog.notes[0], &format!("{market}/.claude-plugin/marketplace.json"), "Correct the file");
+
+    for name in ["known_marketplaces.json", "installed_plugins.json"] {
+        put(&h, &format!("{PLUGINS}/{name}"), broken);
+    }
+    let catalog = h.api.plugins_catalog(view(None)).await.expect("catalogue");
+    plain(&catalog.notes[0], &format!("{PLUGINS}/known_marketplaces.json"), "move the file aside");
+    let overview = h.api.plugins_list(view(None)).await.expect("plugins");
+    plain(&overview.notes[0], &format!("{PLUGINS}/installed_plugins.json"), "move the file aside");
+}
+
 const USER: &str = "/home/me/.claude/settings.json";
 
 /// The settings schema allows a plugin to be turned on with a list of

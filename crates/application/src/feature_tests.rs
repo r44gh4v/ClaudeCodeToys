@@ -842,7 +842,7 @@ async fn a_marketplace_that_cannot_be_read_says_what_to_do() {
     assert_eq!(
         notes,
         vec![
-            "The list of \"broken\" could not be read: it is not valid JSON (line 1, column 3). The file is /work/broken/.claude-plugin/marketplace.json."
+            "The list of \"broken\" could not be read: it is not valid JSON (line 1). The file is /work/broken/.claude-plugin/marketplace.json. Correct the file, or remove the marketplace."
                 .to_owned(),
             "The folder of \"gone\", /work/gone, is no longer there. Put it back, or remove the marketplace.".to_owned(),
         ]
