@@ -25,6 +25,8 @@ test("Diagnostics does not show the answer to a check that was running before it
   const released = new Promise<void>((resolve) => (release = resolve));
   let asked = false;
   let answered = false;
+  // Nothing the first load still has on its way is to be taken for the check that is held.
+  await app.goto("about:blank");
   await app.route("**/__cct/call", async (route) => {
     if (asked || (route.request().postDataJSON() as { cmd: string }).cmd !== "diagnostics_run") return route.fallback();
     asked = true;
@@ -34,7 +36,7 @@ test("Diagnostics does not show the answer to a check that was running before it
     await released;
     await route.fulfill({ response, body });
   });
-  await app.reload();
+  await app.goto("/");
   await expect.poll(() => answered).toBe(true);
   try {
     await writeOutside(backend, USER_SETTINGS, JSON.stringify({ ...(JSON.parse(original) as object), skipDangerousModePermissionPrompt: true }, null, 2));
