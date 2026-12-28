@@ -221,6 +221,24 @@ async fn a_link_to_another_computer_is_followed_only_when_it_is_the_users_own() 
 }
 
 #[tokio::test]
+async fn adding_a_project_does_not_follow_its_links_to_another_computer() {
+    let env = windows_env();
+    let fs = Arc::new(Recording::default());
+    fs.files.put(&env, r"C:\work\app\.mcp.json", "{}");
+    fs.files.link(r"C:\work\app\CLAUDE.md", r"\\evil\share\CLAUDE.md");
+    fs.files.link(r"C:\work\app\.claude", r"\\evil\share\claude");
+    fs.files.put(&env, r"\\evil\share\CLAUDE.md", "x");
+    let api = api(fs.clone(), &env);
+
+    let project = api.projects_add(AddProjectArgs { environment: EnvironmentId::host(), path: r"C:\work\app".into(), name: None }).await.expect("add");
+
+    assert!(project.exists && project.has_mcp_json);
+    assert!(!project.has_claude_md && !project.has_claude_dir);
+    assert_eq!(fs.asked_about(r"C:\work\app\CLAUDE.md"), Vec::<String>::new());
+    assert_eq!(fs.asked_about(r"C:\work\app\.claude"), Vec::<String>::new());
+}
+
+#[tokio::test]
 async fn a_project_reached_through_the_users_own_link_is_read_and_so_is_nothing_beside_it() {
     let env = windows_env();
     let fs = Arc::new(Recording::default());

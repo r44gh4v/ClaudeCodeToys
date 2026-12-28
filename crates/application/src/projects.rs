@@ -79,7 +79,7 @@ impl ProjectService {
         let reachable = self.environments.list(false).await?;
         for project in &mut projects {
             if let Some(env) = reachable.iter().find(|env| env.id == project.environment && env.available && !env.home.is_empty()) {
-                self.refresh_facts(self.fs.as_ref(), env, project).await;
+                self.refresh_facts(env, project).await;
             }
         }
         projects.sort_by(|a, b| {
@@ -88,8 +88,9 @@ impl ProjectService {
         Ok(projects)
     }
 
-    async fn refresh_facts(&self, fs: &dyn EnvFs, env: &EnvironmentInfo, project: &mut Project) {
+    async fn refresh_facts(&self, env: &EnvironmentInfo, project: &mut Project) {
         let style = env.path_style;
+        let fs = self.fs.as_ref();
         let is_dir = |path: String| async move { fs.stat(env, &path).await.map(|s| s.exists && s.is_dir).unwrap_or(false) };
         let is_file = |path: String| async move { fs.stat(env, &path).await.map(|s| s.exists && !s.is_dir).unwrap_or(false) };
         project.exists = is_dir(project.path.clone()).await;
@@ -140,7 +141,10 @@ impl ProjectService {
             has_claude_md: false,
             has_mcp_json: false,
         };
-        self.refresh_facts(self.chosen.as_ref(), &env, &mut project).await;
+        // Only the folder itself was chosen: a link inside it may lead to another
+        // computer, so what it holds is looked at as in any registered project.
+        self.repo.upsert(&project).await?;
+        self.refresh_facts(&env, &mut project).await;
         self.repo.upsert(&project).await?;
         Ok(project)
     }
