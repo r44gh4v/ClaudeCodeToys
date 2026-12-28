@@ -66,6 +66,39 @@ pub struct DocItem {
     #[ts(optional = nullable)]
     pub note: Option<String>,
     pub imports: Vec<DocImport>,
+    /// Set for a skill, command or agent that Claude Code passes over,
+    /// because another file of the same name comes first.
+    #[ts(optional = nullable)]
+    pub shadowed_by: Option<DocWinner>,
+}
+
+/// The file Claude Code uses in place of one with the same name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DocWinner {
+    pub kind: DocKind,
+    pub scope: ConfigScope,
+    /// Path of the file that is used, as listed.
+    pub path: String,
+    /// Why it comes first, in a sentence.
+    pub why: String,
+}
+
+/// A name a new, copied or renamed document would get.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DocNameArgs {
+    pub environment: EnvironmentId,
+    #[ts(optional = nullable)]
+    pub project_root: Option<String>,
+    pub kind: DocKind,
+    pub scope: ConfigScope,
+    pub name: String,
+    /// The document being copied or renamed, as listed.
+    #[ts(optional = nullable)]
+    pub source: Option<String>,
+    /// The source is renamed, so it is gone afterwards.
+    pub renaming: bool,
 }
 
 /// A place a new document of a kind can be created.
@@ -256,6 +289,10 @@ pub struct DocInspection {
     pub problems: Vec<DocProblem>,
     /// Rough size in tokens. An estimate.
     pub approx_tokens: u32,
+    /// The text with what looks like a credential masked, to show in place
+    /// of the text until the user asks for it. Absent when there is none.
+    #[ts(optional = nullable)]
+    pub masked: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
