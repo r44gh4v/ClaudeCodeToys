@@ -315,6 +315,8 @@ impl ConfigService {
             kind = FileKind::Settings;
         }
         let before = current.text.clone();
+        // A project's server file, under the name asked for or the one a link leads to.
+        let shared_servers = [&request.file.path, &current.path].iter().any(|path| file_name(current.env.path_style, path).eq_ignore_ascii_case(".mcp.json"));
         let mut problems: Vec<String> = Vec::new();
         let mut warnings: Vec<ChangeWarning> = Vec::new();
         let mut reformatted = false;
@@ -328,6 +330,10 @@ impl ConfigService {
                 if kind == FileKind::Text {
                     return Err(ApiError::invalid("Structured edits only apply to JSON files."));
                 }
+                // A server's arguments come back from the page with what was
+                // hidden still masked.
+                let restored = if shared_servers { Some(crate::mcp::with_stored_arguments(edits, before.as_deref())?) } else { None };
+                let edits = restored.as_deref().unwrap_or(edits);
                 let outcome = jsondoc::apply_edits(before.as_deref().unwrap_or(""), edits).map_err(json_error)?;
                 reformatted = outcome.reformatted;
                 Some(outcome.text)
@@ -428,7 +434,6 @@ impl ConfigService {
         }
         // A project's `.mcp.json` is committed with the project: a key typed
         // into it is pointed out as the server forms do.
-        let shared_servers = [&request.file.path, &current.path].iter().any(|path| file_name(current.env.path_style, path).eq_ignore_ascii_case(".mcp.json"));
         if shared_servers && let Some(after_json) = &after_value {
             let moved: Vec<serde_json::Value> = moved_from.iter().filter_map(|text| jsondoc::parse_json(text).ok()).map(|parsed| parsed.value).collect();
             let already: Vec<&serde_json::Value> = moved.iter().chain(before_value.as_ref()).collect();

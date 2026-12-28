@@ -7,6 +7,7 @@ use cct_contracts::dto::*;
 use cct_contracts::error::ErrorCode;
 use cct_contracts::stream::{StreamEvent, StreamRequest};
 use cct_domain::frontmatter::FieldEdit;
+use cct_domain::jsondoc::{JsonEdit, key_path};
 use cct_domain::redaction::MASK;
 use pretty_assertions::assert_eq;
 use serde_json::json;
@@ -528,6 +529,51 @@ async fn a_project_server_is_edited_in_place_through_the_review() {
     assert_eq!(plan(mcp_edit("db", McpScope::User, &[("A", "1")])).await, Err(ErrorCode::Unsupported), "not in a file this app writes");
     h.fs.put(&h.env, "/etc/claude-code/managed-mcp.json", "{\"mcpServers\": {\"corp\": {\"command\": \"corp-mcp\"}}}");
     assert_eq!(plan(mcp_edit("corp", McpScope::Managed, &[("A", "1")])).await, Err(ErrorCode::PermissionDenied));
+}
+
+#[tokio::test]
+async fn a_changed_list_of_arguments_keeps_the_stored_values_in_the_backend() {
+    let h = harness().await;
+    let file = "/work/app/.mcp.json";
+    let before = r#"{"mcpServers": {"db": {"command": "npx", "args": ["db-server", "--token", "tok-value-1", "--url=postgres://me:pw-value-2@db/app"]}, "other": {"command": "x"}}}"#;
+    h.fs.put(&h.env, file, before);
+    let shown = h.api.mcp_list(query()).await.expect("servers").servers.into_iter().find(|server| server.name == "db").expect("db").args;
+    let mut args = shown.clone();
+    args.push("--quiet".into());
+    let edit = McpEditArgs { args: Some(args.clone()), ..mcp_edit("db", McpScope::Project, &[]) };
+
+    // The page gets back what it sent, and never the stored values.
+    let request = h.api.mcp_plan_edit(edit.clone()).await.expect("plan");
+    let preview = h.api.config_preview(request.clone()).await.expect("preview");
+    assert!(preview.problems.is_empty(), "{:?}", preview.problems);
+    let sent = serde_json::to_string(&(&request, &preview)).expect("json");
+    assert!(sent.contains("--quiet") && !sent.contains("tok-value-1") && !sent.contains("pw-value-2"), "{sent}");
+
+    // Saving puts them back from the file. The shared file already held them,
+    // and its command line changed, so the review asks as it did before.
+    assert!(preview.requires_confirmation);
+    h.api.config_commit(CommitRequest { request: request.clone(), confirmed: true, feature: "mcp".into(), summary: None }).await.expect("commit");
+    let after = cct_domain::jsondoc::parse_json(&h.fs.text(&h.env, file).expect("file")).expect("json").value;
+    assert_eq!(
+        after["mcpServers"]["db"]["args"],
+        json!(["db-server", "--token", "tok-value-1", "--url=postgres://me:pw-value-2@db/app", "--quiet"])
+    );
+
+    // A file that moved on is a conflict, and nothing is filled in from it.
+    let stale = h.api.config_commit(CommitRequest { request, confirmed: true, feature: "mcp".into(), summary: None }).await;
+    assert_eq!(stale.map(|_| ()).map_err(|error| error.code), Err(ErrorCode::Conflict));
+
+    // A mask with nothing stored behind it is never written.
+    let target = FileRef { environment: EnvironmentId::host(), path: file.into() };
+    let now = h.fs.text(&h.env, file).expect("file");
+    for name in ["other", "absent"] {
+        let base_revision = h.api.config_read(target.clone()).await.expect("read").revision;
+        let edits = vec![JsonEdit::Set { path: key_path(&["mcpServers", name, "args"]), value: json!(["--token", MASK]) }];
+        let request = ChangeRequest { file: target.clone(), base_revision, change: FileChange::JsonEdits { edits } };
+        let refused = h.api.config_commit(CommitRequest { request, confirmed: true, feature: "mcp".into(), summary: None }).await;
+        assert_eq!(refused.map(|_| ()).map_err(|error| error.code), Err(ErrorCode::InvalidInput), "{name}");
+        assert_eq!(h.fs.text(&h.env, file).expect("file"), now);
+    }
 }
 
 #[tokio::test]
