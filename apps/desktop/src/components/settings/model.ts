@@ -22,7 +22,10 @@ export interface SettingItem {
   /** Registry metadata; null for a key found in a file that nothing describes. */
   entry: CapabilityEntry | null;
   title: string;
+  /** The one sentence for the row, or the long description where there is none. */
   description: string;
+  /** The long description, where the row shows the sentence in its place. */
+  longDescription: string | null;
   category: string;
   resolution: Resolution | undefined;
   /** The value in the scope being viewed. */
@@ -160,6 +163,12 @@ function unmetNeed(entry: CapabilityEntry, entries: readonly CapabilityEntry[], 
   return { setting: required.setting, title: other.title ?? titleFromKey(other.name.replaceAll(".", " ")), condition };
 }
 
+/** What a settings row says: the plain sentence where there is one, with the long description kept at hand. */
+export function rowWords(entry: CapabilityEntry): { description: string; longDescription: string | null } {
+  if (entry.summary) return { description: entry.summary, longDescription: entry.description || null };
+  return { description: entry.description || (entry.docUrl ? UNDESCRIBED : ""), longDescription: null };
+}
+
 export function buildItems(entries: readonly CapabilityEntry[], overview: SettingsOverview, scope: ScopeView): SettingItem[] {
   const settings = listedSettings(entries);
   const names = new Set(settings.map((entry) => entry.name));
@@ -176,7 +185,7 @@ export function buildItems(entries: readonly CapabilityEntry[], overview: Settin
       path,
       entry,
       title: entry.title ?? titleFromKey(entry.name),
-      description: entry.description || (entry.docUrl ? UNDESCRIBED : ""),
+      ...rowWords(entry),
       category: entry.category ?? OTHER,
       resolution,
       here,
@@ -206,6 +215,7 @@ export function buildItems(entries: readonly CapabilityEntry[], overview: Settin
         entry: null,
         title: titleFromKey(key),
         description: "This key is in your file but is not described by Claude Code's help, documentation or schema. It is kept exactly as it is.",
+        longDescription: null,
         category: UNRECOGNISED,
         resolution,
         here,
@@ -233,16 +243,19 @@ export function credentialSummary(secretKeys: readonly string[]): string {
   return `${names.length === 1 ? "A credential is" : "Credentials are"} stored under ${joined}.`;
 }
 
+/**
+ * Other names people may know a setting by: the one its row had before it had
+ * a plain title, made from the key, and any other spellings.
+ */
+export function oldNames(entry: CapabilityEntry): string[] {
+  return [titleFromKey(entry.name), ...entry.aliases];
+}
+
 export function matchesSearch(item: SettingItem, query: string): boolean {
   const needle = query.trim().toLowerCase();
   if (!needle) return true;
-  return (
-    item.key.toLowerCase().includes(needle) ||
-    item.title.toLowerCase().includes(needle) ||
-    item.description.toLowerCase().includes(needle) ||
-    (item.entry?.envVar?.toLowerCase().includes(needle) ?? false) ||
-    (item.alsoFoundBy?.some((word) => word.toLowerCase().includes(needle)) ?? false)
-  );
+  const words = [item.key, item.title, item.description, item.longDescription, item.entry?.envVar, ...(item.entry ? oldNames(item.entry) : []), ...(item.alsoFoundBy ?? [])];
+  return words.some((word) => word?.toLowerCase().includes(needle) ?? false);
 }
 
 /** Settings Claude Code keeps in its own file that the filters let through. The linked one always shows. */
@@ -256,7 +269,7 @@ export function globalRows(
     if (entry.kind !== "setting" || !entry.globalConfig) return false;
     if (entry.name === focusKey) return true;
     if (onlySet && valueAt(values, [entry.name]) === undefined) return false;
-    return !needle || `${entry.name} ${entry.title ?? ""} ${entry.description}`.toLowerCase().includes(needle);
+    return !needle || [entry.name, entry.title, entry.summary, entry.description, ...oldNames(entry)].some((word) => word?.toLowerCase().includes(needle) ?? false);
   });
 }
 

@@ -9,6 +9,7 @@ function item(key: string, here: JsonValue | undefined, entry: Partial<Capabilit
     entry: entry === null ? null : ({ name: key, deprecated: null, removedIn: null, value: { valueType: { type: "boolean" } }, ...entry } as CapabilityEntry),
     title: key,
     description: "",
+    longDescription: null,
     category: "",
     resolution: undefined,
     here,
@@ -71,8 +72,8 @@ describe("outdated settings", () => {
 
 describe("settings kept in Claude Code's own file", () => {
   const entries = [
-    { kind: "setting", name: "diffTool", globalConfig: true, title: null, description: "Where changes show" },
-    { kind: "setting", name: "model", globalConfig: false, title: null, description: "" },
+    { kind: "setting", name: "diffTool", aliases: [] as string[], globalConfig: true, title: null, description: "Where changes show" },
+    { kind: "setting", name: "model", aliases: [] as string[], globalConfig: false, title: null, description: "" },
   ] as CapabilityEntry[];
   const names = (search: string, onlySet: boolean, focusKey: string | null) => globalRows(entries, {}, { search, onlySet, focusKey }).map((entry) => entry.name);
 

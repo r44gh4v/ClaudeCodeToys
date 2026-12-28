@@ -38,7 +38,7 @@ test("a save says it is running, and says it is done before the views are read a
 test("settings are shown while the installed version is still being read", async ({ app }) => {
   const release = await hold(app, "registry_get");
   await openPage(app, "Claude settings");
-  await expect(app.getByRole("textbox", { name: "Model", exact: true })).toBeVisible();
+  await expect(app.getByRole("textbox", { name: "Default model", exact: true })).toBeVisible();
   release();
 });
 
@@ -91,7 +91,7 @@ test("settings say when the installed version could not be read, and try again",
   await app.reload();
   await openPage(app, "Claude settings");
   await expect(app.getByText("The installed version could not be read")).toBeVisible();
-  await expect(app.getByRole("textbox", { name: "Model", exact: true })).toBeVisible();
+  await expect(app.getByRole("textbox", { name: "Default model", exact: true })).toBeVisible();
   failing = false;
   await app.getByRole("button", { name: "Try again" }).click();
   await expect(app.getByText("The installed version could not be read")).toBeHidden();

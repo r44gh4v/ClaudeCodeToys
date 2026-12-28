@@ -90,7 +90,7 @@ test("each WSL distribution has its own settings, and a stopped one is left alon
   await switchEnvironment(app, /Ubuntu/);
   await openPage(app, "Claude settings");
   await app.getByRole("searchbox", { name: "Filter settings" }).fill("model");
-  await expect(app.getByRole("textbox", { name: "Model", exact: true })).toHaveValue("haiku");
+  await expect(app.getByRole("textbox", { name: "Default model", exact: true })).toHaveValue("haiku");
 });
 
 test("Usage counts what was recorded in a Windows folder", async ({ app }) => {

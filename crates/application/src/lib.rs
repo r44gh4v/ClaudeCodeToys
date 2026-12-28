@@ -70,6 +70,8 @@ mod tests_reference;
 #[cfg(test)]
 mod tests_secrets;
 #[cfg(test)]
+mod tests_setting_texts;
+#[cfg(test)]
 mod tests_write_safety;
 #[cfg(test)]
 mod tests_wsl_files;

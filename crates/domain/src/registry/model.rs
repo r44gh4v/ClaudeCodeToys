@@ -224,6 +224,11 @@ pub struct CapabilityEntry {
     /// Friendly title for beginners, when the catalog provides one.
     #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub title: Option<String>,
+    /// One plain sentence on what it changes, shown in place of the longer
+    /// description where there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
+    pub summary: Option<String>,
     pub description: String,
     #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub value: Option<ValueSpec>,
@@ -284,6 +289,7 @@ impl CapabilityEntry {
             name: name.to_owned(),
             aliases: Vec::new(),
             title: None,
+            summary: None,
             description: String::new(),
             value: None,
             command_path: command_path.to_vec(),

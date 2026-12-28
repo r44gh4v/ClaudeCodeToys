@@ -31,6 +31,14 @@ describe("searchPalette", () => {
     expect(searchPalette(named, "default mode")[0]!.entries[0]!.id).toBe("setting");
   });
 
+  it("counts a match in the friendly name like one in the key", () => {
+    const settings = [
+      { id: "mentions", group: "Settings", label: "Fast mode per session", key: "fastModePerSessionOptIn", detail: "Starts with fast mode off" },
+      { id: "titled", group: "Settings", label: "Fast mode", key: "speedy", detail: "Quicker answers" },
+    ];
+    expect(searchPalette(settings, "fast mode").flatMap((group) => group.entries.map((entry) => entry.id))).toEqual(["titled", "mentions"]);
+  });
+
   it("puts the group with the closest match first", () => {
     expect(ids("review-pr")).toEqual(["skill"]);
     expect(searchPalette(entries, "review")[0]!.group).toBe("Skills and commands");

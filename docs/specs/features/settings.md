@@ -2,7 +2,7 @@
 
 Status: describes the feature as built.
 
-Code: `apps/desktop/src/features/settings`, `components/settings`, `components/value`, `components/RawFileEditor.svelte`; `crates/application/src/settings.rs`, `config.rs`, `values.rs`; `crates/domain/src/settings.rs`, `jsondoc.rs`, `security.rs`.
+Code: `apps/desktop/src/features/settings`, `components/settings`, `components/value`, `components/RawFileEditor.svelte`; `crates/application/src/settings.rs`, `config.rs`, `values.rs`; `crates/application/data/setting-texts.json`; `crates/domain/src/settings.rs`, `jsondoc.rs`, `security.rs`, `registry/texts.rs`.
 
 ## Purpose
 
@@ -10,7 +10,7 @@ Show every setting Claude Code reads, the value each settings file holds, the va
 
 ## User stories
 
-- As a beginner I can search for a setting by name or description, see its current value and open its documentation.
+- As a beginner I can search for a setting by plain words, name or description, see its current value and open its documentation.
 - As a user I can see that a value I set is overridden, combined with other files, or ignored where I put it, and why.
 - As an advanced user I can edit a settings file as JSON and see the exact difference before it is saved.
 - As a user on a managed machine I can read my organisation's settings and cannot change them.
@@ -47,6 +47,7 @@ Show every setting Claude Code reads, the value each settings file holds, the va
 17. A setting the installed version no longer reads (removed, or without effect, as `keybindingFlavor` from 2.1.261) is offered for removal. `includeCoAuthoredBy` is offered as a move to `attribution` (`false` becomes empty `commit` and `pr` text, only when no file sets `attribution`; `true` is removed), and not at all when another file holds the other value. All of it is one reviewed change. When the installed version is not known, nothing is offered. Other deprecated settings still work and are left alone.
 18. In the Managed view every organisation file is listed and each can be read as JSON.
 19. A setting that does nothing while another one has a different value says so on its row, "Has no effect while <other setting> is off in these settings files", with a link to the other setting. The pairs are a short, hand-picked table in `registry/overlay.rs` (the `sandbox.*` settings that act on the sandbox, `vimInsertModeRemaps` on `editorMode`, and what `disableAllHooks` takes away; what a group such as `statusLine` needs, each of its members needs), carried on the registry entry as `requires`. It is judged from the value in effect, or the other setting's default when no file sets it. The control is never disabled or hidden: a launch option or variable can turn the other setting on. A status line, hooks or file suggestion set by the organisation run even when your own files turn hooks off, so nothing is said of those.
+20. A row is headed by a plain title and says in one sentence what the setting changes, with the key beside it. Both are the project's own, in `crates/application/data/setting-texts.json`: a title of 2 to 5 words in sentence case that no other setting has, and a summary of at most 100 characters (a second sentence only when it is the warning) with no version number, link or key name. Where a setting can cost money, loosen protection or send data somewhere, the summary says so. The long description is offered by "Show the full description" in the row's menu, or by "More about this setting" under a row without a menu. The texts are added to the registry entries as `title` and `summary` by a provider of their own, which adds no setting: a downloaded refresh of the facts neither removes nor replaces them, a list kept from before them gets them when it is read, and a setting without a text is headed by its key in words and shows the long description. The filter and the search palette find a setting by its title, summary, long description, key and the name made from its key.
 
 ## Non-functional requirements
 
@@ -130,6 +131,7 @@ A refused or cancelled change leaves a simple control showing the stored value. 
 13. Credentials do not appear in previews, history, or the page's text.
 14. Search, "Only what is set", advanced hiding and `?key=` highlighting behave as in requirement 8.
 15. A value of the wrong type or outside its limits for a known setting is refused from the form and from the JSON view; an unknown key and an untouched value are not.
+16. Every setting in the bundled facts has a title and a summary that keep to requirement 20, or is listed with a reason.
 
 ## Testing
 
@@ -150,6 +152,8 @@ A refused or cancelled change leaves a simple control showing the stored value. 
 | 13 | `pipeline_tests::secrets_are_masked_in_previews_and_history`; journey "a credential in the settings never appears on screen", which reads the page's text and the value of every field and text box on each page once it has loaded, checks the JSON view asks first, and that the file shows only after the button; journey "a settings file that does not parse still asks before the JSON view shows its credentials"; `components/settings/model.test.ts` covers the notice's wording |
 | 14 | Journeys "understand a setting" (search) and "a link to a setting marks it, and \"Only what is set\" leaves the rest out". journey "advanced settings are hidden until asked for" (`settings-advanced.spec.ts`) |
 | 15 | `pipeline_tests::a_value_of_the_wrong_shape_for_a_known_setting_is_refused`; `values.rs` tests (limits, every documented default passes, a typical file passes); `domain/src/registry/check.rs` tests |
+
+Criterion 16 and requirement 20: `tests_setting_texts.rs` (every bundled setting, the rules for the texts, the list built now and one kept from before), `tests_reference::a_download_keeps_the_titles_and_summaries_of_settings`, `domain/src/registry/texts.rs` tests, `components/settings/texts.test.ts`, `layouts/palette.test.ts`, `features/profiles/model.test.ts` and the journey "understand a setting".
 
 Requirement 19: `components/settings/requires.test.ts`, `every_setting_that_needs_another_exists_and_can_have_that_value` in `application/src/registry.rs` (every key in the table, or each of its members, is a setting with a row, and carries what it needs) and the journey "a setting that needs another one says so and leads to it" (`settings-advanced.spec.ts`).
 

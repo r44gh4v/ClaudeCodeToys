@@ -79,7 +79,7 @@ test("search marks the first result, which Enter opens", async ({ app }) => {
 
   await box.fill("mod");
   // A setting under its friendly name, with its key after it.
-  await expect(first).toHaveAccessibleName(/^Model\s*model/);
+  await expect(first).toHaveAccessibleName(/^Default model\s*model/);
   await expect(chosen).toHaveCount(1);
   await expect(first).toHaveAttribute("aria-selected", "true");
 

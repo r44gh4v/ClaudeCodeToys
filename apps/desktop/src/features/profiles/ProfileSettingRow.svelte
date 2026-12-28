@@ -5,6 +5,7 @@
 <script lang="ts">
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import HiddenCredential from "@/components/HiddenCredential.svelte";
+  import LongDescription from "@/components/settings/LongDescription.svelte";
   import ComplexValue from "@/components/value/ComplexValue.svelte";
   import InlineValue from "@/components/value/InlineValue.svelte";
   import { editorKind, isInline } from "@/components/value/describe";
@@ -100,6 +101,8 @@
         <Notice tone={tones[finding.severity]}>{finding.message}</Notice>
       {/if}
     {/each}
+    <!-- After the editor: a setting just added takes the focus to its first control, which must be the editor. -->
+    {#if row.longDescription}<LongDescription text={row.longDescription} title={row.title} />{/if}
   </div>
 {/snippet}
 
@@ -110,7 +113,7 @@
     class="break-words"
     title={row.title}
     description={row.description}
-    below={!inline || holdsList(row.value) || unfilled || findings.length > 0 ? below : undefined}
+    below={row.longDescription || !inline || holdsList(row.value) || unfilled || findings.length > 0 ? below : undefined}
   >
     {#snippet meta()}
       <code class="text-fg-subtle text-xs">{row.key}</code>
