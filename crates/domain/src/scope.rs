@@ -149,11 +149,25 @@ pub fn global_config_project_key(path: &str) -> String {
     path.replace('\\', "/")
 }
 
+/// Whether a file in the drop-in folder of managed settings is one Claude Code
+/// reads: a `.json` file that is not hidden.
+pub fn is_managed_dropin(name: &str) -> bool {
+    !name.starts_with('.') && name.to_ascii_lowercase().ends_with(".json")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::environment::{EnvKind, EnvironmentId};
     use crate::pathutil::PathStyle;
+
+    #[test]
+    fn a_drop_in_is_a_json_file_that_is_not_hidden() {
+        assert!(is_managed_dropin("10-team.json") && is_managed_dropin("Team.JSON"));
+        for name in [".50-off.json", ".json", "10-team.json.off", "readme.txt"] {
+            assert!(!is_managed_dropin(name), "{name}");
+        }
+    }
 
     fn windows_env() -> EnvironmentInfo {
         EnvironmentInfo {

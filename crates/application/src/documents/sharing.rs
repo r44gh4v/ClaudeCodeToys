@@ -11,6 +11,7 @@ use cct_contracts::dto::{
 use cct_contracts::error::{ApiError, ApiResult};
 use cct_domain::documents::{noun, with_name};
 use cct_domain::pathutil::{file_name, is_within, join, parent, relative_to, same_path};
+use cct_domain::precedence::{Claim, Level};
 use cct_domain::redaction::redact_text;
 use cct_domain::scope::ClaudePaths;
 use cct_domain::skill_files::{self, MAIN_FILE, MAX_DEPTH, MAX_FILES};
@@ -100,7 +101,7 @@ impl DocumentService {
             let scope = if relative.ends_with("CLAUDE.local.md") { ConfigScope::Local } else { ConfigScope::Project };
             let note = Some("In a subfolder of the project");
             debug_assert!(note.is_some_and(|note| note.ends_with(IN_SUBFOLDER)));
-            if let Some(item) = self.describe(env, projects, DocKind::Memory, scope, Some(relative), &path, note).await {
+            if let Some((item, _)) = self.describe(env, projects, DocKind::Memory, scope, Some(relative), &path, note).await {
                 overview.items.push(item);
             }
         }
@@ -149,7 +150,7 @@ impl DocumentService {
                     } else {
                         ConfigScope::User
                     };
-                    let Some(mut item) = self.describe(env, projects, DocKind::Memory, scope, None, &path, None).await else { continue };
+                    let Some((mut item, _)) = self.describe(env, projects, DocKind::Memory, scope, None, &path, None).await else { continue };
                     let place = if below { format!(", in {IN_SUBFOLDER}") } else { String::new() };
                     item.note = Some(format!("Imported by {importer}{place}"));
                     if !access.writable() {
@@ -167,7 +168,15 @@ impl DocumentService {
 
     /// Skills, commands, agents and output styles that installed plugins
     /// bring to this place. They belong to their plugin and are read-only.
-    pub(super) async fn plugin_documents(&self, env: &EnvironmentInfo, root: Option<&str>, projects: &[Project], kind: DocKind, overview: &mut DocsOverview) {
+    pub(super) async fn plugin_documents(
+        &self,
+        env: &EnvironmentInfo,
+        root: Option<&str>,
+        projects: &[Project],
+        kind: DocKind,
+        overview: &mut DocsOverview,
+        claims: &mut Vec<Option<Claim>>,
+    ) {
         let Some((folder, depth)) = subfolder(kind) else { return };
         if kind == DocKind::Rule {
             return;
@@ -203,7 +212,11 @@ impl DocumentService {
                 if !matches!(check_file(&*self.fs, env, projects, &path, &real).await, Ok((_, false))) {
                     continue;
                 }
-                let Some(mut item) = self.describe(env, projects, kind, install.scope, None, &path, None).await else { continue };
+                let Some((mut item, claim)) = self.describe(env, projects, kind, install.scope, None, &path, None).await else { continue };
+                // A plugin's skills and commands carry its name. Its agents
+                // can also be asked for by their own name, which comes last.
+                let plain = plugin.enabled == Some(true) && parent(style, &path).is_some_and(|folder| same_path(style, &folder, &dir));
+                claims.push(claim.filter(|_| kind == DocKind::Agent && plain).map(|claim| Claim { level: Level::Plugin, hides: false, ..claim }));
                 item.name = format!("{}:{name}", plugin.name);
                 item.note = Some(note.clone());
                 item.owner = Owner::Plugin;

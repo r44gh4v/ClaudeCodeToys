@@ -4,7 +4,7 @@
  */
 import type { Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { type Backend, USER_SETTINGS, expect, openPage, test, writeOutside } from "./fixtures";
+import { type Backend, SAMPLE_SECRET, USER_SETTINGS, expect, openPage, test, writeOutside } from "./fixtures";
 
 async function create(backend: Backend, path: string, text: string) {
   await backend.call("config_commit", {
@@ -121,6 +121,70 @@ test("a plugin's skill is listed and cannot be changed", async ({ app }) => {
   await expect(app.getByRole("main")).toContainText("Read-only");
   await expect(app.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
   await expect(app.getByRole("button", { name: "Duplicate this skill" })).toHaveCount(0);
+});
+
+test("say which of two skills of one name is used, and warn before making another", async ({ app, backend }) => {
+  const theirs = "/work/app/.claude/skills/review-pr/SKILL.md";
+  try {
+    await create(backend, theirs, "---\ndescription: The team's way to review\n---\n");
+    await chooseProject(app, backend);
+    await openPage(app, "Skills and commands");
+    const list = app.getByRole("navigation", { name: "Skills and commands" });
+    await expect(list.getByText('Replaced by "User"')).toBeVisible();
+    await list.getByRole("button", { name: "Open review-pr, used instead of this skill" }).click();
+    await expect(app.getByRole("textbox", { name: "The whole file" })).not.toHaveValue(/The team's way/);
+
+    await list.getByRole("button", { name: "New skill" }).click();
+    const dialog = app.getByRole("dialog");
+    await dialog.getByRole("radio", { name: "Project" }).click();
+    await dialog.getByRole("textbox", { name: "Name" }).fill("release-notes");
+    await expect(dialog.getByText(/^Claude Code would not use it\./)).toBeVisible();
+  } finally {
+    await remove(backend, theirs);
+  }
+});
+
+test("warn when a copy at another level keeps its name", async ({ app, backend }) => {
+  const theirs = "/work/app/.claude/agents/release-checker.md";
+  try {
+    await create(backend, theirs, "---\nname: release-checker\ndescription: Checks a release\n---\nCheck it.\n");
+    await chooseProject(app, backend);
+    await openPage(app, "Agents");
+    await app.getByRole("main").getByRole("button", { name: /release-checker/ }).click();
+    await app.getByRole("button", { name: "Duplicate this agent" }).click();
+    const dialog = app.getByRole("dialog");
+    await dialog.getByRole("radio", { name: "User" }).click();
+    await dialog.getByRole("textbox", { name: "Name of the copy" }).fill("release-checker");
+    // A project's agent comes before yours, so this copy would be passed over.
+    await expect(dialog.getByText(/^Claude Code would not use it\./)).toBeVisible();
+  } finally {
+    await remove(backend, theirs);
+  }
+});
+
+test("a credential in a document is shown only when asked for, and a copy keeps it", async ({ app, backend }) => {
+  const source = "/home/me/.claude/commands/publish.md";
+  const copy = "/home/me/.claude/commands/publish-copy.md";
+  const text = `---\ndescription: Publish\n---\n\nexport GITHUB_TOKEN=${SAMPLE_SECRET}0123456789abcdefghij\n`;
+  try {
+    await create(backend, source, text);
+    await openPage(app, "Skills and commands");
+    const list = app.getByRole("navigation", { name: "Skills and commands" });
+    await list.getByRole("button", { name: /publish Publish$/ }).click();
+    await expect(app.getByTestId("hidden-credential")).toBeVisible();
+    await expect(app.locator("body")).not.toContainText(SAMPLE_SECRET);
+
+    await app.getByRole("button", { name: "Duplicate this command" }).click();
+    await app.getByRole("dialog").getByRole("button", { name: "Continue" }).click();
+    await expect(app.getByRole("heading", { name: "New command" })).toBeVisible();
+    await expect(app.getByTestId("hidden-credential")).toBeVisible();
+    await expect(app.locator("body")).not.toContainText(SAMPLE_SECRET);
+    await app.getByRole("button", { name: "Create command" }).click();
+    await expect.poll(() => backend.file(copy).catch(() => "")).toBe(text);
+  } finally {
+    await remove(backend, source);
+    await remove(backend, copy);
+  }
 });
 
 test("a link from Diagnostics opens the right file, whatever characters its name has", async ({ app, backend }) => {

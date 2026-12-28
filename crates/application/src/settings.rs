@@ -8,7 +8,7 @@ use cct_contracts::error::ApiResult;
 use cct_domain::jsondoc::parse_json;
 use cct_domain::pathutil::file_name;
 use cct_domain::redaction::{MASK, redact_text, secret_paths};
-use cct_domain::scope::{ClaudePaths, ConfigScope};
+use cct_domain::scope::{ClaudePaths, ConfigScope, is_managed_dropin};
 use cct_domain::settings::ScopeRules;
 use cct_domain::settings::{SettingsLayer, resolve_settings};
 use serde_json::Value as Json;
@@ -60,7 +60,7 @@ impl SettingsService {
             .await
             .unwrap_or_default()
             .into_iter()
-            .filter(|entry| !entry.is_dir && entry.name.to_ascii_lowercase().ends_with(".json"))
+            .filter(|entry| !entry.is_dir && is_managed_dropin(&entry.name))
             .map(|entry| entry.name)
             .collect();
         dropins.sort();

@@ -2,7 +2,7 @@
 
 Status: describes the feature as built on 2026-12-28, templates, search and sharing included.
 
-Code: `apps/desktop/src/features/documents` (three pages on `DocumentsView.svelte` and `DocumentEditor.svelte`; `TemplatePicker.svelte`, `SaveTemplateDialog.svelte`, `SkillVisibility.svelte`, `SkillFiles.svelte`, `model.ts`), `components/OwnerChip.svelte`; `crates/application/src/documents.rs`, `documents/sharing.rs`, `templates.rs`, `config.rs`; `crates/domain/src/documents.rs`, `skill_files.rs`, `frontmatter.rs`, `ownership.rs`.
+Code: `apps/desktop/src/features/documents` (three pages on `DocumentsView.svelte` and `DocumentEditor.svelte`; `TemplatePicker.svelte`, `SaveTemplateDialog.svelte`, `NameWarnings.svelte`, `SkillVisibility.svelte`, `SkillFiles.svelte`, `model.ts`), `components/OwnerChip.svelte`, `components/HiddenCredential.svelte`; `crates/application/src/documents.rs`, `documents/sharing.rs`, `documents/precedence.rs`, `documents/memory.rs`, `templates.rs`, `config.rs`, `policy.rs`; `crates/domain/src/documents.rs`, `precedence.rs`, `memory.rs`, `skill_files.rs`, `frontmatter.rs`, `ownership.rs`.
 
 ## Purpose
 
@@ -12,11 +12,43 @@ List the Markdown files Claude Code reads, show what is wrong with each, and let
 
 | Page (route) | Kinds | Where they are looked for |
 |---|---|---|
-| Instructions (`instructions`) | Instruction files (`memory`), rules (`rule`) | Fixed instruction files, the project's auto-memory folder, `rules` folders |
+| Instructions (`instructions`) | Instruction files (`memory`), rules (`rule`) | Fixed instruction files, the auto-memory folder (below), `rules` folders |
 | Skills and commands (`skills`) | `skill`, `command`, `output-style` | `skills`, `commands`, `output-styles` folders |
 | Agents (`agents`) | `agent` | `agents` folders |
 
-Folders are searched in the user configuration folder, in `<project>/.claude` when a project is chosen, and, for skills, agents and output styles, in the organisation's policy folder. Instruction files are `CLAUDE.md` for the organisation, the user and the project (root and `.claude`), the project's `AGENTS.md` and `CLAUDE.local.md`, and the Markdown files of the project's auto-memory folder.
+Folders are searched in the user configuration folder, in `<project>/.claude` when a project is chosen, and, for skills, commands, agents and output styles, in the organisation's policy folder. Instruction files are `CLAUDE.md` for the organisation, the user and the project (root and `.claude`), the project's `AGENTS.md` and `CLAUDE.local.md`, and the Markdown files of the auto-memory folder.
+
+## Auto memory
+
+The notes are read from one folder, and the list says which:
+
+1. The folder `autoMemoryDirectory` names in the organisation's settings, else in your user settings. It is listed with or without a project. A value the file policy refuses ([security](../../architecture/security.md#file-access-policy)) is shown with the reason, and nothing is listed for it.
+2. Otherwise, with a project, `<config>/projects/<name>/memory`, where `<name>` is made from the root of the project's git repository: the folder itself, a folder above it holding `.git`, or for a worktree the main repository its `.git` file leads to. A submodule is its own root. Without git, or when git's files cannot be followed, it is the registered folder. Outside Windows links are followed first.
+3. A name longer than 200 characters is cut and given a hash by Claude Code. The app takes the one folder that starts the same; with none or several it says that it could not be told.
+
+A project's settings files are never followed; the list says when one names a folder of its own. `CLAUDE_CODE_PROJECT_DIR_NAME` is not honoured: Claude Code reads it only from the environment it is started from, never from a settings file, and the app cannot see that environment. Settings given on the command line or by device management are not read either.
+
+## Two of the same name
+
+The order is written once, in `cct_domain::precedence`, and the backend sets `shadowedBy` on what is passed over; the page only shows it, as "Replaced by", with the reason and a button that opens the one that is used.
+
+| Names compared | Order, the first one used |
+|---|---|
+| Skills (by folder name) and commands (by path below `commands`, `:` between folders) | Skill: organisation, user, project; then command: organisation, user, project |
+| Agents (by the `name` in the frontmatter) | Organisation, project, user, plugin |
+
+Only certain cases are marked:
+
+- A plugin's skills and commands carry the plugin's name and never collide. A plugin's agent is marked when the plugin is on and the agent sits directly in its `agents` folder; its full `plugin:name` still reaches it, and the reason says so.
+- A file that cannot be read, or a skill or command with broken frontmatter, hides nothing. An agent without a readable `name` and `description` is not loaded by Claude Code, so it takes no part.
+- A skill whose frontmatter gives it another name may still be reached by that name, so it is not marked. Skills synced from claude.ai are left out.
+- Nothing is claimed for output styles, rules, instruction files or memory, for two files at one level, or for nested project folders, added folders and agents given at launch, which the app does not see.
+
+`docs_check_name` says, for a name about to be used, whether the file would be passed over or would replace another. The New, Duplicate, Rename and Import dialogs show it while the name is typed.
+
+## A document that holds a credential
+
+It opens with the credential masked (`HiddenCredential`), the form of fields hidden too, and "Show and edit, including the credential" reveals it. This applies to copies and imports before they are saved. The text behind stays the real one, so saving never writes the mask. Descriptions and problems in the list are masked as well.
 
 Three more places are listed:
 
@@ -89,6 +121,7 @@ Three more places are listed:
 | `docs_skill_files` | `DocFileArgs` | `SkillFiles` |
 | `docs_export` | `DocFileArgs` | `ExportedFile`, then `export_save` |
 | `docs_import` | `ImportDocArgs` | `NewDoc` |
+| `docs_check_name` | `DocNameArgs` | Sentences: what the name would hide or be hidden by |
 | `reveal_path` | `FileRef` | Nothing |
 | `templates_list` | `TemplatesQuery` (kinds) | `DocTemplate[]` (kind, name, owner, summary) |
 | `templates_save` | `SaveTemplateArgs` (kind, name, text, replace) | `DocTemplate` |
