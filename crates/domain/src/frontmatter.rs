@@ -85,24 +85,49 @@ pub fn parse(text: &str) -> Frontmatter {
 /// is one whatever it is called, which only reading the fields tells. Lines
 /// stay lines, so the result can be compared with the original one by one.
 pub fn redact_document(text: &str) -> String {
-    let mut secrets = secret_strings(&Json::Object(parse(text).fields));
-    let Some(block) = locate(text).filter(|_| !secrets.is_empty()) else {
+    let Some(block) = locate(text) else {
         return redact_text(text);
     };
+    let yaml = &text[block.yaml_start..block.yaml_end];
+    // Not valid YAML, or a name written twice, whose first value reading loses.
+    let unread = ["headers:", "headers\":", "headers':"].iter().any(|key| yaml.contains(key)) && serde_norway::from_str::<serde_norway::Value>(yaml).is_err();
+    let mut secrets = secret_strings(&Json::Object(parse(text).fields));
+    if secrets.is_empty() && !unread {
+        return redact_text(text);
+    }
     // The longest first, so that one value inside another leaves no rest.
     secrets.sort_by_key(|secret| std::cmp::Reverse(secret.len()));
-    let yaml = &text[block.yaml_start..block.yaml_end];
-    let mut masked = yaml.to_owned();
     // A value written another way than it reads, over several lines or with
-    // escapes, cannot be found: then no line of the block is shown.
-    if secrets.iter().all(|secret| yaml.contains(secret.as_str())) {
-        for secret in &secrets {
-            masked = masked.replace(secret.as_str(), MASK);
-        }
+    // escapes, cannot be found: then no line of the block is shown, as when the
+    // fields cannot all be read.
+    let masked = if !unread && secrets.iter().all(|secret| yaml.contains(secret.as_str())) {
+        secrets.iter().fold(yaml.to_owned(), |yaml, secret| mask_value(&yaml, secret))
     } else {
-        masked = yaml.split_inclusive('\n').map(|line| format!("{MASK}{}", &line[line.trim_end_matches(['\r', '\n']).len()..])).collect();
-    }
+        yaml.split_inclusive('\n').map(|line| format!("{MASK}{}", &line[line.trim_end_matches(['\r', '\n']).len()..])).collect()
+    };
     redact_text(&format!("{}{masked}{}", &text[..block.yaml_start], &text[block.yaml_end..]))
+}
+
+/// `value` masked wherever `text` holds it. A very short one, such as a version
+/// number, only where it is not part of a longer word, so that unrelated text is
+/// not garbled.
+fn mask_value(text: &str, value: &str) -> String {
+    if value.len() >= 6 {
+        return text.replace(value, MASK);
+    }
+    let in_word = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_');
+    let mut out = String::with_capacity(text.len());
+    let mut done = 0;
+    for (at, _) in text.match_indices(value) {
+        let end = at + value.len();
+        if !text[..at].ends_with(in_word) && !text[end..].starts_with(in_word) {
+            out.push_str(&text[done..at]);
+            out.push_str(MASK);
+            done = end;
+        }
+    }
+    out.push_str(&text[done..]);
+    out
 }
 
 /// Whether a document holds something recognised as a credential.
@@ -264,6 +289,27 @@ mod tests {
         for text in ["---\nname: a\ndescription: Reviews code\nmaxTurns: 3\n---\nUse ${API_KEY}.\n", "# Rules\n\nBe brief.\n", ""] {
             assert!(!holds_credentials(text), "{text}");
         }
+    }
+
+    #[test]
+    fn a_short_header_value_is_masked_only_where_it_stands_by_itself() {
+        let text = "---\nname: v2-helper\nheaders:\n  X-Version: '2'\n---\nBody.\n";
+        assert_eq!(redact_document(text), format!("---\nname: v2-helper\nheaders:\n  X-Version: '{MASK}'\n---\nBody.\n"));
+    }
+
+    #[test]
+    fn frontmatter_that_cannot_be_read_hides_its_headers_all_the_same() {
+        for text in [
+            // A name written twice: reading keeps only the second value.
+            "---\nname: a\nheaders:\n  X-Team: plain-value-1\n  X-Team: plain-value-2\n---\nBody.\n",
+            "---\nname: [unclosed\nheaders:\n  X-Team: plain-value-1\n---\nBody.\n",
+        ] {
+            let shown = redact_document(text);
+            assert!(!shown.contains("plain-value") && shown.contains("Body."), "{shown}");
+            assert_eq!(shown.lines().count(), text.lines().count(), "{shown}");
+        }
+        // Without headers there is nothing only a field could tell.
+        assert!(!holds_credentials("---\nname: a\nname: b\n---\nBody.\n"));
     }
 
     #[test]
