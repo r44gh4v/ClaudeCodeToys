@@ -244,6 +244,8 @@ printf '#!/bin/sh\n' > home/.claude/skills/review/scripts/go.sh; chmod 750 home/
     let detail = api.history_detail(IdArgs { id: id.clone() }).await.expect("detail");
     api.history_restore(RestoreArgs { id, base_revision: detail.current_revision, confirmed: true }).await.expect("restore");
     println!("undo it: {:?}", started.elapsed());
+    let restored = api.config_read(settings.clone()).await.expect("read").text;
+    assert_eq!(restored, "{}\n", "the settings file holds again what it held before the change");
 
     let skill = |name: &str| trial.file(&format!("home/.claude/skills/{name}/SKILL.md")).path;
     let started = Instant::now();
