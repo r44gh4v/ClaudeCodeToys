@@ -27,6 +27,7 @@ test("Usage shows the period chosen, as a chart or a table, and the chart follow
   await expect(chart.getByRole("button")).toHaveCount(30);
   await app.getByRole("radio", { name: "7 days" }).click();
   await expect(chart.getByRole("button")).toHaveCount(7);
+  await expect(main(app)).toContainText("Whole sessions are counted, so this can include spending from before the period.");
 
   await chart.getByRole("button").first().focus();
   await app.keyboard.press("ArrowRight");

@@ -27,6 +27,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - A profile can be compared with another profile, or with what a settings file holds now, with credentials masked.
 - The Overview shows problems Diagnostics found, your MCP servers, skills and agents, and the profile applied last.
 - Usage shows the fullest context a response was sent (worked out from the token counts) and can export its figures as a CSV file.
+- Usage says beside the cost estimate, and in the exported file, that whole sessions are counted, so the figure can include spending from before the period. The file also carries the estimates.
 - Skills, commands, agents, output styles and rules can be duplicated, renamed and deleted. A copy opens for checking before anything is written; a rename and a delete are both kept in History. Deleting a skill removes its folder when nothing else is in it.
 - The Instructions, Skills and commands, and Agents lists can be searched, by name and by what is written in the files.
 - Instruction files in a project's subfolders are listed, and a file that an instruction file imports can be opened when it is one the app may read.
