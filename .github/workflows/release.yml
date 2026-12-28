@@ -1,6 +1,7 @@
-# Makes a DRAFT GitHub release once desktop.yml's trials of the app pass: installers.yml builds
-# and tries the installers and gathers the files, with checksums, the SBOM, third-party notices and release notes, and this workflow drafts
-# the release from them. It never publishes: a person reads the draft and publishes it by hand. The
+# Makes a DRAFT GitHub release, only of a commit that is on main and passed its checks there.
+# desktop.yml tries the app, installers.yml builds and tries the installers and gathers the files,
+# with checksums, the SBOM, third-party notices and release notes, and this workflow drafts the
+# release from them. It never publishes: a person reads the draft and publishes it by hand. The
 # maintainer's checklist is docs/distribution/releasing.md.
 #
 # Started by a person (Actions, Release, Run workflow) or by pushing a version tag (v1.2.3).
@@ -23,19 +24,44 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
+  # First, so that nothing is built from a commit that may not be released.
+  commit:
+    name: A commit of main that passed its checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      # Which checks: those the rules of main require. The script says why it refuses.
+      - name: Check the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-commit.mjs
+
   installers:
     name: Installers
+    needs: commit
     uses: ./.github/workflows/installers.yml
 
   # The real app tried on every system before anything is drafted.
   desktop:
     name: Desktop trials
+    needs: commit
     uses: ./.github/workflows/desktop.yml
 
   # The only job that can write. It runs GitHub's own actions and the commands below.
   draft:
     name: Draft release
-    needs: [installers, desktop]
+    needs: [commit, installers, desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
