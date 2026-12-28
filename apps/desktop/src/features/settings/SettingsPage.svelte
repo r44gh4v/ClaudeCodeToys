@@ -4,6 +4,7 @@
   import { Button, EmptyState, ErrorState, Input, LoadingRows, Notice, Page, Section, Segmented, Switch, scopeMeta } from "@/design-system";
   import { cn } from "@/lib/cn";
   import type { JsonEdit, JsonValue } from "@/lib/ipc";
+  import { lessMotion } from "@/lib/motion";
   import { useCommand } from "@/lib/query";
   import { router } from "@/navigation/router.svelte";
   import { changes } from "@/stores/changes.svelte";
@@ -168,7 +169,7 @@
   }
 
   function jump(category: string) {
-    document.getElementById(categoryId(category))?.scrollIntoView({ block: "start", behavior: "smooth" });
+    document.getElementById(categoryId(category))?.scrollIntoView({ block: "start", behavior: lessMotion() ? "auto" : "smooth" });
   }
 </script>
 
@@ -294,8 +295,12 @@
           {/snippet}
         </Notice>
       {/if}
-      <div class="flex items-start gap-8">
-        <nav aria-label="Setting categories" class="sticky top-0 hidden w-48 shrink-0 flex-col gap-px lg:flex">
+      <!-- In a narrow window the categories sit above the settings, side by side. -->
+      <div class="flex flex-col gap-8 md:flex-row md:items-start">
+        <nav
+          aria-label="Setting categories"
+          class="flex w-full shrink-0 flex-wrap gap-px md:sticky md:top-0 md:max-h-[calc(100dvh-20rem)] md:w-48 md:flex-col md:flex-nowrap md:overflow-y-auto"
+        >
           {#each groups as [category, members] (category)}
             <button
               type="button"
@@ -307,7 +312,7 @@
             </button>
           {/each}
         </nav>
-        <div class="flex min-w-0 flex-1 flex-col gap-8">
+        <div class="flex w-full min-w-0 flex-col gap-8 md:flex-1">
           {#each groups as [category, members] (category)}
             <div id={categoryId(category)} class="scroll-mt-4">
               <Section title={category}>

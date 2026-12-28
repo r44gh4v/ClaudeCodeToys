@@ -20,6 +20,14 @@ interface ThemeReport {
   violations: Violation[];
 }
 
+interface Audit {
+  done: boolean;
+  report: ThemeReport[];
+  /** Pages that were not ready in time, and so were not checked. */
+  notReady: string[];
+  error?: string;
+}
+
 const audit = fs.readFileSync(path.resolve(import.meta.dirname, "../a11y/audit-in-page.js"), "utf8");
 
 // One test for each look, so that a failure names it and groups of tests can share the work.
@@ -39,12 +47,13 @@ for (const theme of ["standard"]) {
       await app.evaluate((options) => void Object.assign(window, { __axeOptions: options }), { themes: [theme], modes: [mode] });
       await app.evaluate(audit);
       await expect
-        .poll(() => app.evaluate(() => (window as unknown as { __axeReport: { done: boolean } }).__axeReport.done), { timeout: 2.5 * 60_000, intervals: [1_000] })
+        .poll(() => app.evaluate(() => (window as unknown as { __axeReport: Audit }).__axeReport.done), { timeout: 2.5 * 60_000, intervals: [1_000] })
         .toBe(true);
 
-      const result = await app.evaluate(() => (window as unknown as { __axeReport: { report: unknown; error?: string } }).__axeReport);
+      const result = await app.evaluate(() => (window as unknown as { __axeReport: Audit }).__axeReport);
       expect(result.error, "the audit ran to the end").toBeUndefined();
-      const report = result.report as ThemeReport[];
+      expect(result.notReady, "every page became ready to be checked").toEqual([]);
+      const report = result.report;
       expect(report.map((entry) => `${entry.theme}/${entry.mode}`)).toEqual([`${theme}/${mode}`]);
 
       const problems = report.flatMap((entry) =>

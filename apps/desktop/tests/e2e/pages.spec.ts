@@ -326,7 +326,7 @@ test("a project is added by its path, made a favourite, used and shown in the fi
 
 test("search says what it could not read, and reads it again when asked", async ({ app }) => {
   await failing(app, "mcp_list");
-  // Answers already fetched would be reused, so start afresh.
+  // Search would take the answer of a read the Overview still has running, so start afresh.
   await app.reload();
   await expect(app.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
   await app.keyboard.press("Control+k");

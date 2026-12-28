@@ -5,6 +5,7 @@
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import { Button, CopyButton, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/design-system";
   import { cn } from "@/lib/cn";
+  import { returnFocus } from "@/lib/focus-return";
   import { runner } from "@/stores/runner.svelte";
 
   const run = $derived(runner.current);
@@ -30,7 +31,7 @@
   }}
 >
   {#if run}
-    <DialogContent class="flex max-h-[80vh] flex-col gap-4 sm:max-w-[42rem]" showCloseButton={!running} onEscapeKeydown={keepOpen} onInteractOutside={keepOpen}>
+    <DialogContent class="flex max-h-[80vh] flex-col gap-4 sm:max-w-[42rem]" showCloseButton={!running} onEscapeKeydown={keepOpen} onInteractOutside={keepOpen} onCloseAutoFocus={(event) => returnFocus(event, runner.busy)}>
       <DialogHeader>
         <DialogTitle class="flex items-center gap-2">
           {#if run.status === "running"}
@@ -70,10 +71,14 @@
 
       <DialogFooter>
         <CopyButton text={run.lines.map((line) => line.text).join("\n")} label="Copy output" variant="outline" size="default" />
-        <!-- One button that changes, so that focus stays on it when the command ends. -->
+        <!--
+          One button that changes, so that focus stays on it when the command ends. While it is
+          stopping it is only marked as unavailable: a disabled button would drop the focus.
+        -->
         <Button
           variant={running && run.id ? "outline" : "default"}
-          disabled={running && (!run.id || run.cancelling)}
+          disabled={running && !run.id}
+          aria-disabled={running && run.cancelling}
           onclick={() => (running ? void runner.cancel() : runner.dismiss())}
         >
           {#if !running}Close{:else if !run.id}Running…{:else if run.cancelling}Stopping…{:else}Cancel command{/if}

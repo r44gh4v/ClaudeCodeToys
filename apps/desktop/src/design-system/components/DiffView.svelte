@@ -18,13 +18,16 @@
 {#if diff.identical || diff.hunks.length === 0}
   <p class="text-fg-muted bg-sunken rounded-control px-3 py-2">The file content does not change.</p>
 {:else}
-  <div class="bg-sunken rounded-control overflow-hidden border-[length:var(--border-w)]">
+  <!-- Not squeezed where a dialog has little room, which would cut off its heading: what holds it scrolls. -->
+  <div class="bg-sunken rounded-control shrink-0 overflow-hidden border-[length:var(--border-w)]">
     <div class="text-fg-muted flex items-center gap-3 border-b-[length:var(--border-w)] px-3 py-1.5 text-xs tabular-nums">
       <span class="text-success-fg font-medium">+{diff.added}</span>
       <span class="text-danger-fg font-medium">−{diff.removed}</span>
       <span>lines</span>
     </div>
-    <div class="overflow-auto py-2 font-mono text-xs leading-(--type-sm-line)" style:max-height={maxHeight} role="table" aria-label="Changes">
+    <!-- Focusable so that a long change can be scrolled with the keyboard. The ring sits inside the frame, which would cut it off. -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <div class="overflow-auto py-2 font-mono text-xs leading-(--type-sm-line) focus-visible:-outline-offset-2" style:max-height={maxHeight} role="table" aria-label="Changes" tabindex="0">
       {#each diff.hunks as hunk, hunkIndex (hunkIndex)}
         {#if hunkIndex > 0}
           <div class="text-fg-subtle border-y-[length:var(--border-w)] px-3 text-center select-none" aria-hidden="true">⋯</div>

@@ -41,6 +41,7 @@
   });
   let commandSearch = $state("");
   let onlyChosen = $state(false);
+  let composerHeight = $state(0);
   let typed = $state<Typed>({});
 
   // Chosen options for the current command: registry id -> value.
@@ -142,15 +143,15 @@
   {/snippet}
 
   {#if registry.isPending}
-    <p class="text-fg-muted" role="status">
+    <p class="text-fg-muted" role="status" aria-busy="true">
       Reading the options of Claude Code{env ? ` for ${env.label}` : ""}. The first time takes longer, in WSL up to a minute.
     </p>
     <LoadingRows rows={6} label="Discovering launch options" />
   {:else if registry.error}
     <ErrorState message={registry.error.message} detail={registry.error.detail} onretry={() => registry.refetch()} />
   {:else}
-    <!-- The command being built stays in view while options are chosen. -->
-    <div class="bg-surface rounded-surface shadow-raised sticky top-0 z-10 flex flex-col gap-2 border-[length:var(--border-w)] p-3">
+    <!-- The command being built stays in view while options are chosen, where the window is tall enough to leave room for the options. -->
+    <div bind:clientHeight={composerHeight} class="bg-surface rounded-surface shadow-raised top-0 z-10 flex flex-col gap-2 border-[length:var(--border-w)] p-3 [@media(min-height:44rem)]:sticky">
       <div class="flex items-start gap-2">
         <pre class="bg-sunken text-fg rounded-control min-h-9 min-w-0 flex-1 overflow-x-auto px-3 py-2 font-mono text-xs leading-5 whitespace-pre-wrap">{composed.data?.commandLine ?? `claude${commandKey ? ` ${commandKey}` : ""}`}</pre>
         <!-- Nothing to copy while the command is being built or could not be. -->
@@ -196,10 +197,12 @@
 
     <SavedSetups current={{ command: commandKey, options: selections, arguments: typed, shell }} onuse={use} />
 
-    <div class="flex items-start gap-8">
-      <nav aria-label="Commands" class="sticky top-36 hidden w-56 shrink-0 flex-col gap-2 lg:flex">
+    <!-- In a narrow window the commands sit above their options. -->
+    <div class="flex flex-col gap-8 md:flex-row md:items-start">
+      <nav aria-label="Commands" class="top-36 flex w-full shrink-0 flex-col gap-2 md:w-56 [@media(min-height:44rem)]:md:sticky">
         <Input type="search" bind:value={commandSearch} placeholder="Find a command" aria-label="Find a command" />
-        <ul class="flex max-h-[60vh] flex-col gap-px overflow-y-auto">
+        <!-- Short enough to be seen to its end while it stays in place. -->
+        <ul class="flex max-h-40 flex-col gap-px overflow-y-auto md:max-h-[max(10rem,calc(100dvh-25rem))]">
           {#each visibleCommands as entry (entry.id)}
             {const key = $derived(entry.commandPath.join(" "))}
             {const count = $derived(allOptions.filter((option) => option.commandPath.join(" ") === key && option.name !== "--help").length)}
@@ -220,7 +223,11 @@
         </ul>
       </nav>
 
-      <div class="min-w-0 flex-1">
+      <!-- A control reached by keyboard is scrolled clear of the command that stays above it. -->
+      <div
+        class="w-full min-w-0 md:flex-1 [&_:is(a,button,input,select,textarea,summary,[tabindex])]:scroll-mt-[calc(var(--composer-h)+1.5rem)]"
+        style:--composer-h="{composerHeight}px"
+      >
         {#if !command}
           <EmptyState title="That command was not found" description="It may not exist in the installed version. Choose a command from the list." />
         {:else}

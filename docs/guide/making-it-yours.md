@@ -2,6 +2,8 @@
 
 ## Keyboard
 
+Everything works without a mouse. Tab and Shift+Tab move between controls, the arrow keys move within a set of choices or a list, Enter or Space presses what has focus, and Escape closes a dialog or a menu. The first Tab on a page offers to skip the sidebar.
+
 | Keys (on a Mac, ⌘ instead of Ctrl) | What happens |
 |---|---|
 | Ctrl+K | Search pages, settings, actions and more |

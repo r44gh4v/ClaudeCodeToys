@@ -9,7 +9,7 @@
   const widths = ["w-2/5", "w-3/5", "w-1/3", "w-1/2", "w-2/3"];
 </script>
 
-<div role="status" aria-label={label} class="bg-surface rounded-surface shadow-control border-[length:var(--border-w)]" data-rows>
+<div role="status" aria-label={label} aria-busy="true" class="bg-surface rounded-surface shadow-control border-[length:var(--border-w)]" data-rows>
   {#each { length: rows }, index (index)}
     <div class="min-h-row px-row-x py-row-y flex items-center gap-8">
       <div class="flex-1 space-y-2">

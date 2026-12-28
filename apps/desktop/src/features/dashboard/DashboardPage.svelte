@@ -110,9 +110,10 @@
 
   // Things worth the user's attention, most serious first.
   const attention = $derived.by(() => {
-    const items: { tone: "danger" | "warning" | "info"; title: string; body: string; action?: { label: string; run: () => void }; install?: boolean }[] = [];
+    const items: { id: string; tone: "danger" | "warning" | "info"; title: string; body: string; action?: { label: string; run: () => void }; install?: boolean }[] = [];
     if (status.data && status.data.installations.length === 0) {
       items.push({
+        id: "install",
         tone: "warning",
         title: "Claude Code is not installed in this environment",
         body: "You can still view and edit settings. To install it, follow the steps below.",
@@ -122,6 +123,7 @@
     for (const layer of settings.data?.layers ?? []) {
       if (layer.parseProblem) {
         items.push({
+          id: `invalid ${layer.file.path}`,
           tone: "danger",
           title: `${scopeMeta[layer.scope].label} settings file is not valid JSON`,
           body: `Claude Code ignores this file until it is fixed. Line ${layer.parseProblem.line}: ${layer.parseProblem.message}.`,
@@ -132,6 +134,7 @@
     const ignored = (settings.data?.effective.resolutions ?? []).filter((resolution) => resolution.ignored.length > 0);
     for (const resolution of ignored.slice(0, 3)) {
       items.push({
+        id: `ignored ${resolution.key}`,
         tone: "warning",
         title: `"${resolution.key}" is set where Claude Code ignores it`,
         body: resolution.ignored[0]!.reason,
@@ -146,9 +149,10 @@
       ignoredKeys: ignored.slice(0, 3).map((resolution) => resolution.key),
     });
     const listed = findings.filter((finding) => finding.area !== "Settings").slice(0, 4);
-    for (const finding of listed) {
+    for (const [place, finding] of listed.entries()) {
       const [path = "", search = ""] = (finding.route ?? "diagnostics").split("?");
       items.push({
+        id: `finding ${place} ${finding.id}`,
         tone: finding.severity === "danger" ? "danger" : "warning",
         title: finding.title,
         body: finding.detail,
@@ -158,6 +162,7 @@
     const unlisted = findings.length - listed.length;
     if (unlisted > 0) {
       items.push({
+        id: "more",
         tone: "info",
         title: `Diagnostics found ${unlisted} ${items.length > 0 ? "more " : ""}${unlisted === 1 ? "problem" : "problems"}`,
         body: "Each is explained on the Diagnostics page.",
@@ -168,6 +173,7 @@
       const added = notice.diff.changes.filter((change) => change.change === "added").length;
       const removed = notice.diff.changes.filter((change) => change.change === "removed").length;
       items.push({
+        id: `notice ${notice.id}`,
         tone: "info",
         title: changeTitle(notice.diff),
         body: `${added} new, ${removed} removed and ${notice.diff.changes.length - added - removed} changed options and settings were found.`,
@@ -246,7 +252,7 @@
     <div class="min-w-0 flex-1">
       <div class="text-fg-subtle text-xs font-medium tracking-wide uppercase">Claude Code in {env?.label ?? "this environment"}</div>
       {#if status.isPending}
-        <div class="text-fg-muted mt-1.5 text-xl">Checking…</div>
+        <div class="text-fg-muted mt-1.5 text-xl" aria-busy="true">Checking…</div>
       {:else if status.error}
         <div class="mt-2"><ErrorState message={status.error.message} detail={status.error.detail} onretry={() => status.refetch()} /></div>
       {:else if active}
@@ -280,7 +286,8 @@
         {#each failed as source (source.what)}
           <ErrorState message={`${source.what} could not be checked. ${source.query.error?.message ?? ""}`} onretry={() => source.query.refetch()} />
         {/each}
-        {#each attention as item, index (`${index} ${item.title}`)}
+        <!-- Not keyed by position in the whole list: a finding that arrives later would replace the buttons below it, and focus with them. -->
+        {#each attention as item (item.id)}
           <Notice tone={item.tone} title={item.title}>
             {item.body}
             {#snippet actions()}
@@ -305,7 +312,7 @@
       <Button variant="ghost" size="sm" onclick={() => router.navigate("settings")}>Open settings <ArrowRight /></Button>
     {/snippet}
     {#if settings.isPending}
-      <div class="p-4 text-fg-muted">Reading settings files…</div>
+      <div class="p-4 text-fg-muted" aria-busy="true">Reading settings files…</div>
     {:else if settings.error}
       <div class="p-4"><ErrorState message={settings.error.message} detail={settings.error.detail} onretry={() => settings.refetch()} /></div>
     {:else}
@@ -350,7 +357,7 @@
         {#if servers.error}
           <span class="text-danger-fg text-xs">Could not be read.</span>
         {:else if servers.isPending}
-          <span class="text-fg-subtle text-xs">Reading…</span>
+          <span class="text-fg-subtle text-xs" aria-busy="true">Reading…</span>
         {:else}
           <span class="text-fg-muted text-xs">
             {servers.data?.servers.length ?? 0} configured{brokenServers.length > 0 ? `, ${brokenServers.length} with a problem` : ""}
@@ -365,7 +372,7 @@
           <span class="text-danger-fg text-xs">Could not be read.</span>
           <Button variant="outline" size="sm" onclick={() => documents.refetch()}>Try again</Button>
         {:else if documents.isPending}
-          <span class="text-fg-subtle text-xs">Reading…</span>
+          <span class="text-fg-subtle text-xs" aria-busy="true">Reading…</span>
         {:else}
           <span class="text-fg-muted text-xs">
             {documentCount("skill")} {documentCount("skill") === 1 ? "skill" : "skills"}, {documentCount("agent")} {documentCount("agent") === 1 ? "agent" : "agents"}
@@ -398,7 +405,7 @@
       <Button variant="ghost" size="sm" onclick={() => router.navigate("history")}>All history <ArrowRight /></Button>
     {/snippet}
     {#if history.isPending}
-      <div class="p-4 text-fg-muted">Loading…</div>
+      <div class="p-4 text-fg-muted" aria-busy="true">Loading…</div>
     {:else if history.error}
       <div class="p-4"><ErrorState message={history.error.message} detail={history.error.detail} onretry={() => history.refetch()} /></div>
     {:else if recent.length === 0}

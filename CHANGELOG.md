@@ -68,7 +68,9 @@ The first release. ClaudeCodeToys shows how Claude Code is set up on your comput
 
 ### Accessibility
 
-- Every page, dialog, menu and form passes an automated WCAG A and AA check in light and dark. It has not yet been checked with a screen reader, with the keyboard only, or zoomed.
+- Everything can be done with the keyboard alone, and focus comes back to where you were after a review or a command.
+- Every page and dialog fits the smallest window and 200% zoom, and with reduced animation, chosen here or in your system, nothing keeps moving.
+- Automated checks cover all of this, and every page, dialog, menu and form passes WCAG A and AA rules in light and dark. It has not yet been checked with a screen reader.
 
 ### Known limitations
 

@@ -4,27 +4,7 @@
  */
 import type { Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { type Backend, SAMPLE_SECRET, USER_SETTINGS, expect, openPage, test, writeOutside } from "./fixtures";
-
-async function create(backend: Backend, path: string, text: string) {
-  await backend.call("config_commit", {
-    request: { file: { environment: "host", path }, baseRevision: null, change: { kind: "replaceText", text } },
-    confirmed: true,
-    feature: "tests",
-    summary: null,
-  });
-}
-
-async function remove(backend: Backend, path: string) {
-  const state = await backend.call<{ exists: boolean; revision: string }>("config_read", { environment: "host", path });
-  if (!state.exists) return;
-  await backend.call("config_commit", {
-    request: { file: { environment: "host", path }, baseRevision: state.revision, change: { kind: "delete" } },
-    confirmed: true,
-    feature: "tests",
-    summary: null,
-  });
-}
+import { type Backend, SAMPLE_SECRET, USER_SETTINGS, expect, openPage, test, writeOutside, createFile as create, removeFile as remove } from "./fixtures";
 
 async function chooseProject(page: Page, backend: Backend) {
   const projects = await backend.call<{ id: string; path: string }[]>("projects_list", { environment: "host" });

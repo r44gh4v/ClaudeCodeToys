@@ -13,6 +13,7 @@ What is tested at each layer, with what, and how to run it.
 | Frontend units | Value-editor mapping, formatting, the first-run decision, key combinations, the shortcut registry, saved orders and layouts, and the shortcut editor as a component (Testing Library) | Vitest | `apps/desktop/src/**/*.test.ts` | `pnpm test` |
 | Browser journeys | The main user journeys, through the real interface and the real backend code on sample data, checked against what the backend holds afterwards. `windows.spec.ts` runs against a sample Windows computer (`cct-devbridge --fake --windows`); the rest against a Linux one | Playwright | `apps/desktop/tests/e2e/` | `pnpm e2e` |
 | Accessibility | WCAG A and AA rules on every page, and on the dialogs, menus and forms that open later, in light and dark | axe, run by Playwright | `apps/desktop/tests/e2e/accessibility.spec.ts`, `accessibility-dialogs.spec.ts`, `tests/a11y/audit-in-page.js` | `pnpm e2e` ([details](accessibility.md)) |
+| Keyboard, small windows, less motion | Every page, form, dialog, menu and list: usable without a mouse, whole in the smallest window and at 200% zoom, still when less motion is asked for | Playwright | `apps/desktop/tests/e2e/keyboard-*.spec.ts`, `small-window.spec.ts`, `motion.spec.ts` | `pnpm e2e` ([details](accessibility.md)) |
 | Architecture | Crate direction, no HTTP client in the shipped app of any system, feature isolation, no colour literals outside the design system, theme token contract (including the test look) | A script | `scripts/check-layers.mjs` | `pnpm layers:check` |
 | Dependencies | Licenses within policy, no known vulnerabilities, sources | `cargo deny`, `pnpm audit` | `deny.toml` | `pnpm deps:check` |
 | Code scanning | Known weakness patterns in the app, the workflows and the scripts that build a release; tests and developer scripts are left out | CodeQL (`security-extended`) | `.github/codeql/config.yml` | The CodeQL workflow, on pull requests, `main` and weekly |
@@ -26,7 +27,7 @@ What is tested at each layer, with what, and how to run it.
 | Windows installer | A silent per-user install, the app starting and reporting its install channel, a second install over the first, a silent uninstall and what it leaves, inside Windows Sandbox | A script | `scripts/try-installer-in-sandbox.mjs` | `pnpm release:try` after `pnpm build` (Windows, by hand) |
 | Installers on GitHub | Each installer installs, starts and removes on its system, and puts the license texts in their folder. On Windows also: the uninstaller's "Delete the application data" with its window and silently, with folder links in the data, the app running and a file that cannot be removed; and an installation into a folder that holds other files | Scripts | `.github/workflows/installers.yml`, `scripts/ci/` | On pull requests that touch packaging, and as part of a release |
 
-`pnpm verify` runs the Rust and frontend checks and the release script tests. `pnpm e2e` is separate because it starts servers and takes about four minutes.
+`pnpm verify` runs the Rust and frontend checks and the release script tests. `pnpm e2e` is separate because it starts servers and takes about a quarter of an hour.
 
 ## How the browser journeys stay safe
 
@@ -72,5 +73,6 @@ On Windows with WSL, `cargo test -p cct-infrastructure --test wsl_files -- --ign
 ## Rules
 
 - A failing test is fixed at its cause, never skipped or weakened. A test may skip itself only when it needs the reference folder and the folder is absent.
+- A journey that passes only when tried again is failing. On CI a failed journey is tried once more, to tell the two apart, and the run fails either way (`failOnFlakyTests`). No fixed waits: a journey waits for what it needs to see.
 - A bug found by hand gets a test before or with its fix.
 - New behaviour comes with a test at the lowest layer that can show it, and a journey when a user would notice it.

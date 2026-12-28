@@ -90,6 +90,18 @@ test("change a keyboard shortcut: refused while taken, works at once and after a
   await expect.poll(async () => (await stored(backend)).shortcuts).toBeUndefined();
 });
 
+test("a recorded shortcut is still there after going back with Shift+Tab", async ({ app }) => {
+  await openEditor(app, "Change keyboard shortcuts");
+  await app.getByRole("button", { name: "Change the shortcut for Go to Claude settings" }).click();
+  const dialog = app.getByRole("dialog", { name: "Shortcut for “Go to Claude settings”" });
+  const box = dialog.getByRole("textbox", { name: "New shortcut" });
+  await app.keyboard.press("Control+Shift+P");
+  await app.keyboard.press("Shift+Tab");
+  await expect(box).not.toBeFocused();
+  await expect(box).toHaveValue("Ctrl+Shift+P");
+  await expect(dialog.getByRole("button", { name: "Save" })).toBeEnabled();
+});
+
 test("turn a shortcut off, and reset every shortcut at once", async ({ app, backend }) => {
   await openEditor(app, "Change keyboard shortcuts");
   await app.getByRole("button", { name: "Change the shortcut for Go to History" }).click();

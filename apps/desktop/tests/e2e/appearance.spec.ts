@@ -55,3 +55,29 @@ test("less movement stops what would repeat for ever, such as a loading spinner"
     await backend.call("prefs_set", { key: "appearance", value: system });
   }
 });
+
+test("the arrow keys move through a set of choices and choose one, from a single Tab stop", async ({ app, backend }) => {
+  await openPage(app, "Settings");
+  const group = app.getByRole("radiogroup", { name: "Light or dark" });
+  const choices = group.getByRole("radio");
+  try {
+    await expect(choices.and(app.locator('[tabindex="0"]'))).toHaveCount(1);
+    await group.getByRole("radio", { checked: true }).focus();
+    await expect(choices.first()).toBeFocused();
+    await app.keyboard.press("ArrowRight");
+    await expect(choices.nth(1)).toHaveAttribute("aria-checked", "true");
+    await expect(choices.nth(1)).toBeFocused();
+    await expect(app.locator("html")).toHaveAttribute("data-mode", "light");
+    // Round the ends, both ways.
+    await app.keyboard.press("ArrowLeft");
+    await app.keyboard.press("ArrowUp");
+    await expect(choices.last()).toHaveAttribute("aria-checked", "true");
+    await expect(choices.last()).toBeFocused();
+    await app.keyboard.press("ArrowDown");
+    await expect(choices.first()).toBeFocused();
+    await app.keyboard.press("Tab");
+    expect(await group.evaluate((element) => element.contains(document.activeElement))).toBe(false);
+  } finally {
+    await backend.call("prefs_set", { key: "appearance", value: system });
+  }
+});

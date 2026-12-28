@@ -27,7 +27,7 @@
     <div class="flex min-w-0 flex-1 basis-60 gap-3">
       {#if leading}<div class="flex shrink-0 pt-0.5">{@render leading()}</div>{/if}
       <!-- A muted row is quieter through its text colours, never through opacity: fading text takes it below readable contrast. -->
-      <div class="min-w-0 flex-1">
+      <div class="min-w-0 flex-1 break-words">
         <div class={cn("font-medium", muted ? "text-fg-muted" : "text-fg")}>{title}</div>
         {#if description}<p class={cn("mt-0.75 max-w-[68ch] text-xs", muted ? "text-fg-subtle" : "text-fg-muted")}>{description}</p>{/if}
         {#if meta}<div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">{@render meta()}</div>{/if}

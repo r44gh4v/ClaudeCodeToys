@@ -74,7 +74,7 @@
 </script>
 
 {#if loaded.isPending}
-  <p class="text-fg-muted">Reading the file…</p>
+  <p class="text-fg-muted" aria-busy="true">Reading the file…</p>
 {:else if loaded.error}
   <ErrorState message={loaded.error.message} detail={loaded.error.detail} onretry={() => loaded.refetch()} />
 {:else if concealed}

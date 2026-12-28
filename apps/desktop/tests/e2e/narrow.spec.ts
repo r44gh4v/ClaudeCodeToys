@@ -57,6 +57,24 @@ test("in a narrow window the pages are a drawer that keeps the focus and gives i
   await expect(app.getByRole("heading", { level: 1, name: "Permissions" })).toBeVisible();
 });
 
+test("the drawer of a narrow window offers every page the sidebar does", async ({ app }) => {
+  const nav = app.getByRole("navigation", { name: "Main" });
+  /** Every entry, with the folded groups opened. */
+  const entries = async () => {
+    await expect(nav.getByRole("link").first()).toBeVisible();
+    const folded = nav.getByRole("button", { expanded: false });
+    while ((await folded.count()) > 0) await folded.first().click();
+    return nav.getByRole("link").allTextContents();
+  };
+  const wide = await entries();
+  expect(wide.length).toBeGreaterThan(15);
+
+  await app.setViewportSize({ width: 960, height: 720 });
+  await app.getByRole("button", { name: "Menu", exact: true }).click();
+  await expect(app.getByRole("dialog", { name: "Menu" })).toBeVisible();
+  expect(await entries()).toEqual(wide);
+});
+
 test("actions with no room beside the title go below the sentence", async ({ app }) => {
   await app.evaluate(() => {
     window.location.hash = "#/mcp";

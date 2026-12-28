@@ -123,12 +123,12 @@ Target: WCAG 2.2 AA.
 | Requirement | State |
 |---|---|
 | Text contrast 4.5:1 and control boundaries 3:1, in both modes | Checked by the axe audit on every page ([testing/accessibility.md](../testing/accessibility.md)) and at token level by `themes/contrast.test.ts`, with and without more contrast. The edge of a text field is below 3:1 unless the system asks for more contrast |
-| Everything reachable and operable by keyboard; focus returns to the trigger when an overlay closes | Provided by Bits UI; checked by hand |
+| Everything reachable and operable by keyboard; focus returns to the trigger when an overlay closes | Checked by browser journeys on every page, dialog, menu and list ([details](../testing/accessibility.md#with-the-keyboard-alone)) |
 | Names and roles for assistive technology | Icon-only buttons carry labels; not yet tested with a screen reader |
-| Reduced motion honoured | Built |
+| Reduced motion honoured | Checked by a browser journey, for the system setting and the one on the app's Settings page |
 | Forced colours and more contrast | `tests/e2e/system-settings.spec.ts`, in the browser's emulation; not tried on a real Windows contrast theme |
 | Status never by colour alone | Icons and text accompany status colours |
-| Usable at 200% zoom and at the minimum window size (940 by 600) | Not checked |
+| Usable at 200% zoom and at the minimum window size (940 by 600) | Checked by a browser journey in a browser page of those sizes; the real window is only [partly tried](../testing/accessibility.md#what-the-audit-does-not-cover) |
 
 ## Gaps
 

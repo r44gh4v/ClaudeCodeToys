@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
   import { Button, Checkbox, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DiffView, Label, Notice } from "@/design-system";
+  import { returnFocus } from "@/lib/focus-return";
   import type { Severity } from "@/lib/ipc";
   import { showHidden } from "@/lib/hidden";
   import { changes } from "@/stores/changes.svelte";
@@ -30,7 +31,7 @@
   }}
 >
   {#if pending && preview}
-    <DialogContent class="flex max-h-[85vh] flex-col gap-4 sm:max-w-130">
+    <DialogContent class="flex max-h-[85vh] flex-col gap-4 sm:max-w-130" onCloseAutoFocus={(event) => returnFocus(event, changes.busy)}>
       <DialogHeader>
         <DialogTitle>{blocked ? "This change cannot be saved" : "Review before saving"}</DialogTitle>
         <DialogDescription>
@@ -40,7 +41,8 @@
         </DialogDescription>
       </DialogHeader>
 
-      <div class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
+      <!-- In a short window, as at 200% zoom, the whole dialog scrolls instead of this part of it. -->
+      <div class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto [@media(max-height:32rem)]:flex-none [@media(max-height:32rem)]:overflow-visible">
         {#each preview.problems as problem (problem)}
           <Notice tone="danger" title="Nothing was saved">{problem}</Notice>
         {/each}

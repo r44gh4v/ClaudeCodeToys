@@ -306,7 +306,7 @@
   </div>
 
   {#if (!isNew && loaded.isPending) || (screening && !inspection.error)}
-    <p class="text-fg-muted">Reading the file…</p>
+    <p class="text-fg-muted" aria-busy="true">Reading the file…</p>
   {:else if loaded.error}
     <ErrorState message={loaded.error.message} detail={loaded.error.detail} onretry={() => loaded.refetch()} />
   {:else if screening && inspection.error}
@@ -348,11 +348,11 @@
     {/if}
 
     {#if !concealed && fields.length > 0 && inspection.data && blocking.every((problem) => !problem.message.includes("not valid YAML"))}
-      <div class="bg-surface rounded-surface shadow-raised flex flex-col gap-4 border-[length:var(--border-w)] p-4">
+      <div class="bg-surface rounded-surface shadow-raised @container flex flex-col gap-4 border-[length:var(--border-w)] p-4">
         {#each shownFields as field (field.key)}
           {const value = $derived(values[field.key])}
           {const id = $derived(`field-${field.key}`)}
-          <div class={cn("grid gap-x-4 gap-y-1", field.shape === "paragraph" || field.shape === "structured" ? "grid-cols-1" : "grid-cols-[13rem_1fr] items-start")}>
+          <div class={cn("grid gap-x-4 gap-y-1", field.shape === "paragraph" || field.shape === "structured" ? "grid-cols-1" : "grid-cols-1 items-start @md:grid-cols-[13rem_minmax(0,1fr)]")}>
             <div>
               <Label for={id} class="text-fg font-medium">{field.label}{#if field.required}<span class="text-danger" aria-hidden="true"> *</span>{/if}</Label>
               <p class="text-fg-muted mt-0.5 text-xs">{field.help}</p>

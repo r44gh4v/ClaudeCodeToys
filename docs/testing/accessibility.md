@@ -8,6 +8,8 @@ Target: WCAG 2.2 AA. This page says what is checked, how to run it, and what is 
 
 It runs in the page because the app is a single page with its own router: one script can walk all of it, and the same script works in a browser against the sample-data bridge and in the real desktop window through its debugging port.
 
+A page is checked once it has finished drawing: nothing in it says it is loading (`aria-busy`) and no animation that ends is still running. A page that does not get there within 15 seconds is reported as not ready rather than checked half drawn, so a part that shows loading must carry `aria-busy="true"`.
+
 ### Running it
 
 ```sh
@@ -42,9 +44,9 @@ The rule that came out of it: **text is quietened with a text token, never with 
 
 ## Dialogs, menus and forms that open later
 
-The page audit sees each page as it first appears. `apps/desktop/tests/e2e/accessibility-dialogs.spec.ts` opens what appears afterwards and checks each with the same rules, in both modes. It also runs with `pnpm e2e` and takes under a minute.
+The page audit sees each page as it first appears. `apps/desktop/tests/e2e/accessibility-dialogs.spec.ts` opens what appears afterwards and checks each with the same rules, in light and dark, one test for each. It runs with `pnpm e2e`.
 
-What it opens: the first-run welcome; search; the shortcut recorder, with keys refused and with keys accepted, and the look at a preferences file before it is imported; the environment and project menus; the menu on a setting; the review of a change that weakens protection; new (with its list of templates), duplicate, rename and delete for a skill, saving a skill as a template and deleting a template, and the form of a skill not saved yet; add and change for a hook; add for an MCP server, the question before a connection check and its result; the status line form; the questions before installing and uninstalling a plugin and forgetting a project; the rename of a project; the notice the Settings JSON view shows before a file holding credentials; the form of a new profile, a profile being edited with a setting in it and a search open, and the question before deleting a profile; in History, a change of several files, the retention list and the delete dialog.
+Every dialog, menu and list is described once, in `apps/desktop/tests/e2e/overlays.ts`, with the way to open it; the keyboard, small-window and motion checks below use the same descriptions. A test reads the interface's code for the components that open over a page (`Dialog`, `AlertDialog`, `CommandDialog`, `Sheet`, `Drawer`, `DropdownMenu`, `ContextMenu`, `Popover`, `Select`, the `dialog` element, popovers and those roles) and fails when one has no description, so a new one cannot be forgotten. A form, an editor or a result that replaces part of a page is not found this way: those are listed by hand in `apps/desktop/tests/e2e/forms.ts`, which the same checks work through, so a new one needs an entry there.
 
 Contrast between theme tokens is also checked without a browser: `apps/desktop/src/themes/contrast.test.ts` measures every pair of text and background token the interface uses, in both modes, with and without more contrast, and fails below 4.5:1 for text and 3:1 for switches and the focus ring. Its first run found the organisation-level colour at 3.2:1 (Workshop light) and 3.6:1 (Terminal light) as text on its chip, a pairing the page audit never meets because the chip shows only in the effective-settings view; both colours were darkened.
 
@@ -75,6 +77,22 @@ The hover colours come from `apps/desktop/src/design-system/states.css`, not fro
 
 `apps/desktop/tests/e2e/system-settings.spec.ts` uses the browser's emulation of two system settings. With forced colours it checks that the selected entry, both states of a switch, the focused control and the edge of a dialog stay visible, and that in search only the chosen result has a ring and the matched letters can be read. With more contrast it checks that lines, quiet text, the focus ring and field edges change in both modes. Neither has been tried against a real Windows contrast theme or on the desktop window.
 
+## With the keyboard alone
+
+`apps/desktop/tests/e2e/keyboard-pages.spec.ts` walks every page the app declares, so a new page is covered without naming it, and every form in `forms.ts` that replaces part of a page. On each, Tab reaches every control a mouse can use (in a set such as a radio group, the arrow keys do); the focused control looks different from the unfocused one in light and in dark mode and is not under something else or outside the window; the order follows the page; nothing traps focus; Shift+Tab goes back the same way; and the first stop is a link that skips the sidebar.
+
+`apps/desktop/tests/e2e/keyboard-dialogs.spec.ts` opens every dialog, menu and list from the keyboard: focus goes in, stays in, can be seen and reaches every control (the arrow keys every entry of a menu), Escape closes it, and focus returns to what opened it, also when that control was busy while a change was saved. A button that stays disabled because its form has emptied itself hands focus back to the box. A dialog for a command that is still running stays open on Escape.
+
+## Small windows and zoom
+
+`apps/desktop/tests/e2e/small-window.spec.ts` shows every page, form, dialog, menu and list in the smallest window the app allows (940 by 600, read from `tauri.conf.json`) and at 640 by 410, which is what a window of the usual size holds at 200% zoom (WCAG 1.4.4). Nothing may be cut off, lie over something else, need sideways scrolling or go missing, and every control must be reachable. A failure names the element. Code, differences and command output may scroll sideways, because their lines are not to be broken. A box of text taller than the window passes, since it is read by scrolling. Text shortened with dots passes where it says the rest on hover, or where it is shortened in a window of the usual size too.
+
+## Less motion
+
+`apps/desktop/tests/e2e/motion.spec.ts` asks for less motion, once through the system setting and once through the app's Settings page, and checks every page and form, a page that is loading, a command that is running and every dialog, menu and list: nothing animates or eases for longer than an instant, and nothing repeats.
+
+No spinner is left turning. Where one stops, something else still says that work is going on: a button that is disabled or says so, the output and the Cancel button of a running command, and placeholder rows that screen readers hear as loading.
+
 ## What the audit does not cover
 
 axe finds what can be decided by a machine, roughly a third to a half of accessibility problems. Still to do:
@@ -82,10 +100,9 @@ axe finds what can be decided by a machine, roughly a third to a half of accessi
 | Check | State |
 |---|---|
 | Expanded rows, tooltips, and states reached only by hovering or dragging | Not automated. Dialogs, menus and late-opening forms are, see above |
-| Keyboard-only pass of every page: order, visible focus, no traps | Done informally on the default theme; not recorded page by page |
-| A screen reader (NVDA on Windows, VoiceOver on macOS, Orca on Linux) | Not done |
-| 200% zoom and the minimum window size (940 by 600) | Not done |
-| Reduced motion | Built; a journey covers the "Less movement" switch, the system's own setting is not tested |
+| A screen reader (NVDA on Windows, VoiceOver on macOS, Orca on Linux): whether what is announced makes sense, in order and at the right moment | Not done. Needs a person |
+| Whether the focus ring is easy to see, not only present | Needs a person. The keyboard checks see that focus changes something |
+| Small windows and zoom in the real desktop window, and the zoom of each system's web view | Partly. These checks size a browser page. In the real window, one [trial](desktop.md) tries three pages at 200% zoom, emulated, on Windows; the small window, and 200% zoom on the other systems, are not tried |
 | The real desktop window | The accessibility tree was inspected on Windows: landmarks, named links and controls are exposed. The audit script has not yet been run there |
 
 ## In CI

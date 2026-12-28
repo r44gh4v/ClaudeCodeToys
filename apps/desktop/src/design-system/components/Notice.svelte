@@ -40,7 +40,7 @@
   <IconComponent class={cn("mt-[calc((var(--type-sm-line)-var(--size-icon))/2)] size-icon shrink-0", styles[tone].icon)} aria-hidden="true" />
   <!-- Where the buttons leave the words too little room, they move under them. -->
   <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2">
-    <div class="text-fg min-w-0 flex-1 basis-64">
+    <div class="text-fg min-w-0 flex-1 basis-64 break-words">
       {#if title}<div class="font-medium">{title}</div>{/if}
       {#if children}<div class={cn("text-fg-muted", title && "mt-0.5 text-xs")}>{@render children()}</div>{/if}
     </div>
