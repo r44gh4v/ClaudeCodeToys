@@ -740,9 +740,9 @@ mod tests {
     #[test]
     fn a_settings_file_is_your_own_or_a_projects_whatever_the_system() {
         let linux = linux_env();
-        let windows = EnvironmentInfo { os: OsFamily::Windows, path_style: PathStyle::Windows, config_dir: r"C:\Users\me\.claude".into(), ..linux_env() };
+        let windows = EnvironmentInfo { os: OsFamily::Windows, path_style: PathStyle::Windows, config_dir: r"C:\profiles\me\.claude".into(), ..linux_env() };
         for (env, own, project) in
-            [(&linux, "/home/me/.claude/settings.json", "/work/app/.claude"), (&windows, "c:/users/ME/.claude/settings.json", r"C:\work\app\.claude")]
+            [(&linux, "/home/me/.claude/settings.json", "/work/app/.claude"), (&windows, "c:/PROFILES/me/.claude/settings.json", r"C:\work\app\.claude")]
         {
             let of = |path: &str| level_of(env, [path, path]);
             assert_eq!(of(own), ConfigScope::User);
