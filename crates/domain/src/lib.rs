@@ -12,6 +12,7 @@ pub mod docs_catalog;
 pub mod documents;
 pub mod environment;
 pub mod frontmatter;
+pub mod hidden;
 pub mod history;
 pub mod jsondoc;
 pub mod mcp_health;

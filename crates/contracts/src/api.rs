@@ -262,6 +262,9 @@ define_api! {
     mcp_export => McpExport(McpExportArgs) -> ExportedFile;
     /// Reads a file of servers. Nothing is saved.
     mcp_import => McpImport(ImportTextArgs) -> McpImport;
+    /// What to tell the user before a server is added, changed or copied.
+    /// Writes nothing.
+    mcp_cautions => McpCautions(McpCautionArgs) -> Vec<String>;
 
     // ---- Plugins ------------------------------------------------------------
     /// Installed plugins, their enablement and the known marketplaces.
