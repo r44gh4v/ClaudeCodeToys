@@ -7,7 +7,7 @@ use cct_domain::redaction::secret_paths;
 use serde_json::{Value as Json, json};
 
 use super::programs::{Lookup, first_program, look_up, shell_brings};
-use super::{DiagnosticsService, Report, route_to, scope_name};
+use super::{DiagnosticsService, Report, open_label, route_to, scope_name};
 use crate::documents::{BROKEN_LINK, NOT_OPENED};
 
 pub(super) const PROGRAMS: &str = "Programs named by hooks, the status line and MCP servers can be found";
@@ -189,7 +189,7 @@ impl DiagnosticsService {
                         format!("{what} needs \"{program}\", which was not found"),
                         format!("It is not in any folder of your PATH in {}. Install it, or change the command.", env.label),
                         Some(page.to_owned()),
-                        Some("Open"),
+                        Some(open_label(page)),
                     );
                 }
             }
@@ -248,7 +248,7 @@ impl DiagnosticsService {
                                 format!("The agent \"{}\" asks for the skill \"{wanted}\", which was not found", item.name),
                                 "The agent starts without it. Add the skill or remove it from the agent.",
                                 route_to("agents", &[("file", &item.file.path)]),
-                                Some("Open it"),
+                                Some(open_label("agents")),
                             );
                         }
                     }
@@ -270,7 +270,7 @@ impl DiagnosticsService {
                             format!("The skill \"{}\" points to a file that does not exist", item.name),
                             format!("It links to {link}, which is not in the skill's folder. Claude cannot read what the skill refers to."),
                             route_to("skills", &[("file", &item.file.path)]),
-                            Some("Open it"),
+                            Some(open_label("skills")),
                         );
                     }
                 }

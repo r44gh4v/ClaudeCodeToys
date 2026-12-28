@@ -19,7 +19,7 @@ use crate::documents::DocumentService;
 use crate::documents::sharing::IN_SUBFOLDER;
 use crate::environments::EnvironmentService;
 use crate::hooks::HookService;
-use crate::knowledge::Knowledge;
+use crate::knowledge::{Knowledge, setting_texts};
 use crate::mcp::McpService;
 use crate::plugins::PluginService;
 use crate::ports::Clock;
@@ -72,10 +72,10 @@ impl Report {
             "diagnostics.check-failed",
             Severity::Warning,
             area,
-            format!("Some checks of {area} could not run"),
-            format!("Not checked: {}. {}", names.join(", "), error.message),
+            format!("Some checks for {} could not run", inside_a_sentence(area)),
+            format!("Not run: “{}”. {}", names.join("”, “"), error.message),
             page.map(str::to_owned),
-            page.map(|_| "Open"),
+            page.map(open_label),
         );
     }
 
@@ -124,6 +124,32 @@ fn route_to(page: &str, query: &[(&str, &str)]) -> Option<String> {
     };
     let pairs: Vec<String> = query.iter().map(|(key, value)| format!("{key}={}", encoded(value))).collect();
     Some(format!("{page}?{}", pairs.join("&")))
+}
+
+/// What the button of a finding says when it only leads to a page.
+fn open_label(page: &str) -> &'static str {
+    match page {
+        "agents" => "Open agents",
+        "environments" => "Open environments",
+        "hooks" => "Open hooks",
+        "instructions" => "Open instructions",
+        "mcp" => "Open MCP servers",
+        "permissions" => "Open permissions",
+        "plugins" => "Open plugins",
+        "skills" => "Open skills",
+        "statusline" => "Open status line",
+        _ => "Open settings",
+    }
+}
+
+/// An area's name in the middle of a sentence: "Missing programs" becomes
+/// "missing programs", and "MCP servers" stays as it is.
+fn inside_a_sentence(area: &str) -> String {
+    let mut letters = area.chars();
+    match letters.next() {
+        Some(first) if !letters.clone().next().is_some_and(char::is_uppercase) => first.to_lowercase().chain(letters).collect(),
+        _ => area.to_owned(),
+    }
 }
 
 fn scope_name(scope: ConfigScope) -> &'static str {
@@ -292,12 +318,14 @@ impl DiagnosticsService {
         report.check("No setting is placed where Claude Code ignores it");
         for resolution in &overview.effective.resolutions {
             for ignored in &resolution.ignored {
+                // The plain title where there is one; the key stands in the line below.
+                let named = setting_texts().get(&resolution.key).map_or_else(|| format!("`{}`", resolution.key), |text| format!("“{}”", text.title));
                 report.add(
                     "settings.ignored-here",
                     Severity::Warning,
                     "Settings",
-                    format!("\"{}\" in {} settings has no effect", resolution.key, scope_name(ignored.scope)),
-                    ignored.reason.clone(),
+                    format!("{named} has no effect in {} settings", scope_name(ignored.scope)),
+                    format!("`{}`: {}", resolution.key, ignored.reason),
                     route_to("settings", &[("scope", scope_name(ignored.scope)), ("key", &resolution.key)]),
                     Some("Show the setting"),
                 );
@@ -550,7 +578,7 @@ impl DiagnosticsService {
                     format!("The {label} \"{}\" has a problem", item.name),
                     problem.message.clone(),
                     route.clone(),
-                    Some("Open it"),
+                    Some(open_label(page)),
                 );
             }
             for import in item.imports.iter().filter(|import| !import.exists && !import.elsewhere) {
@@ -561,7 +589,7 @@ impl DiagnosticsService {
                     format!("{} imports a file that does not exist", item.name),
                     format!("Line {} refers to @{}, which resolves to {}. Claude Code skips imports it cannot find.", import.line, import.raw, import.resolved),
                     route.clone(),
-                    Some("Open it"),
+                    Some(open_label(page)),
                 );
             }
             let every_session = !item.note.as_deref().is_some_and(|note| note.ends_with(IN_SUBFOLDER));
@@ -573,7 +601,7 @@ impl DiagnosticsService {
                     format!("{} is large (about {} tokens)", item.name, item.approx_tokens),
                     "Instruction files are loaded into every session, so a large one uses context that could go to your work. Consider moving detail into rules that load only for matching files. The size is an estimate.",
                     route.clone(),
-                    Some("Open it"),
+                    Some(open_label(page)),
                 );
             }
         }

@@ -140,7 +140,7 @@ async fn a_check_that_cannot_run_is_not_counted_as_passed() {
     h.fs.put(&h.env, "/home/me/.claude/plugins/installed_plugins.json", "{ nope");
     let broken = report(&h).await;
     assert!(!broken.checks.iter().any(|check| check == "Enabled plugins are installed"), "{:?}", broken.checks);
-    assert!(titles(&broken, "diagnostics.check-failed").contains(&"Some checks of Plugins could not run".to_owned()));
+    assert!(titles(&broken, "diagnostics.check-failed").contains(&"Some checks for plugins could not run".to_owned()));
 }
 
 #[tokio::test]
@@ -157,7 +157,7 @@ async fn programs_that_could_not_be_looked_for_are_not_counted_as_found() {
     let unsure = report(&h).await;
     assert!(!ran(&unsure, programs) && !ran(&unsure, "Git is installed"), "{:?}", unsure.checks);
     assert!(found(&unsure, "programs.missing").is_empty() && found(&unsure, "programs.git-missing").is_empty());
-    assert_eq!(titles(&unsure, "diagnostics.check-failed"), vec!["Some checks of Missing programs could not run"]);
+    assert_eq!(titles(&unsure, "diagnostics.check-failed"), vec!["Some checks for missing programs could not run"]);
     assert_eq!(found(&unsure, "diagnostics.check-failed")[0].route.as_deref(), Some("environments"));
 }
 
@@ -361,6 +361,16 @@ async fn a_deprecated_variable_in_settings_is_reported() {
     assert!(found(&report(&h).await, "env.outdated").is_empty());
     h.fs.put(&h.env, USER, r#"{"env":{"OLD_NAME":"1"}}"#);
     assert_eq!(titles(&report(&h).await, "env.outdated"), vec!["The variable OLD_NAME is outdated"]);
+}
+
+#[tokio::test]
+async fn a_setting_ignored_where_it_stands_is_named_in_plain_words_with_its_key_below() {
+    let h = harness().await;
+    h.fs.put(&h.env, PROJECT, r#"{"permissions":{"defaultMode":"bypassPermissions"}}"#);
+    let report = report(&h).await;
+    let finding = found(&report, "settings.ignored-here")[0];
+    assert_eq!(finding.title, "“How much Claude asks” has no effect in project settings");
+    assert!(finding.detail.starts_with("`permissions.defaultMode`: "), "{}", finding.detail);
 }
 
 #[tokio::test]
