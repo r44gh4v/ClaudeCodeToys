@@ -101,6 +101,7 @@ pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
 
     fs.put(&ubuntu, "/home/dev/.claude/settings.json", "{\n  \"model\": \"haiku\"\n}\n");
     fs.put(&debian, "/home/dev/.claude/settings.json", "{}\n");
+    fs.put(&ubuntu, "/home/dev/api/CLAUDE.md", "# The sample API\n");
 
     let runner = Arc::new(ScriptedRunner::new());
     runner.respond(CLAUDE, &["--version"], "2.1.322 (Claude Code)\n");

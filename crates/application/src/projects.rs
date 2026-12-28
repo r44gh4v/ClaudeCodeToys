@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use cct_contracts::dto::{AddProjectArgs, DiscoveredProject, EnvironmentId, EnvironmentInfo, Project, UpdateProjectArgs};
 use cct_contracts::error::{ApiError, ApiResult};
-use cct_domain::pathutil::{PathStyle, file_name, is_absolute, join, normalize, parent};
+use cct_domain::pathutil::{PathStyle, file_name, is_absolute, join, normalize, parent, unc_to_wsl, windows_to_wsl_mount};
 use cct_domain::scope::ClaudePaths;
 
 use crate::environments::EnvironmentService;
@@ -20,6 +20,29 @@ pub async fn registered_root(repo: &dyn ProjectRepo, env: &EnvironmentInfo, root
         .find(|project| normalize(env.path_style, &project.path) == normal)
         .map(|project| project.path.clone())
         .ok_or_else(|| ApiError::invalid("Add this folder as a project first."))
+}
+
+/// A typed or chosen folder as the environment spells it. The system's folder
+/// dialog gives a distribution's files through its share and Windows drives by
+/// their letter, while inside the distribution both are Linux paths.
+fn path_in_environment(env: &EnvironmentInfo, typed: &str) -> ApiResult<String> {
+    let shared = unc_to_wsl(typed);
+    let choose = |distro: &str| format!("Choose \"{distro} (WSL)\" at the top of the window, then add it there.");
+    match (env.id.wsl_distro(), shared) {
+        (Some(distro), Some((named, inside))) if named.eq_ignore_ascii_case(distro) => Ok(inside),
+        (Some(distro), Some((named, _))) => Err(ApiError::invalid(format!("That folder is in {named}, not in {distro}. {}", choose(&named)))),
+        (Some(_), None) => Ok(windows_to_wsl_mount(typed).unwrap_or_else(|| typed.to_owned())),
+        // Kept as a Windows folder it would miss everything Claude Code does there in Linux.
+        (None, Some((named, _))) if env.path_style == PathStyle::Windows => {
+            Err(ApiError::invalid(format!("That folder is inside the Linux environment {named}. {}", choose(&named))))
+        }
+        (None, _) => Ok(typed.to_owned()),
+    }
+}
+
+/// A whole Windows drive as a distribution sees it, such as `/mnt/c`.
+fn is_mounted_drive(env: &EnvironmentInfo, path: &str) -> bool {
+    env.id.wsl_distro().is_some() && path.strip_prefix("/mnt/").is_some_and(|rest| rest.len() == 1 && rest.chars().all(|c| c.is_ascii_alphabetic()))
 }
 
 pub struct ProjectService {
@@ -66,14 +89,14 @@ impl ProjectService {
     pub async fn add(&self, args: &AddProjectArgs) -> ApiResult<Project> {
         let env = self.environments.ready(&args.environment).await?;
         let style = env.path_style;
-        let path = args.path.trim();
-        if path.is_empty() || path.contains('\0') || !is_absolute(style, path) {
+        let path = path_in_environment(&env, args.path.trim())?;
+        if path.is_empty() || path.contains('\0') || !is_absolute(style, &path) {
             return Err(ApiError::invalid("Choose a folder using its full path."));
         }
-        let path = normalize(style, path);
+        let path = normalize(style, &path);
         // A link is judged by where it leads.
         let real = self.fs.resolve(&env, &path).await?;
-        if parent(style, &path).is_none() || parent(style, &real).is_none() {
+        if parent(style, &path).is_none() || parent(style, &real).is_none() || is_mounted_drive(&env, &path) || is_mounted_drive(&env, &real) {
             return Err(ApiError::invalid("A whole drive or the filesystem root cannot be registered as a project."));
         }
         let same = |a: &str, b: &str| match style {

@@ -9,13 +9,14 @@ export function inDesktopApp(): boolean {
 }
 
 /**
- * Opens the system folder picker. Resolves to the chosen folder, or null
- * when the user cancels or no native dialog is available.
+ * Opens the system folder picker, in `startIn` when given. Resolves to the
+ * chosen folder, or null when the user cancels or no native dialog is
+ * available.
  */
-export async function pickFolder(title: string): Promise<string | null> {
+export async function pickFolder(title: string, startIn?: string): Promise<string | null> {
   if (!inDesktopApp()) return null;
   const { open } = await import("@tauri-apps/plugin-dialog");
-  const chosen = await open({ directory: true, multiple: false, title });
+  const chosen = await open({ directory: true, multiple: false, title, ...(startIn ? { defaultPath: startIn } : {}) });
   return typeof chosen === "string" ? chosen : null;
 }
 

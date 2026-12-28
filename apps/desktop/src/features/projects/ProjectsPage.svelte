@@ -29,12 +29,13 @@
     Input,
     Label,
     LoadingRows,
+    Notice,
     Page,
     Row,
     Section,
   } from "@/design-system";
   import { cn } from "@/lib/cn";
-  import { BackendError, type Project, backend } from "@/lib/ipc";
+  import { BackendError, type EnvironmentInfo, type Project, backend } from "@/lib/ipc";
   import { relativeTime } from "@/lib/format";
   import { inDesktopApp, pickFolder } from "@/lib/native";
   import { moveId, sortBySaved } from "@/lib/ordering";
@@ -43,6 +44,7 @@
   import { preferences } from "@/stores/preferences.svelte";
   import { drafts } from "@/stores/drafts.svelte";
   import { session } from "@/stores/session.svelte";
+  import { distroOfShare, shareFolder } from "./wsl";
 
   const projects = useProjects();
   const environments = useEnvironments();
@@ -85,12 +87,34 @@
     toast.error(error instanceof BackendError ? error.message : fallback);
   }
 
-  async function add(target: string) {
+  // A distribution's folder, typed or chosen while this computer is in use.
+  let elsewhere = $state<{ there: EnvironmentInfo; folder: string } | null>(null);
+  const offer = $derived(elsewhere && !env?.wsl && path.trim() === elsewhere.folder ? elsewhere : null);
+
+  function distributionOf(folder: string): EnvironmentInfo | undefined {
+    const named = env?.wsl ? undefined : distroOfShare(folder)?.toLowerCase();
+    return named === undefined ? undefined : environments.data?.find((item) => item.wsl?.name.toLowerCase() === named);
+  }
+
+  async function addThere({ there, folder }: { there: EnvironmentInfo; folder: string }) {
+    if (!(await drafts.confirmLeave())) return;
+    session.setEnvironment(there.id);
+    await add(folder, there);
+  }
+
+  /** `there` is the environment just switched to; otherwise the one in use. */
+  async function add(target: string, there?: EnvironmentInfo) {
     const folder = target.trim();
     if (!folder) return;
+    const distribution = there ? undefined : distributionOf(folder);
+    elsewhere = distribution ? { there: distribution, folder } : null;
+    if (distribution) {
+      path = folder;
+      return;
+    }
     adding = true;
     try {
-      const project = await backend.call("projects_add", { environment: session.environment, path: folder, name: null });
+      const project = await backend.call("projects_add", { environment: there?.id ?? session.environment, path: folder, name: null });
       await refresh("projects_list", "projects_discover");
       if (await drafts.confirmLeave()) openProject(project.id);
       path = "";
@@ -103,7 +127,8 @@
   }
 
   async function browse() {
-    const folder = await pickFolder("Choose a project folder");
+    // For a distribution the dialog opens in its home folder.
+    const folder = await pickFolder("Choose a project folder", env?.wsl ? shareFolder(env.wsl.name, env.home) : undefined);
     if (folder) await add(folder);
   }
 
@@ -148,7 +173,11 @@
   title="Projects"
   description="Folders you use Claude Code in. Choosing one shows its project and local settings, skills, agents and MCP servers alongside your own."
 >
-  <Section title="Add a project" description={env?.wsl ? `Use the path as it appears inside ${env.wsl.name}, for example /home/you/app.` : undefined} plain>
+  <Section
+    title="Add a project"
+    description={env?.wsl ? `${inDesktopApp() ? "Browse to the folder, or type" : "Type"} its path as it appears inside ${env.wsl.name}, for example /home/you/app.` : undefined}
+    plain
+  >
     <form
       class="flex gap-2"
       onsubmit={(event) => {
@@ -157,11 +186,19 @@
       }}
     >
       <Input bind:value={path} aria-label="Project folder path" placeholder={env?.pathStyle === "windows" ? "C:\\Users\\you\\code\\app" : "/home/you/code/app"} class="flex-1 font-mono text-xs" spellcheck={false} />
-      {#if !env?.wsl && inDesktopApp()}
+      {#if inDesktopApp()}
         <Button type="button" variant="outline" onclick={browse} disabled={adding}><FolderOpen /> Browse…</Button>
       {/if}
       <Button type="submit" disabled={adding || !path.trim()}><FolderPlus /> Add</Button>
     </form>
+    {#if offer}
+      <Notice tone="info" title={`That folder is inside ${offer.there.label}`} class="mt-2">
+        Claude Code works with it there, so it belongs to that environment.
+        {#snippet actions()}
+          <Button variant="outline" size="sm" disabled={adding} onclick={() => addThere(offer)}>Add it in {offer.there.label}</Button>
+        {/snippet}
+      </Notice>
+    {/if}
   </Section>
 
   <Section

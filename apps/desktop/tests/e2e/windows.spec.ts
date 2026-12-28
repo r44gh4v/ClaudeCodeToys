@@ -116,3 +116,20 @@ test("a distribution without Claude Code is shown how to install it, on both pag
   // The sample is shared, so the choice is put back for what runs next.
   await switchEnvironment(app, /^Windows/);
 });
+
+test("a folder of a distribution typed for Windows is added to that distribution", async ({ app, backend }) => {
+  await openPage(app, "Projects");
+  await app.getByRole("textbox", { name: "Project folder path" }).fill("\\\\wsl.localhost\\Ubuntu\\home\\dev\\api");
+  await app.getByRole("button", { name: "Add", exact: true }).first().click();
+  await expect(app.getByText("That folder is inside Ubuntu (WSL)")).toBeVisible();
+  expect((await projects(backend)).map((project) => project.path)).not.toContain("/home/dev/api");
+
+  await app.getByRole("button", { name: "Add it in Ubuntu (WSL)" }).click();
+  await expect(app.getByRole("button", { name: /^Environment:/ })).toContainText("Ubuntu");
+  await expect(app.getByRole("main").getByText("/home/dev/api", { exact: true })).toBeVisible();
+
+  // The sample is shared, so it is put back for what runs next.
+  await app.getByRole("button", { name: "Remove api from the list" }).click();
+  await app.getByRole("button", { name: "Remove from list" }).click();
+  await switchEnvironment(app, /^Windows/);
+});

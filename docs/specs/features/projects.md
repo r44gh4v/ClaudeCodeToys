@@ -2,7 +2,7 @@
 
 Status: describes the feature as built.
 
-Code: `apps/desktop/src/features/projects/ProjectsPage.svelte`, `stores/session.svelte.ts`, `stores/preferences.svelte.ts` (the user's order), `lib/ordering.ts`, `lib/native.ts`; `crates/application/src/projects.rs`, `policy.rs`; project repository in `crates/infrastructure/src/sqlite.rs`.
+Code: `apps/desktop/src/features/projects`, `stores/session.svelte.ts`, `stores/preferences.svelte.ts` (the user's order), `lib/ordering.ts`, `lib/native.ts`; `crates/application/src/projects.rs`, `policy.rs`; `crates/domain/src/pathutil.rs`; project repository in `crates/infrastructure/src/sqlite.rs`.
 
 ## Purpose
 
@@ -25,7 +25,9 @@ Keep the list of folders the user works in with Claude Code. Choosing one makes 
 4. Add takes a path. The backend requires an absolute path in the environment's path style, normalises it, and refuses a drive or filesystem root, the home folder, and a folder that does not exist. Adding a folder that is already registered returns the existing record. Windows paths are compared without regard to case.
 5. The name defaults to the folder's last component, at most 80 characters.
 6. After adding, the page makes the project the active one.
-7. "Browse" opens the system folder picker. It is offered only in the desktop app and only for the host environment. For a WSL environment the section tells the user to type the path as it appears inside the distribution.
+7. "Browse" opens the system folder picker, in the desktop app only. For a WSL environment it opens in the distribution's home folder on the `\\wsl.localhost` share, and typing a path as it appears inside the distribution keeps working.
+11. For a WSL environment the backend turns a share path of that distribution (`\\wsl.localhost\` or `\\wsl$\`, any case, either slash) into its Linux path, and a Windows drive path into its mount under `/mnt`. A share path of another distribution is refused and names the environment to choose, and a whole mounted drive is refused like any drive.
+12. While this computer is Windows, a share path of a distribution is never registered as a Windows folder: the page offers to add it in that distribution's environment, and the backend refuses it.
 8. "Use" makes a project active and records the time (`touch`). The active project is stored per environment in the session preference. "Use" and the entry in the top bar are disabled when the folder no longer exists, choosing a project in either place counts as opening it, and no configuration file is written inside a project whose folder is gone.
 9. The star toggles the favourite flag. The folder button reveals the project in the file manager. The pencil opens a dialog holding the current name; Rename sends the trimmed new name through `projects_update` (an empty name cannot be sent, an unchanged one sends nothing). Only the name in the app's database changes: the folder keeps its name. The bin asks first, then removes the record.
 10. `projects_discover` reads the keys of the `projects` object in the environment's global config file and returns each as a path with whether it exists and whether it is registered. The page lists those that exist and are not registered, each with an Add button. While it reads, and when it fails, the page says so.
@@ -110,10 +112,12 @@ Environments (path style, home folder, reachability). Settings, Permissions, Hoo
 | 9 | Journeys "a project is added by its path, made a favourite, used and shown in the file manager" and "rename a project: only the name shown in the app changes". The remove and rename dialogs are opened in the dialog accessibility audit |
 | 10 | Journey "put the projects in an order of your own, and go back to the automatic one" (`preferences.spec.ts`); `lib/ordering.test.ts`; `stores/preferences.test.ts` |
 
+Requirements 7, 11 and 12: `tests_wsl_files.rs` (`a_folder_chosen_for_a_distribution_is_registered_by_its_linux_path`, `a_distributions_folder_is_not_registered_as_a_windows_one`), `pathutil.rs::reads_a_share_path_of_wsl_in_every_spelling`, `features/projects/wsl-folder.test.ts` and the journey "a folder of a distribution typed for Windows is added to that distribution". The system dialog on the share has not been tried on a real computer.
+
 Windows paths that differ only in case or slashes count as one folder (`windows.spec.ts`); `lib/native.test.ts` covers the call to the folder picker, not the system's dialog. `projects.rs::listing_looks_at_folders_it_can_reach_and_keeps_what_is_stored_for_the_others` covers the refresh of facts.
 
 ## Not built
 
 - Discovery from session transcripts. `DiscoveredProject.sources` always holds `claude.json`.
 - Import or export of the project list. The extensibility spec lists it as planned later.
-- A folder picker for WSL paths.
+- Following a distribution that mounts Windows drives somewhere other than `/mnt`: a drive chosen for it is then reported as a folder that does not exist.
