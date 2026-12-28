@@ -76,9 +76,22 @@ class Drafts {
 
   /** What would be lost by leaving now. */
   unsaved(): string[] {
+    return this.unsavedBesides();
+  }
+
+  /**
+   * The same, leaving out one form's own draft: what is typed in a box inside
+   * it and not put into the form yet.
+   */
+  unsavedBesides(form?: Guard): string[] {
     const labels = [...this.texts.values()].filter((draft) => !sameText(draft.text, draft.base)).map((draft) => draft.label);
-    for (const guard of this.guards) if (guard.dirty()) labels.push(guard.label());
+    for (const guard of this.guards) if (guard !== form && guard.dirty()) labels.push(guard.label());
     return [...new Set(labels)];
+  }
+
+  /** Drops the text typed in the boxes of a form that is gone. */
+  deleteUnder(prefix: string): void {
+    for (const key of [...this.texts.keys()]) if (key.startsWith(prefix)) this.texts.delete(key);
   }
 
   discardAll(): void {
