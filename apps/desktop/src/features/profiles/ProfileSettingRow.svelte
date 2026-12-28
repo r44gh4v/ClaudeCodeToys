@@ -67,7 +67,6 @@
 
 {#snippet below()}
   <div class="flex flex-col gap-2">
-    {#if row.longDescription}<LongDescription text={row.longDescription} title={row.title} />{/if}
     {#if !inline}
       <div class="bg-sunken rounded-control p-3">
         {#if concealEditor}
@@ -102,6 +101,8 @@
         <Notice tone={tones[finding.severity]}>{finding.message}</Notice>
       {/if}
     {/each}
+    <!-- After the editor: a setting just added takes the focus to its first control, which must be the editor. -->
+    {#if row.longDescription}<LongDescription text={row.longDescription} title={row.title} />{/if}
   </div>
 {/snippet}
 

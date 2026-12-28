@@ -27,7 +27,7 @@ test("fix a finding: it leads to the setting, and is gone afterwards", async ({ 
   const finding = main.getByText("The warning before bypass mode is turned off");
   await expect(finding).toBeVisible();
   await main.locator("div").filter({ has: app.getByText("The warning before bypass mode is turned off") }).getByRole("link", { name: "Show the setting" }).last().click();
-  await main.getByRole("button", { name: /^More actions for Skip Dangerous/i }).click();
+  await main.getByRole("button", { name: "More actions for Skip no-permissions warning" }).click();
   await app.getByRole("menuitem", { name: /^Remove from/ }).click();
   await expect(async () => expect(await backend.file(USER_SETTINGS)).not.toContain("skipDangerous")).toPass();
 
