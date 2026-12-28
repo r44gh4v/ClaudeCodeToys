@@ -63,3 +63,14 @@ it("closing one form asks about that form and discards nothing else", async () =
   expect(drafts.get("file")?.text).toBe("typed");
   drafts.delete("file");
 });
+
+it("tells a form's own draft from what is typed in its boxes, and drops those with the form", () => {
+  const form = { dirty: () => true, label: () => "the form", discard: vi.fn() };
+  const stop = drafts.guard(form);
+  drafts.set("form:1:rules", "half", "", "a box of the form");
+  drafts.set("elsewhere", "typed", "", "another file");
+  expect(drafts.unsavedBesides(form)).toEqual(["a box of the form", "another file"]);
+  drafts.deleteUnder("form:1:");
+  expect(drafts.unsaved()).toEqual(["another file", "the form"]);
+  stop();
+});
