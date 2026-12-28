@@ -194,6 +194,9 @@ fn show_main_window(app: &tauri::AppHandle) {
 /// is not used: while a page has one, a page that no longer runs can never be
 /// closed. So the decision is made here.
 fn close_requested(app: &tauri::AppHandle, api: &tauri::CloseRequestApi) {
+    // A quit that ends the program at once never comes here: the trial of
+    // Quit in the macOS menu looks for this line.
+    tracing::info!("the window was asked to close");
     let action = app.state::<close::SharedGuard>().lock().close_requested();
     if action == close::OnClose::Close {
         return;

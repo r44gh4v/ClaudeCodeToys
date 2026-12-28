@@ -8,7 +8,7 @@ These start the built application (real window, real backend, real files), not t
 |---|---|---|
 | Windows | The web view's DevTools port (`CCT_WEBVIEW_DEBUG_PORT`, debug builds only), with Playwright; windows and the system's dialogs by window messages | All of `trials/`, then `ci-only/` |
 | Linux | `WebKitWebDriver` on a virtual screen with the fluxbox window manager; `xdotool` for dialogs | All of `trials/`, then the two of `ci-only/` about removing the app's data |
-| macOS | No driver reaches this web view | `trials/smoke.test.mjs`: the app starts, shows a window (screenshot kept), quits and leaves nothing running, its web view's processes included; Quit in its menu bar is pressed too. `trials/performance.test.mjs`, without the Overview figure |
+| macOS | No driver reaches this web view | `trials/smoke.test.mjs`: the app starts, shows a window (screenshot kept), quits and leaves nothing running, its web view's processes included; Quit in its menu bar is pressed too, and has to reach the window as a request to close (seen in the log), not end the program at once. `trials/performance.test.mjs`, without the Overview figure |
 
 Every trial has its own `CLAUDE_CONFIG_DIR`, `CCT_DATA_DIR` and project folder, and a small stand-in (`stand-in/claude.mjs`) answers where `claude` would; the real Claude Code meets the app's backend in [trials of its own](claude-code.md). Screenshots are kept as artifacts of the run.
 

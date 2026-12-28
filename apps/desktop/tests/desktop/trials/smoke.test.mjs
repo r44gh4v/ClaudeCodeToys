@@ -34,14 +34,21 @@ trial("the app starts, shows its window, closes and leaves nothing running", asy
   await app.nothingLeft(started);
 });
 
-trial("Quit in the app's own menu closes the app", { skip: !mac && "only macOS has a menu bar" }, async (t) => {
+// Tauri's own menu would end the program at once, with whatever is typed.
+// The app's own asks the window to close, which is where unsaved text is asked
+// about (trials/closing, on the systems whose page a driver reaches).
+trial("Quit in the app's own menu asks the window to close", { skip: !mac && "only macOS has a menu bar" }, async (t) => {
   const earlier = new Set((await webKit()).map((each) => each.pid));
-  const app = await launch(t, sandbox("menu"), { page: false });
+  const box = sandbox("menu");
+  const app = await launch(t, box, { page: false });
   await app.mainWindow();
   await sleep(8000);
   const started = [...(await app.started()), ...(await webKit()).filter((each) => !earlier.has(each.pid))];
   await system.quitFromMenu(app.pid);
   await app.exited();
+  const logs = box.at("data", "logs");
+  const log = fs.readdirSync(logs).map((file) => fs.readFileSync(path.join(logs, file), "utf8")).join("");
+  assert.match(log, /the window was asked to close/, "Quit ended the program without asking the window");
   await app.nothingLeft(started);
 });
 
