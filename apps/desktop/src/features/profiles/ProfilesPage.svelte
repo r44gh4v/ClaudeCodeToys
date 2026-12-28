@@ -7,7 +7,28 @@
   import Upload from "@lucide/svelte/icons/upload";
   import { onMount } from "svelte";
   import { toast } from "svelte-sonner";
-  import { Button, CopyButton, EmptyState, ErrorState, Input, Label, LoadingRows, Notice, Page, Segmented, Textarea, scopeMeta } from "@/design-system";
+  import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+    Button,
+    CopyButton,
+    EmptyState,
+    ErrorState,
+    Input,
+    Label,
+    LoadingRows,
+    Notice,
+    Page,
+    Segmented,
+    Textarea,
+    scopeMeta,
+  } from "@/design-system";
   import { cn } from "@/lib/cn";
   import { BackendError, type ConfigScope, type JsonValue, type Profile, backend } from "@/lib/ipc";
   import OwnerChip from "@/components/OwnerChip.svelte";
@@ -126,7 +147,10 @@
     }
   }
 
+  // Deleting asks first: the notice with "Undo" is gone after a few seconds.
+  let deleting = $state<Profile | null>(null);
   async function remove(profile: Profile) {
+    deleting = null;
     try {
       await backend.call("profiles_delete", { id: profile.id });
       await refresh("profiles_list");
@@ -137,10 +161,9 @@
     }
   }
 
-  /** Saves a deleted profile again, as it was. */
   async function bringBack(profile: Profile) {
     try {
-      const saved = await backend.call("profiles_save", { id: null, name: profile.name, description: profile.description, settings: profile.settings });
+      const saved = await backend.call("profiles_restore", { id: profile.id });
       await refresh("profiles_list");
       router.replaceQuery({ id: saved.id });
     } catch (error) {
@@ -282,7 +305,7 @@
               <Button variant="ghost" size="sm" onclick={() => edit(selected, true)}><Copy /> Duplicate</Button>
               {#if selected.owner === "user"}
                 <Button variant="ghost" size="sm" onclick={() => edit(selected, false)}>Edit</Button>
-                <Button variant="ghost" size="icon-sm" aria-label={`Delete the profile ${selected.name}`} onclick={() => remove(selected)}><Trash2 /></Button>
+                <Button variant="ghost" size="icon-sm" aria-label={`Delete the profile ${selected.name}`} onclick={() => (deleting = selected)}><Trash2 /></Button>
               {/if}
             </div>
 
@@ -324,3 +347,19 @@
     </div>
   {/if}
 </Page>
+
+<AlertDialog open={deleting !== null} onOpenChange={(open) => !open && (deleting = null)}>
+  <AlertDialogContent>
+    <AlertDialogHeader>
+      <AlertDialogTitle>Delete the profile "{deleting?.name}"?</AlertDialogTitle>
+      <AlertDialogDescription>
+        It is removed from ClaudeCodeToys. Settings it has already been applied to stay as they are. Export it first if you may want it again.
+      </AlertDialogDescription>
+    </AlertDialogHeader>
+    <AlertDialogFooter>
+      <Button variant="outline" class="sm:mr-auto" onclick={() => deleting && void exportProfile(deleting)}><Download /> Export first</Button>
+      <AlertDialogCancel>Keep it</AlertDialogCancel>
+      <AlertDialogAction onclick={() => deleting && void remove(deleting)}>Delete</AlertDialogAction>
+    </AlertDialogFooter>
+  </AlertDialogContent>
+</AlertDialog>

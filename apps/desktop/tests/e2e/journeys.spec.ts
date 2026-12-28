@@ -438,6 +438,7 @@ test("share a profile: export it to a file, undo a delete, and import a file wit
 
   // Delete, and take it back.
   await app.getByRole("button", { name: "Delete the profile Team defaults" }).click();
+  await app.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
   await expect.poll(async () => (await mine()).length).toBe(0);
   await app.getByRole("button", { name: "Undo" }).click();
   await expect.poll(async () => (await mine()).map((profile) => profile.name)).toEqual(["Team defaults"]);
