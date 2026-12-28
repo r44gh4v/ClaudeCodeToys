@@ -107,7 +107,7 @@ A refused or cancelled change leaves a simple control showing the stored value. 
 
 ## Security implications
 
-- A change that weakens protection (permission mode, broad allow rules, removed deny or ask rules, sandbox, hooks, project MCP approval) is assessed on the before and after documents, so the form and the JSON view are held to the same rules. The backend refuses the commit without `confirmed`.
+- A change that weakens protection (permission mode, broad allow rules, removed deny or ask rules, sandbox, hooks, settings that name a command Claude Code runs by itself, project MCP approval) is assessed on the before and after documents, so the form and the JSON view are held to the same rules. The backend refuses the commit without `confirmed`.
 - Diffs and history summaries mask credentials. In the form, values under keys listed in `secretKeys` are masked in read-only display and in map editors.
 - The JSON view shows the file's text as it is on disk, including any credential in it, but only after the user has been told and has asked for it (requirement 7).
 - File access is decided by `policy::check_access` after links are resolved.
