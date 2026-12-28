@@ -13,7 +13,6 @@ import LayoutDashboard from "@lucide/svelte/icons/layout-dashboard";
 import MessagesSquare from "@lucide/svelte/icons/messages-square";
 import MonitorCog from "@lucide/svelte/icons/monitor-cog";
 import NotebookText from "@lucide/svelte/icons/notebook-text";
-import Palette from "@lucide/svelte/icons/palette";
 import PanelBottom from "@lucide/svelte/icons/panel-bottom";
 import Plug from "@lucide/svelte/icons/plug";
 import Settings from "@lucide/svelte/icons/settings";
@@ -64,7 +63,7 @@ const declarations: readonly PageDeclaration[] = [
   },
   {
     path: "settings",
-    title: "Settings",
+    title: "Claude settings",
     summary: "Every Claude Code setting, with where each value comes from",
     group: "configure",
     icon: SlidersHorizontal,
@@ -216,22 +215,14 @@ const declarations: readonly PageDeclaration[] = [
     file: "diagnostics/DiagnosticsPage.svelte",
   },
   {
-    path: "appearance",
-    title: "Appearance",
-    summary: "Theme, light or dark, density and motion",
-    group: "app",
-    icon: Palette,
-    keywords: "theme dark light density motion about",
-    file: "appearance/AppearancePage.svelte",
-  },
-  {
-    path: "preferences",
-    title: "Preferences",
-    summary: "Keyboard shortcuts, and what the sidebar and Overview show",
+    path: "app",
+    title: "Settings",
+    summary: "How ClaudeCodeToys looks and works, your app data and about",
     group: "app",
     icon: Settings,
-    keywords: "keyboard shortcuts keys hotkeys sidebar overview dashboard layout order arrange hide show customise customize export import",
-    file: "preferences/PreferencesPage.svelte",
+    keywords:
+      "appearance preferences theme dark light mode spacing density compact typeface font motion movement animation keyboard shortcuts keys hotkeys sidebar overview dashboard layout order arrange hide show customise customize advanced export import reference updates restore defaults data folder remove uninstall about version licences licenses",
+    file: "preferences/AppSettingsPage.svelte",
   },
 ];
 
@@ -257,4 +248,4 @@ export function pageId(page: Pick<PageDefinition, "path">): string {
 }
 
 /** Pages that always stay in the sidebar, so the place to change it is never lost. */
-export const alwaysInSidebar: ReadonlySet<string> = new Set(["preferences"]);
+export const alwaysInSidebar: ReadonlySet<string> = new Set(["app"]);

@@ -95,3 +95,26 @@ describe("changing one shortcut", () => {
     expect(withShortcut({ "go.future": "Mod+9" }, "search", "Mod+J")).toEqual({ "go.future": "Mod+9", search: "Mod+J" });
   });
 });
+
+describe("choices made for pages that are now the Settings page", () => {
+  const settings = (overrides: Record<string, string | null>) => resolveBindings(shortcutActions, overrides).find((binding) => binding.action.id === "go.app");
+
+  it("opens Settings with the key that Preferences had", () => {
+    expect(settings({})).toMatchObject({ combo: "Mod+Comma", state: "default" });
+    expect(settings({ "go.preferences": "Mod+9" })).toMatchObject({ combo: "Mod+9", state: "custom" });
+    expect(settings({ "go.appearance": "Mod+8" })).toMatchObject({ combo: "Mod+8", state: "custom" });
+  });
+
+  it("keeps a key that was turned off turned off", () => {
+    expect(settings({ "go.preferences": null, "go.appearance": "Mod+8" })).toMatchObject({ combo: null, state: "off" });
+  });
+
+  it("lets a newer choice for Settings win", () => {
+    expect(settings({ "go.app": "Mod+7", "go.preferences": "Mod+9" })).toMatchObject({ combo: "Mod+7" });
+  });
+
+  it("does not bring an old choice back once the default is chosen again", () => {
+    expect(withShortcut({ "go.preferences": "Mod+9" }, "go.app", undefined)).toEqual({});
+    expect(withShortcut({ "go.preferences": null }, "search", "Mod+J")).toEqual({ "go.app": null, search: "Mod+J" });
+  });
+});

@@ -18,6 +18,16 @@ describe("router addresses", () => {
     expect(router.location).toEqual({ path: "instructions", rest: [], query: { file: value, scope: "user" } });
   });
 
+  it.each([
+    ["#/appearance", "appearance"],
+    ["#/preferences", "general"],
+    ["#/preferences?section=overview", "overview"],
+  ])("opens %s as a section of the Settings page", async (address, section) => {
+    window.location.hash = address;
+    await settled();
+    expect(router.location).toEqual({ path: "app", rest: [], query: { section } });
+  });
+
   it("reads further segments, and leaves out values that are missing or empty", async () => {
     router.navigate("/skills/review%20pr", { scope: undefined, q: "" });
     await settled();

@@ -12,13 +12,21 @@ export interface Location {
   query: Record<string, string>;
 }
 
+/**
+ * Pages that are now sections of the app's Settings page, each with the
+ * section its old address opens unless the address names one.
+ */
+const MOVED: Readonly<Record<string, string>> = { appearance: "appearance", preferences: "general" };
+
 function parse(hash: string): Location {
   const raw = hash.replace(/^#\/?/, "");
   const [pathPart = "", queryPart = ""] = raw.split("?");
   const segments = pathPart.split("/").filter(Boolean).map(decodeURIComponent);
   const query: Record<string, string> = {};
   for (const [key, value] of new URLSearchParams(queryPart)) query[key] = value;
-  return { path: segments[0] ?? "", rest: segments.slice(1), query };
+  const path = segments[0] ?? "";
+  if (Object.hasOwn(MOVED, path)) return { path: "app", rest: [], query: { section: MOVED[path]!, ...query } };
+  return { path, rest: segments.slice(1), query };
 }
 
 function format(path: string, query?: Record<string, string | undefined>): string {
