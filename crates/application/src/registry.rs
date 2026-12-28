@@ -487,6 +487,7 @@ pub fn unknown_entry(id: &str) -> ApiError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cct_domain::registry::ValueType;
 
     #[test]
     fn notes_about_the_help_count_in_words_that_agree() {
@@ -512,6 +513,26 @@ mod tests {
             assert!(entry.value.iter().flat_map(|value| &value.accepted).all(|accepted| accepted.description.is_none()), "{}", entry.id);
         }
         assert!(knowledge.schema.properties.len() > 150);
+    }
+
+    /// The table of settings that need another one must not outlive either of them.
+    #[test]
+    fn every_setting_that_needs_another_exists_and_can_have_that_value() {
+        let knowledge = ReferenceData::bundled();
+        let entries = merge_entries(vec![knowledge.documented.entries.clone(), entries_from_schema(&knowledge.schema, "2026-11-17T00:00:00Z")]);
+        let setting = |name: &str| entries.iter().find(|entry| entry.kind == CapabilityKind::Setting && entry.name == name);
+        for (key, requires) in cct_domain::registry::overlay::requirements() {
+            let entry = setting(key).unwrap_or_else(|| panic!("{key} is not a setting any more"));
+            assert_eq!(entry.requires.as_ref(), Some(&requires), "{key} carries what it needs");
+            let needed =
+                setting(&requires.setting).and_then(|entry| entry.value.as_ref()).unwrap_or_else(|| panic!("{} is not a setting any more", requires.setting));
+            match &requires.value {
+                serde_json::Value::Bool(_) => assert_eq!(needed.value_type, ValueType::Boolean, "{}", requires.setting),
+                other => {
+                    assert!(needed.accepted.iter().any(|accepted| other.as_str() == Some(&accepted.value)), "{} no longer accepts {other}", requires.setting);
+                }
+            }
+        }
     }
 
     #[test]

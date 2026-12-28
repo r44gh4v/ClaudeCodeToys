@@ -15,6 +15,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - Diagnostics also checks every settings file's values, environment variables, required versions, programs named by hooks, the status line and MCP servers (looked up, never run), files a skill links to, hook entries, read-only files and the app's database, and says when a check could not run.
 - The MCP servers page says when your own or your organisation's server file cannot be read, instead of showing no servers from it, and Diagnostics does not count those servers as checked.
 - Settings shows what Claude Code keeps in its own file (read-only), lists every organisation settings file, finds environment variables by name or description, compares the files side by side, and resets a file or a group, or removes settings your version of Claude Code no longer reads or has replaced, as one change you review first.
+- A setting that does nothing while another one is off, such as the sandbox options while the sandbox is off, says so on its row and links to the other setting.
 - Environments can check whether you are signed in and update Claude Code, each only when you press its button.
 - Environments and the installation in use are looked at again when you return to the window, or with Look again. On Windows, a fresh installation is found without restarting the app.
 - Newer reference information about Claude Code can be downloaded from Preferences. This is off until you turn it on.
