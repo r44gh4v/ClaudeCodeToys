@@ -10,9 +10,9 @@ use cct_contracts::dto::{
 };
 use cct_contracts::error::{ApiError, ApiResult};
 use cct_domain::documents::{noun, with_name};
+use cct_domain::frontmatter;
 use cct_domain::pathutil::{file_name, is_within, join, parent, relative_to, same_path};
 use cct_domain::precedence::{Claim, Level};
-use cct_domain::redaction::redact_text;
 use cct_domain::scope::ClaudePaths;
 use cct_domain::skill_files::{self, MAIN_FILE, MAX_DEPTH, MAX_FILES};
 
@@ -244,7 +244,7 @@ impl DocumentService {
         if !original.exists {
             return Err(ApiError::not_found("The file is no longer there."));
         }
-        let text = redact_text(&original.text);
+        let text = frontmatter::redact_document(&original.text);
         let left_out = original.text.lines().zip(text.lines()).filter(|(before, after)| before != after).count();
         let stem = if args.kind == DocKind::Skill {
             parent(env.path_style, &item.file.path).map(|folder| file_name(env.path_style, &folder).to_owned()).unwrap_or_default()

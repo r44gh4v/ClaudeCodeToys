@@ -17,7 +17,7 @@ use cct_domain::distribution::InstallChannel;
 use cct_domain::mcp_health::strip_terminal_codes;
 use cct_domain::pathutil::wsl_to_unc;
 use cct_domain::permissions::{analyse_rule, explain_rule};
-use cct_domain::redaction::{MASK, mask_secrets_in_output, redact_text};
+use cct_domain::redaction::{MASK, mask_credentials, mask_secrets_in_output, redact_text};
 
 use crate::cli;
 use crate::config::ConfigService;
@@ -840,7 +840,13 @@ impl ApiHandler for AppApi {
     }
 
     async fn docs_list(&self, args: DocsQuery) -> ApiResult<DocsOverview> {
-        self.documents.overview(&args).await
+        let mut overview = self.documents.overview(&args).await?;
+        // A list is handed out without being asked for; descriptions and
+        // problems are masked where they are read, the fields here.
+        for item in &mut overview.items {
+            item.frontmatter = mask_credentials(&item.frontmatter);
+        }
+        Ok(overview)
     }
 
     async fn docs_new(&self, args: NewDocArgs) -> ApiResult<NewDoc> {

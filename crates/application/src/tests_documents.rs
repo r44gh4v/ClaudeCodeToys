@@ -281,3 +281,63 @@ async fn an_import_is_only_planned_under_the_chosen_name() {
     assert_eq!(api.docs_import(import_args(DocKind::Agent, "bin", "a\0b")).await.expect_err("binary").code, ErrorCode::InvalidInput);
     assert_eq!(api.docs_import(import_args(DocKind::Agent, "empty", "  \n")).await.expect_err("empty").code, ErrorCode::InvalidInput);
 }
+
+/// A header's value in the front matter is a credential whatever its name,
+/// which only reading the front matter tells.
+const HELD: &str = "---\nname: held\ndescription: Uses token=plain-value-2\nmcpServers:\n  - api:\n      headers:\n        X-Team: plain-value-1\n        X-Account-Pin: 48213977\n---\nBody.\n";
+
+fn file_ref(path: &str) -> FileRef {
+    FileRef { environment: EnvironmentId::host(), path: path.into() }
+}
+
+#[tokio::test]
+async fn a_document_that_holds_a_credential_says_so_and_nothing_else_shows_it() {
+    let path = format!("{CONFIG}/agents/held.md");
+    let (api, _) = harness(&[(&path, HELD)]).await;
+    assert!(api.config_read(file_ref(&path)).await.expect("read").holds_credentials);
+
+    let listed = serde_json::to_string(&api.docs_list(query(&[DocKind::Agent])).await.expect("list")).expect("json");
+    assert!(listed.contains("held") && !listed.contains("plain-value") && !listed.contains("48213977"), "{listed}");
+
+    let exported = api.docs_export(file_args(DocKind::Agent, &path)).await.expect("export");
+    assert!(exported.text.contains("X-Team") && !exported.text.contains("plain-value") && !exported.text.contains("48213977"), "{}", exported.text);
+
+    let current = api.config_read(file_ref(&path)).await.expect("read");
+    let change = FileChange::ReplaceText { text: HELD.replace("Body.", "Longer body.").replace("plain-value-1", "plain-value-3") };
+    let preview = api.config_preview(ChangeRequest { file: file_ref(&path), base_revision: current.revision, change }).await.expect("preview");
+    let diff = serde_json::to_string(&preview.diff).expect("json");
+    assert!(diff.contains("Longer body.") && !diff.contains("plain-value") && !diff.contains("48213977"), "{diff}");
+}
+
+#[tokio::test]
+async fn what_is_checked_before_a_planned_document_is_shown_masks_a_header_value() {
+    let path = format!("{CONFIG}/agents/held.md");
+    let (api, _) = harness(&[(&path, HELD)]).await;
+    let inspect = |text: String| api.docs_inspect(DocInspectArgs { kind: DocKind::Agent, text });
+    // A new document, a copy or an import, is shown only after this answer.
+    let copy = api
+        .docs_copy(CopyDocArgs {
+            environment: EnvironmentId::host(),
+            project_root: Some(ROOT.into()),
+            kind: DocKind::Agent,
+            source: path.clone(),
+            name: "second".into(),
+            scope: ConfigScope::User,
+        })
+        .await
+        .expect("copy");
+    let masked = inspect(copy.text).await.expect("inspect").masked.expect("masked");
+    assert!(masked.contains("X-Team") && !masked.contains("plain-value"), "{masked}");
+    assert_eq!(inspect("---\nname: plain\ndescription: d\n---\nBody.\n".into()).await.expect("inspect").masked, None);
+
+    api.templates_save(SaveTemplateArgs {
+        kind: DocKind::Agent,
+        name: "mine".into(),
+        text: HELD.replace("description: Uses", "description: Bearer"),
+        replace: false,
+    })
+    .await
+    .expect("template");
+    let summaries = serde_json::to_string(&api.templates_list(TemplatesQuery { kinds: vec![DocKind::Agent] }).await.expect("templates")).expect("json");
+    assert!(summaries.contains("mine") && !summaries.contains("plain-value"), "{summaries}");
+}
