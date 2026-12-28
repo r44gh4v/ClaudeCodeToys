@@ -9,7 +9,9 @@
 //! The transcript format is internal to Claude Code and changes between
 //! versions, so reading is defensive: anything unrecognised is skipped.
 
+use std::borrow::Borrow;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
@@ -107,15 +109,16 @@ pub struct UsageSummary {
     pub notes: Vec<String>,
 }
 
-/// Usage of one API response.
+/// Usage of one API response. A year of use is hundreds of thousands of these
+/// kept in memory, so the values that repeat are shared within a file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MessageUsage {
     pub id: String,
-    pub session: String,
+    pub session: Arc<str>,
     /// `YYYY-MM-DD` taken from the record's UTC timestamp.
-    pub date: String,
-    pub model: String,
-    pub cwd: String,
+    pub date: Arc<str>,
+    pub model: Arc<str>,
+    pub cwd: Arc<str>,
     pub tokens: TokenTotals,
 }
 
@@ -138,11 +141,22 @@ fn u64_at(value: &Json, key: &str) -> u64 {
     value.get(key).and_then(Json::as_u64).unwrap_or(0)
 }
 
+/// The one shared copy of `value`.
+fn shared(seen: &mut HashSet<Arc<str>>, value: &str) -> Arc<str> {
+    if let Some(known) = seen.get(value) {
+        return known.clone();
+    }
+    let new: Arc<str> = value.into();
+    seen.insert(new.clone());
+    new
+}
+
 /// Reads one transcript. Lines that are not usage records are skipped
 /// without being parsed, which keeps large transcripts cheap.
 pub fn digest_transcript(text: &str, fallback_session: &str) -> TranscriptDigest {
     let mut by_id: HashMap<String, usize> = HashMap::new();
     let mut digest = TranscriptDigest::default();
+    let mut seen = HashSet::new();
 
     for line in text.lines() {
         let is_assistant = line.contains("\"type\":\"assistant\"");
@@ -189,10 +203,10 @@ pub fn digest_transcript(text: &str, fallback_session: &str) -> TranscriptDigest
         }
         let usage = MessageUsage {
             id: id.to_owned(),
-            session,
-            date,
-            model: message.get("model").and_then(Json::as_str).unwrap_or("unknown").to_owned(),
-            cwd: record.get("cwd").and_then(Json::as_str).unwrap_or_default().to_owned(),
+            session: shared(&mut seen, &session),
+            date: shared(&mut seen, &date),
+            model: shared(&mut seen, message.get("model").and_then(Json::as_str).unwrap_or("unknown")),
+            cwd: shared(&mut seen, record.get("cwd").and_then(Json::as_str).unwrap_or_default()),
             tokens,
         };
         // The same response appears once per content block. Keep one.
@@ -266,9 +280,10 @@ pub fn days_before(date: &str, days: u32) -> String {
 }
 
 /// Combines transcript digests into a summary for a date range.
-pub fn summarise(digests: &[TranscriptDigest], from: &str, to: &str) -> UsageSummary {
+/// Takes the digests as they are held, so that a cache is summed without a copy.
+pub fn summarise<D: Borrow<TranscriptDigest>>(digests: &[D], from: &str, to: &str) -> UsageSummary {
     let mut seen: HashSet<&str> = HashSet::new();
-    let mut by_day: BTreeMap<String, (TokenTotals, u32, HashSet<&str>)> = BTreeMap::new();
+    let mut by_day: BTreeMap<&str, (TokenTotals, u32, HashSet<&str>)> = BTreeMap::new();
     let mut by_model: HashMap<&str, (TokenTotals, u32)> = HashMap::new();
     let mut by_project: HashMap<&str, (TokenTotals, u32, HashSet<&str>)> = HashMap::new();
     let mut sessions: HashSet<&str> = HashSet::new();
@@ -276,8 +291,8 @@ pub fn summarise(digests: &[TranscriptDigest], from: &str, to: &str) -> UsageSum
     let mut summary = UsageSummary { from: from.to_owned(), to: to.to_owned(), ..UsageSummary::default() };
 
     for digest in digests {
-        for message in &digest.messages {
-            if message.date.as_str() < from || message.date.as_str() > to {
+        for message in &digest.borrow().messages {
+            if &*message.date < from || &*message.date > to {
                 continue;
             }
             // A resumed session can repeat earlier messages in a new file.
@@ -288,22 +303,22 @@ pub fn summarise(digests: &[TranscriptDigest], from: &str, to: &str) -> UsageSum
             let context = message.tokens.input + message.tokens.cache_read + message.tokens.cache_write;
             summary.largest_context = summary.largest_context.max(Some(context));
             summary.messages += 1;
-            sessions.insert(message.session.as_str());
-            session_cwd.entry(message.session.as_str()).or_insert(message.cwd.as_str());
+            sessions.insert(&*message.session);
+            session_cwd.entry(&*message.session).or_insert(&*message.cwd);
 
-            let day = by_day.entry(message.date.clone()).or_default();
+            let day = by_day.entry(&*message.date).or_default();
             day.0.add(&message.tokens);
             day.1 += 1;
-            day.2.insert(message.session.as_str());
+            day.2.insert(&*message.session);
 
-            let model = by_model.entry(message.model.as_str()).or_default();
+            let model = by_model.entry(&*message.model).or_default();
             model.0.add(&message.tokens);
             model.1 += 1;
 
-            let project = by_project.entry(message.cwd.as_str()).or_default();
+            let project = by_project.entry(&*message.cwd).or_default();
             project.0.add(&message.tokens);
             project.1 += 1;
-            project.2.insert(message.session.as_str());
+            project.2.insert(&*message.session);
         }
     }
     summary.sessions = sessions.len() as u32;
@@ -312,7 +327,7 @@ pub fn summarise(digests: &[TranscriptDigest], from: &str, to: &str) -> UsageSum
     let mut cost_by_project: HashMap<&str, f64> = HashMap::new();
     let mut counted: HashSet<&str> = HashSet::new();
     let mut total_cost = 0.0;
-    for cost in digests.iter().filter_map(|digest| digest.cost.as_ref()) {
+    for cost in digests.iter().filter_map(|digest| digest.borrow().cost.as_ref()) {
         if !sessions.contains(cost.session.as_str()) || !counted.insert(cost.session.as_str()) {
             continue;
         }
@@ -327,7 +342,7 @@ pub fn summarise(digests: &[TranscriptDigest], from: &str, to: &str) -> UsageSum
 
     summary.days = date_range(from, to)
         .into_iter()
-        .map(|date| match by_day.get(&date) {
+        .map(|date| match by_day.get(date.as_str()) {
             Some((tokens, messages, day_sessions)) => UsageDay { date, tokens: *tokens, messages: *messages, sessions: day_sessions.len() as u32 },
             None => UsageDay { date, tokens: TokenTotals::default(), messages: 0, sessions: 0 },
         })
@@ -378,6 +393,19 @@ mod tests {
         assert_eq!(digest.messages.len(), 2);
         assert_eq!(digest.messages[0].tokens, TokenTotals { input: 5, output: 20, cache_read: 100, cache_write: 10 });
         assert_eq!(digest.cost, Some(SessionCost { session: "s1".into(), total_usd: 1.25, unknown_model_cost: true }));
+    }
+
+    #[test]
+    fn repeated_values_are_held_once() {
+        let text = [assistant("a", "s1", "2026-11-10", "m", "/work/app", 1, 1), assistant("b", "s1", "2026-11-10", "m", "/work/app", 1, 1)].join("\n");
+        let messages = digest_transcript(&text, "s1").messages;
+        let pairs = [
+            (&messages[0].session, &messages[1].session),
+            (&messages[0].date, &messages[1].date),
+            (&messages[0].model, &messages[1].model),
+            (&messages[0].cwd, &messages[1].cwd),
+        ];
+        assert!(pairs.iter().all(|(one, two)| Arc::ptr_eq(one, two)));
     }
 
     #[test]
@@ -437,7 +465,7 @@ mod tests {
 
     #[test]
     fn no_data_means_no_cost_claim() {
-        let summary = summarise(&[], "2026-11-01", "2026-11-03");
+        let summary = summarise::<TranscriptDigest>(&[], "2026-11-01", "2026-11-03");
         assert_eq!(summary.recorded_cost_usd, None);
         assert_eq!(summary.largest_context, None);
         assert_eq!(summary.days.len(), 3);

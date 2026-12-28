@@ -26,6 +26,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - A Conversations page lists your recent Claude Code conversations with the folder, date, model and size of each, and a command you can copy to continue one. What was said is not shown or kept.
 - A profile can be compared with another profile, or with what a settings file holds now, with credentials masked.
 - The Overview shows problems Diagnostics found, your MCP servers, skills and agents, and the profile applied last.
+- The Usage page needs far less memory after many months of use, and the settings filter waits for a pause in your typing instead of redrawing at every letter.
 - Usage shows the fullest context a response was sent (worked out from the token counts) and can export its figures as a CSV file.
 - Skills, commands, agents, output styles and rules can be duplicated, renamed and deleted. A copy opens for checking before anything is written; a rename and a delete are both kept in History. Deleting a skill removes its folder when nothing else is in it.
 - The Instructions, Skills and commands, and Agents lists can be searched, by name and by what is written in the files.
