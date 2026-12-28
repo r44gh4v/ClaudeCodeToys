@@ -273,6 +273,7 @@ pub const COMMAND_SETTINGS: &[&str] = &[
     "apiKeyHelper",
     "awsAuthRefresh",
     "awsCredentialExport",
+    "customHeadersHelper",
     "gcpAuthRefresh",
     "otelHeadersHelper",
     "processWrapper",
@@ -298,9 +299,7 @@ pub fn is_security_sensitive_setting(key: &str, topic: &str) -> bool {
         || topic.contains("sandbox")
         || matches!(
             key,
-            "customHeadersHelper"
-                | "processWrapper"
-                | "allowMobileSimulatorToolsOutsideSandbox"
+            "allowMobileSimulatorToolsOutsideSandbox"
                 | "allowNestedModelAccessUnderForceLogin"
                 | "disableDirectMcpSkills"
                 | "skipDangerousModePermissionPrompt"
