@@ -13,12 +13,13 @@ const replies: Record<string, unknown> = {
     missing: [],
     marketplaces: [],
     plugins: [
-      { id: "tools@m", name: "tools", marketplace: "m", present: true, enablement: [], skills: 0, agents: 0, commands: 0, installs: [copy("/work/a", true), copy("/work/b", false)] },
+      { id: "tools@m", name: "tools", marketplace: "m", present: true, elsewhere: false, enablement: [], skills: 0, agents: 0, commands: 0, installs: [copy("/work/a", true), copy("/work/b", false)] },
       {
         id: "pinned@m",
         name: "pinned",
         marketplace: "m",
         present: true,
+        elsewhere: false,
         enabled: true,
         versions: ["^1.2.0", "2.0.0"],
         enablement: [{ scope: "user", enabled: true, versions: ["^1.2.0", "2.0.0"] }],

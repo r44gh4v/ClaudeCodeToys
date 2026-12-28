@@ -309,7 +309,7 @@
             {:else}
               <ul class="bg-surface rounded-surface divide-line-subtle shadow-raised divide-y border-[length:var(--border-w)]">
                 {#each members as item (item.file.path)}
-                  {const errors = $derived(item.problems.filter((problem) => problem.level === "error").length + item.imports.filter((imported) => !imported.exists).length)}
+                  {const errors = $derived(item.problems.filter((problem) => problem.level === "error").length + item.imports.filter((imported) => !imported.exists && !imported.elsewhere).length)}
                   <li>
                     <button
                       type="button"

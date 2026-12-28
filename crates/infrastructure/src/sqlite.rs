@@ -172,6 +172,10 @@ async fn open_pool(path: &Path) -> Result<(SqlitePool, bool), (DatabaseProblem, 
         .filename(path)
         .create_if_missing(true)
         .journal_mode(SqliteJournalMode::Wal)
+        // History can hold credentials that were in the files, so whatever is
+        // deleted, one entry taken back after a failed save included, is
+        // overwritten instead of left in freed pages.
+        .pragma("secure_delete", "ON")
         .foreign_keys(true)
         .busy_timeout(std::time::Duration::from_secs(5));
     let pool = SqlitePoolOptions::new().max_connections(4).connect_with(options).await.map_err(|error| failed(&error))?;
@@ -469,13 +473,10 @@ impl HistoryRepo for Database {
                 .map_err(storage)?;
             return Ok(u32::try_from(count).unwrap_or(u32::MAX));
         }
-        // History can hold credentials that were in the files. With secure
-        // delete on, the freed pages are overwritten instead of left in the
-        // file; the checkpoint then moves them out of the write-ahead log.
+        // Every connection overwrites what it frees; the checkpoint below then
+        // moves that out of the write-ahead log.
         let mut connection = self.pool().acquire().await.map_err(storage)?;
-        sqlx::query("PRAGMA secure_delete = ON").execute(&mut *connection).await.map_err(storage)?;
         let deleted = sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM change_history WHERE {PURGE_WHERE}"))).bind(before).execute(&mut *connection).await;
-        let _ = sqlx::query("PRAGMA secure_delete = OFF").execute(&mut *connection).await;
         let removed = deleted.map_err(storage)?.rows_affected();
         // The copies kept beside the database hold history too. While the database cannot be
         // used they may be the only good ones, so they stay.
@@ -488,7 +489,14 @@ impl HistoryRepo for Database {
                 std::fs::remove_file(&copy).map_err(storage)?;
             }
         }
-        if removed > 0
+        // Deleting everything also rewrites the file, which clears what an
+        // earlier version of the app left in freed pages.
+        if before.is_none()
+            && let Err(error) = sqlx::query("VACUUM").execute(&mut *connection).await
+        {
+            tracing::warn!(%error, "the database could not be rewritten after deleting history");
+        }
+        if (removed > 0 || before.is_none())
             && let Err(error) = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)").execute(&mut *connection).await
         {
             tracing::warn!(%error, "the database log could not be cleared after deleting history");
@@ -757,6 +765,38 @@ mod tests {
 
     async fn all(db: &Database) -> Vec<HistoryEntry> {
         HistoryRepo::list(db, &HistoryQuery { environment: None, path: None, search: None, feature: None, limit: 100 }).await.expect("list")
+    }
+
+    #[tokio::test]
+    async fn nothing_of_a_deleted_entry_stays_in_the_file() {
+        let folder = tempfile::tempdir().expect("tempdir");
+        let path = folder.path().join("app.db");
+        let holds = |marker: &str| {
+            ["", "-wal"]
+                .iter()
+                .any(|side| std::fs::read(beside(&path, side)).is_ok_and(|bytes| bytes.windows(marker.len()).any(|part| part == marker.as_bytes())))
+        };
+        let record = |id: &str, marker: &str| HistoryRecord { before: Some(marker.repeat(2000)), ..entry(id, "2026-11-01T10:00:00Z", "/x/settings.json") };
+
+        // Taken back after a save that failed.
+        let db = Database::open(&path).await.expect("db");
+        db.insert(&record("taken-back", "first-marker")).await.expect("insert");
+        db.insert(&record("kept", "kept-marker")).await.expect("insert");
+        HistoryRepo::remove(&db, "taken-back").await.expect("remove");
+        db.close().await;
+        assert!(!holds("first-marker") && holds("kept-marker"));
+
+        // Left behind by a version that did not overwrite, then all deleted.
+        let db = Database::open(&path).await.expect("db");
+        let mut connection = db.pool().acquire().await.expect("connection");
+        sqlx::query("PRAGMA secure_delete = OFF").execute(&mut *connection).await.expect("off");
+        db.insert(&record("old", "old-marker")).await.expect("insert");
+        sqlx::query("DELETE FROM change_history WHERE id = 'old'").execute(&mut *connection).await.expect("delete");
+        sqlx::query("PRAGMA secure_delete = ON").execute(&mut *connection).await.expect("on");
+        drop(connection);
+        HistoryRepo::purge(&db, None, false).await.expect("purge");
+        db.close().await;
+        assert!(!holds("old-marker") && !holds("kept-marker"));
     }
 
     #[tokio::test]

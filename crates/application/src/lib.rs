@@ -9,6 +9,7 @@ pub mod config;
 pub mod conversations;
 pub mod diagnostics;
 pub mod documents;
+pub mod elsewhere;
 pub mod environments;
 pub mod history;
 pub mod hooks;
@@ -50,7 +51,11 @@ mod tests_documents;
 #[cfg(test)]
 mod tests_drafts;
 #[cfg(test)]
+mod tests_elsewhere;
+#[cfg(test)]
 mod tests_history_search;
+#[cfg(test)]
+mod tests_listing;
 #[cfg(test)]
 mod tests_mcp_hooks;
 #[cfg(test)]

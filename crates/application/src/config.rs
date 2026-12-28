@@ -27,7 +27,7 @@ use tokio::sync::Mutex;
 
 use crate::environments::EnvironmentService;
 use crate::knowledge::Knowledge;
-use crate::policy::{Access, check_file};
+use crate::policy::{Access, check_file, leads_to_another_owner};
 use crate::ports::{CHANGED_ON_DISK, Clock, EnvFs, HistoryRecord, HistoryRepo, IdGen, PortError, ProjectRepo, Store};
 
 /// Largest file the pipeline will load. Configuration files are small;
@@ -78,6 +78,8 @@ struct Current {
     /// The permissions, where they were asked for: kept, because asking
     /// costs a process in WSL.
     mode: Option<u32>,
+    /// Set when a link led to a file of another owner than the link's.
+    another_owner: Option<String>,
 }
 
 /// The outcome of planning a change, before anything is written.
@@ -147,7 +149,7 @@ impl ConfigService {
         let resolved = self.fs.resolve(&env, &normal).await?;
         let projects = self.projects.list(Some(&env.id)).await?;
         let (access, outside) = check_file(self.fs.as_ref(), &env, &projects, &normal, &resolved).await?;
-        let shown = if outside { normal } else { resolved.clone() };
+        let shown = if outside { normal.clone() } else { resolved.clone() };
 
         // Asked first, so that a huge file or a pipe is never read.
         let stat = self.fs.stat(&env, &resolved).await?;
@@ -186,7 +188,15 @@ impl ConfigService {
                 (Some(text), Some(revision))
             }
         };
-        Ok(Current { env, path: resolved, shown, access, text, revision, mode })
+        let another_owner =
+            (normal != resolved && !outside && leads_to_another_owner(self.fs.as_ref(), &env, &projects, &normal, &resolved).await?).then_some(normal);
+        Ok(Current { env, path: resolved, shown, access, text, revision, mode, another_owner })
+    }
+
+    /// Whether a change to this path would go through a link and change a
+    /// file that belongs somewhere else, which has to be confirmed.
+    pub(crate) async fn reaches_another_owner(&self, file: &FileRef) -> ApiResult<bool> {
+        Ok(self.load(file, None).await?.another_owner.is_some())
     }
 
     /// Reads a file for display or editing.
@@ -376,6 +386,16 @@ impl ConfigService {
                 });
             }
         }
+        if let Some(asked) = &current.another_owner
+            && before != after
+        {
+            requires_confirmation = true;
+            warnings.push(ChangeWarning {
+                severity: Severity::Warning,
+                code: "link.other-owner".to_owned(),
+                message: format!("\"{asked}\" leads through a link to \"{}\", which belongs somewhere else. Saving changes that file.", current.path),
+            });
+        }
         if matches!(request.change, FileChange::Delete) && before.is_some() {
             warnings.push(ChangeWarning {
                 severity: Severity::Warning,
@@ -477,6 +497,8 @@ impl ConfigService {
         if plan.preview.requires_confirmation && !commit.confirmed {
             let why = if plan.preview.warnings.iter().any(|warning| warning.code == "restore.invalid") {
                 "Restoring this version needs your confirmation, because it has a problem."
+            } else if plan.preview.warnings.iter().any(|warning| warning.code == "link.other-owner") {
+                "This change goes through a link to a file that belongs somewhere else, and needs your confirmation before it is saved."
             } else {
                 "This change needs your confirmation before it is saved."
             };

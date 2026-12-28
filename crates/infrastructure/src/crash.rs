@@ -40,8 +40,28 @@ pub fn record_panics(log_dir: &'static OnceLock<PathBuf>, version: &'static str)
 }
 
 /// Creates the app's data folder, or says which folder could not be.
+///
+/// On macOS and Linux only its owner can enter it, which closes everything
+/// below it: the database, logs, themes, document templates and what the web
+/// view stores. One made earlier with wider access is tightened.
 pub fn create_data_folder(folder: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(folder).map_err(|error| data_folder_error(folder, &error.to_string()))
+    create_private(folder).map_err(|error| data_folder_error(folder, &error.to_string()))
+}
+
+#[cfg(unix)]
+fn create_private(folder: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(folder)?;
+    // Some mounts refuse this, and the app still has to start there.
+    if let Err(error) = std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700)) {
+        tracing::warn!(folder = %folder.display(), %error, "the data folder could not be closed to other users");
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn create_private(folder: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(folder)
 }
 
 /// A start-up failure to do with the app's data folder, naming the folder.
@@ -97,6 +117,22 @@ mod tests {
         let folder = taken.path().join("data");
         let error = create_data_folder(&folder).expect_err("a file is in the way");
         assert!(error.contains(&folder.display().to_string()), "{error}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_data_folder_is_closed_to_others() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mode = |folder: &Path| std::fs::metadata(folder).expect("there").permissions().mode() & 0o777;
+        let new = dir.path().join("share").join("data");
+        create_data_folder(&new).expect("made");
+        assert_eq!(mode(&new), 0o700);
+        let earlier = dir.path().join("earlier");
+        std::fs::create_dir(&earlier).expect("mkdir");
+        std::fs::set_permissions(&earlier, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        create_data_folder(&earlier).expect("kept");
+        assert_eq!(mode(&earlier), 0o700);
     }
 
     #[test]

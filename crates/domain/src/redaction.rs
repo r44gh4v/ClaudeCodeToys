@@ -31,6 +31,24 @@ const NOT_SECRET: &[&str] = &[
     "tokenusage",
 ];
 
+/// Names whose last word is "key" but which hold no credential: a public
+/// key, the path of a client certificate's key, or a key in the sense of a
+/// field or a keyboard.
+const PLAIN_KEYS: &[&str] =
+    &["publickey", "clientkey", "sortkey", "primarykey", "foreignkey", "partitionkey", "cachekey", "hotkey", "shortcutkey", "idempotencykey"];
+
+/// The last word of a name, at `_`, `-`, `.` or a change of case, in lower case.
+fn last_word(key: &str) -> String {
+    let last = key.rsplit(|c: char| !c.is_ascii_alphanumeric()).find(|word| !word.is_empty()).unwrap_or_default();
+    let chars: Vec<char> = last.chars().collect();
+    // `apiKey` starts a word at its capital, and so does the `Pass` of `SMTPPass`.
+    let start = (1..chars.len())
+        .rev()
+        .find(|&i| chars[i].is_ascii_uppercase() && (!chars[i - 1].is_ascii_uppercase() || chars.get(i + 1).is_some_and(char::is_ascii_lowercase)))
+        .unwrap_or(0);
+    chars[start..].iter().collect::<String>().to_ascii_lowercase()
+}
+
 fn normalise(key: &str) -> String {
     key.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_lowercase()
 }
@@ -57,7 +75,10 @@ pub fn is_secret_key(key: &str) -> bool {
     if compact.ends_with("key") && (compact.contains("api") || compact.contains("access") || compact.contains("private") || compact.contains("secret")) {
         return true;
     }
-    SECRET_FRAGMENTS.iter().any(|fragment| compact.contains(fragment))
+    if matches!(last_word(key).as_str(), "key" | "pass") && !PLAIN_KEYS.iter().any(|plain| compact.ends_with(plain)) {
+        return true;
+    }
+    compact.ends_with("passphrase") || SECRET_FRAGMENTS.iter().any(|fragment| compact.contains(fragment))
 }
 
 /// True when a string has the shape of a well-known credential, whatever key
@@ -108,7 +129,8 @@ fn is_secret_flag(word: &str) -> bool {
     };
     // A file, folder or name that belongs to a credential is not one.
     let compact = normalise(name);
-    !name.contains(['=', ':']) && is_secret_key(name) && !["file", "path", "dir", "name", "helper"].iter().any(|end| compact.ends_with(end))
+    // `-pass 2`, as ffmpeg has it, counts passes.
+    word != "-pass" && !name.contains(['=', ':']) && is_secret_key(name) && !["file", "path", "dir", "name", "helper"].iter().any(|end| compact.ends_with(end))
 }
 
 /// `x-api-key:` with the value in the next word. The very short names are
@@ -116,7 +138,7 @@ fn is_secret_flag(word: &str) -> bool {
 fn is_secret_label(word: &str) -> bool {
     word.strip_suffix(':')
         .map(|name| name.trim_matches(is_wrapping))
-        .is_some_and(|name| !name.contains(['/', '\\']) && is_secret_key(name) && !["key", "pat", "auth"].contains(&normalise(name).as_str()))
+        .is_some_and(|name| !name.contains(['/', '\\']) && is_secret_key(name) && !["key", "pass", "pat", "auth"].contains(&normalise(name).as_str()))
 }
 
 /// True when the word after this one is a credential.
@@ -593,6 +615,42 @@ fn redact_token(token: &str, pending: Pending, out: &mut String) -> Pending {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn knows_a_credential_by_the_last_word_of_its_name() {
+        for name in [
+            "DB_PASS",
+            "SMTP_PASS",
+            "passphrase",
+            "keyPassPhrase",
+            "OPENAI_KEY",
+            "STRIPE_KEY",
+            "SIGNING_KEY",
+            "ENCRYPTION_KEY",
+            "X-Auth-Key",
+            "SMTPPass",
+            "openaiKey",
+        ] {
+            assert!(is_secret_key(name), "{name}");
+        }
+        for name in [
+            "compass",
+            "monkey",
+            "bypass",
+            "PUBLIC_KEY",
+            "sshPublicKey",
+            "CLAUDE_CODE_CLIENT_KEY",
+            "OTEL_EXPORTER_OTLP_CLIENT_KEY",
+            "sortKey",
+            "keys",
+            "KEY_PATH",
+            "PASS_COUNT",
+        ] {
+            assert!(!is_secret_key(name), "{name}");
+        }
+        assert_eq!(redact_text("ffmpeg -pass 2 in.mp4"), "ffmpeg -pass 2 in.mp4");
+        assert_eq!(redact_text("first pass: check"), "first pass: check");
+    }
 
     #[test]
     fn only_a_whole_reference_is_one() {
