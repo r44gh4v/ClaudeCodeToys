@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CapabilityEntry, ProfileFinding, ValueSpec, ValueType } from "@/lib/ipc";
-import { catalogue, credentialsAt, editorFor, findSettings, findingsAt, firstValue, holdsList, onceEach, parseSettings, profileRows, withValue } from "./model";
+import { catalogue, credentialsAt, editorFor, findSettings, findingsAt, firstValue, holdsList, onceEach, parseSettings, profileRows, stillEmpty, withValue } from "./model";
 
 function setting(name: string, type: ValueType["type"], extra: Partial<CapabilityEntry> = {}, spec: Partial<ValueSpec> = {}): CapabilityEntry {
   const valueType = (
@@ -133,6 +133,13 @@ describe("showing a value", () => {
   it("says the same words once", () => {
     const finding = (name: string): ProfileFinding => ({ path: ["env", name], code: "profile.credential", severity: "danger", message: "A credential.", blocks: true });
     expect(onceEach([finding("A_TOKEN"), finding("B_TOKEN")])).toEqual([finding("A_TOKEN")]);
+  });
+
+  it("knows which settings waiting for a value still have none", () => {
+    const waiting = ["model", "attribution.commit", "language"];
+    expect(stillEmpty({ model: "", attribution: { commit: "" }, effortLevel: "" }, waiting)).toEqual(["model", "attribution.commit"]);
+    expect(stillEmpty({ model: "opus", language: "" }, waiting)).toEqual(["language"]);
+    expect(stillEmpty(null, waiting)).toEqual([]);
   });
 
   it("says why a text holds no settings", () => {

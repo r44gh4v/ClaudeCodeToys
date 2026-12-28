@@ -45,13 +45,15 @@ test("a profile is made from nothing without seeing JSON", async ({ app, backend
   await expect(app.getByText("This profile sets nothing yet.")).toBeVisible();
 
   await addSetting(app, "model");
-  // A text setting starts empty, and is not saved that way.
+  // The focus goes to what was just added, and a text setting starts empty.
+  await expect(setting(app, "model").getByRole("textbox")).toBeFocused();
   await expect(setting(app, "model")).toContainText("Type a value, or take this setting out.");
   await expect(save(app)).toBeDisabled();
   await setting(app, "model").getByRole("textbox").fill("opus");
   await setting(app, "model").getByRole("textbox").blur();
 
   await addSetting(app, "permissions.allow");
+  await expect(setting(app, "permissions.allow").getByRole("textbox")).toBeFocused();
   await expect(setting(app, "permissions.allow")).toContainText("Applying the profile adds these to the list in the file.");
   await setting(app, "permissions.allow").getByRole("textbox").fill("Bash(git status)");
   // Typed and not added: it would be lost, so saving waits.
@@ -68,6 +70,9 @@ test("a profile is made from nothing without seeing JSON", async ({ app, backend
   await expect(setting(app, "sandbox.enabled")).toContainText(/sandbox/i);
   await setting(app, "sandbox.enabled").getByRole("button", { name: /^Take .+ out of the profile$/ }).click();
   await expect(setting(app, "sandbox.enabled")).toHaveCount(0);
+  // With nothing below it, the focus goes back to the search.
+  await expect(app.getByRole("searchbox", { name: "Add a setting" })).toBeFocused();
+  await expect(app.getByRole("main")).toContainText("taken out of the profile.");
 
   await save(app).click();
   await expect.poll(async () => (await mine(backend)).map((profile) => profile.settings)).toEqual([{ model: "opus", permissions: { allow: ["Bash(git status)"] } }]);
@@ -139,6 +144,45 @@ test("a value that cannot be saved is refused beside its setting", async ({ app,
   await app.getByRole("button", { name: "Show the JSON, including the credential" }).click();
   await expect(json(app)).toHaveValue(new RegExp(tokens[0]!));
   expect(await mine(backend)).toEqual([]);
+});
+
+test("emptying a box keeps the setting, in either view, until it is filled or taken out", async ({ app, backend }) => {
+  await newProfile(app, "Emptied");
+  await addSetting(app, "model");
+  // Still empty after the JSON view has been typed in.
+  await view(app, "JSON").click();
+  await json(app).fill('{ "model": "", "spinnerTipsEnabled": false }');
+  await expect(app.getByRole("alert")).toContainText("No value yet for model.");
+  await expect(save(app)).toBeDisabled();
+  await view(app, "Form").click();
+  await expect(setting(app, "model")).toContainText("Type a value, or take this setting out.");
+
+  const model = setting(app, "model").getByRole("textbox");
+  await model.fill("opus");
+  await model.blur();
+  await expect(save(app)).toBeEnabled();
+  await model.fill("");
+  await model.blur();
+  await expect(setting(app, "model")).toContainText("Type a value, or take this setting out.");
+  await expect(save(app)).toBeDisabled();
+
+  await addSetting(app, "cleanupPeriodDays");
+  const days = setting(app, "cleanupPeriodDays").getByRole("spinbutton");
+  await expect(days).toBeFocused();
+  await days.fill("");
+  await days.blur();
+  await expect(days).toHaveValue("");
+  await expect(setting(app, "cleanupPeriodDays").getByRole("alert")).toHaveText("Type a value, or take this setting out.");
+  await days.fill("7");
+  await days.blur();
+  await expect(setting(app, "cleanupPeriodDays").getByRole("alert")).toHaveCount(0);
+
+  // Taking one out puts the focus on the setting that takes its place.
+  await setting(app, "model").getByRole("button", { name: /out of the profile$/ }).press("Enter");
+  await expect(setting(app, "model")).toHaveCount(0);
+  await expect(setting(app, "spinnerTipsEnabled")).toBeFocused();
+  await save(app).click();
+  await expect.poll(async () => (await mine(backend)).map((profile) => profile.settings)).toEqual([{ spinnerTipsEnabled: false, cleanupPeriodDays: 7 }]);
 });
 
 test("deleting a profile asks first, offers to export it, and can be undone", async ({ app, backend }) => {

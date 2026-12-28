@@ -194,6 +194,15 @@ export function isEmptyGroup(value: JsonValue): boolean {
 }
 
 /**
+ * Which of the text settings the form holds open, waiting for a value, still
+ * have none. One that has been given a value, or taken out, in either view is
+ * no longer among them.
+ */
+export function stillEmpty(settings: Settings | null, keys: Iterable<string>): string[] {
+  return settings === null ? [] : [...keys].filter((key) => valueAt(settings, key.split(".")) === "");
+}
+
+/**
  * The settings with one value set, or taken out when it is undefined. Order is
  * kept, and a group left empty by taking something out goes with it.
  */

@@ -9,7 +9,7 @@
   import { useCommand } from "@/lib/query";
   import { type Guard, drafts } from "@/stores/drafts.svelte";
   import ProfileSettings from "./ProfileSettings.svelte";
-  import { type Draft, type Settings, parseSettings } from "./model";
+  import { type Draft, type Settings, parseSettings, stillEmpty } from "./model";
 
   interface Props {
     draft: Draft;
@@ -40,10 +40,8 @@
   // The JSON view cannot mask, so a draft holding a credential is shown there only when asked for.
   let hidden = $state(false);
 
-  const emptyText = $derived(
-    parsed.settings !== null && [...unfilled].some((key) => key.split(".").reduce<unknown>((value, name) => (value as Record<string, unknown> | undefined)?.[name], parsed.settings) === ""),
-  );
-  const canSave = $derived(draft.name.trim() !== "" && parsed.error === null && blocking.length === 0 && unfinished.length === 0 && !emptyText && !saving);
+  const empty = $derived(stillEmpty(parsed.settings, unfilled));
+  const canSave = $derived(draft.name.trim() !== "" && parsed.error === null && blocking.length === 0 && unfinished.length === 0 && empty.length === 0 && !saving);
 
   function show(next: "form" | "json") {
     if (next === view) return;
@@ -119,7 +117,6 @@
       <Textarea
         aria-label="Settings"
         bind:value={draft.json}
-        oninput={() => unfilled.clear()}
         rows={14}
         spellcheck={false}
         class="font-mono text-xs leading-5"
@@ -140,6 +137,9 @@
         {/each}
       {/if}
     {/if}
+    {#if view === "json" && empty.length > 0}
+      <p class="text-danger-fg text-xs" role="alert">No value yet for {empty.join(", ")}. Type one, or take the setting out.</p>
+    {/if}
     {#if checked.error}<Notice tone="warning">The settings could not be checked: {checked.error.message}</Notice>{/if}
   </div>
 
@@ -147,7 +147,7 @@
     <p class="text-fg-muted mr-auto text-xs" role="status">
       {#if unfinished.length > 0}
         Not in the profile yet: {unfinished.join(", ")}.
-      {:else if blocking.length > 0 || emptyText}
+      {:else if blocking.length > 0 || empty.length > 0}
         Fix what is marked above to save.
       {/if}
     </p>

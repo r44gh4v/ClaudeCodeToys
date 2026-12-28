@@ -7,7 +7,7 @@
   import HiddenCredential from "@/components/HiddenCredential.svelte";
   import ComplexValue from "@/components/value/ComplexValue.svelte";
   import InlineValue from "@/components/value/InlineValue.svelte";
-  import { isInline } from "@/components/value/describe";
+  import { editorKind, isInline } from "@/components/value/describe";
   import { Button, Chip, Notice, Row, scopeMeta } from "@/design-system";
   import type { JsonValue, ProfileFinding, Severity } from "@/lib/ipc";
   import { type ProfileRow, credentialsAt, editorFor, holdsList, isEmptyGroup, onceEach, organisationOnly } from "./model";
@@ -16,19 +16,22 @@
     row: ProfileRow;
     editable: boolean;
     findings: readonly ProfileFinding[];
-    /** A text setting that was just added and has nothing typed in it. */
+    /** A text or number setting that has nothing typed in it yet, or any more. */
     unfilled: boolean;
     /** Names this draft and setting, so typed text stays with them. */
     draftKey: string;
     suggestions?: readonly { name: string; description: string }[];
-    onchange: (value: JsonValue | undefined) => void;
+    onchange: (value: JsonValue) => void;
+    /** The box was emptied: the setting stays and waits for a value. */
+    onempty: () => void;
     onremove: () => void;
   }
 
-  let { row, editable, findings, unfilled, draftKey, suggestions, onchange, onremove }: Props = $props();
+  let { row, editable, findings, unfilled, draftKey, suggestions, onchange, onempty, onremove }: Props = $props();
 
   const entry = $derived(row.entry);
-  const kind = $derived(editorFor(entry, row.value));
+  // An emptied number box keeps being a number box, though nothing in it is a number.
+  const kind = $derived(unfilled ? editorKind(entry?.value, entry?.understood ?? false) : editorFor(entry, row.value));
   const inline = $derived(isInline(kind));
 
   // As on the Settings page, a credential stays hidden until asked for.
@@ -44,11 +47,20 @@
 
   const tones: Record<Severity, "info" | "warning" | "danger"> = { info: "info", warning: "warning", danger: "danger" };
 
-  /** Taking the last entry out of a list or a map leaves it in the profile, ready for another. */
-  function changeGroup(value: JsonValue | undefined) {
-    if (value === undefined && kind === "string-list") onchange([]);
-    else if (value === undefined && kind === "string-map") onchange({});
-    else onchange(value);
+  // What the check says of an empty box adds nothing to "Type a value".
+  const said = $derived(onceEach(unfilled ? findings.filter((finding) => !finding.blocks) : findings));
+
+  /**
+   * An editor saying "nothing here" does not take the setting out of the
+   * profile: a list, a map or a box stays, ready to be filled again. Choosing
+   * "Not set", or saving empty JSON, does.
+   */
+  function commit(value: JsonValue | undefined) {
+    if (value !== undefined) onchange(value);
+    else if (kind === "text" || kind === "number") onempty();
+    else if (kind === "string-list") onchange([]);
+    else if (kind === "string-map") onchange({});
+    else onremove();
   }
 </script>
 
@@ -67,7 +79,7 @@
             disabled={!editable}
             secretKeys={revealed ? [] : credentials}
             suggestions={editable ? suggestions : undefined}
-            onchange={changeGroup}
+            onchange={commit}
           />
         {/if}
       </div>
@@ -81,7 +93,7 @@
     {#if unfilled}
       <p class="text-danger-fg text-xs" role="alert">Type a value, or take this setting out.</p>
     {/if}
-    {#each onceEach(findings) as finding (`${finding.code} ${finding.message}`)}
+    {#each said as finding (`${finding.code} ${finding.message}`)}
       {#if finding.blocks}
         <p class="text-danger-fg text-xs" role="alert">{finding.message}</p>
       {:else}
@@ -91,7 +103,8 @@
   </div>
 {/snippet}
 
-<div role="group" aria-label={row.title} data-setting={row.key}>
+<!-- Can be focused from script, for where the focus goes when the setting above is taken out. -->
+<div role="group" aria-label={row.title} data-setting={row.key} data-row={row.id} tabindex="-1">
   <!-- Descriptions hold long addresses, and this column is narrower than the Settings page. -->
   <Row
     class="break-words"
@@ -119,10 +132,10 @@
         <span class="text-fg-muted">{MASK}</span>
         <Button variant="outline" size="sm" aria-label={`Show ${row.title}, including the credential`} onclick={() => (revealed = true)}>Show</Button>
       {:else if inline}
-        <InlineValue {kind} spec={entry?.value} value={row.value} label={row.title} disabled={!editable} {onchange} />
+        <InlineValue {kind} spec={entry?.value} value={row.value} label={row.title} disabled={!editable} onchange={commit} />
       {/if}
       {#if editable}
-        <Button variant="ghost" size="icon-sm" aria-label={`Take ${row.title} out of the profile`} title="Take out of the profile" onclick={onremove}>
+        <Button variant="ghost" size="icon-sm" data-take-out aria-label={`Take ${row.title} out of the profile`} title="Take out of the profile" onclick={onremove}>
           <Trash2 />
         </Button>
       {/if}
