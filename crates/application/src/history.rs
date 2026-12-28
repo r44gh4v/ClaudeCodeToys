@@ -8,8 +8,9 @@ use cct_contracts::dto::{
     HistoryDetail, HistoryEntry, HistoryKind, HistoryQuery, PurgeCount, PurgeHistoryArgs, PurgeResult, RestoreArgs, RestoreBatchArgs,
 };
 use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
+use cct_domain::frontmatter;
 use cct_domain::history::{RETENTION_PREF, check_days, days_before, retention_days};
-use cct_domain::redaction::{redact_text, secret_strings};
+use cct_domain::redaction::secret_strings;
 
 use crate::config::{ConfigService, history_diff, revision_of};
 use crate::ports::{Clock, HistoryRecord, HistoryRepo, PrefRepo};
@@ -76,7 +77,7 @@ impl BatchPlan {
 }
 
 fn holds_secrets(text: &str) -> bool {
-    redact_text(text) != text || cct_domain::jsondoc::parse_json(text).is_ok_and(|parsed| !secret_strings(&parsed.value).is_empty())
+    frontmatter::holds_credentials(text) || cct_domain::jsondoc::parse_json(text).is_ok_and(|parsed| !secret_strings(&parsed.value).is_empty())
 }
 
 /// A restore preview that says why there can be none.
