@@ -118,7 +118,7 @@ fn combine(target: &mut CapabilityEntry, incoming: CapabilityEntry) {
     macro_rules! fill {
         ($($field:ident),*) => { $( if primary.$field.is_none() { primary.$field = secondary.$field; } )* };
     }
-    fill!(title, category, negates, env_var, setting_key, deprecated, introduced_in, removed_in, doc_url);
+    fill!(title, summary, category, negates, env_var, setting_key, deprecated, introduced_in, removed_in, doc_url);
     if primary.positionals.is_empty() {
         primary.positionals = secondary.positionals;
     }

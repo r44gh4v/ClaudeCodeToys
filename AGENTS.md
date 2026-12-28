@@ -81,7 +81,7 @@ Run from the repository root.
 | Run the app against throwaway folders | set `CLAUDE_CONFIG_DIR` (Claude Code's files) and `CCT_DATA_DIR` (the app's own data) before starting it |
 | Drive the real window from a script (debug build, Windows) | start it with `CCT_WEBVIEW_DEBUG_PORT=9333`, then attach over the Chrome DevTools protocol |
 | Regenerate TypeScript contract | `pnpm contracts` |
-| Rebuild the bundled facts from the reference pages | `cargo run -p cct-application --bin reference-data -- documented` |
+| Rebuild the bundled facts from the reference pages (a new setting then needs a title and a sentence in `crates/application/data/setting-texts.json`) | `cargo run -p cct-application --bin reference-data -- documented` |
 | Rebuild the help fixtures from real captures | `cargo run -p cct-application --bin reference-data -- help` |
 | Check that no reference wording is in the repository | `pnpm reference:check` |
 | Regenerate design-system index | `node apps/desktop/scripts/gen-design-index.mjs` |

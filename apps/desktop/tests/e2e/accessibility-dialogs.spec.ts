@@ -146,7 +146,7 @@ test("dialogs, menus and forms that open later pass the accessibility rules in e
   // The menu on a setting.
   await openPage(app, "Settings");
   await app.getByRole("searchbox", { name: "Filter settings" }).fill("model");
-  await app.getByRole("button", { name: "More actions for Model", exact: true }).click();
+  await app.getByRole("button", { name: "More actions for Default model", exact: true }).click();
   await expect(app.getByRole("menu")).toBeVisible();
   await check("setting menu", "menu");
   await escape();

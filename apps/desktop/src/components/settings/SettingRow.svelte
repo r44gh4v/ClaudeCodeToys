@@ -52,6 +52,8 @@
   const allowedHere = $derived(scope === "effective" || !entry || entry.scopes.length === 0 || entry.scopes.includes(scope as ConfigScope));
 
   let expanded = $state(false);
+  // The long description, shown under the row when asked for from its menu.
+  let about = $state(false);
   let element = $state<HTMLElement | null>(null);
 
   $effect(() => {
@@ -84,11 +86,14 @@
   const details = $derived.by(() => {
     const raw = entry?.raw;
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
-    return typeof raw.details === "string" && raw.details !== item.description ? raw.details : null;
+    return typeof raw.details === "string" && raw.details !== (item.longDescription ?? item.description) ? raw.details : null;
   });
 </script>
 
 {#snippet belowContent()}
+    {#if about && item.longDescription}
+      <p class="text-fg-muted max-w-[70ch] text-xs break-words">{item.longDescription}</p>
+    {/if}
     {#if item.ignoredReason}
       <Notice tone="warning">{item.ignoredReason}</Notice>
     {/if}
@@ -128,7 +133,7 @@
     title={item.title}
     description={item.description}
     muted={item.state === "overridden" || item.state === "ignored"}
-    below={item.ignoredReason || item.needs || (!inline && expanded) ? belowContent : undefined}
+    below={(about && item.longDescription) || item.ignoredReason || item.needs || (!inline && expanded) ? belowContent : undefined}
   >
     {#snippet leading()}
       <ScopeStack {contributors} winner={item.resolution?.winner ?? null} ignored={ignoredScopes} combined={item.resolution?.merge === "concat"} />
@@ -190,6 +195,9 @@
           {/snippet}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" class="w-60">
+          {#if item.longDescription}
+            <DropdownMenuItem onSelect={() => (about = !about)}>{about ? "Hide the full description" : "Show the full description"}</DropdownMenuItem>
+          {/if}
           <DropdownMenuItem onSelect={() => void navigator.clipboard.writeText(item.key).catch(() => toast.error("The key could not be copied."))}>Copy the key</DropdownMenuItem>
           {#if entry?.docUrl}
             {const url = $derived(entry.docUrl)}

@@ -9,12 +9,19 @@ test("understand a setting: search, see its value, and find its documentation", 
   await openPage(app, "Settings");
   await app.getByRole("searchbox", { name: "Filter settings" }).fill("model");
 
-  const model = app.getByRole("textbox", { name: "Model", exact: true });
+  const model = app.getByRole("textbox", { name: "Default model", exact: true });
   await expect(model).toHaveValue("opus");
 
-  await app.getByRole("button", { name: "More actions for Model", exact: true }).click();
+  // One plain sentence on the row, with the longer description a choice in its menu.
+  const row = app.locator('[data-setting="model"]');
+  await expect(row).toContainText("The model Claude Code uses unless you choose another.");
+  const paragraphs = await row.getByRole("paragraph").count();
+
+  await app.getByRole("button", { name: "More actions for Default model", exact: true }).click();
   await expect(app.getByRole("menuitem", { name: "Open the documentation" })).toBeVisible();
   await expect(app.getByRole("menuitem", { name: "Copy the key" })).toBeVisible();
+  await app.getByRole("menuitem", { name: "Show the full description" }).click();
+  await expect(row.getByRole("paragraph")).toHaveCount(paragraphs + 1);
 });
 
 test("change a setting, then undo it from History, leaving the file exactly as it was", async ({ app, backend }) => {
@@ -106,14 +113,14 @@ test("diagnose: findings are explained and lead to the page that fixes them", as
 test("work across environments: switching shows that environment's own settings", async ({ app }) => {
   await openPage(app, "Settings");
   await app.getByRole("searchbox", { name: "Filter settings" }).fill("model");
-  await expect(app.getByRole("textbox", { name: "Model", exact: true })).toHaveValue("opus");
+  await expect(app.getByRole("textbox", { name: "Default model", exact: true })).toHaveValue("opus");
 
   await app.getByRole("button", { name: /^Environment:/ }).click();
   await app.getByRole("menuitem", { name: /Ubuntu/ }).click();
 
   await expect(app.getByRole("button", { name: /^Environment:.*Ubuntu/ })).toBeVisible();
   await app.getByRole("searchbox", { name: "Filter settings" }).fill("model");
-  await expect(app.getByRole("textbox", { name: "Model", exact: true })).toHaveValue("haiku");
+  await expect(app.getByRole("textbox", { name: "Default model", exact: true })).toHaveValue("haiku");
 });
 
 test("apply a profile: only what it names changes, after a review", async ({ app, backend }) => {

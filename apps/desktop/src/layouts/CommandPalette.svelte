@@ -7,7 +7,7 @@
   import type { Component } from "svelte";
   import { toast } from "svelte-sonner";
   import KeyCombo from "@/components/KeyCombo.svelte";
-  import { listedSettings } from "@/components/settings/model";
+  import { listedSettings, oldNames, rowWords } from "@/components/settings/model";
   import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "@/design-system";
   import { type DocKind, backend } from "@/lib/ipc";
   import { mergeOrder } from "@/lib/ordering";
@@ -140,16 +140,20 @@
         icon: RefreshCw,
         run: () => void rediscover(),
       },
-      ...listedSettings(known).map((entry) => ({
-        id: entry.id,
-        group: "Settings",
-        label: entry.name,
-        detail: entry.advanced && !session.advanced ? `Advanced. ${entry.description}` : entry.description,
-        keywords: entry.title ?? undefined,
-        icon: SlidersHorizontal,
-        code: true,
-        run: () => go("settings", { key: entry.name }),
-      })),
+      ...listedSettings(known).map((entry) => {
+        const words = rowWords(entry);
+        return {
+          id: entry.id,
+          group: "Settings",
+          label: entry.name,
+          title: entry.title ?? undefined,
+          detail: entry.advanced && !session.advanced ? `Advanced. ${words.description}` : words.description,
+          keywords: [...oldNames(entry), words.longDescription ?? ""].join(" "),
+          icon: SlidersHorizontal,
+          code: true,
+          run: () => go("settings", { key: entry.name }),
+        };
+      }),
       ...known
         .filter((entry) => entry.kind === "cli-option" && entry.commandPath.length === 0 && entry.name !== "--help")
         .map((entry) => ({

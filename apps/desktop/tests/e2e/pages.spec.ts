@@ -52,7 +52,7 @@ test("Settings lists keys it does not know, and says so when the file changed un
   await expect(app.getByText("The file changed on disk")).toBeVisible();
   // Nothing of the outside change is lost, and the refused one is not written.
   expect(await backend.file(USER_SETTINGS)).not.toContain("fastMode");
-  await expect(app.getByRole("textbox", { name: "Model", exact: true })).toHaveValue("sonnet");
+  await expect(app.getByRole("textbox", { name: "Default model", exact: true })).toHaveValue("sonnet");
   await writeOutside(backend, USER_SETTINGS, before);
 });
 
@@ -62,7 +62,7 @@ test("a link to a setting marks it, and \"Only what is set\" leaves the rest out
   await expect(unset).toBeVisible();
   await app.getByRole("switch", { name: "Only what is set" }).click();
   await expect(unset).toHaveCount(0);
-  await expect(app.getByRole("textbox", { name: "Model", exact: true })).toBeVisible();
+  await expect(app.getByRole("textbox", { name: "Default model", exact: true })).toBeVisible();
 
   await app.goto("/#/settings?key=model");
   await expect(app.locator('[data-setting="model"]')).toBeInViewport();

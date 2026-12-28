@@ -298,8 +298,8 @@ pub fn entries_from_doc_settings(settings: &[DocSetting], fetched_at: &str) -> V
 }
 
 /// Marks what a page says is on its way out, or already gone: a sentence that
-/// starts with its removal, dated or by version, or one that calls it
-/// deprecated or is tagged so.
+/// starts with its removal, dated or by version, one that says it does nothing
+/// from a version on, or one that calls it deprecated or is tagged so.
 fn mark_notice(entry: &mut CapabilityEntry, text: &str) {
     let lower = text.to_ascii_lowercase();
     let removed = lower.starts_with("removed ");
@@ -307,7 +307,8 @@ fn mark_notice(entry: &mut CapabilityEntry, text: &str) {
         entry.removed_in = version_after(&lower, "removed in v");
     }
     let tagged = lower.starts_with("deprecated") || lower.starts_with("[deprecated]");
-    if removed || tagged || lower.contains("is deprecated") || lower.contains("deprecated alias") {
+    let inert = lower.starts_with("does nothing in v");
+    if removed || tagged || inert || lower.contains("is deprecated") || lower.contains("deprecated alias") {
         entry.deprecated = Some(text.to_owned());
     }
 }
@@ -850,12 +851,16 @@ mod tests {
             ("dated", "Removed on March 1, 2027, together with the thing it controlled", ""),
             ("versioned", "Removed in v2.1.9, together with its tool", ""),
             ("leaving", "The helper is deprecated and turns off next year. Pick who answers", ""),
+            ("inert", "Does nothing in v2.1.9 and later", ""),
             ("fine", "Keep what was removed in the last run", "* **Type**: Boolean"),
         ]);
         assert!(by_name(&entries, "dated").deprecated.is_some());
         assert_eq!(by_name(&entries, "dated").removed_in, None);
         assert_eq!(by_name(&entries, "versioned").removed_in.as_deref(), Some("2.1.9"));
         assert!(by_name(&entries, "leaving").deprecated.is_some());
+        assert!(by_name(&entries, "inert").deprecated.is_some());
+        // The key is still accepted, so it is not reported as removed by a version.
+        assert_eq!(by_name(&entries, "inert").removed_in, None);
         assert!(by_name(&entries, "fine").deprecated.is_none());
 
         let vars = entries_from_doc_env_vars(
@@ -883,6 +888,7 @@ mod tests {
         };
         assert_eq!(note("dated").as_deref(), Some(REMOVED_NOTE));
         assert_eq!(note("leaving").as_deref(), Some(DEPRECATED_NOTE));
+        assert_eq!(note("inert").as_deref(), Some(REMOVED_NOTE));
     }
 
     #[test]
