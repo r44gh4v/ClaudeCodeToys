@@ -3,7 +3,7 @@
  * interface and checked against what the backend actually holds afterwards.
  */
 import fs from "node:fs";
-import { type Backend, SAMPLE_SECRET, USER_SETTINGS, expect, openPage, reviewDialog, test } from "./fixtures";
+import { type Backend, SAMPLE_SECRET, USER_SETTINGS, expect, openPage, reviewDialog, test, writeOutside } from "./fixtures";
 
 test("understand a setting: search, see its value, and find its documentation", async ({ app }) => {
   await openPage(app, "Settings");
@@ -674,6 +674,32 @@ test("a credential in the settings never appears on screen", async ({ app }) => 
   await expect(app.getByRole("button", { name: "Show the file, including credentials" })).toBeVisible();
   await expect(app.getByRole("textbox", { name: /^Contents of / })).toHaveCount(0);
   expect((await fieldValues()).filter((value) => value.includes(SAMPLE_SECRET))).toEqual([]);
+});
+
+test("a credential typed into the JSON view stays on screen once it is saved", async ({ app, backend }) => {
+  const before = await backend.file(USER_SETTINGS);
+  await writeOutside(backend, USER_SETTINGS, "{}\n");
+  await openPage(app, "Settings");
+  await app.getByRole("radio", { name: "JSON", exact: true }).click();
+  const editor = app.getByRole("textbox", { name: /^Contents of / });
+  const typed = JSON.stringify({ env: { GITHUB_TOKEN: SAMPLE_SECRET } }, null, 2);
+  await editor.fill(typed);
+  await app.getByRole("button", { name: "Review and save" }).click();
+  // Saved, the page reads the settings again and learns that the file now holds a credential.
+  const reread = app.waitForResponse((response) => (response.request().postData() ?? "").includes('"settings_overview"'));
+  await app.getByRole("dialog", { name: "Review before saving" }).getByRole("button", { name: "Save change" }).click();
+  await (await reread).finished();
+  await app.evaluate(() => new Promise((done) => setTimeout(() => requestAnimationFrame(done), 50)));
+  // What was just typed is still there.
+  await expect(editor).toHaveValue(typed);
+  await expect(app.getByRole("button", { name: "Review and save" })).toBeDisabled();
+  expect((await backend.file(USER_SETTINGS)).trim()).toBe(typed);
+
+  // Leaving the view asks again, as for any file that holds one.
+  await app.getByRole("radio", { name: "Form", exact: true }).click();
+  await app.getByRole("radio", { name: "JSON", exact: true }).click();
+  await expect(app.getByRole("button", { name: "Show the file, including credentials" })).toBeVisible();
+  await writeOutside(backend, USER_SETTINGS, before);
 });
 
 test("a settings file that does not parse still asks before the JSON view shows its credentials", async ({ app }) => {
