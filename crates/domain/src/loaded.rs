@@ -202,7 +202,7 @@ mod tests {
         assert!(findings[0].needs_confirmation);
         assert_eq!(assess_document(kind, &[after], after), [], "unchanged");
         assert_eq!(assess_document(kind, &[after], before), [], "taken out");
-        findings.into_iter().next().unwrap()
+        findings.into_iter().next().expect("one finding")
     }
 
     const PLAIN: &str = "---\nname: a\ndescription: does a thing\n---\nDo the thing.\n";

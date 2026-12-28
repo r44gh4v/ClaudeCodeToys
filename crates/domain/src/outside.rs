@@ -332,7 +332,7 @@ mod tests {
         assert!(findings[0].needs_confirmation, "{findings:?}");
         assert_eq!(assess(&after, &before), [], "going back");
         assert_eq!(assess(&after, &after), [], "no change");
-        findings.into_iter().next().unwrap()
+        findings.into_iter().next().expect("one finding")
     }
 
     #[test]
