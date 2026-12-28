@@ -98,6 +98,11 @@ test("export a command, then import it under another name", async ({ app, backen
     await expect(app.getByRole("main").getByRole("heading", { level: 2, name: "New command" })).toBeVisible();
     expect((await backend.call<{ exists: boolean }>("config_read", { environment: "host", path: copy })).exists).toBe(false);
     await app.getByRole("button", { name: "Create command" }).click();
+    // What a file from elsewhere would write is shown before it is written.
+    const review = app.getByRole("dialog", { name: "Review before saving" });
+    await expect(review).toContainText("standup-again.md");
+    expect((await backend.call<{ exists: boolean }>("config_read", { environment: "host", path: copy })).exists).toBe(false);
+    await review.getByRole("button", { name: "Save change" }).click();
     await expect.poll(() => backend.file(copy)).toBe(text);
   } finally {
     await remove(backend, copy);
