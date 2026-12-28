@@ -42,6 +42,10 @@ fn is_credential_file(relative: &str) -> bool {
     let lower = relative.to_ascii_lowercase();
     let name = lower.rsplit('/').next().unwrap_or(&lower);
     name == ".credentials.json"
+        // Claude Code's state file, which moves into a chosen configuration
+        // folder, and the copies it keeps of it.
+        || name == ".claude.json"
+        || name.starts_with(".claude.json.")
         || name.ends_with(".key")
         || name.ends_with(".pem")
         || lower.split_once('/').is_some_and(|(folder, _)| SESSION_FOLDERS.contains(&folder))
@@ -149,7 +153,6 @@ fn may_hold_secrets(path: &str) -> bool {
     let name = lower.rsplit('/').next().unwrap_or(&lower);
     lower.split('/').any(|part| PRIVATE_FOLDERS.contains(&part))
         || lower.contains("/.config/gh/")
-        || name == ".claude.json"
         || name == "auth.json"
         || name.contains("token")
         || name == "hosts"
@@ -269,6 +272,18 @@ mod tests {
             assert_eq!(check(secret).map_err(|e| e.code), Err(ErrorCode::SecurityBlocked), "{secret}");
         }
         assert_eq!(check("/home/me/.claude.json").map_err(|e| e.code), Err(ErrorCode::SecurityBlocked));
+    }
+
+    #[test]
+    fn claude_codes_state_file_stays_closed_wherever_it_lies() {
+        let mut moved = env();
+        moved.config_dir = "/cfg".into();
+        moved.config_dir_overridden = true;
+        for path in ["/cfg/.claude.json", "/cfg/.claude.json.tmp.1", "/cfg/backups/.claude.json.backup.1", "/cfg/backups/.claude.json.corrupted.2"] {
+            assert_eq!(check_access(&moved, &[], path).map_err(|e| e.code), Err(ErrorCode::SecurityBlocked), "{path}");
+        }
+        assert_eq!(check("/home/me/.claude/backups/.claude.json.backup.1").map_err(|e| e.code), Err(ErrorCode::SecurityBlocked));
+        assert!(matches!(check_access(&moved, &[], "/cfg/settings.json"), Ok(Access::ReadWrite)));
     }
 
     #[test]

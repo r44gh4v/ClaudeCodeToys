@@ -61,7 +61,7 @@ Per environment, `policy::check_access` answers read-write, read-only or blocked
 | The Claude config directory (`CLAUDE_CONFIG_DIR` or `~/.claude`) | Read-write |
 | Files in it that Claude Code maintains for itself (plugin state, session records and similar) | Read-only, with the reason shown |
 | Credential files anywhere | Blocked |
-| `~/.claude.json` | Blocked from the file API. Services read named keys only (`installMethod`, project paths, MCP servers); changes go through the `claude` command |
+| `~/.claude.json`, also where `CLAUDE_CONFIG_DIR` moves it, and the copies Claude Code keeps of it | Blocked from the file API. Services read named keys only (`installMethod`, project paths, MCP servers); changes go through the `claude` command |
 | Registered project folders | Only Claude Code's files: `.claude/**`, `.mcp.json`, instruction files |
 | The managed (organisation) settings directory | Read-only |
 | Anything else | Blocked with `SECURITY_BLOCKED` |
