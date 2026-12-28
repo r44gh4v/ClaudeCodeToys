@@ -58,7 +58,7 @@ A debug build also opens a console window; a tool that picks a window by process
 | Frontend components in isolation | Where a journey cannot reach a state cheaply: for example the shortcut editor, the list and value editors, the database notice and the shared pieces for copying, errors, differences and ordering. The pages are covered by the journeys |
 | Expanded rows, tooltips and hover states under axe | Not automated; pages, dialogs, menus and late-opening forms are. Button hover contrast has its own browser test |
 | Installers | The Windows installer and the Microsoft Store test package are tried in Windows Sandbox by hand (`pnpm release:try`, `pnpm package:msix:try`). A trial of the release workflow built the macOS and Linux packages; they have not been installed |
-| Performance | The backend and the long pages are measured with large made-up data ([performance.md](performance.md)). The real window's start time, memory and idle processor use are not |
+| Performance | The backend and the long pages are measured with large made-up data ([performance.md](performance.md)). The real window's start time, memory and idle processor use are recorded by a desktop trial; a release build on a person's computer has not been measured |
 
 ## Rules
 

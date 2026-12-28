@@ -6,9 +6,9 @@ What has been measured, against what target, and how to measure it again.
 
 | Target | Result |
 |---|---|
-| Window visible in under 1.5 s | Not measured: it needs a real window |
-| First Overview data in under 3 s, with what discovery found already stored | The backend's part is met: about 0.3 s in all for the large setup below. Starting `claude` to ask its version, and drawing the page in the real window, are not included |
-| Idle processor use near zero, no polling | No timer asks for anything: a browser journey runs ten minutes of the page's clock and counts no request. Processor use of the real app is not measured |
+| Window visible in under 1.5 s | Met on Linux: the window was there after 0.3 s (below). Windows and macOS: see the Desktop workflow's job summary |
+| First Overview data in under 3 s, with what discovery found already stored | Met: the backend's part is about 0.3 s for the large setup below, and the real window on Linux showed the Overview 2.2 s after the start with a small setup, the driving script's own attaching included |
+| Idle processor use near zero, no polling | Met: a browser journey runs ten minutes of the page's clock and counts no request, and the real app on Linux used 0.1 % of one core over 30 s |
 | Installer under 15 MB | Met: the built bundles were 6.8 MB (Windows), 10 MB (macOS) and 11 MB (Linux, `.deb` and `.rpm` together), as the compressed sizes GitHub reports for the build's artifacts |
 | Nothing blocks the interface | Backend commands run off the window's thread. Drawing was measured only in a browser, below |
 | Lists of more than 200 rows stay smooth | See the pages below. No list is virtualised |
@@ -71,6 +71,21 @@ Why nothing is virtualised: History and Conversations add rows a step at a time,
 
 Each return reads again what other programs write (settings, documents, History, Diagnostics and the like), because nothing watches the files. At most once in 15 seconds it also asks which environments and installations exist, which refreshes Diagnostics a second time. With the large setup that is about 0.5 s of background work; the page stays usable and keeps what it showed.
 
+## The real window
+
+`apps/desktop/tests/desktop/trials/performance.test.mjs` starts the built app as the other [desktop trials](desktop.md) do, records the figures in the job summary of the Desktop workflow, and fails only far above what is expected (30 s to a window, 2 GB, half a core while idle, 60 s to the Overview).
+
+One run on Linux (the machine above, a virtual screen without graphics acceleration, a debug build, a stand-in for `claude`, a small setup, a data folder used once before):
+
+| Figure | Value |
+|---|---:|
+| Window there after | 330 ms |
+| Overview loaded after, the script's attaching included | 2.2 s |
+| Resident memory of the app and its web view (3 processes, shared pages counted in each) | 430 MB |
+| Processor use while idle, over 30 s | 0.1 % of one core |
+
+"Window there" is when the system lists it, which can be a moment before its first paint.
+
 ## Still to measure
 
-On a real window on each system: time until it is visible, time until the Overview has its data, memory, and processor use while idle for 30 seconds.
+A release build on a person's computer, with a large setup, on each system.

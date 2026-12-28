@@ -185,7 +185,7 @@ jobs:
         working-directory: apps/desktop/tests/desktop
         env:
           CCT_TRIAL_DIR: ${{ runner.temp }}/trials
-        run: node --test --test-concurrency=1 --test-timeout=600000 --test-reporter=spec trials/smoke.test.mjs
+        run: node --test --test-concurrency=1 --test-timeout=600000 --test-reporter=spec trials/smoke.test.mjs trials/performance.test.mjs
 
       - name: Keep the screenshots
         if: always()
