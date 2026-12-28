@@ -309,7 +309,8 @@
         <DialogDescription>It is saved to your {levelName} settings. You will see exactly what is written before it is saved.</DialogDescription>
       </DialogHeader>
 
-      <div class="flex min-h-0 flex-col gap-4 overflow-y-auto pr-1">
+      <!-- The room on the right is for a switch, whose area to press reaches past what is drawn. -->
+      <div class="flex min-h-0 flex-col gap-4 overflow-y-auto pr-3">
         {#each shape.fields as field (field.key)}
           {const id = $derived(`statusline-${field.key}`)}
           {#if field.kind === "boolean"}

@@ -438,8 +438,8 @@
         {#each mcp.data.servers as server (`${server.scope}:${server.name}`)}
           {const inactive = $derived(server.shadowedBy !== null && server.shadowedBy !== undefined)}
           {const health = $derived(healthFor(report, server))}
-          <div class="flex items-start gap-3 px-4 py-3" data-testid={`mcp-server-${server.scope}-${server.name}`}>
-            <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-start gap-3 px-4 py-3" data-testid={`mcp-server-${server.scope}-${server.name}`}>
+            <div class="min-w-48 flex-1">
               <div class="flex flex-wrap items-center gap-2">
                 <!-- A server another one replaces is shown quieter, in a colour that stays readable. -->
                 <span class={["font-medium", inactive ? "text-fg-muted" : "text-fg"]}>{server.name}</span>

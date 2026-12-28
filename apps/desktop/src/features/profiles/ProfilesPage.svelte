@@ -216,8 +216,9 @@
   {:else if profiles.error}
     <ErrorState message={profiles.error.message} detail={profiles.error.detail} onretry={() => profiles.refetch()} />
   {:else}
-    <div class="flex items-start gap-6">
-      <nav aria-label="Profiles" class="w-[19rem] shrink-0">
+    <!-- One above the other where there is no room for both side by side. -->
+    <div class="flex flex-col gap-6 md:flex-row md:items-start">
+      <nav aria-label="Profiles" class="w-full shrink-0 md:w-[19rem]">
         <ul class="bg-surface rounded-surface divide-line-subtle shadow-raised divide-y border-[length:var(--border-w)]">
           {#each profiles.data ?? [] as profile (profile.id)}
             <li>

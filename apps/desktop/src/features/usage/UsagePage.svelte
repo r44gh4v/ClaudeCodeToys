@@ -153,12 +153,12 @@
     <Section title="By model" description="Which models answered. Background requests can use a different model from the one you chose.">
       {#each usage.data.models as model (model.model)}
         {const value = $derived(sum(model.tokens))}
-        <div class="grid grid-cols-[14rem_1fr_auto] items-center gap-4 px-4 py-2.5">
+        <div class="grid grid-cols-[minmax(0,14rem)_minmax(1rem,1fr)_auto] items-center gap-4 px-4 py-2.5">
           <code class="text-fg truncate text-xs" title={model.model}>{model.model}</code>
           <div class="bg-sunken h-2 rounded-r-[4px]" aria-hidden="true">
             <div class="bg-brand h-full rounded-r-[4px]" style:width={`max(2px, ${(value / modelPeak) * 100}%)`}></div>
           </div>
-          <span class="text-fg w-40 text-right tabular-nums" title={`${count(value)} tokens`}>
+          <span class="text-fg text-right tabular-nums md:w-40" title={`${count(value)} tokens`}>
             {compact(value)} <span class="text-fg-subtle text-xs">in {count(model.messages)} responses</span>
           </span>
         </div>

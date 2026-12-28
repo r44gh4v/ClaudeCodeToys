@@ -34,10 +34,11 @@
 <div
   role={tone === "danger" || tone === "warning" ? "alert" : "status"}
   data-failed={failed || undefined}
-  class={cn("rounded-control flex items-start gap-3 px-3.5 py-3", styles[tone].box, className)}
+  class={cn("rounded-control flex flex-wrap items-start gap-3 px-3.5 py-3", styles[tone].box, className)}
 >
   <IconComponent class={cn("mt-0.5 size-4 shrink-0", styles[tone].icon)} aria-hidden="true" />
-  <div class="text-fg min-w-0 flex-1">
+  <!-- Wide enough to read; the buttons move underneath when there is not room for both. -->
+  <div class="text-fg min-w-48 flex-1 break-words">
     {#if title}<div class="font-medium">{title}</div>{/if}
     {#if children}<div class={cn("text-fg-muted", title && "mt-0.5")}>{@render children()}</div>{/if}
   </div>

@@ -99,7 +99,7 @@
   <DropdownMenu>
     <DropdownMenuTrigger>
       {#snippet child({ props })}
-        <Button {...props} variant="ghost" class="h-8 max-w-64 gap-2 px-2">
+        <Button {...props} variant="ghost" class="h-8 max-w-64 min-w-0 shrink gap-2 px-2">
           <span class="sr-only">Project:</span>
           <Folder class={project ? "text-scope-project" : "text-fg-subtle"} />
           <span class={project ? "truncate font-medium" : "text-fg-muted truncate"}>{project?.name ?? "No project"}</span>
@@ -138,7 +138,8 @@
   <button
     type="button"
     onclick={onsearch}
-    class="bg-sunken text-fg-muted hover:text-fg rounded-control border-line-subtle flex h-8 w-72 shrink-0 items-center gap-2 border px-2.5 whitespace-nowrap transition-colors"
+    title="Search settings and actions"
+    class="bg-sunken text-fg-muted hover:text-fg rounded-control border-line-subtle flex h-8 w-72 min-w-24 items-center gap-2 border px-2.5 whitespace-nowrap transition-colors"
   >
     <Search class="size-3.5" />
     <span class="flex-1 truncate text-left">Search settings and actions</span>
