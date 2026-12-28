@@ -25,7 +25,7 @@ ClaudeCodeToys runs locally with the user's privileges. It reads and writes deve
 
 - Capabilities: a single `main` capability for the `main` window with the core defaults other than the window ones, the application's own two commands and `dialog:allow-open` (the folder picker). The page cannot close or move the window: it reports whether text is unsaved, and the host decides what a request to close does. No `shell`, `fs`, `http` or `process` plugin permissions for the webview.
 - CSP: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`.
-- Navigation: the webview may only load the bundled app. External URLs are opened in the system browser by a backend command that accepts `https:` links only and rejects everything else.
+- Navigation: the host refuses every address but the bundled app's own (`tauri://localhost`, on Windows `http://tauri.localhost`; a debug build also the dev server's) and denies every request for a new window (`address.rs`). External URLs are opened in the system browser by a backend command that accepts `https:` links only and rejects everything else.
 - `withGlobalTauri` disabled; the frontend imports the API module.
 - Devtools only in debug builds.
 

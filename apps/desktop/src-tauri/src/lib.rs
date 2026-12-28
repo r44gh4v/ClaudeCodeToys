@@ -4,6 +4,7 @@
 //! to the application layer and forwards IPC requests to it. There is no
 //! product logic here.
 
+mod address;
 mod close;
 
 use std::sync::Arc;
@@ -319,7 +320,18 @@ fn create_main_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>
     let config = app.config().app.windows.iter().find(|window| window.label == "main").ok_or("tauri.conf.json has no window labelled main")?;
     // The web view would otherwise keep what was typed into the forms, which
     // can be an address or a command with a key in it, and offer it again.
-    let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?.general_autofill_enabled(false);
+    let dev_server = app.config().build.dev_url.clone().filter(|_| cfg!(debug_assertions));
+    let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?
+        .general_autofill_enabled(false)
+        .on_navigation(move |url| {
+            let own = address::is_own(url, dev_server.as_ref(), cfg!(windows));
+            if !own {
+                tracing::warn!(scheme = url.scheme(), "the window was kept from leaving the app");
+            }
+            own
+        })
+        // Links go to the browser through `open_external`, never to a window of the app's.
+        .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
     if let Some(dir) = data_dir_override() {
         builder = builder.data_directory(dir.join("webview"));
     } else if let Some(state) = app.try_state::<AppState>() {

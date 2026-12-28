@@ -153,6 +153,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - On Windows, a program lying in a project folder is no longer run in place of one Claude Code starts by name, such as `node`.
 - The result of Check connections hides the same values as the server list, and coloured command output no longer lets a token through unmasked.
 - The window no longer keeps what you type into forms as suggestions.
+- The window shows only the app: it refuses to go to any other address and to open further windows.
 - An address that only begins with `localhost` or `127.0.0.1` is warned about as unencrypted, like any other.
 - On macOS another account on the computer can no longer keep the app from opening.
 - Approving a project server now works when another settings file had turned it off, and says why when it cannot be approved here.
