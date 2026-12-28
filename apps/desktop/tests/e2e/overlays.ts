@@ -46,10 +46,20 @@ async function within(app: Page, page: string, first: string | RegExp): Promise<
   return dialog;
 }
 
-async function skill(app: Page, action: string): Promise<Locator> {
+/** The button of the "..." menu of the skill or other document that is open. */
+const moreForSkill = (app: Page) => button(app, "More for this skill");
+
+/** Opens a "..." menu and returns one of its entries, which opens something further. */
+async function fromMenu(app: Page, label: string, entry: string): Promise<Locator> {
+  await button(app, label).click();
+  return app.getByRole("menuitem", { name: entry });
+}
+
+/** A skill open in the editor, and an entry of its "..." menu. */
+async function skill(app: Page, entry: string): Promise<Locator> {
   await openPage(app, "Skills and commands");
   await app.getByRole("navigation", { name: "Skills and commands" }).getByRole("button", { name: /review-pr/ }).click();
-  return button(app, action);
+  return fromMenu(app, "More for this skill", entry);
 }
 
 async function mcp(app: Page, control: string | RegExp): Promise<Locator> {
@@ -266,6 +276,86 @@ export const overlays: Overlay[] = [
     },
   },
   {
+    name: "the menu of the agents page",
+    source: "features/documents/DocumentsView.svelte RowMenu 1",
+    part: "menu",
+    opener: async (app) => (await openPage(app, "Agents"), button(app, "More for agents")),
+  },
+  {
+    name: "the menu of a group of documents",
+    source: "features/documents/DocumentsView.svelte RowMenu 2",
+    part: "menu",
+    opener: async (app) => (await openPage(app, "Skills and commands"), button(app, "More for commands")),
+  },
+  {
+    name: "the menu of a document",
+    source: "features/documents/DocumentEditor.svelte RowMenu 1",
+    part: "menu",
+    opener: async (app) => {
+      await openPage(app, "Skills and commands");
+      await app.getByRole("navigation", { name: "Skills and commands" }).getByRole("button", { name: /review-pr/ }).click();
+      return moreForSkill(app);
+    },
+  },
+  {
+    name: "the menu of the profiles page",
+    source: "features/profiles/ProfilesPage.svelte RowMenu 1",
+    part: "menu",
+    opener: async (app) => (await openPage(app, "Profiles"), button(app, "More for profiles")),
+  },
+  {
+    name: "the menu of a profile",
+    source: "features/profiles/ProfilesPage.svelte RowMenu 2",
+    part: "menu",
+    opener: async (app, backend) => {
+      await backend.call("profiles_save", { id: null, name: "With a menu", description: "", settings: { model: "sonnet" } });
+      await openPage(app, "Profiles");
+      await app.getByRole("navigation", { name: "Profiles" }).getByRole("link", { name: /^With a menu/ }).click();
+      return button(app, "More for With a menu");
+    },
+    restore: async (_app, backend) => {
+      const profiles = await backend.call<{ id: string; name: string }[]>("profiles_list");
+      for (const profile of profiles) if (profile.name === "With a menu") await backend.call("profiles_delete", { id: profile.id });
+    },
+  },
+  {
+    name: "the menu of a setting in a profile",
+    source: "features/profiles/ProfileSettingRow.svelte RowMenu 1",
+    part: "menu",
+    opener: async (app) => {
+      await openPage(app, "Profiles");
+      await button(app, "New profile").click();
+      await app.getByRole("searchbox", { name: "Add a setting" }).fill("cleanupPeriodDays");
+      await app
+        .getByRole("list", { name: "Settings that can be added" })
+        .getByRole("button")
+        .filter({ has: app.getByText("cleanupPeriodDays", { exact: true }) })
+        .click();
+      return app.getByRole("main").locator('[data-setting="cleanupPeriodDays"]').getByRole("button", { name: /^More for / });
+    },
+  },
+  {
+    name: "the commands to choose options for",
+    source: "features/cli/CliPage.svelte Popover 1",
+    part: "dialog",
+    title: "Commands",
+    opener: async (app) => (await openPage(app, "Launch options"), button(app, /^Command claude/)),
+  },
+  {
+    name: "the menu of a saved command",
+    source: "features/cli/SavedSetups.svelte RowMenu 1",
+    part: "menu",
+    opener: async (app) => {
+      await openPage(app, "Launch options");
+      await app.getByRole("textbox", { name: "Name for these choices" }).fill("Kept");
+      await app.getByRole("button", { name: "Save", exact: true }).click();
+      return button(app, "More for Kept");
+    },
+    restore: async (_app, backend) => {
+      await backend.call("prefs_set", { key: "launch.setups", value: [] });
+    },
+  },
+  {
     name: "a new skill",
     source: "features/documents/DocumentsView.svelte Dialog 1",
     part: "dialog",
@@ -277,21 +367,24 @@ export const overlays: Overlay[] = [
     source: "features/documents/DocumentsView.svelte Dialog 2",
     part: "dialog",
     title: /^Duplicate the skill/,
-    opener: (app) => skill(app, "Duplicate this skill"),
+    opener: (app) => skill(app, "Duplicate"),
+    returnsTo: moreForSkill,
   },
   {
     name: "renaming a skill",
     source: "features/documents/DocumentsView.svelte Dialog 2",
     part: "dialog",
     title: /^Rename the skill/,
-    opener: (app) => skill(app, "Rename this skill"),
+    opener: (app) => skill(app, "Rename"),
+    returnsTo: moreForSkill,
   },
   {
     name: "deleting a skill",
     source: "features/documents/DocumentEditor.svelte AlertDialog 1",
     part: "alertdialog",
     title: /^Delete the skill/,
-    opener: (app) => skill(app, "Delete this skill"),
+    opener: (app) => skill(app, "Delete"),
+    returnsTo: moreForSkill,
   },
   {
     name: "the list of values of an agent's field",
@@ -308,7 +401,11 @@ export const overlays: Overlay[] = [
     name: "the list of when a skill is used",
     source: "features/documents/SkillVisibility.svelte Select 1",
     part: "listbox",
-    opener: async (app) => (await skill(app, "Delete this skill"), app.getByRole("main").getByLabel("Use of this skill")),
+    opener: async (app) => {
+      await openPage(app, "Skills and commands");
+      await app.getByRole("navigation", { name: "Skills and commands" }).getByRole("button", { name: /review-pr/ }).click();
+      return app.getByRole("main").getByLabel("Use of this skill");
+    },
   },
   {
     name: "the question before copying a skill that may run any command",
@@ -325,13 +422,13 @@ export const overlays: Overlay[] = [
       await expect(button(app, /^Project:/)).not.toContainText("No project");
       await openPage(app, "Skills and commands");
       await app.getByRole("navigation", { name: "Skills and commands" }).getByRole("button", { name: /runs-anything/ }).click();
-      await button(app, "Duplicate this skill").click();
+      await (await fromMenu(app, "More for this skill", "Duplicate")).click();
       const dialog = app.getByRole("dialog");
       await dialog.getByRole("radio", { name: "Project" }).click();
       await dialog.getByRole("textbox", { name: "Name of the copy" }).fill("shared-runner");
       return inDialog(app, "Continue");
     },
-    returnsTo: (app) => button(app, "Duplicate this skill"),
+    returnsTo: moreForSkill,
     restore: async (_app, backend) => {
       for (const file of Object.keys(RUNNER_FILES)) await removeFile(backend, `${RUNNER}/${file}`);
     },
@@ -341,7 +438,8 @@ export const overlays: Overlay[] = [
     source: "features/documents/SaveTemplateDialog.svelte Dialog 1",
     part: "dialog",
     title: "Save as a template",
-    opener: (app) => skill(app, "Save this skill as a template"),
+    opener: (app) => skill(app, "Save as a template"),
+    returnsTo: moreForSkill,
   },
   {
     name: "deleting a template",
@@ -556,7 +654,7 @@ export const overlays: Overlay[] = [
       comparedProfile = (await backend.call<{ id: string }>("profiles_save", { id: null, name: "Compared", description: "", settings: { model: "haiku" } })).id;
       await openPage(app, "Profiles");
       await app.getByRole("navigation", { name: "Profiles" }).getByRole("link", { name: /Compared/ }).click();
-      await button(app, "Show comparison").click();
+      await button(app, "Compare").click();
       return app.getByRole("main").getByLabel("Compare with");
     },
     restore: async (_app, backend) => {
@@ -629,8 +727,9 @@ export const overlays: Overlay[] = [
       await backend.call("profiles_save", { id: null, name: "To delete", description: "", settings: { model: "sonnet" } });
       await openPage(app, "Profiles");
       await app.getByRole("navigation", { name: "Profiles" }).getByRole("link", { name: /^To delete/ }).click();
-      return button(app, "Delete the profile To delete");
+      return fromMenu(app, "More for To delete", "Delete");
     },
+    returnsTo: (app) => button(app, "More for To delete"),
     restore: async (_app, backend) => {
       const profiles = await backend.call<{ id: string; name: string }[]>("profiles_list");
       for (const profile of profiles) if (profile.name === "To delete") await backend.call("profiles_delete", { id: profile.id });

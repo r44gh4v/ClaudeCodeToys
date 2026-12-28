@@ -1,8 +1,7 @@
 <script lang="ts">
   import Copy from "@lucide/svelte/icons/copy";
   import Download from "@lucide/svelte/icons/download";
-  import Layers from "@lucide/svelte/icons/layers";
-  import Plus from "@lucide/svelte/icons/plus";
+  import Lock from "@lucide/svelte/icons/lock";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import Upload from "@lucide/svelte/icons/upload";
   import { onMount } from "svelte";
@@ -17,17 +16,22 @@
     AlertDialogHeader,
     AlertDialogTitle,
     Button,
+    Card,
     CopyButton,
-    EmptyState,
     ErrorState,
+    ListDetail,
     LoadingRows,
-    Notice,
     Page,
+    RowMenu,
+    type RowMenuItem,
+    Section,
     Segmented,
+    isSideBySide,
     scopeMeta,
   } from "@/design-system";
   import { cn } from "@/lib/cn";
   import { BackendError, type ConfigScope, type JsonValue, type Profile, backend } from "@/lib/ipc";
+  import LevelSentence from "@/components/LevelSentence.svelte";
   import OwnerChip from "@/components/OwnerChip.svelte";
   import CompareProfile from "./CompareProfile.svelte";
   import ProfileEditor from "./ProfileEditor.svelte";
@@ -45,7 +49,14 @@
   const project = $derived(projects.data?.find((item) => item.id === session.projectId));
   const profiles = useCommand("profiles_list", () => null);
 
-  const selectedId = $derived(router.location.query.id ?? profiles.data?.[0]?.id ?? null);
+  // Beside the list the first one is open already. One above the other, the list comes first,
+  // but a profile that is on screen when the window narrows stays there.
+  const side = $derived(isSideBySide());
+  let shownFirst = $state<string | null>(null);
+  $effect(() => {
+    if (side && !router.location.query.id) shownFirst = profiles.data?.[0]?.id ?? null;
+  });
+  const selectedId = $derived(router.location.query.id ?? (side ? (profiles.data?.[0]?.id ?? null) : shownFirst));
   const selected = $derived(profiles.data?.find((profile) => profile.id === selectedId) ?? null);
 
   // The profile being edited or created: a copy that is saved explicitly.
@@ -90,14 +101,6 @@
   }
 
   let target = $state<ConfigScope>("user");
-  const targets = $derived(
-    (["user", "project", "local"] as const).map((scope) => ({
-      value: scope,
-      label: scopeMeta[scope].label,
-      title: scope !== "user" && !project ? "Choose a project first" : scopeMeta[scope].affects,
-      disabled: scope !== "user" && !project,
-    })),
-  );
   $effect(() => {
     if (!project && target !== "user") target = "user";
   });
@@ -193,6 +196,24 @@
     }
   }
 
+  /** The way back to the list, where the list and the profile do not fit side by side. */
+  async function close() {
+    if (!(await drafts.confirmLeave())) return;
+    draft = null;
+    shownFirst = null;
+    router.replaceQuery({ id: undefined });
+  }
+
+  /** What is done seldom with a profile. */
+  function actionsOf(profile: Profile): RowMenuItem[] {
+    const items: RowMenuItem[] = [
+      { label: "Duplicate", icon: Copy, onselect: () => edit(profile, true) },
+      { label: "Export to a file", icon: Download, hint: "To share it", onselect: () => void exportProfile(profile) },
+    ];
+    if (profile.owner === "user") items.push({ label: "Delete", icon: Trash2, danger: true, onselect: () => (deleting = profile) });
+    return items;
+  }
+
   async function apply(profile: Profile) {
     try {
       const request = await backend.call("profiles_plan", { id: profile.id, environment: session.environment, projectRoot: project?.path ?? null, scope: target });
@@ -210,86 +231,96 @@
 
 <Page
   title="Profiles"
-  description="A profile is a named set of settings. Applying one changes only the settings it names and leaves everything else in the file as it is."
-  wide
+  description="A profile is a named set of settings; applying one changes only the settings it names."
+  split
 >
   {#snippet actions()}
+    <Button onclick={() => void open({ id: null, name: "", description: "", json: "{}", notes: [] })}>New profile</Button>
     <Button variant="outline" onclick={capture} title={`Start a profile from your current ${scopeMeta[target].label.toLowerCase()} settings, with credentials left out`}>
-      <Copy /> From current settings
+      From current settings
     </Button>
-    <Button variant="outline" onclick={() => fileInput?.click()} title="Open a profile file someone shared with you. It opens for checking; nothing is saved or applied yet"><Upload /> Import</Button>
-    <input bind:this={fileInput} type="file" accept=".json,application/json" hidden aria-label="Profile file to import" onchange={importFile} />
-    <Button onclick={() => void open({ id: null, name: "", description: "", json: "{}", notes: [] })}><Plus /> New profile</Button>
+    <RowMenu
+      label="More for profiles"
+      boxed
+      items={[{ label: "Import from a file", icon: Upload, hint: "Nothing is saved or applied yet", onselect: () => fileInput?.click() }]}
+    />
   {/snippet}
+  {#snippet level()}
+    <LevelSentence value={target} scopes={["user", "project", "local"]} onchange={(next) => (target = next as ConfigScope)} />
+  {/snippet}
+
+  <input bind:this={fileInput} type="file" accept=".json,application/json" hidden aria-label="Profile file to import" onchange={importFile} />
 
   {#if profiles.isPending}
     <LoadingRows rows={4} label="Loading profiles" />
   {:else if profiles.error}
     <ErrorState message={profiles.error.message} detail={profiles.error.detail} onretry={() => profiles.refetch()} />
   {:else}
-    <!-- One above the other where there is no room for both side by side. -->
-    <div class="flex flex-col gap-6 md:flex-row md:items-start">
-      <nav aria-label="Profiles" class="w-full shrink-0 md:w-[19rem]">
-        <ul class="bg-surface rounded-surface divide-line-subtle shadow-raised divide-y border-[length:var(--border-w)]">
-          {#each profiles.data ?? [] as profile (profile.id)}
-            <li>
-              <a
-                href={router.href("profiles", { id: profile.id })}
-                aria-current={profile.id === selectedId && !draft ? "true" : undefined}
-                class={cn("block px-3.5 py-2.5 transition-colors", profile.id === selectedId && !draft ? "bg-selected" : "hover:bg-hover")}
-              >
-                <span class="text-fg flex items-center gap-2 font-medium">
-                  <span class="min-w-0 flex-1 truncate">{profile.name}</span>
-                  <OwnerChip owner={profile.owner} />
-                </span>
-                <span class="text-fg-muted mt-0.5 line-clamp-2 block text-xs">{profile.description}</span>
-              </a>
-            </li>
-          {/each}
-        </ul>
-      </nav>
+    <ListDetail chosen={draft !== null || selected !== null} backLabel="All profiles" onback={close}>
+      {#snippet list()}
+        <nav aria-label="Profiles" class="min-w-0">
+          {#if profiles.data?.length === 0}<p class="text-fg-muted px-row-x text-xs">No profiles yet.</p>{/if}
+          <ul class="bg-surface rounded-surface shadow-control border-[length:var(--border-w)] empty:hidden" data-rows>
+            {#each profiles.data ?? [] as profile (profile.id)}
+              <li class="flex flex-col overflow-hidden">
+                <a
+                  href={router.href("profiles", { id: profile.id })}
+                  aria-current={profile.id === selectedId && !draft ? "true" : undefined}
+                  class={cn(
+                    "px-row-x py-row-y text-fg block rounded-[inherit] no-underline -outline-offset-2 transition-colors",
+                    profile.id === selectedId && !draft ? "bg-selected" : "hover:bg-hover",
+                  )}
+                >
+                  <span class="flex items-baseline gap-3 font-medium">
+                    <span class="min-w-0 flex-1 truncate">{profile.name}</span>
+                    <OwnerChip owner={profile.owner} />
+                  </span>
+                  <span class="text-fg-muted mt-0.75 line-clamp-2 text-xs">{profile.description}</span>
+                </a>
+              </li>
+            {/each}
+          </ul>
+        </nav>
+      {/snippet}
 
-      <div class="min-w-0 flex-1">
+      {#snippet detail()}
         {#if draft}
           {#key draft.serial}
             <ProfileEditor bind:draft {guard} {saving} onsave={() => void save()} oncancel={() => (draft = null)} />
           {/key}
         {:else if selected}
-          <div class="flex flex-col gap-5">
-            <div class="flex items-start gap-3">
-              <div class="min-w-0 flex-1">
-                <h2 class="text-fg text-lg">{selected.name}</h2>
-                <p class="text-fg-muted mt-0.5 max-w-[62ch]">{selected.description}</p>
+          <div class="gap-section flex min-w-0 flex-col">
+            <div class="flex flex-col gap-2">
+              <div class="ps-row-x flex flex-wrap items-start gap-3">
+                <div class="min-w-0 flex-1 basis-48">
+                  <h2 class="text-fg text-lg wrap-anywhere">{selected.name}</h2>
+                  <p class="text-fg-muted mt-0.5 max-w-[62ch]">{selected.description}</p>
+                </div>
+                <div class="flex items-center gap-2">
+                  <Button disabled={changes.busy} onclick={() => apply(selected)}>Review and apply</Button>
+                  {#if selected.owner === "user"}
+                    <Button variant="outline" onclick={() => edit(selected, false)}>Edit</Button>
+                  {/if}
+                  <RowMenu label={`More for ${selected.name}`} items={actionsOf(selected)} boxed />
+                </div>
               </div>
-              <Button variant="ghost" size="sm" onclick={() => exportProfile(selected)} title="Save this profile as a file to share"><Download /> Export</Button>
-              <Button variant="ghost" size="sm" onclick={() => edit(selected, true)}><Copy /> Duplicate</Button>
-              {#if selected.owner === "user"}
-                <Button variant="ghost" size="sm" onclick={() => edit(selected, false)}>Edit</Button>
-                <Button variant="ghost" size="icon-sm" aria-label={`Delete the profile ${selected.name}`} onclick={() => (deleting = selected)}><Trash2 /></Button>
+              <p class="text-fg-muted px-row-x text-xs">
+                You see the exact change first, and it can be undone from History. List entries are added to what is already there.
+              </p>
+              {#if selected.owner === "builtIn"}
+                <p class="text-fg-muted px-row-x flex items-start gap-2 text-xs">
+                  <Lock class="size-icon-sm mt-0.5 shrink-0" />
+                  Built-in profiles cannot be changed. Duplicate one to make your own version.
+                </p>
               {/if}
             </div>
-
-            <section class="bg-surface rounded-surface shadow-raised flex flex-col gap-3 border-[length:var(--border-w)] p-4">
-              <h3 class="text-fg text-base">Apply it</h3>
-              <div class="flex flex-wrap items-center gap-3">
-                <span class="text-fg-muted">to</span>
-                <Segmented label="Which settings file" value={target} options={targets} onchange={(scope) => (target = scope)} />
-                <span class="text-fg-muted">settings</span>
-                <div class="flex-1"></div>
-                <Button disabled={changes.busy} onclick={() => apply(selected)}>Review and apply</Button>
-              </div>
-              <p class="text-fg-muted text-xs">
-                {scopeMeta[target].affects}. You see the exact change first, and it can be undone from History. List entries are added to what is already there.
-              </p>
-            </section>
 
             {#key selected.id}
               <CompareProfile profile={selected} profiles={profiles.data ?? []} scope={target} projectRoot={project?.path ?? null} />
             {/key}
 
-            <div class="flex flex-col gap-2">
-              <div class="flex items-center gap-3">
-                <h3 class="text-fg flex-1 text-base">What it sets</h3>
+            <Section title="What it sets" plain>
+              {#snippet aside()}
                 {#if view === "json"}<CopyButton text={pretty(selected.settings)} label="Copy" />{/if}
                 <Segmented
                   label="How to show the settings"
@@ -300,26 +331,23 @@
                   ]}
                   onchange={(next) => (view = next)}
                 />
-              </div>
+              {/snippet}
               {#if view === "form"}
                 {#key selected.id}
                   <ProfileSettings settings={selected.settings as Settings} draftPrefix={`profile-view:${selected.id}:`} />
                 {/key}
               {:else}
-                <pre class="bg-sunken text-fg rounded-control overflow-x-auto p-3 font-mono text-xs leading-5">{pretty(selected.settings)}</pre>
+                <Card><pre class="text-fg overflow-x-auto font-mono text-xs leading-5">{pretty(selected.settings)}</pre></Card>
               {/if}
-            </div>
-            {#if selected.owner === "builtIn"}
-              <Notice tone="info">Built-in profiles cannot be changed. Duplicate one to make your own version.</Notice>
-            {/if}
+            </Section>
           </div>
+        {:else if profiles.data?.length === 0}
+          <Card class="text-fg-muted py-12 text-center">A profile keeps settings you use together. Make one with New profile, or start from your current settings.</Card>
         {:else}
-          <div class="bg-surface rounded-surface border-[length:var(--border-w)]">
-            <EmptyState icon={Layers} title="Choose a profile" description="Its settings and the option to apply it open here." />
-          </div>
+          <Card class="text-fg-muted py-12 text-center">Choose one from the list. Its settings and the option to apply it open here.</Card>
         {/if}
-      </div>
-    </div>
+      {/snippet}
+    </ListDetail>
   {/if}
 </Page>
 

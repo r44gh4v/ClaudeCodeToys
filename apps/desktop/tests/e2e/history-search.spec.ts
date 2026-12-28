@@ -190,7 +190,7 @@ test("past conversations can be picked up again, without showing what was said",
 test("a profile can be compared with the current settings", async ({ app }) => {
   await openPage(app, "Profiles");
   await app.getByRole("link", { name: /Plan first/ }).click();
-  await app.getByRole("button", { name: "Show comparison" }).click();
+  await app.getByRole("button", { name: "Compare", exact: true }).click();
   const compare = app.getByRole("region", { name: "Compare" });
   await expect(compare.getByRole("rowheader", { name: "permissions.defaultMode" })).toBeVisible();
   await expect(compare.getByRole("status")).toContainText("Applying this profile would change");

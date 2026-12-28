@@ -5,7 +5,7 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
-  import { Button, Input, Label, Notice, Segmented, Textarea } from "@/design-system";
+  import { Button, Card, Chip, CodeText, Input, Label, Notice, Section, Segmented, Textarea } from "@/design-system";
   import { useCommand } from "@/lib/query";
   import { type Guard, drafts } from "@/stores/drafts.svelte";
   import ProfileSettings from "./ProfileSettings.svelte";
@@ -69,26 +69,35 @@
   }
 </script>
 
-<div class="flex flex-col gap-4">
-  <h2 class="text-fg text-lg">{draft.id ? "Edit profile" : "New profile"}</h2>
-  {#each draft.notes as note (note)}
-    <Notice tone="info">{note}</Notice>
-  {/each}
-  <form id="profile-form" class="flex flex-col gap-4" onsubmit={submit}>
-    <div class="flex flex-col gap-1.5">
-      <Label for="profile-name">Name</Label>
-      <Input id="profile-name" bind:value={draft.name} placeholder="Team defaults" />
-    </div>
-    <div class="flex flex-col gap-1.5">
-      <Label for="profile-description">Description</Label>
-      <Input id="profile-description" bind:value={draft.description} placeholder="What this profile is for" />
-    </div>
-  </form>
+{#snippet line(text: string, tone: "info" | "warning" | "danger", role: "alert" | "status")}
+  <p class="px-row-x" {role}>
+    <Chip {tone} class="items-baseline whitespace-normal"><span class="min-w-0 wrap-anywhere"><CodeText {text} /></span></Chip>
+  </p>
+{/snippet}
+
+<div class="gap-section flex min-w-0 flex-col">
+  <div class="flex flex-col gap-2">
+    <h2 class="text-fg px-row-x text-lg">{draft.id ? "Edit profile" : "New profile"}</h2>
+    {#each draft.notes as note (note)}
+      {@render line(note, "info", "status")}
+    {/each}
+    <Card>
+      <form id="profile-form" class="flex flex-col gap-4" onsubmit={submit}>
+        <div class="flex flex-col gap-1.5">
+          <Label for="profile-name">Name</Label>
+          <Input id="profile-name" bind:value={draft.name} placeholder="Team defaults" />
+        </div>
+        <div class="flex flex-col gap-1.5">
+          <Label for="profile-description">Description</Label>
+          <Input id="profile-description" bind:value={draft.description} placeholder="What this profile is for" />
+        </div>
+      </form>
+    </Card>
+  </div>
 
   <!-- Outside the form: the list editors have forms of their own, and Enter in a setting must not save the profile. -->
-  <div class="flex flex-col gap-2">
-    <div class="flex items-center gap-3">
-      <h3 class="text-fg flex-1 text-base">What it sets</h3>
+  <Section title="What it sets" description="Only what is here is set when the profile is applied. Profiles are meant to be shared, so credentials are not allowed in them." plain>
+    {#snippet aside()}
       <Segmented
         label="How to edit the settings"
         value={view}
@@ -98,10 +107,9 @@
         ]}
         onchange={show}
       />
-    </div>
-    <p class="text-fg-muted text-xs">Only what is here is set when the profile is applied. Profiles are meant to be shared, so credentials are not allowed in them.</p>
+    {/snippet}
     {#if stayedForInput && unfinished.length > 0}
-      <Notice tone="warning">Press Add or Save value, or clear the box, before switching to JSON: {unfinished.join(", ")}.</Notice>
+      {@render line(`Press Add or Save value, or clear the box, before switching to JSON: ${unfinished.join(", ")}.`, "warning", "alert")}
     {/if}
 
     {#if view === "form" && parsed.settings !== null}
@@ -119,32 +127,28 @@
         bind:value={draft.json}
         rows={14}
         spellcheck={false}
-        class="font-mono text-xs leading-5"
+        class="bg-surface rounded-surface px-row-x py-row-y font-mono text-xs leading-5"
         aria-invalid={parsed.error ? true : undefined}
       />
-      {#if parsed.error}<p class="text-danger-fg text-xs" role="alert">{parsed.error}</p>{/if}
-      <p class="text-fg-muted text-xs">
+      {#if parsed.error}{@render line(parsed.error, "danger", "alert")}{/if}
+      <p class="text-fg-muted px-row-x text-xs">
         Written like a settings file, with only the keys this profile should set.{parsed.error ? " The form can show it again once this is fixed." : ""} Applying adds to
         lists in the file and removes nothing.
       </p>
       {#if parsed.error === null}
         {#each findings as finding (`${finding.path.join(".")} ${finding.code} ${finding.message}`)}
-          {#if finding.blocks}
-            <p class="text-danger-fg text-xs" role="alert">{finding.message}</p>
-          {:else}
-            <Notice tone={finding.severity}>{finding.message}</Notice>
-          {/if}
+          {@render line(finding.message, finding.blocks ? "danger" : finding.severity, finding.blocks || finding.severity !== "info" ? "alert" : "status")}
         {/each}
       {/if}
     {/if}
     {#if view === "json" && empty.length > 0}
-      <p class="text-danger-fg text-xs" role="alert">No value yet for {empty.join(", ")}. Type one, or take the setting out.</p>
+      {@render line(`No value yet for ${empty.join(", ")}. Type one, or take the setting out.`, "danger", "alert")}
     {/if}
-    {#if checked.error}<Notice tone="warning">The settings could not be checked: {checked.error.message}</Notice>{/if}
-  </div>
+    {#if checked.error}{@render line(`The settings could not be checked: ${checked.error.message}`, "warning", "alert")}{/if}
+  </Section>
 
-  <div class="flex flex-wrap items-center justify-end gap-2">
-    <p class="text-fg-muted mr-auto text-xs" role="status">
+  <div class="bg-app border-line-subtle sticky -bottom-6 z-10 -mx-2 -mb-6 flex flex-wrap items-center justify-end gap-2 border-t px-2 pt-3 pb-6" data-save-bar>
+    <p class="text-fg-muted ps-row-x mr-auto text-xs" role="status">
       {#if unfinished.length > 0}
         Not in the profile yet: {unfinished.join(", ")}.
       {:else if blocking.length > 0 || empty.length > 0}

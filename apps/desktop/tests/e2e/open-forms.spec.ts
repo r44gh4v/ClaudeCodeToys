@@ -98,7 +98,8 @@ test("text another program also wrote is no longer unsaved", async ({ app, backe
   await text.fill("# The same\n");
   await writeOutside(backend, memory, "# The same\n");
   await comeBack(app);
-  await expect(app.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+  // With nothing unsaved there is nothing to save or discard.
+  await expect(app.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
   await openPage(app, "Hooks");
   await writeOutside(backend, memory, before);
 });

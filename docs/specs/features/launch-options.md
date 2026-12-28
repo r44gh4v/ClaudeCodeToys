@@ -19,7 +19,7 @@ Show the commands and options the installed Claude Code accepts, let the user ch
 ## Functional requirements
 
 1. The page reads registry entries of kind `cli-command`, `cli-option` and `cli-argument` for the active environment. The registry builds them from the installed version's help output, read by the parser in `domain/src/cli_help.rs`, together with documented facts.
-2. A list of commands, filterable by name, selects the command shown. The choice is kept in the address (`?command=`, the command path joined by spaces; empty for `claude` itself). Each command shows how many options it has. `--help` is not listed as an option.
+2. A list of commands, opened from the "Command" button and filterable by name, selects the command shown. The command line and Copy stay in view while the options scroll. The choice is kept in the address (`?command=`, the command path joined by spaces; empty for `claude` itself). Each command shows how many options it has. `--help` is not listed as an option.
 3. Each option row shows its name, aliases, value placeholder, default, the equivalent environment variable, and chips for deprecated, experimental, safety-relevant and "from documentation only" (no help source).
 4. The control for an option follows its value type:
 

@@ -3,7 +3,7 @@
  * that nothing else presses.
  */
 import { type Page } from "@playwright/test";
-import { SAMPLE_SECRET, USER_SETTINGS, chooseLevel, comeBack, expect, failing, openPage, test, writeOutside } from "./fixtures";
+import { chooseLevel, comeBack, expect, failing, openPage, openRowMenu, SAMPLE_SECRET, test, USER_SETTINGS, writeOutside } from "./fixtures";
 
 const main = (page: Page) => page.getByRole("main");
 
@@ -292,7 +292,7 @@ test("a profile is made from the current settings, duplicated, renamed and delet
   await expect(app.getByRole("textbox", { name: "Settings", exact: true })).not.toHaveValue(new RegExp(SAMPLE_SECRET));
   await app.getByRole("button", { name: "Save profile" }).click();
 
-  await app.getByRole("button", { name: "Duplicate" }).click();
+  await (await openRowMenu(app, "More for My setup")).getByRole("menuitem", { name: "Duplicate" }).click();
   await app.getByRole("textbox", { name: "Name" }).fill("My second setup");
   await app.getByRole("button", { name: "Save profile" }).click();
   await expect.poll(async () => (await saved()).map((profile) => profile.name).sort()).toEqual([...before.map((profile) => profile.name), "My second setup", "My setup"].sort());

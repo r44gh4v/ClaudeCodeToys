@@ -10,6 +10,7 @@
   import Copy from "@lucide/svelte/icons/copy";
   import Download from "@lucide/svelte/icons/download";
   import FolderOpen from "@lucide/svelte/icons/folder-open";
+  import Lock from "@lucide/svelte/icons/lock";
   import Pencil from "@lucide/svelte/icons/pencil";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import { onMount, tick, untrack } from "svelte";
@@ -25,10 +26,14 @@
     AlertDialogTitle,
     Button,
     Chip,
+    CodeText,
     ErrorState,
     Input,
     Label,
-    Notice,
+    Row,
+    RowMenu,
+    type RowMenuItem,
+    Section,
     Select,
     SelectContent,
     SelectItem,
@@ -42,6 +47,7 @@
   import OwnerChip, { ownerMeta } from "@/components/OwnerChip.svelte";
   import { cn } from "@/lib/cn";
   import { BackendError, type DocItem, type DocKind, type FieldSpec, type FileRef, type JsonValue, backend } from "@/lib/ipc";
+  import { keepFocus } from "@/lib/focus-return";
   import { count } from "@/lib/format";
   import { saveTextFile } from "@/lib/native";
   import { useCommand } from "@/lib/query";
@@ -210,6 +216,8 @@
   }
 
   async function save() {
+    // The bar with the button goes once nothing is unsaved.
+    const from = document.activeElement;
     await applying;
     if (changed) return;
     const target = key;
@@ -223,7 +231,14 @@
     if (saved) {
       drafts.saved(target, sent);
       onsaved();
+      keepFocus(from);
     }
+  }
+
+  function discard() {
+    const from = document.activeElement;
+    drafts.delete(key);
+    keepFocus(from);
   }
 
   async function exportFile() {
@@ -258,55 +273,66 @@
   const UNSET = "\u0000unset";
   // Copying and renaming work on the saved file, so they wait for the draft.
   const finishFirst = $derived(dirty ? "Save or discard your changes first" : undefined);
+
+  const showInFolder = () => void backend.call("reveal_path", file).catch(() => toast.error("The file could not be shown."));
+  /** What is done seldom with a saved document. */
+  const actions = $derived.by(() => {
+    const items: RowMenuItem[] = [];
+    if (writable && onrename) items.push({ label: "Rename", icon: Pencil, onselect: onrename, unavailable: finishFirst });
+    if (onduplicate) items.push({ label: "Duplicate", icon: Copy, onselect: onduplicate, unavailable: finishFirst });
+    if (onsaveastemplate && ready) items.push({ label: "Save as a template", icon: BookmarkPlus, onselect: () => onsaveastemplate(text) });
+    if (ready) items.push({ label: "Export to a file", icon: Download, onselect: () => void exportFile(), unavailable: finishFirst });
+    items.push({ label: "Show in the file manager", icon: FolderOpen, onselect: showInFolder });
+    if (writable) items.push({ label: "Delete", icon: Trash2, onselect: () => (confirmingDelete = true), danger: true });
+    return items;
+  });
 </script>
 
-<div class="flex flex-col gap-5">
-  <div class="flex items-start gap-3">
-    <div class="min-w-0 flex-1">
-      <h2 class="text-fg text-lg">{isNew ? `New ${noun}` : displayName}</h2>
-      <div class="mt-1 flex flex-wrap items-center gap-2">
-        {#if item}
-          <Chip class={scopeMeta[item.scope].text}>{scopeMeta[item.scope].label}</Chip>
-          <OwnerChip owner={item.owner} />
-          <span class="text-fg-subtle text-xs tabular-nums" title="About four characters per token. An estimate.">
-            about {count(inspection.data?.approxTokens ?? item.approxTokens)} tokens
-          </span>
-          {#if item.note}<Chip>{item.note}</Chip>{/if}
-        {:else}
-          <Chip tone="info">Not saved yet</Chip>
-        {/if}
+<div class="gap-section flex min-w-0 flex-col">
+  <div class="flex flex-col gap-2">
+    <div class="ps-row-x flex items-start gap-3">
+      <div class="min-w-0 flex-1">
+        <h2 class="text-fg text-lg wrap-anywhere">{isNew ? `New ${noun}` : displayName}</h2>
+        <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+          {#if item}
+            <Chip title={scopeMeta[item.scope].affects}>{scopeMeta[item.scope].label}</Chip>
+            <OwnerChip owner={item.owner} />
+            <span class="text-fg-muted text-xs tabular-nums" title="About four characters per token. An estimate.">
+              about {count(inspection.data?.approxTokens ?? item.approxTokens)} tokens
+            </span>
+            {#if item.note}<Chip>{item.note}</Chip>{/if}
+          {:else}
+            <Chip tone="info">Not saved yet</Chip>
+          {/if}
+        </div>
+        <code class="text-fg-subtle mt-1 block text-xs break-all">{file.path}</code>
       </div>
-      <code class="text-fg-muted mt-1.5 block text-xs break-all">{file.path}</code>
+      {#if !isNew}<RowMenu label={`More for this ${noun}`} items={actions} boxed />{/if}
     </div>
-    {#if !isNew}
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label="Show in the file manager"
-        onclick={() => backend.call("reveal_path", file).catch(() => toast.error("The file could not be shown."))}
-      >
-        <FolderOpen />
-      </Button>
-      {#if ready}
-        <Button variant="ghost" size="icon-sm" aria-label={`Export this ${noun}`} title={finishFirst ?? "Export to a file"} disabled={dirty} onclick={exportFile}><Download /></Button>
-      {/if}
-      {#if onduplicate}
-        <Button variant="ghost" size="icon-sm" aria-label={`Duplicate this ${noun}`} title={finishFirst ?? "Duplicate"} disabled={dirty} onclick={onduplicate}><Copy /></Button>
-      {/if}
-      {#if onsaveastemplate && ready}
-        <Button variant="ghost" size="icon-sm" aria-label={`Save this ${noun} as a template`} title="Save as a template" onclick={() => onsaveastemplate(text)}><BookmarkPlus /></Button>
-      {/if}
-      {#if writable}
-        {#if onrename}
-          <Button variant="ghost" size="icon-sm" aria-label={`Rename this ${noun}`} title={finishFirst ?? "Rename"} disabled={dirty} onclick={onrename}><Pencil /></Button>
-        {/if}
-        <Button variant="ghost" size="icon-sm" aria-label={`Delete this ${noun}`} title="Delete" onclick={() => (confirmingDelete = true)}><Trash2 /></Button>
-      {/if}
+
+    {#if !writable && loaded.data}
+      <p class="text-fg-muted px-row-x flex items-start gap-2 text-xs" role="status">
+        <Lock class="size-icon-sm mt-0.5 shrink-0" />
+        <span class="min-w-0 wrap-anywhere">
+          <span class="text-fg font-medium">Read-only.</span>
+          {loaded.data.readOnlyReason ?? (item ? ownerMeta[item.owner].why : "This file cannot be changed here.")}
+          {#if onduplicate}Duplicate it to make a version of your own.{/if}
+        </span>
+      </p>
+    {/if}
+    {#if ready && !screening}
+      {#each problems as problem (problem.message)}
+        <p class="px-row-x" role="alert">
+          <Chip tone={problem.level === "error" ? "danger" : "warning"} class="items-baseline whitespace-normal">
+            <span class="min-w-0 wrap-anywhere"><CodeText text={problem.message} /></span>
+          </Chip>
+        </p>
+      {/each}
     {/if}
   </div>
 
   {#if (!isNew && loaded.isPending) || (screening && !inspection.error)}
-    <p class="text-fg-muted" aria-busy="true">Reading the file…</p>
+    <p class="text-fg-muted px-row-x" aria-busy="true">Reading the file…</p>
   {:else if loaded.error}
     <ErrorState message={loaded.error.message} detail={loaded.error.detail} onretry={() => loaded.refetch()} />
   {:else if screening && inspection.error}
@@ -316,48 +342,47 @@
       onretry={() => inspection.refetch()}
     />
   {:else}
-    {#if !writable}
-      <Notice tone="info" title="Read-only">
-        {loaded.data?.readOnlyReason ?? (item ? ownerMeta[item.owner].why : "This file cannot be changed here.")}
-        {#if onduplicate}Duplicate it to make a version of your own.{/if}
-      </Notice>
-    {/if}
     {#if changed && !concealed}
-      <ChangedOnDisk current={unseen ? (onDisk.data?.masked ?? "…") : savedText} onkeep={() => drafts.rebase(key, savedText)} onreload={() => drafts.delete(key)} />
-    {/if}
-    {#each problems as problem (problem.message)}
-      <Notice tone={problem.level === "error" ? "danger" : problem.level === "warning" ? "warning" : "info"}>{problem.message}</Notice>
-    {/each}
-
-    {#if item && item.imports.length > 0}
-      <div>
-        <h3 class="text-fg mb-1.5 text-base">Imported files</h3>
-        <ul class="divide-line-subtle rounded-control divide-y border">
-          {#each item.imports as imported, index (index)}
-            <li class="flex items-center gap-3 px-3 py-2">
-              <code class="text-fg min-w-0 flex-1 truncate text-xs" title={imported.resolved}>@{imported.raw}</code>
-              <span class="text-fg-subtle text-xs">line {imported.line}</span>
-              {#if imported.openable}
-                <Button variant="outline" size="sm" aria-label={`Open ${imported.raw}`} onclick={() => onopen(imported.resolved)}>Open</Button>
-              {/if}
-              {#if imported.elsewhere}<Chip tone="warning" title="This names another computer. Looking would sign you in there, so ClaudeCodeToys does not.">On another computer, not checked</Chip>{:else if imported.exists}<Chip tone="success">Found</Chip>{:else}<Chip tone="danger" title={`Looked for ${imported.resolved}`}>Not found</Chip>{/if}
-            </li>
-          {/each}
-        </ul>
+      <div class="flex flex-col gap-3">
+        <ChangedOnDisk current={unseen ? (onDisk.data?.masked ?? "…") : savedText} onkeep={() => drafts.rebase(key, savedText)} onreload={() => drafts.delete(key)} />
       </div>
     {/if}
 
+    {#if item && item.imports.length > 0}
+      <Section title="Imported files" count={item.imports.length}>
+        {#each item.imports as imported, index (index)}
+          <Row title={`@${imported.raw}`} mono>
+            {#snippet meta()}<span class="text-fg-subtle text-xs" title={imported.resolved}>line {imported.line}</span>{/snippet}
+            {#snippet status()}
+              {#if imported.elsewhere}
+                <Chip tone="warning" class="items-baseline whitespace-normal" title="This names another computer. Looking would sign you in there, so ClaudeCodeToys does not.">On another computer, not checked</Chip>
+              {:else if imported.exists}
+                <Chip tone="success">Found</Chip>
+              {:else}
+                <Chip tone="danger" title={`Looked for ${imported.resolved}`}>Not found</Chip>
+              {/if}
+            {/snippet}
+            {#snippet control()}
+              {#if imported.openable}
+                <Button variant="outline" size="sm" aria-label={`Open ${imported.raw}`} onclick={() => onopen(imported.resolved)}>Open</Button>
+              {/if}
+            {/snippet}
+          </Row>
+        {/each}
+      </Section>
+    {/if}
+
     {#if !concealed && fields.length > 0 && inspection.data && blocking.every((problem) => !problem.message.includes("not valid YAML"))}
-      <div class="bg-surface rounded-surface shadow-raised @container flex flex-col gap-4 border-[length:var(--border-w)] p-4">
+      <div class="bg-surface rounded-surface shadow-control @container border-[length:var(--border-w)]" data-rows>
         {#each shownFields as field (field.key)}
           {const value = $derived(values[field.key])}
           {const id = $derived(`field-${field.key}`)}
-          <div class={cn("grid gap-x-4 gap-y-1", field.shape === "paragraph" || field.shape === "structured" ? "grid-cols-1" : "grid-cols-1 items-start @md:grid-cols-[13rem_minmax(0,1fr)]")}>
-            <div>
+          <div class={cn("px-row-x py-row-y grid gap-x-6 gap-y-2", field.shape === "paragraph" || field.shape === "structured" ? "grid-cols-1" : "grid-cols-1 items-center @lg:grid-cols-[minmax(0,1fr)_minmax(0,16rem)]")}>
+            <div class="min-w-0">
               <Label for={id} class="text-fg font-medium">{field.label}{#if field.required}<span class="text-danger" aria-hidden="true"> *</span>{/if}</Label>
-              <p class="text-fg-muted mt-0.5 text-xs">{field.help}</p>
+              <p class="text-fg-muted mt-0.75 text-xs">{field.help}</p>
             </div>
-            <div class="flex items-center justify-end">
+            <div class="flex min-w-0 items-center justify-end" data-row-control={field.shape === "boolean" || field.shape === "choice" ? "" : undefined}>
               {#if field.shape === "boolean"}
                 <Switch {id} checked={value === true || value === "true" || value === "yes"} disabled={!writable} onCheckedChange={(checked) => setField(field, checked)} />
               {:else if field.shape === "choice"}
@@ -420,10 +445,17 @@
           </div>
         {/each}
         {#if secondary.length > setSecondary.length || showAll}
-          <button type="button" class="text-brand-fg flex items-center gap-1 self-start font-medium hover:underline" onclick={() => (showAll = !showAll)}>
-            <ChevronDown class={cn("size-4 transition-transform", showAll && "rotate-180")} />
-            {showAll ? "Show fewer fields" : `Show ${secondary.length - setSecondary.length} more fields`}
-          </button>
+          <div>
+            <button
+              type="button"
+              class="px-row-x text-fg-muted hover:bg-hover hover:text-fg flex w-full items-center gap-2 rounded-b-[inherit] py-3 text-left font-medium -outline-offset-2"
+              aria-expanded={showAll}
+              onclick={() => (showAll = !showAll)}
+            >
+              <ChevronDown class={cn("size-icon-sm transition-transform", showAll && "rotate-180")} />
+              {showAll ? "Show fewer fields" : `Show ${secondary.length - setSecondary.length} more fields`}
+            </button>
+          </div>
         {/if}
       </div>
     {/if}
@@ -435,12 +467,12 @@
     {#if concealed}
       <HiddenCredential shown={inspection.data?.masked ?? "…"} onreveal={reveal} />
     {:else}
-      <div class="flex flex-col gap-2">
-        <Label for="document-text" class="text-fg text-base font-medium">{fields.length > 0 ? "The whole file" : "Contents"}</Label>
+      <div class="flex flex-col gap-3">
+        <Label for="document-text" class="text-fg px-row-x text-lg font-semibold">{fields.length > 0 ? "The whole file" : "Contents"}</Label>
         <Textarea
           id="document-text"
           bind:ref={textBox}
-          class="min-h-72 font-mono text-xs leading-5"
+          class="bg-surface rounded-surface px-row-x py-row-y min-h-72 font-mono text-xs leading-5"
           spellcheck={false}
           value={text}
           readonly={!writable}
@@ -453,7 +485,7 @@
       <SkillFiles source={file.path} {projectRoot} />
     {/if}
 
-    {#if writable}
+    {#if writable && (isNew || dirty)}
       <!--
         Sticks to the very bottom of the page body: the negative offset and
         margin take up the body's bottom padding (py-6), which would otherwise
@@ -462,8 +494,8 @@
         keeps the bar apart from the text it covers.
       -->
       <div class="bg-app border-line-subtle sticky -bottom-6 z-10 -mx-2 -mb-6 flex items-center justify-end gap-2 border-t px-2 pt-3 pb-6" data-save-bar>
-        {#if dirty}<span class="text-fg-muted mr-auto">Unsaved changes</span>{/if}
-        {#if !isNew}<Button variant="ghost" disabled={!dirty} onclick={() => drafts.delete(key)}>Discard</Button>{/if}
+        {#if dirty}<span class="text-fg-muted ps-row-x mr-auto">Unsaved changes</span>{/if}
+        {#if !isNew}<Button variant="ghost" onclick={discard}>Discard</Button>{/if}
         <Button disabled={!dirty || changed || changes.busy} onclick={save}>{isNew ? `Create ${noun}` : "Save"}</Button>
       </div>
     {/if}

@@ -3,7 +3,7 @@
   the skill's own files are not touched.
 -->
 <script lang="ts">
-  import { Label, Select, SelectContent, SelectItem, SelectTrigger, scopeMeta } from "@/design-system";
+  import { Card, Label, Select, SelectContent, SelectItem, SelectTrigger, scopeMeta } from "@/design-system";
   import { type ConfigScope, type SettingsLayerInfo } from "@/lib/ipc";
   import { useCommand } from "@/lib/query";
   import { changes } from "@/stores/changes.svelte";
@@ -41,7 +41,7 @@
 </script>
 
 {#if settings.data}
-  <div class="flex flex-col gap-1.5">
+  <Card class="flex flex-col gap-2">
     <Label for="skill-visibility" class="text-fg font-medium">Use of this skill</Label>
     <Select type="single" {value} disabled={"blocked" in plan || changes.busy} onValueChange={choose}>
       <SelectTrigger id="skill-visibility" class="w-full">{choices[value] ?? value}</SelectTrigger>
@@ -57,5 +57,5 @@
         {current ? `Set under "${scopeMeta[current.scope].label}".` : ""}
       {/if}
     </p>
-  </div>
+  </Card>
 {/if}
