@@ -4,6 +4,7 @@
   import { Button, EmptyState, ErrorState, Input, LoadingRows, Notice, Page, Section, Segmented, Switch, scopeMeta } from "@/design-system";
   import { cn } from "@/lib/cn";
   import type { JsonEdit, JsonValue } from "@/lib/ipc";
+  import { lessMotion } from "@/lib/motion";
   import { useCommand } from "@/lib/query";
   import { router } from "@/navigation/router.svelte";
   import { changes } from "@/stores/changes.svelte";
@@ -158,7 +159,7 @@
   }
 
   function jump(category: string) {
-    document.getElementById(categoryId(category))?.scrollIntoView({ block: "start", behavior: "smooth" });
+    document.getElementById(categoryId(category))?.scrollIntoView({ block: "start", behavior: lessMotion() ? "auto" : "smooth" });
   }
 </script>
 
