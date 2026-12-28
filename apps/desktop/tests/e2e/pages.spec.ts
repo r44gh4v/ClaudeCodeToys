@@ -88,7 +88,10 @@ test("a rule is removed on its own, and the combined view names where each comes
 
 test("a rule is changed where it stands, or moved to another list with the change shown first", async ({ app, backend }) => {
   const before = await backend.file(USER_SETTINGS);
-  const lists = async () => (JSON.parse(await backend.file(USER_SETTINGS)) as { permissions: Record<string, string[] | undefined> }).permissions;
+  type Lists = { permissions: { deny: string[]; allow: string[] } };
+  const lists = async () => (JSON.parse(await backend.file(USER_SETTINGS)) as Lists).permissions;
+  // Other journeys share this sample, so what was there is read, not assumed.
+  const start = (JSON.parse(before) as Lists).permissions;
   const dialog = app.getByRole("dialog", { name: "Change a rule" });
   const box = dialog.getByRole("textbox", { name: "Rule" });
   const save = dialog.getByRole("button", { name: "Save change" });
@@ -108,8 +111,8 @@ test("a rule is changed where it stands, or moved to another list with the chang
   await dialog.getByRole("radio", { name: "Block" }).click();
   await save.click();
   await expect(dialog).toHaveCount(0);
-  await expect.poll(async () => (await lists()).deny).toEqual(["Read(./.env)", "Read(./secrets/**)", "Bash(git diff)"]);
-  expect((await lists()).allow).toEqual(["Bash(npm run *)", "Read(~/.zshrc)"]);
+  await expect.poll(async () => (await lists()).deny).toEqual([...start.deny, "Bash(git diff)"]);
+  expect((await lists()).allow).toEqual(start.allow.filter((rule) => rule !== "Bash(git status)"));
 
   // Blocked to asked loosens: the whole change is shown, and refusing it writes nothing.
   const tightened = await backend.file(USER_SETTINGS);
@@ -156,6 +159,8 @@ test("an exception rule is explained, keeps its place, and a rule written twice 
   await expect(review).toContainText("is an exception");
   await review.getByRole("button", { name: "Save change" }).click();
   await expect.poll(blocked).toEqual(["Read(*.env)", "Read(!sample.env)"]);
+  // The file is written before the page has read it again.
+  await expect(app.getByRole("button", { name: "Change the rule Read(*.env)" })).toHaveCount(1);
 
   await app.getByRole("button", { name: "Change the rule Read(*.env)" }).click();
   const dialog = app.getByRole("dialog", { name: "Change a rule" });
