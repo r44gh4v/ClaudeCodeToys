@@ -1,0 +1,101 @@
+# Overview
+
+Status: describes the feature as built.
+
+Code: `apps/desktop/src/features/dashboard/` (`DashboardPage.svelte`, `attention.ts`, `changes.ts`, `ChangesDialog.svelte`), `navigation/overview.ts` (the sections), `lib/history.ts` (grouping recent changes).
+
+## Purpose
+
+The first page: say what the user is working with, what needs attention and what changed, and lead to the page that deals with it.
+
+## User stories
+
+- As a newcomer I can see at once whether Claude Code was found, and where.
+- As a user I am told about problems without having to go looking for them.
+- As a user I can undo something I just changed.
+- As a user I can hide the parts I do not read and put the rest in my order.
+
+## Functional requirements
+
+1. The page is made of six sections, listed in `navigation/overview.ts`: Claude Code status, Needs a look, Where your settings come from, What Claude Code has to work with, Recent changes, What ClaudeCodeToys knows about your version. Their order and which are shown come from the preference `dashboard` ([preferences.md](preferences.md), requirements 17 and 18). "Arrange" in the header opens that part of Preferences.
+2. A hidden section asks the backend for nothing. With every section hidden the page says so and offers to arrange them.
+3. **Claude Code status** names the environment and shows one of: that it is checking; the error, with a way to retry; the version, path and "Installed" of the installation in use; "Found, but it did not report a version", with the path and "See why" (to Environments), when programs were found and none reported a version; or "Not installed". Beside it: the chosen project, or none, with a link to Projects.
+4. **Needs a look** is drawn only when there is something to say. In this order: each source that could not be read (Diagnostics, MCP servers, settings, the list of changes in Claude Code), with a way to retry; Claude Code not installed; each settings file that is not valid JSON; up to three settings set where Claude Code ignores them; up to four further problems that Diagnostics found outside settings; a count of the rest; and the newest unread notice of a changed Claude Code version. A problem already said by an earlier item is not repeated, and notes that are only informative are left to Diagnostics.
+5. The notice about a change opens a list of what is new, changed and removed, with links to the setting or launch option. "Mark as read" removes the notice.
+6. **Where your settings come from** lists the user, project, local and managed levels with their files and the number of settings in them, or why there is no file.
+7. **What Claude Code has to work with** shows the number of MCP servers and how many have a problem, the number of skills and agents, and the profile applied last as History records it, marked "Undone since" when a later undo took it back.
+8. **Recent changes** shows up to six changes of this environment, newest first, read from the newest 60 recorded steps. A change of one file has "Undo", which takes the route History uses ([history.md](history.md), requirement 7). A change of several files is one row with the number of steps and "Open in History"; it has no Undo per step, which would leave the change half done.
+9. **What ClaudeCodeToys knows about your version** counts the settings, launch options, environment variables, commands and hook events found, shows where they came from, and has "Rediscover".
+
+## Non-functional requirements
+
+- Each section loads on its own: a slow or failing one does not hold back the others.
+- Nothing on the page starts a stopped WSL distribution beyond what the chosen environment already needs.
+
+## Inputs and outputs
+
+| Input | Output |
+|---|---|
+| Environment, chosen project | The sections above |
+| "Undo" | The file as it was, recorded as a change of its own |
+| "Mark as read" | The notice is not shown again |
+| "Rediscover" | The registry is built again from the installed version |
+
+## Data contracts
+
+`environments_list`, `environment_status`, `projects_list`, `settings_overview`, `registry_get`, `registry_changes`, `registry_acknowledge`, `registry_refresh`, `history_list`, `history_detail`, `history_restore`, `diagnostics_run`, `mcp_list`, `docs_list`, `prefs_all`.
+
+## Dependencies
+
+The pages it links to, History, Diagnostics, the capability registry and Preferences.
+
+## Edge cases
+
+- A change with many steps can take up most of the 60 steps read; fewer than six rows are then shown, and History has the rest.
+- With no project chosen, the project and local levels say to choose one.
+- A change that was undone and then redone counts as applied again for "Undone since".
+
+## Error handling
+
+| Situation | Behaviour |
+|---|---|
+| The environment cannot be checked | The error and "retry" in the status section |
+| Settings, History or the registry cannot be read | The error in its section |
+| A check behind "Needs a look" fails | Said there: a check that could not run is not a check that passed |
+| Skills and agents, or the profile applied last, cannot be read | "Could not be read" in that row |
+| "Mark as read" fails | A message; the notice stays |
+
+## Security implications
+
+- The page reads. It writes only through Undo (which goes through the change flow and shows a review when the file changed since or protection would loosen) and by marking a notice as read.
+- Summaries from History and findings from Diagnostics arrive with credentials masked by the backend.
+
+## Acceptance criteria
+
+1. Sections follow the saved order and visibility, and reset returns the default.
+2. A hidden section asks for nothing.
+3. An installation that reports no version is not called missing, and leads to Environments.
+4. Problems already said are not repeated from Diagnostics.
+5. A source that cannot be read is said so.
+6. A broken MCP server and the profile applied last are shown.
+7. An undone profile is marked as undone, and a redone one is not.
+8. A notice about a changed version opens the list of changes and can be marked as read.
+9. A change of several files is one row that opens in History; a change of one file has Undo, which puts the file back.
+
+## Testing
+
+| Criterion | Covered by |
+|---|---|
+| 1 | Journey "arrange the Overview: move a section up, hide one, and reset" (`preferences.spec.ts`) |
+| 2 | Journey "a hidden section asks for nothing" (`overview.spec.ts`) |
+| 3 | Journey "an installation that reports no version is not called missing" |
+| 4 | `features/dashboard/attention.test.ts` |
+| 5 | Journey "the Overview says when its history and checks cannot be read" |
+| 6 | Journey "the Overview shows a broken server and the profile applied last" |
+| 7 | `attention.test.ts` |
+| 8 | Journeys "allow downloading, update, and see what changed" and, for the failure, the one in `open-forms.spec.ts`; `features/dashboard/changes.test.ts` |
+| 9 | Journey "a change of several files is one row among the recent changes"; `lib/history.test.ts` |
+
+## Not tested
+
+The "Not installed" state in the browser (the sample computer always has Claude Code; which findings are then left out is in `attention.test.ts`), the retry buttons, "Rediscover", and the links of each row to its page. The page in the desktop window is covered only by the loading of pages in the Desktop workflow.

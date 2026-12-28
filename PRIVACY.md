@@ -4,7 +4,7 @@ This describes what ClaudeCodeToys does with your data as the software is writte
 
 ## Summary
 
-ClaudeCodeToys runs on your computer and keeps everything there. It has no accounts, no telemetry, no analytics and no crash reporting of its own (for Windows' own, see below). The app makes no network request unless you turn on downloading reference information and ask it to (see below). The people who make it receive nothing from your use of it.
+ClaudeCodeToys runs on your computer and keeps everything there. It has no accounts, no telemetry, no analytics and no crash reporting of its own (for Windows' own, see below). The app makes no network request unless you turn on downloading reference information and ask it to (see below). The people who make it receive nothing from your use of it. A file in a project cannot change that: on Windows, a path it names on another computer (a network share) is not looked at, because looking would sign you in to that computer.
 
 ## What the app reads
 
@@ -32,7 +32,7 @@ In its own data folder on your computer:
 
 The web view that shows the app is told not to keep what you type into forms as suggestions.
 
-All of it is in one folder. The Appearance page shows where it and the logs are, and "Remove app data" there deletes it (on macOS also the folders the system keeps for the app); it never touches Claude Code's files. A Microsoft Store copy's data goes when you uninstall it.
+All of it is in one folder, which on macOS and Linux only your account can open. The Appearance page shows where it and the logs are, and "Remove app data" there deletes it (on macOS also the folders the system keeps for the app); it never touches Claude Code's files. A Microsoft Store copy's data goes when you uninstall it.
 
 ## What leaves your computer
 

@@ -7,11 +7,11 @@
   import Undo2 from "@lucide/svelte/icons/undo-2";
   import { Button, Chip, ErrorState, LoadingRows, Notice } from "@/design-system";
   import { dateTime } from "@/lib/format";
+  import { batchTitle, stepCount, stepLabel } from "@/lib/history";
   import { useCommand } from "@/lib/query";
   import { router } from "@/navigation/router.svelte";
   import { changes } from "@/stores/changes.svelte";
   import { kindMeta } from "./kinds";
-  import { batchTitle, stepCount, stepLabel } from "./model";
 
   interface Props {
     batch: string;

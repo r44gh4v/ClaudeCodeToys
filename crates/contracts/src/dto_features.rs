@@ -36,6 +36,9 @@ pub struct DocImport {
     /// Where it points, resolved against the importing file.
     pub resolved: String,
     pub exists: bool,
+    /// It names another computer, so nothing was looked at and `exists` says
+    /// nothing.
+    pub elsewhere: bool,
     /// The app may read it, and it is in the list to be opened.
     pub openable: bool,
     pub line: u32,
@@ -726,6 +729,8 @@ pub struct PluginInfo {
     pub last_updated: Option<String>,
     /// The installed files are present on disk.
     pub present: bool,
+    /// Its folder is on another computer, so it was not looked at.
+    pub elsewhere: bool,
     /// The effective state, when any settings file sets it.
     #[ts(optional = nullable)]
     pub enabled: Option<bool>,

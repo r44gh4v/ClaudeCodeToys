@@ -99,6 +99,8 @@ App-owned settings are stored through the existing preferences repository (`pref
 
 Rules for shortcuts: actions are registered once with an id, a title and a default combination; the command palette and the shortcut editor both read that registry. A combination that is already taken is refused with the name of the action that holds it. Keys the system or text boxes keep for themselves are refused in the editor and also left out when they arrive another way (an imported file, a hand-edited value). "Reset" removes the key from preferences.
 
+The pages these operations are offered on are specified in [features/](features/README.md), among them [Overview](features/overview.md), [History](features/history.md) and [Appearance](features/appearance.md).
+
 Preferences as built (full detail in [features/preferences.md](features/preferences.md)):
 
 - A Preferences page, next to Appearance, is made of sections; a new one is a component and one line. It edits the shortcuts, the sidebar and the Overview, and exports and imports them.
@@ -178,6 +180,7 @@ As built for profiles:
 - **Duplicate** of a single file is planned by the backend (`docs_copy`) and saved by the user. The backend works out where the copy goes and what it holds; nothing is written until the copy is saved through the normal change flow, so such a duplicate is one "created" entry in History. At the same level the copy sits beside the original, so a command in a subfolder keeps its group; at another level it starts at the top of that level's folder. A skill always goes straight into the skills folder. Something the user does not own (an organisation skill, a synced skill) can be copied into a folder they do own. A skill whose folder holds other files is copied whole and at once (`docs_copy_folder`, see "Skill folders as built" below).
 - **Rename** is done by the backend (`docs_rename`) through the change pipeline: the content is written under the new name, then the old file is removed, as two steps of one batch. A failure between the two leaves both files and says so; nothing is lost. History shows the batch as one change: Undo all, or restoring the removal, returns the old file byte for byte. A skill is renamed with everything in its folder.
 - In both, a `name` line in the file's frontmatter (for a skill, in its main file) is set to the new name. Nothing else in any file changes, and a file without the line is not given one.
+- **Links.** A file that is a link is not renamed or deleted, since that would act on what it points to; a skill folder is covered below. Changing a file through a link into a file of another owner asks for confirmation first. A rename or folder copy inside a linked folder that leads to another owner is refused before anything is written, since it has no step to confirm at.
 - The backend finds the original among the folders of its kind and refuses a path anywhere else, so neither operation can be pointed at an arbitrary file.
 - **Delete** of a skill removes the skill's folder when it is then empty. The removal uses the operating system's "remove empty directory", which cannot take content with it, and only ever applies to a folder one level below a `skills` folder, or, after files leave a skill's folder in a rename or an undo, to the emptied folders inside it.
 
