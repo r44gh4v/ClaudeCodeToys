@@ -26,7 +26,7 @@ What is tested at each layer, with what, and how to run it.
 | Windows installer | A silent per-user install, the app starting and reporting its install channel, a second install over the first, a silent uninstall and what it leaves, inside Windows Sandbox | A script | `scripts/try-installer-in-sandbox.mjs` | `pnpm release:try` after `pnpm build` (Windows, by hand) |
 | Installers on GitHub | Each installer installs, starts and removes on its system, and puts the license texts in their folder. On Windows also: the uninstaller's "Delete the application data" with its window and silently, with folder links in the data, the app running and a file that cannot be removed; and an installation into a folder that holds other files | Scripts | `.github/workflows/installers.yml`, `scripts/ci/` | On pull requests that touch packaging, and as part of a release |
 
-`pnpm verify` runs the Rust and frontend checks and the release script tests. `pnpm e2e` is separate because it starts servers and takes about four minutes.
+`pnpm verify` runs the Rust and frontend checks and the release script tests. `pnpm e2e` is separate because it starts servers and takes about a quarter of an hour.
 
 ## How the browser journeys stay safe
 
