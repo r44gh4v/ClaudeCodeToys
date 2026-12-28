@@ -77,4 +77,24 @@ describe("running a command", () => {
     held.end();
     expect(await finished).toBe(true);
   });
+
+  it("adds a burst of output in one go, and all of it before the run ends", async () => {
+    vi.useFakeTimers();
+    try {
+      const held = openStream();
+      const finished = runner.run("Adding", ["plugin", "marketplace", "add", "example/x"]);
+      for (let line = 1; line <= 1000; line++) held.send({ type: "stdout", line: `line ${line}` });
+      expect(runner.current?.lines.length, "each line was drawn by itself").toBe(0);
+      vi.advanceTimersByTime(50);
+      expect(runner.current?.lines.length).toBe(1000);
+
+      held.send({ type: "stderr", line: "last words" });
+      held.send({ type: "exit", code: 0, success: true });
+      expect(runner.current?.lines.at(-1)?.text).toBe("last words");
+      held.end();
+      expect(await finished).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

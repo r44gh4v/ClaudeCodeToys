@@ -1,0 +1,216 @@
+# Trials of the real desktop app: real window, real backend, on machines that are thrown away
+# afterwards (docs/testing/desktop.md). It reads the repository and publishes nothing.
+#
+# Runs when a pull request touches the desktop host, the trials or this file, for every change of
+# the app on main, when a person starts it (Actions, Desktop, Run workflow), and as part of a release.
+name: Desktop
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/desktop.yml"
+      - "apps/desktop/src-tauri/**"
+      - "apps/desktop/tests/desktop/**"
+  # Any change to the app, once it is merged: too slow to wait for in every pull request.
+  push:
+    branches: [main]
+    paths:
+      - "Cargo.lock"
+      - "pnpm-lock.yaml"
+      - "apps/desktop/**"
+      - "crates/**"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  windows:
+    name: Window trials (Windows)
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: 1.100.0
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: desktop
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # A debug build with the interface built in, as the trials expect.
+      - name: Build the app
+        run: pnpm --filter @cct/desktop tauri build --debug --no-bundle
+
+      - name: Try the app
+        shell: bash
+        working-directory: apps/desktop/tests/desktop
+        env:
+          CCT_TRIAL_DIR: ${{ runner.temp }}/trials
+        run: node --test --test-concurrency=1 --test-timeout=180000 --test-reporter=spec trials/*.test.mjs
+
+      # These use the account's real data folders, which only a thrown-away machine allows.
+      - name: Try moving and removing the app's data
+        if: ${{ !cancelled() }}
+        shell: bash
+        working-directory: apps/desktop/tests/desktop
+        env:
+          CCT_TRIAL_DIR: ${{ runner.temp }}/trials
+          CCT_DESTRUCTIVE_TRIALS: "1"
+        run: node --test --test-concurrency=1 --test-timeout=180000 --test-reporter=spec ci-only/*.test.mjs
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-windows
+          path: ${{ runner.temp }}/trials/out/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  linux:
+    name: Window trials (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # A virtual screen, a window manager, something to type with and the web view's WebDriver.
+      - name: Install what the trials need
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev webkit2gtk-driver xvfb xdotool fluxbox dbus-x11
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: 1.100.0
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: desktop
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # A debug build with the interface built in, as the trials expect.
+      - name: Build the app
+        run: pnpm --filter @cct/desktop tauri build --debug --no-bundle
+
+      - name: Try the app
+        working-directory: apps/desktop/tests/desktop
+        env:
+          CCT_TRIAL_DIR: ${{ runner.temp }}/trials
+        run: dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" sh ./on-virtual-screen.sh node --test --test-concurrency=1 --test-timeout=180000 --test-reporter=spec trials/*.test.mjs
+
+      - name: Try removing the app's data
+        if: ${{ !cancelled() }}
+        working-directory: apps/desktop/tests/desktop
+        env:
+          CCT_TRIAL_DIR: ${{ runner.temp }}/trials
+          CCT_DESTRUCTIVE_TRIALS: "1"
+        run: dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" sh ./on-virtual-screen.sh node --test --test-concurrency=1 --test-timeout=180000 --test-reporter=spec ci-only/*.test.mjs
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-linux
+          path: ${{ runner.temp }}/trials/out/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  macos:
+    name: Start and quit (macOS)
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: 1.100.0
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: desktop
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # A debug build with the interface built in, as the trials expect.
+      - name: Build the app
+        run: pnpm --filter @cct/desktop tauri build --debug --no-bundle
+
+      # No driver reaches this web view, so only starting and quitting are tried.
+      - name: Try the app
+        working-directory: apps/desktop/tests/desktop
+        env:
+          CCT_TRIAL_DIR: ${{ runner.temp }}/trials
+        run: node --test --test-concurrency=1 --test-timeout=180000 --test-reporter=spec trials/smoke.test.mjs
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-macos
+          path: ${{ runner.temp }}/trials/out/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  claude-code:
+    name: Commands of the real Claude Code
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      # From its official source, without signing in.
+      - name: Install Claude Code
+        run: |
+          curl -fsSL https://claude.ai/install.sh -o "$RUNNER_TEMP/install.sh"
+          bash "$RUNNER_TEMP/install.sh"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Run the commands the app relies on
+        run: node --test apps/desktop/tests/desktop/real-claude.mjs

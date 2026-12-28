@@ -29,6 +29,9 @@ export interface Run {
   cancelling: boolean;
 }
 
+/** How often output that has arrived is added to the dialog. */
+const FLUSH_EVERY_MS = 50;
+
 class Runner {
   /** The run shown in the dialog, if any. */
   current = $state<Run | null>(null);
@@ -62,24 +65,43 @@ class Runner {
     this.current = run;
     const live = this.current;
 
+    // Output can arrive faster than it can be drawn: adding each line by itself
+    // lays the whole log out again, and a few thousand lines stop the window.
+    let waiting: RunLine[] = [];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const flush = () => {
+      clearTimeout(timer);
+      timer = undefined;
+      if (waiting.length === 0) return;
+      // One by one: a very large burst is too many arguments for one call.
+      for (const line of waiting) live.lines.push(line);
+      waiting = [];
+    };
+    const add = (stream: RunLine["stream"], text: string) => {
+      waiting.push({ stream, text });
+      timer ??= setTimeout(flush, FLUSH_EVERY_MS);
+    };
+
     const onEvent = (event: StreamEvent) => {
       switch (event.type) {
         case "started":
           // An operation of several commands shows each one as it starts.
-          if (live.lines.length > 0) live.lines.push({ stream: "out", text: `$ ${event.commandLine}` });
+          if (live.lines.length + waiting.length > 0) add("out", `$ ${event.commandLine}`);
           else live.commandLine = event.commandLine;
           break;
         case "stdout":
-          live.lines.push({ stream: "out", text: event.line });
+          add("out", event.line);
           break;
         case "stderr":
-          live.lines.push({ stream: "err", text: event.line });
+          add("err", event.line);
           break;
         case "exit":
+          flush();
           live.exitCode = event.code;
           live.status = event.success ? "succeeded" : "failed";
           break;
         case "failed":
+          flush();
           live.status = "failed";
           live.error = event.error.message;
           break;
@@ -92,6 +114,7 @@ class Runner {
       live.status = "failed";
       live.error = error instanceof BackendError ? error.message : "The command could not be started.";
     }
+    flush();
     if (live.status === "running") {
       live.status = "failed";
       live.error = "The command ended without reporting a result.";
