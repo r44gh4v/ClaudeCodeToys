@@ -280,6 +280,10 @@ jobs:
           - os: windows-11-arm
             machine: "AA64"
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-files
@@ -316,6 +320,12 @@ jobs:
           if (Test-Path $dir) { throw "left in the installation folder: $((Get-ChildItem -Recurse -Force $dir).FullName -join ', ')" }
           if (Test-Path 'HKCU:\Software\r44gh4v\ClaudeCodeToys') { throw 'the installer registry key is still there' }
           if (Test-Path "$env:APPDATA\io.github.r44gh4v.claudecodetoys") { throw 'data was written to the roaming folder' }
+
+      - name: Delete the data, uninstall silently, install beside other files
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: ./scripts/ci/try-uninstall-windows.ps1 "release/ClaudeCodeToys_$($env:VERSION)_windows-setup.exe"
 
   try-macos:
     name: Open (${{ matrix.os }})
