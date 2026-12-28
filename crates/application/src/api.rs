@@ -859,6 +859,10 @@ impl ApiHandler for AppApi {
         self.documents.other_files(&args).await
     }
 
+    async fn docs_check_name(&self, args: DocNameArgs) -> ApiResult<Vec<String>> {
+        self.documents.check_new_name(&args).await
+    }
+
     async fn templates_list(&self, args: TemplatesQuery) -> ApiResult<Vec<DocTemplate>> {
         self.templates.list(&args.kinds).await
     }

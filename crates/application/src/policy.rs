@@ -5,11 +5,15 @@
 //! allow-list: Claude Code's own
 //! configuration directory, a fixed set of configuration files inside
 //! registered projects, and read-only access to organisation policy.
-//! Credential stores are refused outright.
+//! Credential stores are refused outright. One folder can be added by a
+//! setting: the one the user or the organisation chose for auto memory, for
+//! the Markdown files directly in it.
 
-use cct_contracts::dto::{EnvironmentInfo, Project};
+use cct_contracts::dto::{ConfigScope, EnvKind, EnvironmentInfo, OsFamily, Project};
 use cct_contracts::error::{ApiError, ApiResult};
-use cct_domain::pathutil::{file_name, is_within, normalize, parent, relative_to, same_path};
+use cct_domain::jsondoc::parse_json;
+use cct_domain::memory::{leads_off, named_folder};
+use cct_domain::pathutil::{file_name, is_within, join, normalize, parent, relative_to, same_path};
 use cct_domain::scope::ClaudePaths;
 
 use crate::ports::EnvFs;
@@ -53,6 +57,8 @@ fn is_credential_file(relative: &str) -> bool {
         || name == "mcp-needs-auth-cache.json"
 }
 
+const TRANSCRIPTS: &str = "Session transcripts are written by Claude Code and are read-only here.";
+
 /// Files under the config directory that Claude Code owns and rewrites;
 /// they can be read but must be changed through the CLI.
 fn cli_owned_reason(relative: &str) -> Option<&'static str> {
@@ -60,7 +66,7 @@ fn cli_owned_reason(relative: &str) -> Option<&'static str> {
     if lower.starts_with("plugins/") && !lower.starts_with("plugins/data/") {
         Some("Plugin state is managed by Claude Code. Use the plugin actions instead of editing it.")
     } else if lower.starts_with("projects/") && !lower.contains("/memory/") {
-        Some("Session transcripts are written by Claude Code and are read-only here.")
+        Some(TRANSCRIPTS)
     } else if lower.starts_with("remote-settings") || lower.starts_with("policy-limits") || lower.starts_with("backups/") || lower.starts_with("cache/") {
         Some("This file is maintained by Claude Code.")
     } else if lower.starts_with("skills/synced/") {
@@ -146,13 +152,21 @@ async fn check_under_roots(fs: &dyn EnvFs, env: &EnvironmentInfo, projects: &[Pr
     check_access(&real, &roots, path)
 }
 
-/// A target that may hold a credential, which no link makes readable.
-fn may_hold_secrets(path: &str) -> bool {
+/// Whether a path is, or is inside, a folder that keeps keys and passwords.
+/// Both separators count, and so do the dots and spaces Windows drops from
+/// the end of a name.
+fn in_private_folder(path: &str) -> bool {
     const PRIVATE_FOLDERS: [&str; 9] = [".ssh", ".aws", ".gnupg", ".kube", ".docker", ".azure", ".codex", "gcloud", ".password-store"];
     let lower = path.replace('\\', "/").to_ascii_lowercase();
+    let parts: Vec<&str> = lower.split('/').map(|part| part.trim_end_matches(['.', ' '])).collect();
+    parts.iter().any(|part| PRIVATE_FOLDERS.contains(part)) || parts.windows(2).any(|pair| pair == [".config", "gh"] || pair == ["library", "keychains"])
+}
+
+/// A target that may hold a credential, which no link makes readable.
+fn may_hold_secrets(path: &str) -> bool {
+    let lower = path.replace('\\', "/").to_ascii_lowercase();
     let name = lower.rsplit('/').next().unwrap_or(&lower);
-    lower.split('/').any(|part| PRIVATE_FOLDERS.contains(&part))
-        || lower.contains("/.config/gh/")
+    in_private_folder(path)
         || name == "auth.json"
         || name.contains("token")
         || name == "hosts"
@@ -184,6 +198,188 @@ pub async fn leads_to_another_owner(fs: &dyn EnvFs, env: &EnvironmentInfo, proje
     let (real, roots) = resolved_roots(fs, env, projects).await?;
     let from = place(env, projects, asked).or_else(|| place(&real, &roots, asked));
     Ok(from != place(&real, &roots, resolved))
+}
+
+/// Settings files and git's pointers are read to find things, never shown.
+const MAX_SETTINGS_BYTES: u64 = 1024 * 1024;
+const MAX_POINTER_BYTES: u64 = 4096;
+
+/// Where the settings put auto memory.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MemoryChoice {
+    /// Nothing the app follows chooses a folder: it is the project's own.
+    Default,
+    /// The folder the user or the organisation chose.
+    Chosen { dir: String, from: ConfigScope },
+    /// A value the app does not follow, and why.
+    Refused { value: String, from: ConfigScope, reason: String },
+}
+
+/// What a settings file says for `autoMemoryDirectory`. `None` when it says
+/// nothing, or cannot be read.
+pub(crate) async fn memory_setting(fs: &dyn EnvFs, env: &EnvironmentInfo, projects: &[Project], path: &str) -> Option<String> {
+    let real = fs.resolve(env, path).await.ok()?;
+    // Not `check_file`, which itself asks where memory is.
+    check_under_roots(fs, env, projects, path).await.ok()?;
+    if check_under_roots(fs, env, projects, &real).await.is_err() && (may_hold_secrets(&real) || !real.to_ascii_lowercase().ends_with(".json")) {
+        return None;
+    }
+    let stat = fs.stat(env, &real).await.ok()?;
+    if !stat.is_file || stat.size > MAX_SETTINGS_BYTES {
+        return None;
+    }
+    let bytes = fs.read(env, &real).await.ok()??;
+    let parsed = parse_json(&String::from_utf8_lossy(&bytes)).ok()?;
+    let value = parsed.value.get("autoMemoryDirectory")?;
+    Some(value.as_str().map_or_else(|| value.to_string(), str::to_owned))
+}
+
+/// Why a folder is not opened as the one memory is kept in. The rules are on
+/// the path as written, so they are applied to where it really is as well.
+fn refused_memory_folder(env: &EnvironmentInfo, dir: &str) -> Option<&'static str> {
+    let style = env.path_style;
+    if leads_off(dir) {
+        return Some("it is on another computer");
+    }
+    // Compared without capitals on every system: refusing too much is harmless.
+    let lower = normalize(style, dir).to_lowercase();
+    let holds = |inner: &str| !inner.is_empty() && is_within(style, &inner.to_lowercase(), &lower);
+    let parts: Vec<&str> = lower.split(['/', '\\']).filter(|part| !part.is_empty()).collect();
+    let mounted_drive = matches!(parts.as_slice(), ["mnt", drive] if drive.len() == 1 && (env.kind == EnvKind::Wsl || env.os == OsFamily::Linux))
+        || (env.os == OsFamily::Macos && matches!(parts.as_slice(), ["volumes", _]));
+    if parent(style, &lower).is_none() || mounted_drive {
+        return Some("it is a whole drive or file system");
+    }
+    if holds(&env.home) {
+        return Some("it is your home folder, or holds it");
+    }
+    if holds(&env.config_dir) {
+        return Some("it is Claude Code's own folder, or holds it");
+    }
+    if in_private_folder(&lower) {
+        return Some("it keeps keys or passwords");
+    }
+    let managed = ClaudePaths::new(env).managed_dir().to_lowercase();
+    if holds(&managed) || is_within(style, &lower, &managed) {
+        return Some("it belongs to the organisation's policy");
+    }
+    if !env.config_dir.is_empty()
+        && let Some(relative) = relative_to(style, &lower, &env.config_dir.to_lowercase())
+    {
+        let note = format!("{relative}/note.md");
+        if is_credential_file(&note) {
+            return Some("Claude Code keeps sessions or credentials there");
+        }
+        if !note.starts_with("projects/") && cli_owned_reason(&note).is_some() {
+            return Some("Claude Code looks after that folder itself");
+        }
+    }
+    None
+}
+
+/// The folder auto memory is kept in, as far as the user's and the
+/// organisation's settings choose it. A project's settings files are never
+/// followed: a repository could use them to open any folder to the app.
+pub async fn memory_choice(fs: &dyn EnvFs, env: &EnvironmentInfo, projects: &[Project]) -> MemoryChoice {
+    let style = env.path_style;
+    let paths = ClaudePaths::new(env);
+    // The organisation's base file, then its drop-ins in name order, the last
+    // one to say something winning; only then the user's.
+    let mut managed: Vec<String> = paths.settings_file(ConfigScope::Managed, None).into_iter().collect();
+    let dropins = paths.managed_dropin_dir();
+    let mut names: Vec<String> = fs.list(env, &dropins).await.unwrap_or_default().into_iter().filter(|entry| !entry.is_dir).map(|entry| entry.name).collect();
+    names.retain(|name| name.to_ascii_lowercase().ends_with(".json"));
+    names.sort();
+    managed.extend(names.iter().map(|name| join(style, &dropins, &[name])));
+
+    let mut found = None;
+    for path in managed.iter().rev() {
+        if let Some(value) = memory_setting(fs, env, projects, path).await {
+            found = Some((value, ConfigScope::Managed));
+            break;
+        }
+    }
+    if found.is_none()
+        && !env.config_dir.is_empty()
+        && let Some(path) = paths.settings_file(ConfigScope::User, None)
+    {
+        found = memory_setting(fs, env, projects, &path).await.map(|value| (value, ConfigScope::User));
+    }
+    let Some((value, from)) = found else { return MemoryChoice::Default };
+
+    let refused = |value: String, reason: &str| MemoryChoice::Refused { value, from, reason: reason.to_owned() };
+    let dir = match named_folder(style, &env.home, &value) {
+        Ok(dir) => dir,
+        Err(reason) => return refused(value, reason),
+    };
+    if let Some(reason) = refused_memory_folder(env, &dir) {
+        return refused(value, reason);
+    }
+    // A link is judged by where it leads.
+    let (Ok(real), Ok((seen, _))) = (fs.resolve(env, &dir).await, resolved_roots(fs, env, projects).await) else {
+        return refused(value, "it could not be looked at");
+    };
+    if let Some(reason) = refused_memory_folder(env, &real).or_else(|| refused_memory_folder(&seen, &real)) {
+        return refused(value, reason);
+    }
+    MemoryChoice::Chosen { dir, from }
+}
+
+fn is_markdown(path: &str) -> bool {
+    extension(path).as_deref() == Some("md")
+}
+
+/// Whether `path` is a Markdown file directly in the chosen memory folder.
+async fn is_memory_note(fs: &dyn EnvFs, env: &EnvironmentInfo, projects: &[Project], path: &str) -> bool {
+    if !is_markdown(path) {
+        return false;
+    }
+    let MemoryChoice::Chosen { dir, .. } = memory_choice(fs, env, projects).await else { return false };
+    let style = env.path_style;
+    let Some(folder) = parent(style, path) else { return false };
+    same_path(style, &folder, &dir) || fs.resolve(env, &dir).await.is_ok_and(|real| same_path(style, &folder, &real))
+}
+
+/// Whether the chosen memory folder could change what the other rules said:
+/// they refuse the path, or take it for one of the conversation records. Asked
+/// first, since finding the folder means reading settings files.
+fn memory_could_open(found: &ApiResult<Access>) -> bool {
+    match found {
+        Ok(Access::ReadWrite) => false,
+        Ok(Access::ReadOnly(reason)) => reason == TRANSCRIPTS,
+        Err(_) => true,
+    }
+}
+
+/// What the other rules say, with the chosen memory folder's notes added: they
+/// can be changed wherever that folder is.
+async fn with_memory(fs: &dyn EnvFs, env: &EnvironmentInfo, projects: &[Project], path: &str, found: ApiResult<Access>) -> ApiResult<Access> {
+    if memory_could_open(&found) && is_memory_note(fs, env, projects, path).await { Ok(Access::ReadWrite) } else { found }
+}
+
+async fn check_place(fs: &dyn EnvFs, env: &EnvironmentInfo, projects: &[Project], path: &str) -> ApiResult<Access> {
+    let found = check_under_roots(fs, env, projects, path).await;
+    with_memory(fs, env, projects, path, found).await
+}
+
+/// Access to a path as it is written, for saying who a listed file belongs to.
+pub async fn check_listed(fs: &dyn EnvFs, env: &EnvironmentInfo, projects: &[Project], path: &str) -> ApiResult<Access> {
+    with_memory(fs, env, projects, path, check_access(env, projects, path)).await
+}
+
+/// Reads one of the small files git writes to say where a repository is: a
+/// `.git` file, or a worktree's `commondir`. The text is only followed, never
+/// shown. A link or anything large is left alone.
+pub(crate) async fn read_git_pointer(fs: &dyn EnvFs, env: &EnvironmentInfo, path: &str) -> Option<String> {
+    if !matches!(file_name(env.path_style, path), ".git" | "commondir") {
+        return None;
+    }
+    let stat = fs.stat(env, path).await.ok()?;
+    if !stat.is_file || stat.is_link || stat.size > MAX_POINTER_BYTES {
+        return None;
+    }
+    let bytes = fs.read(env, path).await.ok()??;
+    (bytes.len() as u64 <= MAX_POINTER_BYTES).then(|| String::from_utf8(bytes).ok()).flatten()
 }
 
 /// What reading a listed file came to.
@@ -225,7 +421,11 @@ async fn without_links(fs: &dyn EnvFs, env: &EnvironmentInfo, projects: &[Projec
 /// `limit` bytes.
 pub async fn read_checked(fs: &dyn EnvFs, env: &EnvironmentInfo, projects: &[Project], path: &str, limit: u64) -> Checked {
     let direct = match check_access(env, projects, path) {
-        Ok(access) if without_links(fs, env, projects, path).await => Some(access),
+        // A note taken for a conversation record may be one the memory setting
+        // opens for changes, which the slower way below finds out.
+        Ok(access) if !(is_markdown(path) && access.read_only_reason().as_deref() == Some(TRANSCRIPTS)) && without_links(fs, env, projects, path).await => {
+            Some(access)
+        }
         _ => None,
     };
     let (real, access) = match direct {
@@ -264,8 +464,8 @@ fn extension(path: &str) -> Option<String> {
 /// file that lives elsewhere, such as in a folder of dotfiles, can be read
 /// and is never written. The second value says that this is such a file.
 pub async fn check_file(fs: &dyn EnvFs, env: &EnvironmentInfo, projects: &[Project], requested: &str, resolved: &str) -> ApiResult<(Access, bool)> {
-    let asked = check_under_roots(fs, env, projects, requested).await?;
-    let refused = match check_under_roots(fs, env, projects, resolved).await {
+    let asked = check_place(fs, env, projects, requested).await?;
+    let refused = match check_place(fs, env, projects, resolved).await {
         Ok(found) => return Ok((if asked.writable() { found } else { asked }, false)),
         Err(refused) => refused,
     };
@@ -400,5 +600,79 @@ mod tests {
     fn managed_policy_is_read_only() {
         assert!(matches!(check("/etc/claude-code/managed-settings.json"), Ok(Access::ReadOnly(_))));
         assert!(matches!(check("/etc/claude-code/managed-settings.d/10-team.json"), Ok(Access::ReadOnly(_))));
+    }
+
+    #[test]
+    fn every_place_auto_memory_may_not_be() {
+        let linux = env();
+        for dir in [
+            "/",
+            "/home",
+            "/home/me",
+            "/HOME/Me",
+            "/mnt/c",
+            "/home/me/.claude",
+            "/home/me/.ssh",
+            "/home/me/.ssh/notes",
+            "/srv/.aws",
+            "/home/me/.gnupg",
+            "/home/me/.kube",
+            "/home/me/.docker",
+            "/home/me/.azure",
+            "/home/me/.codex",
+            "/home/me/.config/gcloud",
+            "/home/me/.password-store",
+            "/home/me/.config/gh",
+            "/etc",
+            "/etc/claude-code",
+            "/etc/claude-code/memory",
+            "/home/me/.claude/sessions",
+            "/home/me/.claude/ide",
+            "/home/me/.claude/daemon/x",
+            "/home/me/.claude/session-env",
+            "/home/me/.claude/paste-cache",
+            "/home/me/.claude/debug",
+            "/home/me/.claude/plugins",
+            "/home/me/.claude/skills/synced",
+            "/home/me/.claude/cache",
+            "/home/me/.claude/backups",
+            "//server/share/notes",
+        ] {
+            assert!(refused_memory_folder(&linux, dir).is_some(), "{dir}");
+        }
+        for dir in
+            ["/home/me/notes", "/home/me/.claude/notes", "/home/me/.claude/projects/shared/memory", "/srv/memory", "/work/app/notes", "/mnt/c/Users/me/notes"]
+        {
+            assert_eq!(refused_memory_folder(&linux, dir), None, "{dir}");
+        }
+
+        let windows = EnvironmentInfo {
+            os: OsFamily::Windows,
+            path_style: PathStyle::Windows,
+            home: "C:\\Users\\me".into(),
+            config_dir: "C:\\Users\\me\\.claude".into(),
+            ..env()
+        };
+        for dir in [
+            "C:\\",
+            "D:\\",
+            "c:\\users",
+            "C:\\USERS\\ME",
+            "C:\\Users\\me\\.claude",
+            "C:\\Users\\me\\.SSH",
+            "C:\\Users\\me\\.ssh. ",
+            "\\\\server\\share\\notes",
+            "//wsl.localhost/Ubuntu/home/me",
+            "C:\\Program Files",
+            "C:\\Program Files\\ClaudeCode\\notes",
+        ] {
+            assert!(refused_memory_folder(&windows, dir).is_some(), "{dir}");
+        }
+        assert_eq!(refused_memory_folder(&windows, "D:\\notes"), None);
+
+        let mac = EnvironmentInfo { os: OsFamily::Macos, home: "/Users/me".into(), config_dir: "/Users/me/.claude".into(), ..env() };
+        for dir in ["/Volumes/Backup", "/Users", "/Users/me/Library/Keychains"] {
+            assert!(refused_memory_folder(&mac, dir).is_some(), "{dir}");
+        }
     }
 }
