@@ -279,9 +279,6 @@
       </CommandGroup>
     {/each}
 
-    {#if loading.length > 0}
-      <p class="text-fg-muted px-3 py-2 text-xs" role="status">Still reading: {loading.join(", ")}.</p>
-    {/if}
     {#each failed as source (source.name)}
       <CommandGroup value={`failed ${source.name}`}>
         <CommandItem value={`failed:${source.name}`} onSelect={() => void source.query.refetch()} class="[&>svg:last-child]:hidden">
@@ -291,6 +288,10 @@
       </CommandGroup>
     {/each}
   </CommandList>
+  <!-- Outside the list: a list of choices may hold nothing but choices. -->
+  {#if loading.length > 0}
+    <p class="text-fg-muted shrink-0 px-5 py-2 text-xs" role="status">Still reading: {loading.join(", ")}.</p>
+  {/if}
   <div class="bg-sunken text-fg-muted flex shrink-0 flex-wrap gap-x-5 gap-y-1 border-t px-5 py-2.5 text-xs">
     <span class="flex items-center gap-1.5"><Kbd>Enter</Kbd> opens</span>
     <span class="flex items-center gap-1.5"><Kbd>↑</Kbd><Kbd>↓</Kbd> choose</span>
