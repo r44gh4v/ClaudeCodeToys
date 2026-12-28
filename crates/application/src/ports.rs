@@ -26,6 +26,9 @@ pub enum PortError {
     Cancelled,
     #[error("the file changed on disk")]
     Changed,
+    /// A program that cannot be started as asked, with the reason to show.
+    #[error("{0}")]
+    CannotStart(String),
     /// A path a file names leads to another computer, so it was not touched.
     #[error("{0} is on another computer, so it was not opened")]
     Elsewhere(String),
@@ -55,6 +58,7 @@ impl From<PortError> for ApiError {
             PortError::Timeout => ApiError::new(ErrorCode::Timeout, "The operation took too long and was stopped."),
             PortError::Cancelled => ApiError::new(ErrorCode::Cancelled, "The operation was cancelled."),
             PortError::Changed => ApiError::new(ErrorCode::Conflict, CHANGED_ON_DISK),
+            PortError::CannotStart(message) => ApiError::unsupported(message),
             PortError::Misnamed(path) => ApiError::blocked(format!(
                 "\"{path}\" is not opened: its name holds a character that Windows, which reads files in WSL, would take to mean another file."
             )),
@@ -218,6 +222,11 @@ pub trait OutputSink: Send + Sync {
 
 #[async_trait]
 pub trait ProcessRunner: Send + Sync {
+    /// Whether `spec` could be started as it is, or [`PortError::CannotStart`]:
+    /// a folder the program cannot run in, a command line too long for the
+    /// system. Starts nothing, so that a change made of several commands is
+    /// refused before its first one.
+    async fn check_start(&self, env: &EnvironmentInfo, spec: &ProcessSpec) -> PortResult<()>;
     /// Runs to completion and captures output (size-capped).
     async fn run(&self, env: &EnvironmentInfo, spec: ProcessSpec) -> PortResult<ProcessOutput>;
     /// Runs and forwards output line by line. Returns the exit code.

@@ -86,6 +86,7 @@ async fn permissions_survive_copy_rename_and_undo_all() {
             source: source.clone(),
             scope: ConfigScope::User,
             name: "second".into(),
+            confirmed: None,
         })
         .await
         .expect("copy");

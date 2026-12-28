@@ -60,7 +60,7 @@ Run one pass over what the other features already know and turn it into findings
    | Settings | `env.outdated` | Warning | A variable in an `env` setting is deprecated, or was removed in the installed version or an earlier one |
    | Settings | `env.shared-credential` | Warning | The project's shared settings hold a credential in `env` |
    | Settings | `settings.read-only` | Info | A user, project or local file cannot be written |
-   | Missing programs | `programs.missing` | Warning | A hook, the status line or a local MCP server names a program that is not there. Only folders are looked into; nothing runs. No finding when it cannot be told: a shell builtin, a variable, a relative path, a tool Git Bash brings, or an unknown `PATH` |
+   | Missing programs | `programs.missing` | Warning | A hook, the status line or a local MCP server names a program that is not there. Only folders are looked into; nothing runs. No finding when it cannot be told: a shell builtin, a variable, a relative path, a tool Git Bash brings, or an unknown `PATH`. A folder of the `PATH` on another computer is not looked at: the later folders still are, and a program found in none of them is then not reported missing |
    | Missing programs | `programs.git-missing` | Info | Git is not on the `PATH` |
    | Skills and agents | `skills.broken-link`, `skills.unknown-reference` | Warning | A skill links to a file that is not there, or an agent asks for a skill that is not there |
    | Hooks | `hooks.malformed` | Warning | An entry Claude Code cannot use |

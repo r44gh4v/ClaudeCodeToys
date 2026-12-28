@@ -184,6 +184,9 @@
     }
   }
 
+  /** Windows cannot start a `.cmd`, which is how npm installs Claude Code, in such a folder. */
+  const onNetworkShare = (folder: string) => env?.pathStyle === "windows" && /^[\\/]{2}/.test(folder);
+
   async function select(project: Project) {
     if (await drafts.confirmLeave()) openProject(project.id);
   }
@@ -268,6 +271,9 @@
             {#if project.hasClaudeMd}<Chip>CLAUDE.md</Chip>{/if}
             {#if project.hasMcpJson}<Chip>.mcp.json</Chip>{/if}
             {#if project.lastOpenedAt}<span class="text-fg-subtle text-xs">opened {relativeTime(project.lastOpenedAt)}</span>{/if}
+            {#if onNetworkShare(project.path)}
+              <span class="text-warning-fg basis-full text-xs">On a network share. If Claude Code was installed with npm, its commands cannot run here: connect the share as a drive letter and add that folder instead.</span>
+            {/if}
           {/snippet}
           {#snippet control()}
             {#if active}<Chip tone="brand">Active</Chip>{:else}

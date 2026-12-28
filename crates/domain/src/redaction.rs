@@ -27,6 +27,8 @@ const NOT_SECRET: &[&str] = &[
     "awscredentialexport",
     // Names of hosts, which a reader has to see to trust them.
     "claude_code_google_credential_hosts",
+    // A switch, although its name ends like a list of headers.
+    "claude_code_gateway_hint_headers",
     "otelheadershelper",
     "keybindings",
     "keybindingflavor",
@@ -72,6 +74,11 @@ pub fn is_secret_key(key: &str) -> bool {
         return false;
     }
     if SECRET_EXACT.contains(&compact.as_str()) {
+        return true;
+    }
+    // A list of request headers, such as `OTEL_EXPORTER_OTLP_HEADERS`, is
+    // where the sign-in goes, under whatever name the other side wants.
+    if lower.ends_with("_headers") {
         return true;
     }
     if compact.ends_with("key") && (compact.contains("api") || compact.contains("access") || compact.contains("private") || compact.contains("secret")) {
@@ -678,6 +685,9 @@ mod tests {
             "X-Auth-Key",
             "SMTPPass",
             "openaiKey",
+            "ANTHROPIC_CUSTOM_HEADERS",
+            "OTEL_EXPORTER_OTLP_HEADERS",
+            "OTEL_EXPORTER_OTLP_LOGS_HEADERS",
         ] {
             assert!(is_secret_key(name), "{name}");
         }
@@ -689,6 +699,7 @@ mod tests {
             "sshPublicKey",
             "CLAUDE_CODE_CLIENT_KEY",
             "OTEL_EXPORTER_OTLP_CLIENT_KEY",
+            "CLAUDE_CODE_GATEWAY_HINT_HEADERS",
             "sortKey",
             "keys",
             "KEY_PATH",

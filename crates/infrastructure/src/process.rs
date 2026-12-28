@@ -2,7 +2,10 @@
 //!
 //! Programs are always started with an argument vector; nothing here builds
 //! a shell command line. For WSL the program runs through `wsl.exe --exec`,
-//! which bypasses the Linux shell as well.
+//! which bypasses the Linux shell as well. A run in a given folder goes there
+//! with a constant script that gets the folder as an argument: `wsl.exe --cd`
+//! is not used, as it can hand the folder's name to a shell and runs the
+//! program in `/` when the folder cannot be entered.
 //!
 //! What a program starts goes with it. On the host each program gets a
 //! session of its own (Unix) or a kill-on-close job (Windows), ended when
@@ -28,6 +31,8 @@ use process_wrap::tokio::{ChildWrapper, CommandWrap, KillOnDrop};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 
+use crate::command_line::cannot_start;
+
 /// Captured output larger than this is truncated.
 const MAX_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
 /// Streamed output is shown line by line, so it has tighter limits: what one
@@ -38,6 +43,15 @@ const MAX_STREAM_LINES: usize = 5000;
 /// How long output is still read after a program has exited. Something it
 /// left running may hold the pipes open for good.
 const DRAIN_GRACE: Duration = Duration::from_secs(1);
+/// Goes into the folder `$1` inside a distribution and runs the rest there.
+/// Nothing runs when the folder cannot be entered. `./` keeps a name such as
+/// `-` from meaning something else to `cd`. Must work in `dash` and BusyBox.
+const WSL_IN_FOLDER_SCRIPT: &str = r#"
+case $1 in /*) folder=$1 ;; *) folder=./$1 ;; esac
+cd -- "$folder" 2>/dev/null || { printf 'Nothing was run: the folder "%s" cannot be opened in this WSL distribution. Check that it is still there.\n' "$1" >&2; exit 126; }
+shift
+exec "$@"
+"#;
 /// Marks the Linux processes of one run.
 const WSL_MARK: &str = "CCT_RUN";
 /// Kills every process carrying the mark given as `$1`. It goes through the
@@ -98,11 +112,10 @@ pub(crate) fn command_for(env: &EnvironmentInfo, spec: &ProcessSpec) -> Command 
         }
         Some(distro) => {
             let mut command = Command::new("wsl.exe");
-            command.args(["-d", distro]);
+            command.args(["-d", distro, "--exec"]);
             if let Some(cwd) = &spec.cwd {
-                command.args(["--cd", cwd]);
+                command.args(["sh", "-c", WSL_IN_FOLDER_SCRIPT, "sh", cwd]);
             }
-            command.arg("--exec");
             if !spec.env_vars.is_empty() {
                 // `env NAME=value program args` sets variables without a shell.
                 command.arg("env");
@@ -119,6 +132,18 @@ pub(crate) fn command_for(env: &EnvironmentInfo, spec: &ProcessSpec) -> Command 
     #[cfg(windows)]
     command.creation_flags(CREATE_NO_WINDOW);
     command
+}
+
+/// Why `command`, made from `spec`, cannot be started, if it cannot.
+fn startable(env: &EnvironmentInfo, spec: &ProcessSpec, command: &Command) -> PortResult<()> {
+    let command = command.as_std();
+    let args: Vec<String> = command.get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
+    // Inside WSL the folder is a Linux one, which the script enters.
+    let cwd = spec.cwd.as_deref().filter(|_| env.id.wsl_distro().is_none());
+    match cannot_start(cfg!(windows), &command.get_program().to_string_lossy(), &args, cwd) {
+        Some(why) => Err(PortError::CannotStart(why)),
+        None => Ok(()),
+    }
 }
 
 /// A started program together with everything it starts.
@@ -139,6 +164,7 @@ impl Tree {
             spec.env_vars.push((WSL_MARK.to_owned(), mark.clone()));
         }
         let mut command = command_for(env, &spec);
+        startable(env, &spec, &command)?;
         if pipe_input {
             command.stdin(Stdio::piped());
         }
@@ -417,6 +443,15 @@ impl SystemRunner {
 
 #[async_trait]
 impl ProcessRunner for SystemRunner {
+    async fn check_start(&self, env: &EnvironmentInfo, spec: &ProcessSpec) -> PortResult<()> {
+        let mut spec = spec.clone();
+        // The mark a run gets takes room on the line too.
+        if env.id.wsl_distro().is_some() {
+            spec.env_vars.push((WSL_MARK.to_owned(), uuid::Uuid::nil().simple().to_string()));
+        }
+        startable(env, &spec, &command_for(env, &spec))
+    }
+
     async fn run(&self, env: &EnvironmentInfo, spec: ProcessSpec) -> PortResult<ProcessOutput> {
         self.run_with_input(env, spec, None).await
     }
@@ -505,8 +540,91 @@ mod tests {
         assert_eq!(command.as_std().get_program().to_string_lossy(), "wsl.exe");
         assert_eq!(
             args_of(&command),
-            vec!["-d", "Ubuntu", "--cd", "/home/me/my project", "--exec", "env", "FOO=a b", "/home/me/.local/bin/claude", "mcp", "add", "name; rm -rf /"]
+            vec![
+                "-d",
+                "Ubuntu",
+                "--exec",
+                "sh",
+                "-c",
+                WSL_IN_FOLDER_SCRIPT,
+                "sh",
+                "/home/me/my project",
+                "env",
+                "FOO=a b",
+                "/home/me/.local/bin/claude",
+                "mcp",
+                "add",
+                "name; rm -rf /"
+            ]
         );
+    }
+
+    /// Folder names that would mean something to a shell, or to `cd`.
+    const AWKWARD_FOLDERS: &[&str] = &[
+        "a b",
+        "q\"uote",
+        "a\" echo INJECTED;#",
+        "a\" --exec echo INJECTED \"",
+        "it's",
+        "$(echo INJECTED)",
+        "`echo INJECTED`",
+        "a;echo INJECTED",
+        "two\nlines",
+        "-n",
+        "-",
+        "${HOME}",
+    ];
+
+    #[test]
+    fn a_wsl_folder_is_an_argument_of_a_script_that_never_changes() {
+        for folder in AWKWARD_FOLDERS {
+            let folder = format!("/home/me/{folder}");
+            for folder in [folder.as_str(), folder.trim_start_matches("/home/me/")] {
+                let spec = ProcessSpec { cwd: Some(folder.to_owned()), ..ProcessSpec::new("claude", &["mcp", "list"]) };
+                let args = args_of(&command_for(&wsl_env(), &spec));
+                assert!(!args.iter().any(|arg| arg == "--cd"), "{args:?}");
+                assert_eq!(args, ["-d", "Ubuntu", "--exec", "sh", "-c", WSL_IN_FOLDER_SCRIPT, "sh", folder, "claude", "mcp", "list"]);
+            }
+        }
+    }
+
+    /// The script itself, run by the shells a distribution may have.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_folder_script_enters_the_folder_it_is_given_or_runs_nothing() {
+        let dir = tempfile::tempdir().expect("folder");
+        let shells: [&[&str]; 3] = [&["sh"], &["dash"], &["busybox", "sh"]];
+        let mut tried = 0;
+        for shell in shells {
+            let run = |folder: &str| {
+                std::process::Command::new(shell[0])
+                    .args(&shell[1..])
+                    .args(["-c", WSL_IN_FOLDER_SCRIPT, "sh", folder, "env", "CCT_X=a b", "sh", "-c", "pwd; echo \"$CCT_X\""])
+                    .current_dir(dir.path())
+                    .output()
+            };
+            if !run("/").is_ok_and(|output| output.status.success()) {
+                continue;
+            }
+            tried += 1;
+            for name in AWKWARD_FOLDERS {
+                let folder = dir.path().join(name);
+                std::fs::create_dir_all(&folder).expect("folder");
+                for given in [folder.to_string_lossy().into_owned(), (*name).to_owned()] {
+                    let output = run(&given).expect("runs");
+                    assert_eq!(String::from_utf8_lossy(&output.stdout), format!("{}\na b\n", folder.display()), "{shell:?} {name:?}");
+                }
+                std::fs::remove_dir(&folder).expect("remove");
+                for given in [folder.to_string_lossy().into_owned(), (*name).to_owned()] {
+                    let output = run(&given).expect("runs");
+                    assert_eq!(output.status.code(), Some(126), "{shell:?} {name:?}");
+                    assert!(output.stdout.is_empty(), "nothing runs: {shell:?} {name:?}");
+                    let said = String::from_utf8_lossy(&output.stderr);
+                    assert!(said.starts_with("Nothing was run: the folder") && said.contains(&given), "{said}");
+                }
+            }
+        }
+        assert!(tried > 0, "no shell to try the script in");
     }
 
     #[test]

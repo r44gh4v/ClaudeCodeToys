@@ -212,6 +212,8 @@ test("a sandbox that is on without its programs is said not to run, on the page 
   await app.getByRole("button", { name: /^Environment:/ }).click();
   await app.getByRole("menuitem", { name: /Ubuntu/ }).click();
   await openPage(app, "Permissions");
+  // The limits of the fence, which it has by default, are said where it is switched on.
+  await expect(main(app)).toContainText("not what they can read");
   await expect(main(app)).toContainText("The sandbox is turned on, but cannot run");
   await expect(main(app)).toContainText("bubblewrap and socat");
   await openPage(app, "Diagnostics");

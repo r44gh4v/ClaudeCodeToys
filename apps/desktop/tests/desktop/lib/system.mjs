@@ -131,6 +131,12 @@ function macSystem() {
   return {
     windows: async (pid) => Array.from({ length: Number(helper("windows", String(pid))) || 0 }, (_, id) => ({ id: pid, title: "ClaudeCodeToys", dialog: false, minimised: false, index: id })),
     close: async (pid) => void helper("quit", String(pid)),
+    // Presses Quit in the app's own menu bar, which the Dock's way above goes round.
+    quitFromMenu: async (pid) => {
+      const app = `(first process whose unix id is ${Number(pid)})`;
+      const script = `tell application "System Events" to click menu item "Quit ClaudeCodeToys" of menu 1 of menu bar item 2 of menu bar 1 of ${app}`;
+      execFileSync("osascript", ["-e", script], { stdio: ["ignore", "ignore", "pipe"], timeout: 30_000 });
+    },
     processes: async () =>
       run("ps", ["-axo", "pid=,ppid=,comm="])
         .split("\n")

@@ -117,6 +117,26 @@ Every other permission and sandbox setting of the settings reference (`protectio
 
 Not judged: what another settings file says. The comparison is of the one file being changed.
 
+What a change brings in from outside is asked about too (`outside.rs`), in every file. A variable, a marketplace or a plugin that is taken away or switched off asks nothing.
+
+| Setting | Asks when |
+|---|---|
+| `env`, a variable that moves traffic: a name ending `_BASE_URL`, `_PROXY` or `_ENDPOINT`, `OTEL_EXPORTER_...`, the switches to another provider and the like | Set or changed (a switch: turned on) |
+| `env`, the `OTEL_LOG_...` switches that add what was typed or read to monitoring data | Turned on |
+| `env`, a credential: a name that reads like one, or one of the variables that pick an account or a client certificate | Set or changed; the value is masked |
+| `env`, a variable that decides what runs: `PATH`, `NODE_OPTIONS`, `LD_...`, `DYLD_...`, shell start-up files, git's commands, the editor, pager and password programs (`EDITOR`, `PAGER`, `GIT_ASKPASS` and the like), the package managers' settings, the folders Claude Code loads plugins and its configuration from | Set or changed. A variable that names a command is asked about as that command |
+| `env`, trusted certificates such as `NODE_EXTRA_CA_CERTS` | Set or changed |
+| `env`, `NODE_TLS_REJECT_UNAUTHORIZED` set to `0`, or `GIT_SSL_NO_VERIFY` turned on | Set (tick box) |
+| `env`, switches that take a check away, such as `CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS` | Turned on (tick box) |
+| `extraKnownMarketplaces`, `additionalMarketplaces` | A marketplace is added, or comes from somewhere else |
+| `enabledPlugins` | A plugin is switched on |
+| `enableAllProjectMcpServers` | Turned on |
+| `enabledMcpjsonServers` | A server is added |
+
+An empty value unsets a variable and asks nothing. A test in the application crate holds the list of documented variables that are caught, so a new one in the reference data has to be looked at.
+
+Approving a project's server is asked about once: where turning it back on in another settings file was just confirmed, the approval is not asked about again.
+
 ## Non-functional requirements
 
 - Explanations are computed by the backend and cached by the page for as long as the rule text is the same.
@@ -202,7 +222,7 @@ The change flow's errors apply: conflict on disk, malformed file, read-only file
 | 10 | Journey "a rule is removed on its own, and the combined view names where each comes from"; `jsondoc.rs::array_add_is_idempotent_and_remove_works` |
 | 11 | The same journey |
 | 12 | Journey "the sandbox is said not to work on Windows" (`windows.spec.ts`) |
-| 13 | `domain/src/protection.rs` tests, one group per kind of setting; `security.rs::a_rule_may_become_stricter_without_a_question_and_no_other_way`, `a_starting_mode_is_asked_about_when_it_can_let_more_happen`, `a_mode_a_project_file_cannot_set_was_not_set_there`, `an_allow_rule_that_also_opens_the_sandbox_is_asked_about`; `pipeline_tests::what_a_value_means_depends_on_whose_settings_file_it_is_written_to` |
+| 13 | `domain/src/protection.rs` and `domain/src/outside.rs` tests, one group per kind of setting; `tests_secrets::the_documented_variables_that_are_asked_about`; `security.rs::a_rule_may_become_stricter_without_a_question_and_no_other_way`, `a_starting_mode_is_asked_about_when_it_can_let_more_happen`, `a_mode_a_project_file_cannot_set_was_not_set_there`, `an_allow_rule_that_also_opens_the_sandbox_is_asked_about`; `pipeline_tests::what_a_value_means_depends_on_whose_settings_file_it_is_written_to` |
 | 14 | `permissions.rs::a_rule_that_starts_with_an_exclamation_mark_is_an_exception_not_a_block`; `security.rs::an_exception_is_asked_about_when_it_is_added_and_not_when_it_goes`, `the_place_of_an_exception_decides_what_it_reaches`, `an_exception_of_one_tool_only_may_reach_the_rules_of_the_other` |
 | 15 | Journeys "a rule is changed where it stands, or moved to another list with the change shown first", "an exception rule is explained, keeps its place, and a rule written twice is removed once", "a rule that holds a credential is moved without ever being filled in masked"; `jsondoc.rs::replacing_a_list_entry_changes_only_that_entry`; `changes.test.ts` |
 | 16 | `tests_diagnostics` (the sandbox tests); journey "a sandbox that is on without its programs is said not to run, on the page and in Diagnostics" |

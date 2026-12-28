@@ -278,7 +278,8 @@ pub fn check_settings(values: &SettingValues, settings: &Json) -> Vec<ProfileFin
 
     let masked = mask_credentials(settings);
     for (path, value) in settings_of(settings) {
-        if value_at(&masked, &path) != Some(value) {
+        let holds_credential = value_at(&masked, &path) != Some(value);
+        if holds_credential {
             findings.push(ProfileFinding {
                 path: path.clone(),
                 severity: Severity::Danger,
@@ -288,6 +289,10 @@ pub fn check_settings(values: &SettingValues, settings: &Json) -> Vec<ProfileFin
             });
         }
         for assessment in assess_settings_change(&protected(&path), &only(&path, value.clone()), ConfigScope::User) {
+            // Said above already, and more to the point: a profile may not hold it.
+            if holds_credential && assessment.code == "env.credential" {
+                continue;
+            }
             findings.push(ProfileFinding {
                 path: path.clone(),
                 severity: match assessment.level {

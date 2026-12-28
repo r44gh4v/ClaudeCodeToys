@@ -201,24 +201,31 @@ pub async fn look_up(fs: &dyn EnvFs, env: &EnvironmentInfo, search_path: Option<
         let separator = if windows { ';' } else { ':' };
         search_path.split(separator).map(str::trim).filter(|dir| !dir.is_empty()).map(|dir| join(env.path_style, dir, &[program])).collect()
     };
-    let mut unsure = false;
+    // A folder left alone because it is on another computer does not end the
+    // search: the program may well be in a later one.
+    let (mut unsure, mut left_alone) = (false, false);
     for candidate in candidates {
         for ending in endings {
             match fs.stat(env, &format!("{candidate}{ending}")).await {
                 Ok(stat) if stat.is_file => return Lookup::Found,
                 Ok(_) => {}
                 // On another computer, which this never asks.
-                Err(PortError::Elsewhere(_)) => return Lookup::Skipped,
+                Err(PortError::Elsewhere(_)) => left_alone = true,
                 Err(_) => unsure = true,
             }
         }
     }
-    if unsure { Lookup::Unsure } else { Lookup::Missing }
+    match (left_alone, unsure) {
+        (true, _) => Lookup::Skipped,
+        (false, true) => Lookup::Unsure,
+        (false, false) => Lookup::Missing,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::{MemoryFs, linux_env};
 
     #[test]
     fn only_a_plain_program_is_read_from_a_command() {
@@ -241,5 +248,17 @@ mod tests {
         ] {
             assert_eq!(first_program(unclear), None, "{unclear}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_search_path_folder_on_another_computer_does_not_end_the_search() {
+        let env = EnvironmentInfo { os: OsFamily::Windows, path_style: PathStyle::Windows, ..linux_env() };
+        let fs = MemoryFs::new();
+        fs.put(&env, r"C:\bin\tool.exe", "");
+        fs.on_another_computer(r"\\server\tools");
+        let path = Some(r"\\server\tools;C:\bin");
+        assert_eq!(look_up(&fs, &env, path, "tool").await, Lookup::Found);
+        // It may be in the folder that was left alone, so it is not said to be missing.
+        assert_eq!(look_up(&fs, &env, path, "absent").await, Lookup::Skipped);
     }
 }

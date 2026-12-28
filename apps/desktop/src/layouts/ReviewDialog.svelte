@@ -6,6 +6,7 @@
 <script lang="ts">
   import { Button, Checkbox, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DiffView, Label, Notice } from "@/design-system";
   import type { Severity } from "@/lib/ipc";
+  import { showHidden } from "@/lib/hidden";
   import { changes } from "@/stores/changes.svelte";
 
   const pending = $derived(changes.pending);
@@ -44,7 +45,7 @@
           <Notice tone="danger" title="Nothing was saved">{problem}</Notice>
         {/each}
         {#each preview.warnings as warning (warning.code + warning.message)}
-          <Notice tone={tone[warning.severity]}>{warning.message}</Notice>
+          <Notice tone={tone[warning.severity]}>{showHidden(warning.message)}</Notice>
         {/each}
         <DiffView diff={preview.diff} maxHeight="18rem" />
         {#if !blocked && !preview.createsFile}

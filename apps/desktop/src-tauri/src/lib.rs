@@ -4,7 +4,9 @@
 //! to the application layer and forwards IPC requests to it. There is no
 //! product logic here.
 
+mod address;
 mod close;
+mod menu;
 
 use std::sync::Arc;
 
@@ -192,6 +194,9 @@ fn show_main_window(app: &tauri::AppHandle) {
 /// is not used: while a page has one, a page that no longer runs can never be
 /// closed. So the decision is made here.
 fn close_requested(app: &tauri::AppHandle, api: &tauri::CloseRequestApi) {
+    // A quit that ends the program at once never comes here: the trial of
+    // Quit in the macOS menu looks for this line.
+    tracing::info!("the window was asked to close");
     let action = app.state::<close::SharedGuard>().lock().close_requested();
     if action == close::OnClose::Close {
         return;
@@ -319,7 +324,18 @@ fn create_main_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>
     let config = app.config().app.windows.iter().find(|window| window.label == "main").ok_or("tauri.conf.json has no window labelled main")?;
     // The web view would otherwise keep what was typed into the forms, which
     // can be an address or a command with a key in it, and offer it again.
-    let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?.general_autofill_enabled(false);
+    let dev_server = app.config().build.dev_url.clone().filter(|_| cfg!(debug_assertions));
+    let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?
+        .general_autofill_enabled(false)
+        .on_navigation(move |url| {
+            let own = address::is_own(url, dev_server.as_ref(), cfg!(windows));
+            if !own {
+                tracing::warn!(scheme = url.scheme(), "the window was kept from leaving the app");
+            }
+            own
+        })
+        // Links go to the browser through `open_external`, never to a window of the app's.
+        .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
     if let Some(dir) = data_dir_override() {
         builder = builder.data_directory(dir.join("webview"));
     } else if let Some(state) = app.try_state::<AppState>() {
@@ -413,6 +429,8 @@ pub fn run() {
     }
     cct_infrastructure::crash::record_panics(&LOG_DIR, env!("CARGO_PKG_VERSION"));
     let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    // Elsewhere the app has no menu bar, as before.
+    let builder = if cfg!(target_os = "macos") { builder.menu(menu::build).on_menu_event(menu::chosen) } else { builder };
     // Not on macOS, which brings an open app forward itself. The plugin would
     // find the running copy through a socket in the shared /tmp folder, where
     // another account could answer and keep the app from ever opening.

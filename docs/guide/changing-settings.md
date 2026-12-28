@@ -36,7 +36,7 @@ If you prefer the file itself, choose **JSON**. Edit the text, then press **Revi
 
 ## The look before saving
 
-Some changes can reduce your protection, for example allowing Claude to run any command. The app then shows **Review before saving**: what the file says now, what it will say, and why this needs a look. For the more serious ones you also tick a box to say you understand. Press **Save change**, or **Cancel** to leave the file as it was.
+Some changes can reduce your protection, for example allowing Claude to run any command, sending your work to another address, or turning a plugin on. The app then shows **Review before saving**: what the file says now, what it will say, and why this needs a look. For the more serious ones you also tick a box to say you understand. Press **Save change**, or **Cancel** to leave the file as it was.
 
 ## Things the app does not understand
 

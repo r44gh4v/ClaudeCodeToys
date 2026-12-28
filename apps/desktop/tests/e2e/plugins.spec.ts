@@ -45,6 +45,13 @@ test("turning a plugin off for this project writes the project's settings only",
   expect(await backend.file(USER_SETTINGS)).toBe(mine);
 
   await expect(toggle).not.toBeChecked();
+  // Turning one on lets its hooks and servers run, so that is asked, once.
   await toggle.click();
+  const question = app.getByRole("dialog");
+  await expect(question).toContainText("Switches on");
+  expect(await projectValue()).toBe(false);
+  await question.getByRole("button", { name: "Save change" }).click();
   await expect.poll(projectValue).toBe(true);
+  await expect(app.getByRole("dialog")).toHaveCount(0);
+  await expect(toggle).toBeChecked();
 });

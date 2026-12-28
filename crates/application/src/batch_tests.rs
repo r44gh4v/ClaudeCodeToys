@@ -122,6 +122,7 @@ fn copy_args(folder: &str, scope: ConfigScope, name: &str) -> CopyDocArgs {
         source: format!("{folder}/SKILL.md"),
         scope,
         name: name.into(),
+        confirmed: None,
     }
 }
 
@@ -807,4 +808,99 @@ async fn empty_folders_stay_behind_and_do_not_block_the_old_name() {
     h.fs.put(&h.env, &format!("{}/assets/note.txt", skill("taken")), "mine");
     let refused = h.api.docs_rename(rename_args(&skill("review"), "taken")).await.expect_err("taken");
     assert!(refused.message.contains("already exists"), "{}", refused.message);
+}
+
+// ---------------------------------------------------------------------------
+// Skills, commands and agents that loosen protection
+// ---------------------------------------------------------------------------
+
+/// A skill that may use any command without asking.
+fn loose_skill(name: &str) -> String {
+    format!("---\nname: {name}\ndescription: Reviews code\nallowed-tools: Bash\n---\n\nReview it.\n")
+}
+
+async fn write(h: &Harness, path: &str, text: &str, confirmed: bool) -> Result<CommitResult, ErrorCode> {
+    let file = FileRef { environment: EnvironmentId::host(), path: path.into() };
+    let base_revision = h.api.config_read(file.clone()).await.expect("read").revision;
+    let request = ChangeRequest { file, base_revision, change: FileChange::ReplaceText { text: text.into() } };
+    let commit = CommitRequest { request, confirmed, feature: "documents".into(), summary: None };
+    h.api.config_commit(commit).await.map_err(|error| error.code)
+}
+
+#[tokio::test]
+async fn a_skill_command_or_agent_that_loosens_protection_is_saved_only_when_confirmed() {
+    let h = harness().await;
+    for path in [format!("{}/SKILL.md", skill("loose")), "/work/app/.claude/commands/loose.md".into(), "/home/me/.claude/agents/loose.md".into()] {
+        let text = loose_skill("loose");
+        assert_eq!(write(&h, &path, &text, false).await.map(|_| ()), Err(ErrorCode::ConfirmationRequired), "{path}");
+        write(&h, &path, &text, true).await.expect("confirmed");
+        // What the file on disk already allows is not asked about again.
+        write(&h, &path, &format!("{text}Then stop.\n"), false).await.expect("an edit that adds nothing");
+    }
+    // The same text in a file Claude Code does not load by itself asks nothing.
+    write(&h, "/work/app/CLAUDE.md", &loose_skill("loose"), false).await.expect("an ordinary file");
+}
+
+#[tokio::test]
+async fn a_loose_skill_is_renamed_copied_at_its_level_and_put_back_without_a_question() {
+    let h = harness().await;
+    let mut tree = sample_skill();
+    tree.insert("SKILL.md".into(), loose_skill("review").into_bytes());
+    put_tree(&h, &skill("review"), &tree);
+
+    h.api.docs_copy_folder(copy_args(&skill("review"), ConfigScope::User, "second")).await.expect("copy");
+    let done = h.api.docs_rename(rename_args(&skill("review"), "audit")).await.expect("rename");
+    assert!(!batch(&h, &done.batch).await.requires_confirmation);
+    undo_all(&h, &done.batch).await.expect("undo all");
+    assert_eq!(h.fs.tree(&h.env, &skill("review")), tree);
+}
+
+#[tokio::test]
+async fn copying_a_loose_skill_to_another_level_asks_before_anything_is_written() {
+    let h = harness().await;
+    let mut tree = sample_skill();
+    tree.insert("SKILL.md".into(), loose_skill("review").into_bytes());
+    put_tree(&h, &skill("review"), &tree);
+    let target = "/work/app/.claude/skills/shared";
+
+    let mut args = copy_args(&skill("review"), ConfigScope::Project, "shared");
+    let refused = h.api.docs_copy_folder(args.clone()).await.expect_err("asks first");
+    assert_eq!(refused.code, ErrorCode::ConfirmationRequired);
+    assert!(refused.detail.as_deref().is_some_and(|detail| detail.contains("`Bash`")), "{refused:?}");
+    assert!(h.fs.tree(&h.env, target).is_empty());
+    assert!(entries(&h).await.is_empty());
+
+    args.confirmed = Some(true);
+    h.api.docs_copy_folder(args).await.expect("confirmed copy");
+    assert_eq!(h.fs.tree(&h.env, target).len(), tree.len());
+}
+
+#[tokio::test]
+async fn what_two_files_of_a_copied_skill_let_happen_alike_is_said_once() {
+    let h = harness().await;
+    let mut tree = sample_skill();
+    tree.insert("SKILL.md".into(), loose_skill("review").into_bytes());
+    tree.insert("examples/SKILL.md".into(), loose_skill("review").into_bytes());
+    put_tree(&h, &skill("review"), &tree);
+
+    let refused = h.api.docs_copy_folder(copy_args(&skill("review"), ConfigScope::Project, "shared")).await.expect_err("asks first");
+    let detail = refused.detail.expect("what is asked");
+    assert_eq!(detail.matches("`Bash`").count(), 1, "{detail}");
+}
+
+#[tokio::test]
+async fn bringing_back_a_deleted_loose_skill_is_asked_about() {
+    let h = harness().await;
+    let path = format!("{}/SKILL.md", skill("loose"));
+    h.fs.put(&h.env, &path, &loose_skill("loose"));
+    let file = FileRef { environment: EnvironmentId::host(), path };
+    let base_revision = h.api.config_read(file.clone()).await.expect("read").revision;
+    let request = ChangeRequest { file, base_revision, change: FileChange::Delete };
+    let commit = CommitRequest { request, confirmed: false, feature: "documents".into(), summary: None };
+    let deleted = h.api.config_commit(commit).await.expect("delete").history_id.expect("recorded");
+
+    let detail = h.api.history_detail(IdArgs { id: deleted.clone() }).await.expect("detail");
+    assert!(detail.restore_preview.requires_confirmation, "{:?}", detail.restore_preview.warnings);
+    let restore = RestoreArgs { id: deleted, base_revision: None, confirmed: false };
+    assert_eq!(h.api.history_restore(restore).await.map(|_| ()).map_err(|error| error.code), Err(ErrorCode::ConfirmationRequired));
 }

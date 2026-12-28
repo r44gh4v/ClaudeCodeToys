@@ -24,6 +24,14 @@
   import Upload from "@lucide/svelte/icons/upload";
   import { toast } from "svelte-sonner";
   import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
     Button,
     Chip,
     Dialog,
@@ -43,7 +51,8 @@
   } from "@/design-system";
   import { ownerMeta } from "@/components/OwnerChip.svelte";
   import { cn } from "@/lib/cn";
-  import { BackendError, type ConfigScope, type DocItem, type FileRef, backend } from "@/lib/ipc";
+  import { showHidden } from "@/lib/hidden";
+  import { BackendError, type ConfigScope, type CopyDocArgs, type DocItem, type FileRef, backend } from "@/lib/ipc";
   import { refreshAll, useCommand } from "@/lib/query";
   import { router } from "@/navigation/router.svelte";
   import { changes } from "@/stores/changes.svelte";
@@ -227,6 +236,41 @@
     acting = { mode, item };
   }
 
+  /** A folder copy that waits for a yes, with what the copy would let happen. */
+  let copyAsks = $state<{ request: CopyDocArgs; warnings: string } | null>(null);
+
+  /** False when nothing was copied or asked, so what was typed is kept. */
+  async function copyFolder(request: CopyDocArgs): Promise<boolean> {
+    const notice = toast.loading("Copying…");
+    try {
+      const copied = await backend.call("docs_copy_folder", request);
+      toast.success(`Copied as "${request.name}", with all ${copied.files} files`, {
+        id: notice,
+        description: "Everything in the skill's folder was copied as one change.",
+        action: { label: "Undo", onClick: () => void changes.undoBatch(copied.batch) },
+      });
+      // Said as soon as it is written: reading everything again takes longer
+      // in WSL, so it is not waited for.
+      void refreshAll().then(() => router.replaceQuery({ file: copied.file.path }));
+      return true;
+    } catch (error) {
+      if (error instanceof BackendError && error.code === "CONFIRMATION_REQUIRED" && !request.confirmed) {
+        toast.dismiss(notice);
+        // Kept whole: one warning can run over several lines.
+        copyAsks = { request: { ...request, confirmed: true }, warnings: error.detail ?? error.message };
+        return true;
+      }
+      toast.error(error instanceof BackendError ? error.message : "That could not be copied.", { id: notice });
+      return false;
+    }
+  }
+
+  async function copyAnyway() {
+    const asked = copyAsks;
+    copyAsks = null;
+    if (asked) await copyFolder(asked.request);
+  }
+
   async function act() {
     if (!acting) return;
     const { mode, item } = acting;
@@ -243,16 +287,7 @@
           router.replaceQuery({ file: undefined });
         } else {
           // A skill with other files in its folder is copied whole, at once.
-          notice = toast.loading("Copying…");
-          const copied = await backend.call("docs_copy_folder", { ...target, scope: actingScope });
-          toast.success(`Copied as "${target.name}", with all ${copied.files} files`, {
-            id: notice,
-            description: "Everything in the skill's folder was copied as one change.",
-            action: { label: "Undo", onClick: () => void changes.undoBatch(copied.batch) },
-          });
-          // Said as soon as it is written: reading everything again takes longer
-          // in WSL, so it is not waited for.
-          void refreshAll().then(() => router.replaceQuery({ file: copied.file.path }));
+          if (!(await copyFolder({ ...target, scope: actingScope }))) return;
         }
       } else {
         notice = toast.loading("Renaming…");
@@ -529,3 +564,18 @@
     {/if}
   </DialogContent>
 </Dialog>
+
+<AlertDialog open={copyAsks !== null} onOpenChange={(open) => !open && (copyAsks = null)}>
+  <AlertDialogContent>
+    <AlertDialogHeader>
+      <AlertDialogTitle>Copy the skill "{copyAsks?.request.name}"?</AlertDialogTitle>
+      <AlertDialogDescription>
+        <span class="block whitespace-pre-wrap break-words">{showHidden(copyAsks?.warnings ?? "")}</span>
+      </AlertDialogDescription>
+    </AlertDialogHeader>
+    <AlertDialogFooter>
+      <AlertDialogCancel>Do not copy</AlertDialogCancel>
+      <AlertDialogAction onclick={copyAnyway}>Copy anyway</AlertDialogAction>
+    </AlertDialogFooter>
+  </AlertDialogContent>
+</AlertDialog>

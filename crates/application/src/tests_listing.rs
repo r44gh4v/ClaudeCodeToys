@@ -159,6 +159,7 @@ async fn a_rename_or_folder_copy_into_another_owners_folder_writes_nothing() {
             source: "/work/app/.claude/skills/s/SKILL.md".into(),
             name: "t".into(),
             scope: ConfigScope::Project,
+            confirmed: None,
         })
         .await
         .expect_err("copy");
