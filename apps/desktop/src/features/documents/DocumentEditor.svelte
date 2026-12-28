@@ -38,6 +38,7 @@
     scopeMeta,
   } from "@/design-system";
   import ChangedOnDisk from "@/components/ChangedOnDisk.svelte";
+  import HiddenCredential from "@/components/HiddenCredential.svelte";
   import OwnerChip, { ownerMeta } from "@/components/OwnerChip.svelte";
   import { cn } from "@/lib/cn";
   import { BackendError, type DocItem, type DocKind, type FieldSpec, type FileRef, type JsonValue, backend } from "@/lib/ipc";
@@ -85,7 +86,14 @@
   const text = $derived(draft?.text ?? (isNew ? template : savedText));
   const dirty = $derived(isNew ? text.trim() !== "" : draft !== undefined && !sameText(draft.text, savedText));
   const changed = $derived(!isNew && loaded.data !== undefined && dirty && draft !== undefined && !sameText(draft.base, savedText));
-  const edit = (next: string) => drafts.set(key, next, savedText, `the ${noun} "${displayName}"`);
+  // A document holding a credential is put on screen only when asked for. The
+  // text behind stays the real one, so saving never writes the mask.
+  let revealed = $state(false);
+  function edit(next: string) {
+    // What is being typed is on screen already.
+    revealed = true;
+    drafts.set(key, next, savedText, `the ${noun} "${displayName}"`);
+  }
   // Text that now matches the file, saved by another program perhaps, is not unsaved.
   $effect(() => {
     if (!isNew && loaded.data && draft && sameText(draft.text, savedText)) drafts.delete(key);
@@ -115,13 +123,16 @@
     return () => clearTimeout(timer);
   });
   const inspection = useCommand("docs_inspect", () => ({ kind, text: inspected ?? "" }), {
-    enabled: () => kind !== "memory" && inspected !== null,
+    enabled: () => inspected !== null,
     // The last result stays on screen while the next one is fetched, so the form does not blink while typing.
     keepPrevious: true,
   });
   const values = $derived((inspection.data?.frontmatter ?? {}) as Record<string, JsonValue>);
   const problems = $derived(inspection.data?.problems ?? []);
   const blocking = $derived(problems.filter((problem) => problem.level === "error"));
+  // A new document can be a copy or an imported file, so it is checked before it is shown.
+  const screening = $derived(isNew && !revealed && inspection.data === undefined && !inspection.error);
+  const concealed = $derived(!revealed && (isNew ? typeof inspection.data?.masked === "string" : loaded.data?.holdsCredentials === true));
 
   let showAll = $state(false);
   const primary = $derived(fields.filter((field) => field.primary));
@@ -268,7 +279,7 @@
     {/if}
   </div>
 
-  {#if !isNew && loaded.isPending}
+  {#if (!isNew && loaded.isPending) || screening}
     <p class="text-fg-muted" aria-busy="true">Reading the file…</p>
   {:else if loaded.error}
     <ErrorState message={loaded.error.message} detail={loaded.error.detail} onretry={() => loaded.refetch()} />
@@ -279,7 +290,7 @@
         {#if onduplicate}Duplicate it to make a version of your own.{/if}
       </Notice>
     {/if}
-    {#if changed}
+    {#if changed && !concealed}
       <ChangedOnDisk current={savedText} onkeep={() => drafts.rebase(key, savedText)} onreload={() => drafts.delete(key)} />
     {/if}
     {#each problems as problem (problem.message)}
@@ -304,7 +315,7 @@
       </div>
     {/if}
 
-    {#if fields.length > 0 && inspection.data && blocking.every((problem) => !problem.message.includes("not valid YAML"))}
+    {#if !concealed && fields.length > 0 && inspection.data && blocking.every((problem) => !problem.message.includes("not valid YAML"))}
       <div class="bg-surface rounded-surface shadow-raised flex flex-col gap-4 border-[length:var(--border-w)] p-4">
         {#each shownFields as field (field.key)}
           {const value = $derived(values[field.key])}
@@ -389,17 +400,21 @@
       <SkillVisibility skill={item.name} scope={item.scope} {projectRoot} />
     {/if}
 
-    <div class="flex flex-col gap-2">
-      <Label for="document-text" class="text-fg text-base font-medium">{fields.length > 0 ? "The whole file" : "Contents"}</Label>
-      <Textarea
-        id="document-text"
-        class="min-h-72 font-mono text-xs leading-5"
-        spellcheck={false}
-        value={text}
-        readonly={!writable}
-        oninput={(event) => edit((event.currentTarget as HTMLTextAreaElement).value)}
-      />
-    </div>
+    {#if concealed}
+      <HiddenCredential shown={inspection.data?.masked ?? "…"} onreveal={() => (revealed = true)} />
+    {:else}
+      <div class="flex flex-col gap-2">
+        <Label for="document-text" class="text-fg text-base font-medium">{fields.length > 0 ? "The whole file" : "Contents"}</Label>
+        <Textarea
+          id="document-text"
+          class="min-h-72 font-mono text-xs leading-5"
+          spellcheck={false}
+          value={text}
+          readonly={!writable}
+          oninput={(event) => edit((event.currentTarget as HTMLTextAreaElement).value)}
+        />
+      </div>
+    {/if}
 
     {#if item && kind === "skill"}
       <SkillFiles source={file.path} {projectRoot} />

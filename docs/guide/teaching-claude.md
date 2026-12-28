@@ -25,6 +25,23 @@ Start with an instruction file. A few clear lines help more than many pages, bec
 
 To change it later, open it, edit and press **Save**, or **Discard**.
 
+## Two with the same name
+
+If a skill, a command or an agent of yours has the same name as one of a project's, Claude Code uses only one of them. The list marks the other one "Replaced by", says why, and **Open the one that is used** takes you there. You are also warned while you type a name that would do this.
+
+- For skills and commands, your organisation's comes first, then yours, then the project's. A skill comes before a command.
+- For agents, your organisation's comes first, then the project's, then yours, then a plugin's.
+
+A project can have more skills and agents than the app can see, in folders further down or given when Claude Code is started, so a name without a mark is not a promise.
+
+## What Claude remembers by itself
+
+Claude Code takes notes as it works, called auto memory. The **Instructions** page lists them for the project you choose and says which folder they are read from. A git repository has one such folder, shared by its subfolders and worktrees. You can open, edit and delete these notes like other files.
+
+## Passwords and keys
+
+A file that holds what looks like a password or key opens with it masked. Press **Show and edit, including the credential** to see it. Check first that nobody else can see your screen.
+
 ## Looking after them
 
 With a file open you can export or delete it, and most kinds can also be duplicated or renamed. Deleting asks first, and History keeps the text. **Import** buttons on these pages bring in a file that somebody shared with you: it opens unsaved, so you can read it first.

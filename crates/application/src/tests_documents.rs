@@ -15,13 +15,13 @@ const CLAUDE: &str = "/home/me/.local/bin/claude";
 const ROOT: &str = "/work/app";
 const CONFIG: &str = "/home/me/.claude";
 
-async fn harness(files: &[(&str, &str)]) -> (AppApi, Arc<MemoryFs>) {
+pub(crate) async fn harness(files: &[(&str, &str)]) -> (AppApi, Arc<MemoryFs>) {
     let (api, fs) = harness_on(linux_env(), &[&[("/work/app/README.md", "# App\n")], files].concat()).await;
     api.projects_add(AddProjectArgs { environment: EnvironmentId::host(), path: ROOT.into(), name: None }).await.expect("project");
     (api, fs)
 }
 
-async fn harness_on(env: EnvironmentInfo, files: &[(&str, &str)]) -> (AppApi, Arc<MemoryFs>) {
+pub(crate) async fn harness_on(env: EnvironmentInfo, files: &[(&str, &str)]) -> (AppApi, Arc<MemoryFs>) {
     let fs = Arc::new(MemoryFs::new());
     for (path, content) in files {
         fs.put(&env, path, content);
@@ -61,7 +61,7 @@ async fn harness_on(env: EnvironmentInfo, files: &[(&str, &str)]) -> (AppApi, Ar
     (api, fs)
 }
 
-fn query(kinds: &[DocKind]) -> DocsQuery {
+pub(crate) fn query(kinds: &[DocKind]) -> DocsQuery {
     DocsQuery { environment: EnvironmentId::host(), project_root: Some(ROOT.into()), kinds: kinds.to_vec() }
 }
 
