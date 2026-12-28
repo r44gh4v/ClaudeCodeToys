@@ -32,10 +32,10 @@ impl SystemFs {
 }
 
 /// The path the host uses to reach `path` inside `env`.
-pub(crate) fn host_path(env: &EnvironmentInfo, path: &str) -> PathBuf {
+pub(crate) fn host_path(env: &EnvironmentInfo, path: &str) -> PortResult<PathBuf> {
     match env.id.wsl_distro() {
-        Some(distro) => PathBuf::from(wsl_to_unc(distro, path)),
-        None => PathBuf::from(path),
+        Some(distro) => wsl_to_unc(distro, path).map(PathBuf::from).ok_or_else(|| PortError::Misnamed(path.to_owned())),
+        None => Ok(PathBuf::from(path)),
     }
 }
 
@@ -306,7 +306,9 @@ impl SystemFs {
     /// True when the path itself is a link, as far as the host can tell: a
     /// Linux link in the share shows as a reparse point it cannot follow.
     fn is_link(env: &EnvironmentInfo, path: &str) -> bool {
-        std::fs::symlink_metadata(host_path(env, path)).is_ok_and(|metadata| metadata.file_type().is_symlink() || is_reparse_point(&metadata))
+        host_path(env, path)
+            .and_then(|path| std::fs::symlink_metadata(path).map_err(|e| PortError::Io(e.to_string())))
+            .is_ok_and(|metadata| metadata.file_type().is_symlink() || is_reparse_point(&metadata))
     }
 
     /// True when any component of the path is a link. Only then is the slower
@@ -319,17 +321,17 @@ impl SystemFs {
     /// distribution first, because Windows cannot follow them.
     async fn reach(&self, env: &EnvironmentInfo, path: &str) -> PortResult<PathBuf> {
         if env.id.wsl_distro().is_none() {
-            return Ok(host_path(env, path));
+            return host_path(env, path);
         }
         let real = self.links.follow(self, env, path, |part| Self::is_link(env, part)).await?;
-        Ok(host_path(env, &real))
+        host_path(env, &real)
     }
 
     /// The path as seen inside, with the folders above it followed, when the
     /// last part of it is a link.
     async fn link_at(&self, env: &EnvironmentInfo, path: &str) -> PortResult<Option<String>> {
         if env.id.wsl_distro().is_none() {
-            let is_link = tokio::fs::symlink_metadata(host_path(env, path)).await.is_ok_and(|metadata| metadata.file_type().is_symlink());
+            let is_link = tokio::fs::symlink_metadata(host_path(env, path)?).await.is_ok_and(|metadata| metadata.file_type().is_symlink());
             return Ok(is_link.then(|| path.to_owned()));
         }
         let normal = normalize(PathStyle::Posix, path);
@@ -343,7 +345,7 @@ impl SystemFs {
     /// Where a link that leads nowhere points.
     async fn dangling_target(&self, env: &EnvironmentInfo, link: &str) -> PortResult<Option<String>> {
         if env.id.wsl_distro().is_none() {
-            return Ok(tokio::fs::read_link(host_path(env, link)).await.ok().map(|target| strip_verbatim(&target)));
+            return Ok(tokio::fs::read_link(host_path(env, link)?).await.ok().map(|target| strip_verbatim(&target)));
         }
         Ok(Some(self.links.targets(self, env, &[link.to_owned()]).await?.remove(0).unwrap_or_else(|| link.to_owned())))
     }
@@ -361,7 +363,7 @@ impl SystemFs {
             self.links.clear();
             return outcome;
         }
-        let target = host_path(env, path);
+        let target = host_path(env, path)?;
         let outcome = tokio::task::spawn_blocking(move || write_atomic_host(&target, &bytes, mode, expected.as_ref().map(Option::as_deref)))
             .await
             .map_err(|e| PortError::Io(e.to_string()))?;
@@ -443,7 +445,7 @@ impl EnvFs for SystemFs {
                 .map(|mode| Some(mode & 0o777))
                 .map_err(|_| PortError::Io(format!("The permissions of {path} could not be read.")));
         }
-        match tokio::fs::metadata(host_path(env, path)).await {
+        match tokio::fs::metadata(host_path(env, path)?).await {
             Ok(metadata) => Ok(host_mode(&metadata)),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
             Err(error) => Err(map_io(env, path, &error)),
@@ -451,7 +453,7 @@ impl EnvFs for SystemFs {
     }
 
     async fn remove_file(&self, env: &EnvironmentInfo, path: &str) -> PortResult<()> {
-        match tokio::fs::remove_file(host_path(env, path)).await {
+        match tokio::fs::remove_file(host_path(env, path)?).await {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
             Err(error) => Err(map_io(env, path, &error)),
@@ -459,7 +461,7 @@ impl EnvFs for SystemFs {
     }
 
     async fn remove_dir_all(&self, env: &EnvironmentInfo, path: &str) -> PortResult<()> {
-        match tokio::fs::remove_dir_all(host_path(env, path)).await {
+        match tokio::fs::remove_dir_all(host_path(env, path)?).await {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
             Err(error) => Err(map_io(env, path, &error)),
@@ -469,7 +471,7 @@ impl EnvFs for SystemFs {
     async fn remove_dir_if_empty(&self, env: &EnvironmentInfo, path: &str) -> PortResult<bool> {
         // The operating system refuses to remove a folder with anything in
         // it, so a file that appears at the last moment cannot be lost.
-        match tokio::fs::remove_dir(host_path(env, path)).await {
+        match tokio::fs::remove_dir(host_path(env, path)?).await {
             Ok(()) => Ok(true),
             Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::DirectoryNotEmpty) => Ok(false),
             Err(error) => Err(map_io(env, path, &error)),
@@ -505,7 +507,8 @@ impl EnvFs for SystemFs {
             let targets = self.links.targets(self, env, &paths).await?;
             for ((index, _), target) in links.iter().zip(targets) {
                 let Some(target) = target else { continue };
-                entries[*index].is_dir = tokio::fs::metadata(host_path(env, &target)).await.map(|m| m.is_dir()).unwrap_or(false);
+                let Ok(target) = host_path(env, &target) else { continue };
+                entries[*index].is_dir = tokio::fs::metadata(target).await.map(|m| m.is_dir()).unwrap_or(false);
             }
         }
         entries.sort_by(|a, b| a.name.cmp(&b.name));
@@ -549,6 +552,9 @@ impl EnvFs for SystemFs {
             return tokio::task::spawn_blocking(move || resolve_host(style, &path)).await.map_err(|e| PortError::Io(e.to_string()));
         }
         let normal = normalize(PathStyle::Posix, path);
+        // Refused here, before the permission check passes a name that reading
+        // would take for another.
+        host_path(env, &normal)?;
         let env_for_check = env.clone();
         let path_for_check = normal.clone();
         let linked =
@@ -733,6 +739,18 @@ mod tests {
         assert_eq!(host_mode(&file.metadata().expect("metadata")).map(|mode| mode & 0o077), Some(0));
     }
 
+    #[tokio::test]
+    async fn a_wsl_name_windows_would_read_as_another_file_is_refused() {
+        let wsl = EnvironmentInfo { id: EnvironmentId::wsl("Ubuntu"), path_style: PathStyle::Posix, ..env() };
+        let fs = SystemFs::new();
+        let path = r"/home/me/.claude/plugins/x\..\..\..\.ssh\id";
+        let refused = Err(PortError::Misnamed(path.to_owned()));
+        assert_eq!(fs.resolve(&wsl, path).await, refused);
+        assert_eq!(fs.read(&wsl, path).await.map(|_| ()), Err(PortError::Misnamed(path.to_owned())));
+        assert_eq!(fs.remove_file(&wsl, path).await, Err(PortError::Misnamed(path.to_owned())));
+        assert_eq!(fs.remove_dir_all(&wsl, path).await, Err(PortError::Misnamed(path.to_owned())));
+    }
+
     #[cfg(unix)]
     #[tokio::test]
     async fn resolve_follows_links() {
@@ -760,7 +778,7 @@ mod tests {
     fn wsl_paths_map_to_the_share() {
         let mut wsl = env();
         wsl.id = EnvironmentId::wsl("Ubuntu");
-        assert_eq!(host_path(&wsl, "/home/me/.claude/settings.json"), PathBuf::from(r"\\wsl.localhost\Ubuntu\home\me\.claude\settings.json"));
+        assert_eq!(host_path(&wsl, "/home/me/.claude/settings.json"), Ok(PathBuf::from(r"\\wsl.localhost\Ubuntu\home\me\.claude\settings.json")));
         assert_eq!(strip_verbatim(Path::new(r"\\?\C:\Users\me")), r"C:\Users\me");
         assert_eq!(strip_verbatim(Path::new(r"\\?\UNC\wsl.localhost\Ubuntu\home")), r"\\wsl.localhost\Ubuntu\home");
     }

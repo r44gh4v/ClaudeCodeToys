@@ -203,11 +203,17 @@ pub fn windows_to_wsl_mount(path: &str) -> Option<String> {
     }
 }
 
-/// The Windows UNC path that exposes a path inside a WSL distribution.
-pub fn wsl_to_unc(distro: &str, posix_path: &str) -> String {
+/// The Windows UNC path that exposes a path inside a WSL distribution, or
+/// `None` when Windows would read it as another file: in a Linux name `\` is an
+/// ordinary character, `:` starts a stream on Windows, and a dot or space at
+/// the end is dropped.
+pub fn wsl_to_unc(distro: &str, posix_path: &str) -> Option<String> {
     let normal = normalize(PathStyle::Posix, posix_path);
+    if normal.split('/').any(|part| part.contains(['\\', ':']) || (part != "." && part.ends_with(['.', ' ']))) {
+        return None;
+    }
     let tail = normal.trim_start_matches('/').replace('/', "\\");
-    if tail.is_empty() { format!("\\\\wsl.localhost\\{distro}\\") } else { format!("\\\\wsl.localhost\\{distro}\\{tail}") }
+    Some(if tail.is_empty() { format!("\\\\wsl.localhost\\{distro}\\") } else { format!("\\\\wsl.localhost\\{distro}\\{tail}") })
 }
 
 #[cfg(test)]
@@ -282,7 +288,10 @@ mod tests {
         assert_eq!(windows_to_wsl_mount("D:\\My Projects\\app").as_deref(), Some("/mnt/d/My Projects/app"));
         assert_eq!(windows_to_wsl_mount("C:\\").as_deref(), Some("/mnt/c"));
         assert_eq!(windows_to_wsl_mount("\\\\server\\share\\x"), None);
-        assert_eq!(wsl_to_unc("Ubuntu", "/home/me/.claude"), "\\\\wsl.localhost\\Ubuntu\\home\\me\\.claude");
-        assert_eq!(wsl_to_unc("Ubuntu", "/"), "\\\\wsl.localhost\\Ubuntu\\");
+        assert_eq!(wsl_to_unc("Ubuntu", "/home/me/.claude").as_deref(), Some("\\\\wsl.localhost\\Ubuntu\\home\\me\\.claude"));
+        assert_eq!(wsl_to_unc("Ubuntu", "/").as_deref(), Some("\\\\wsl.localhost\\Ubuntu\\"));
+        for misread in [r"/home/me/.claude/a\..\..\.ssh\id", "/home/me/a:b", "/home/me/dir./file", "/home/me/file "] {
+            assert_eq!(wsl_to_unc("Ubuntu", misread), None, "{misread}");
+        }
     }
 }

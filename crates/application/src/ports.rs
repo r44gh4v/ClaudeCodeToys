@@ -29,6 +29,10 @@ pub enum PortError {
     /// A path a file names leads to another computer, so it was not touched.
     #[error("{0} is on another computer, so it was not opened")]
     Elsewhere(String),
+    /// A Linux name that Windows, which reads WSL files, would take for
+    /// another file.
+    #[error("{0} has a name Windows cannot take as it is, so it was not opened")]
+    Misnamed(String),
     #[error("{0}")]
     NotFound(String),
     #[error("{0}")]
@@ -51,6 +55,9 @@ impl From<PortError> for ApiError {
             PortError::Timeout => ApiError::new(ErrorCode::Timeout, "The operation took too long and was stopped."),
             PortError::Cancelled => ApiError::new(ErrorCode::Cancelled, "The operation was cancelled."),
             PortError::Changed => ApiError::new(ErrorCode::Conflict, CHANGED_ON_DISK),
+            PortError::Misnamed(path) => ApiError::blocked(format!(
+                "\"{path}\" is not opened: its name holds a character that Windows, which reads files in WSL, would take to mean another file."
+            )),
             PortError::Elsewhere(path) => ApiError::blocked(format!(
                 "\"{path}\" is on another computer. ClaudeCodeToys does not open it, because merely looking would sign you in there."
             )),

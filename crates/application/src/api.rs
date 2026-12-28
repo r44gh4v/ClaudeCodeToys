@@ -681,7 +681,7 @@ impl ApiHandler for AppApi {
             check_file(self.ports.fs.as_ref(), &env, &projects, &args.path, &resolved).await?;
         }
         let host_path = match env.id.wsl_distro() {
-            Some(distro) => wsl_to_unc(distro, &resolved),
+            Some(distro) => wsl_to_unc(distro, &resolved).ok_or_else(|| PortError::Misnamed(resolved.clone()))?,
             None => resolved,
         };
         Ok(self.ports.opener.reveal(&host_path).await?)

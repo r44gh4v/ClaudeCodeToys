@@ -178,6 +178,8 @@ pub(crate) async fn resolve(distro: &dyn Distro, env: &EnvironmentInfo, paths: &
         .into_iter()
         .map(|answer| {
             let real = answer.strip_prefix("real=")?;
+            // A backslash would be a folder boundary to Windows, which reads the
+            // file, so such an answer is not a path either.
             (real.starts_with('/') && !real.contains(['\n', '\\'])).then(|| normalize(PathStyle::Posix, real))
         })
         .collect())
