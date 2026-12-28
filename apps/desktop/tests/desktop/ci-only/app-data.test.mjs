@@ -30,8 +30,11 @@ const DATABASE = "claudecodetoys.db";
 /** The app with its real folders: nothing about where its data lives is set. */
 const real = { CCT_DATA_DIR: undefined, ...(!windows && { HOME: home, XDG_DATA_HOME: undefined, XDG_CACHE_HOME: undefined, XDG_CONFIG_HOME: undefined }) };
 
+// The web view's processes hold their files a moment longer than the app runs.
+const remove = (folder) => fs.rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 });
+
 function clear() {
-  for (const folder of [current, earlier, cache]) if (folder) fs.rmSync(folder, { recursive: true, force: true });
+  for (const folder of [current, earlier, cache]) if (folder) remove(folder);
 }
 
 /** Every file below a folder with a digest of its content. */
@@ -65,7 +68,7 @@ async function earlierData(t) {
   // Earlier versions kept the web view's files elsewhere. Its processes write
   // there a moment longer than the app runs, so they must have ended first.
   await app.nothingLeft(started);
-  fs.rmSync(path.join(earlier, "webview"), { recursive: true, force: true, maxRetries: 20, retryDelay: 500 });
+  remove(path.join(earlier, "webview"));
   return box;
 }
 
@@ -73,8 +76,10 @@ async function projectIsThere(t, box) {
   const app = await launch(t, box, { env: real });
   await app.ui.open("Projects");
   await app.ui.see(["button", /^Rename project$/]);
+  const started = await app.started();
   await app.closeWindow();
   await app.exited();
+  await app.nothingLeft(started);
   assert.ok(fs.existsSync(path.join(current, DATABASE)), "the database is not in the new place");
   assert.ok(!fs.existsSync(path.join(earlier, DATABASE)), "the old database is still there");
 }
@@ -85,7 +90,7 @@ trial("an earlier data folder with a real database moves to the new place", { sk
 
 trial("a move that stopped half way is finished on the next start", { skip: !windows && "only Windows had an earlier place" }, async (t) => {
   const box = await earlierData(t);
-  fs.rmSync(current, { recursive: true, force: true });
+  remove(current);
   fs.mkdirSync(current, { recursive: true });
   // What an interrupted copy leaves: part of the database, and a stale log.
   fs.writeFileSync(path.join(current, `${DATABASE}.moving`), "part of a copy");
