@@ -1,5 +1,6 @@
 <script lang="ts">
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
+  import { toast } from "svelte-sonner";
   import { Button, Chip, CopyButton, ErrorState, LoadingRows, Notice, Page, Row, Section } from "@/design-system";
   import AccountAndUpdates from "./AccountAndUpdates.svelte";
   import { BackendError, type EnvironmentInfo, type EnvironmentStatus, type InstallMethod, backend, toBackendError } from "@/lib/ipc";
@@ -27,6 +28,8 @@
     } finally {
       looking = false;
     }
+    const stopped = (environments.data ?? []).find((env) => env.id === session.environment && env.wsl && env.wsl.state !== "running");
+    if (stopped?.wsl && !failed) toast.info(`Looked again. ${stopped.wsl.name} is stopped, so it was not started.`);
     statuses = {};
     failures = failed ? { [session.environment]: failed } : {};
     for (const env of environments.data ?? []) {
@@ -127,6 +130,13 @@
               : "Looking for Claude Code."}
           />
         {:else}
+          {#if env.wsl && env.wsl.state !== "running"}
+            <div class="p-4">
+              <Notice tone="warning" title={`${env.wsl.name} is stopped`}>
+                This is what was found last time. Check again starts it{active ? ", and so does opening another page while it is in use" : ""}.
+              </Notice>
+            </div>
+          {/if}
           {#if status.installations.length === 0}
             {const hint = $derived(installHint(env))}
             <div class="flex flex-col gap-3 p-4">

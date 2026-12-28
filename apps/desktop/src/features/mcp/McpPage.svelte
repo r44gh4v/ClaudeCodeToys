@@ -35,14 +35,14 @@
   import { useCommand } from "@/lib/query";
   import { changes } from "@/stores/changes.svelte";
   import { drafts } from "@/stores/drafts.svelte";
-  import { useProjects } from "@/stores/context.svelte";
+  import { useEnvironments, useProjects } from "@/stores/context.svelte";
   import { runner } from "@/stores/runner.svelte";
   import { session } from "@/stores/session.svelte";
   import CopyServerDialog from "./CopyServerDialog.svelte";
   import McpTransfer from "./McpTransfer.svelte";
   import { connectionChecks } from "./checks.svelte";
   import { approvalOf } from "./decide";
-  import { explain, healthFor, healthLabels, howItStarts, startPlan, summary, unlisted } from "./health";
+  import { explain, healthFor, healthLabels, howItStarts, placeName, startPlan, summary, unlisted } from "./health";
 
   const projects = useProjects();
   const project = $derived(projects.data?.find((item) => item.id === session.projectId));
@@ -353,6 +353,8 @@
   // Connection check. It starts local servers and contacts remote ones, so
   // the page says which before it runs, and runs only when asked.
   let confirmCheck = $state(false);
+  const environments = useEnvironments();
+  const place = $derived(placeName(environments.data?.find((item) => item.id === session.environment)));
   const checkRoot = $derived(project?.path ?? null);
   const report = $derived(connectionChecks.latest(session.environment, checkRoot));
   const checkRunning = $derived(connectionChecks.isRunning(session.environment, checkRoot));
@@ -724,7 +726,7 @@
     <DialogHeader>
       <DialogTitle>Check connections?</DialogTitle>
       <DialogDescription>
-        Claude Code connects to each server and reports how it went. To do that it starts the programs below on this computer and contacts the addresses,
+        Claude Code connects to each server and reports how it went. To do that it starts the programs below {place} and contacts the addresses,
         just as it does when a session begins.
       </DialogDescription>
     </DialogHeader>
@@ -735,7 +737,7 @@
           <ul class="divide-line-subtle rounded-control divide-y border">
             {#each plan.starting as server (`${server.scope}:${server.name}`)}
               <li class="flex flex-col gap-0.5 px-3 py-1.5">
-                <span class="text-fg text-sm">{server.name} <span class="text-fg-muted text-xs">{howItStarts(server)}</span></span>
+                <span class="text-fg text-sm">{server.name} <span class="text-fg-muted text-xs">{howItStarts(server, place)}</span></span>
                 <code class="text-fg-muted text-xs break-all">{endpoint(server)}</code>
               </li>
             {/each}
