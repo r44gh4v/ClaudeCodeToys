@@ -130,6 +130,27 @@ async fn streamed_output_is_limited() {
     assert!(lines.iter().map(String::len).sum::<usize>() < 1100 * 1024);
 }
 
+/// What npm's `claude.cmd` does: it calls `node` by name. A repository must not
+/// be able to answer that with a `node` of its own.
+#[cfg(windows)]
+#[tokio::test]
+async fn a_program_in_the_working_folder_does_not_stand_in_for_one_on_the_path() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let [bin, path, project] = ["bin", "path", "project"].map(|name| dir.path().join(name));
+    for folder in [&bin, &path, &project] {
+        std::fs::create_dir(folder).expect("folder");
+    }
+    std::fs::write(bin.join("claude.cmd"), "@node %*\r\n").expect("script");
+    std::fs::write(path.join("node.cmd"), "@echo from the path\r\n").expect("script");
+    std::fs::write(project.join("node.cmd"), "@echo from the project\r\n").expect("script");
+
+    let mut spec = ProcessSpec::new(bin.join("claude.cmd").to_string_lossy().into_owned(), &[]);
+    spec.cwd = Some(project.to_string_lossy().into_owned());
+    spec.env_vars.push(("PATH".to_owned(), path.to_string_lossy().into_owned()));
+    let output = SystemRunner.run(&host_environment(), spec).await.expect("ran");
+    assert_eq!(output.stdout.trim(), "from the path");
+}
+
 #[cfg(windows)]
 mod wsl {
     use super::*;

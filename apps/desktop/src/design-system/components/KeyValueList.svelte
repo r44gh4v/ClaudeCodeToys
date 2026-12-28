@@ -127,7 +127,7 @@
     <!-- Not a form: this control is used inside forms, and a form inside a
          form is dropped by the browser, so its button would submit the outer one. -->
     <div class="flex gap-2" role="group" aria-label="Add an entry">
-      <Input bind:value={newKey} list={suggestions.length > 0 ? `${uid}-names` : undefined} placeholder={keyPlaceholder} aria-label="New name" onkeydown={addOnEnter} spellcheck={false} class="w-2/5 font-mono text-xs" />
+      <Input autocomplete="off" bind:value={newKey} list={suggestions.length > 0 ? `${uid}-names` : undefined} placeholder={keyPlaceholder} aria-label="New name" onkeydown={addOnEnter} spellcheck={false} class="w-2/5 font-mono text-xs" />
       <Input bind:value={newValue} placeholder={valuePlaceholder} aria-label="New value" onkeydown={addOnEnter} spellcheck={false} autocomplete="off" class="flex-1 font-mono text-xs" />
       <Button type="button" variant="outline" disabled={!newKey.trim()} onclick={() => void add()}><Plus /> Add</Button>
     </div>

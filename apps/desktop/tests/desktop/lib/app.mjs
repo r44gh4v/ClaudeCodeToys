@@ -106,7 +106,7 @@ let port = 9400 + (process.pid % 200);
  */
 export async function launch(t, box, { page = true, env: changes = {}, args = [] } = {}) {
   if (!fs.existsSync(APP)) throw new Error(`no app at ${APP}: build it first (pnpm --filter @cct/desktop tauri build --debug --no-bundle)`);
-  if (page && process.platform === "darwin") throw new Error("no driver reaches the web view on macOS: only trials/smoke.test.mjs runs there");
+  if (page && process.platform === "darwin") throw new Error("no driver reaches the web view on macOS: only trials that need no page run there");
   if (process.platform === "linux" && !process.env.CCT_VIRTUAL_SCREEN) throw new Error("these trials type and press keys: run them through on-virtual-screen.sh inside xvfb-run (docs/testing/desktop.md)");
   const env = environment(box, changes);
   const app = { box, code: undefined, driver: undefined, pid: undefined };

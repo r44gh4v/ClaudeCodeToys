@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use cct_application::ports::Clock as _;
+use cct_application::ports::{Clock as _, EnvironmentProbe, EnvironmentProbeResult, PortResult};
 use cct_application::testing::{
     FakeFetcher, FakeStore, FixedProbe, MemoryAppFiles, MemoryFs, MemoryHistory, MemoryPrefs, MemoryProfiles, MemoryProjects, MemoryRegistry, RecordingOpener,
     RecordingSaver, ScriptedRunner, SequentialIds, linux_env,
@@ -122,6 +122,25 @@ fn wsl_env() -> EnvironmentInfo {
     }
 }
 
+/// The sample computer's probe. Only its WSL distribution says what the PATH
+/// of its shell is, so the pages can show a check that needs it.
+struct SampleProbe(FixedProbe);
+
+#[async_trait::async_trait]
+impl EnvironmentProbe for SampleProbe {
+    async fn list(&self) -> PortResult<Vec<EnvironmentInfo>> {
+        self.0.list().await
+    }
+
+    async fn probe(&self, env: &EnvironmentInfo) -> PortResult<EnvironmentProbeResult> {
+        let mut found = self.0.probe(env).await?;
+        if env.kind == EnvKind::Wsl {
+            found.search_path = Some("/usr/bin".to_owned());
+        }
+        Ok(found)
+    }
+}
+
 /// Stands in for the desktop host: it names places and removes nothing.
 struct SampleHost;
 
@@ -159,7 +178,7 @@ pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
     fs.put(
         &host,
         "/home/me/.claude.json",
-        r#"{"installMethod":"native","autoConnectIde":true,"projects":{"/work/app":{},"/work/website":{},"/work/old-prototype":{}},"mcpServers":{"notion":{"type":"http","url":"https://mcp.notion.com/mcp"},"issues":{"command":"npx","args":["-y","issues-mcp"]},"search":{"type":"http","url":"https://search.example.com/mcp"}}}"#,
+        r#"{"installMethod":"native","autoConnectIde":true,"projects":{"/work/app":{},"/work/website":{},"/work/old-prototype":{}},"mcpServers":{"notion":{"type":"http","url":"https://mcp.notion.com/mcp"},"issues":{"command":"npx","args":["-y","issues-mcp"],"env":{"API_KEY":"made-up-key"}},"search":{"type":"http","url":"https://search.example.com/mcp"}}}"#,
     );
     fs.put(&host, "/work/app/.claude/settings.json", PROJECT_SETTINGS);
     fs.put(&host, "/work/app/.claude/settings.local.json", "{\n  \"permissions\": { \"allow\": [\"Bash(docker compose *)\"] }\n}\n");
@@ -179,6 +198,8 @@ pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
     fs.put(&wsl, "/home/dev/.claude/settings.json", "{\n  \"model\": \"haiku\",\n  \"sandbox\": { \"enabled\": true }\n}\n");
     fs.put(&wsl, "/home/dev/.claude.json", r#"{"installMethod":"native","projects":{"/home/dev/api":{}}}"#);
     fs.put(&wsl, "/home/dev/api/CLAUDE.md", "# API\n");
+    // Git is there; the two programs the sandbox needs are not.
+    fs.put(&wsl, "/usr/bin/git", "");
 
     // A plugin, a marketplace and two weeks of usage, so every page has
     // something to show.
@@ -233,6 +254,7 @@ pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
     // Both run only when the user asks for them.
     runner.respond(CLAUDE, &["auth", "status"], r#"{"loggedIn":true,"authMethod":"claude.ai","email":"sample@example.com"}"#);
     runner.respond(CLAUDE, &["update"], "Claude Code is up to date.\n");
+    runner.respond(CLAUDE, &["mcp", "logout", "notion"], "Signed out of the sample server.\n");
     // A source that never answers, to try cancelling a command.
     runner.hang_after(CLAUDE, &["plugin", "marketplace", "add", "example/never-answers"], "Fetching the marketplace\n");
     // Installing and removing one catalogue plugin changes Claude Code's
@@ -251,7 +273,7 @@ pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
         });
     }
 
-    let api = assemble(info, fs, runner, FixedProbe::new(vec![host, wsl], &[CLAUDE]), app_files(), repo_root);
+    let api = assemble(info, fs, runner, SampleProbe(FixedProbe::new(vec![host, wsl], &[CLAUDE])), app_files(), repo_root);
     let _ = api.projects_add(AddProjectArgs { environment: EnvironmentId::host(), path: "/work/app".to_owned(), name: Some("App".to_owned()) }).await;
     api
 }
@@ -261,7 +283,7 @@ pub(crate) fn assemble(
     info: AppInfo,
     fs: Arc<MemoryFs>,
     runner: Arc<ScriptedRunner>,
-    probe: FixedProbe,
+    probe: impl EnvironmentProbe + 'static,
     files: Arc<MemoryAppFiles>,
     repo_root: &Path,
 ) -> AppApi {

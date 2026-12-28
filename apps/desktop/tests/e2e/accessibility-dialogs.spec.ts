@@ -159,6 +159,14 @@ test("dialogs, menus and forms that open later pass the accessibility rules in l
   // The rule is still in its box, and leaving with it would ask first.
   await app.getByRole("textbox", { name: "Rule" }).fill("");
 
+  // Changing a rule, with what it would say and the notice about a rule that is there already.
+  await app.getByRole("button", { name: "Change the rule Read(./.env)" }).click();
+  await dialog.getByRole("textbox", { name: "Rule" }).fill("Read(./secrets/**)");
+  await expect(dialog.getByText("That rule is already there")).toBeVisible();
+  await check("change a rule", "dialog");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+
   // Skills: new, duplicate, rename, delete, and the form of a skill not saved yet.
   await openPage(app, "Skills and commands");
   await app.getByRole("button", { name: "New skill" }).click();
@@ -264,6 +272,18 @@ test("dialogs, menus and forms that open later pass the accessibility rules in l
   await app.getByRole("button", { name: "New profile" }).click();
   await expect(app.getByRole("heading", { level: 2, name: "New profile" })).toBeVisible();
   await check("new profile", "main");
+  // A form with a setting in it, what a search offers, and the question before a delete.
+  const addSetting = app.getByRole("searchbox", { name: "Add a setting" });
+  await addSetting.fill("permissions.allow");
+  await app.getByRole("list", { name: "Settings that can be added" }).getByRole("button").first().click();
+  await addSetting.fill("sandbox");
+  await check("a profile being edited", "main");
+  await app.getByRole("textbox", { name: "Name", exact: true }).fill("To delete");
+  await app.getByRole("button", { name: "Save profile" }).click();
+  await app.getByRole("button", { name: "Delete the profile To delete" }).click();
+  await check("delete a profile", "alertdialog");
+  await app.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(app.getByRole("alertdialog")).toBeHidden();
 
   // History: a change of several files with its steps, how long history is
   // kept, and the dialog that deletes it, with something to delete.

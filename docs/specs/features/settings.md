@@ -46,6 +46,7 @@ Show every setting Claude Code reads, the value each settings file holds, the va
 16. **Reset this file** and **Reset** beside a group remove the settings the app knows from the file as one change, always reviewed first. Unknown keys stay.
 17. A setting the installed version no longer reads (removed, or without effect, as `keybindingFlavor` from 2.1.261) is offered for removal. `includeCoAuthoredBy` is offered as a move to `attribution` (`false` becomes empty `commit` and `pr` text, only when no file sets `attribution`; `true` is removed), and not at all when another file holds the other value. All of it is one reviewed change. When the installed version is not known, nothing is offered. Other deprecated settings still work and are left alone.
 18. In the Managed view every organisation file is listed and each can be read as JSON.
+19. A setting that does nothing while another one has a different value says so on its row, "Has no effect while <other setting> is off in these settings files", with a link to the other setting. The pairs are a short, hand-picked table in `registry/overlay.rs` (the `sandbox.*` settings that act on the sandbox, `vimInsertModeRemaps` on `editorMode`, and what `disableAllHooks` takes away; what a group such as `statusLine` needs, each of its members needs), carried on the registry entry as `requires`. It is judged from the value in effect, or the other setting's default when no file sets it. The control is never disabled or hidden: a launch option or variable can turn the other setting on. A status line, hooks or file suggestion set by the organisation run even when your own files turn hooks off, so nothing is said of those.
 
 ## Non-functional requirements
 
@@ -107,7 +108,7 @@ A refused or cancelled change leaves a simple control showing the stored value. 
 
 ## Security implications
 
-- A change that weakens protection (permission mode, broad allow rules, removed deny or ask rules, sandbox, hooks, project MCP approval) is assessed on the before and after documents, so the form and the JSON view are held to the same rules. The backend refuses the commit without `confirmed`.
+- A change that weakens protection (permission mode, allow rules that are broad or also open the sandbox, removed deny or ask rules and exceptions to them, sandbox and the other permission settings, hooks, project MCP approval; [permissions](permissions.md#what-needs-confirmation) lists them) is assessed on the before and after documents, so the form and the JSON view are held to the same rules. The backend refuses the commit without `confirmed`.
 - Diffs and history summaries mask credentials. In the form, values under keys listed in `secretKeys` are masked in read-only display and in map editors.
 - The JSON view shows the file's text as it is on disk, including any credential in it, but only after the user has been told and has asked for it (requirement 7).
 - File access is decided by `policy::check_access` after links are resolved.
@@ -149,6 +150,8 @@ A refused or cancelled change leaves a simple control showing the stored value. 
 | 13 | `pipeline_tests::secrets_are_masked_in_previews_and_history`; journey "a credential in the settings never appears on screen", which reads the page's text and the value of every field and text box on each page once it has loaded, checks the JSON view asks first, and that the file shows only after the button; journey "a settings file that does not parse still asks before the JSON view shows its credentials"; `components/settings/model.test.ts` covers the notice's wording |
 | 14 | Journeys "understand a setting" (search) and "a link to a setting marks it, and \"Only what is set\" leaves the rest out". journey "advanced settings are hidden until asked for" (`settings-advanced.spec.ts`) |
 | 15 | `pipeline_tests::a_value_of_the_wrong_shape_for_a_known_setting_is_refused`; `values.rs` tests (limits, every documented default passes, a typical file passes); `domain/src/registry/check.rs` tests |
+
+Requirement 19: `components/settings/requires.test.ts`, `every_setting_that_needs_another_exists_and_can_have_that_value` in `application/src/registry.rs` (every key in the table, or each of its members, is a setting with a row, and carries what it needs) and the journey "a setting that needs another one says so and leads to it" (`settings-advanced.spec.ts`).
 
 Requirements 13 to 18: `tests_diagnostics.rs` (global settings), `components/settings/outdated.test.ts` and `tests/e2e/settings-diagnostics.spec.ts`. Requirement 18: journey "organisation settings list every file they come from, and offer no change" (`windows.spec.ts`).
 

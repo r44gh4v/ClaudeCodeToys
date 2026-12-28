@@ -71,6 +71,15 @@ done
 "#
 );
 
+/// The usual install folders [`WSL_PROBE_SCRIPT`] looks in besides the shell's
+/// PATH; a relative one is under the home folder.
+const WSL_INSTALL_FOLDERS: [&str; 5] = [".local/bin", "/usr/local/bin", "/usr/bin", ".npm-global/bin", ".claude/local"];
+
+fn wsl_searched(home: &str) -> Vec<String> {
+    let full = |folder: &str| if folder.starts_with('/') { folder.to_owned() } else { join(PathStyle::Posix, home, &folder.split('/').collect::<Vec<_>>()) };
+    WSL_INSTALL_FOLDERS.iter().map(|folder| full(folder)).collect()
+}
+
 /// What the user's shell said.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct ShellAnswer {
@@ -281,6 +290,11 @@ fn windows_path(windows: bool) -> Option<String> {
 fn find_on_host(home: &str, search_path: Option<&str>) -> Vec<FoundExecutable> {
     let path = search_path.map(Into::into).or_else(|| std::env::var_os("PATH"));
     let on_path = path.map(|path| std::env::split_paths(&path).collect()).unwrap_or_default();
+    find_in(on_path, install_folders(home))
+}
+
+/// The usual install folders on this computer, which may not be on PATH.
+fn install_folders(home: &str) -> Vec<PathBuf> {
     let home = PathBuf::from(home);
     let mut well_known: Vec<PathBuf> = vec![home.join(".local").join("bin"), home.join(".claude").join("local"), home.join(".npm-global").join("bin")];
     if cfg!(windows) {
@@ -290,7 +304,7 @@ fn find_on_host(home: &str, search_path: Option<&str>) -> Vec<FoundExecutable> {
     } else {
         well_known.extend(["/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/home/linuxbrew/.linuxbrew/bin"].map(PathBuf::from));
     }
-    find_in(on_path, well_known)
+    well_known
 }
 
 fn find_in(path_dirs: Vec<PathBuf>, well_known: Vec<PathBuf>) -> Vec<FoundExecutable> {
@@ -438,6 +452,7 @@ impl EnvironmentProbe for SystemProbe {
                 apply_config_dir(&mut environment, answer.config_dir.as_deref());
             }
             return Ok(EnvironmentProbeResult {
+                searched: install_folders(&environment.home).iter().map(|folder| clean(folder)).collect(),
                 environment,
                 executables,
                 search_path: answer.and_then(|answer| answer.path).or(added).or_else(|| windows_path(cfg!(windows))),
@@ -460,8 +475,9 @@ impl EnvironmentProbe for SystemProbe {
         let mut environment = env.clone();
         environment.config_dir_overridden = answer.config_dir.is_some();
         environment.config_dir = answer.config_dir.unwrap_or_else(|| join(PathStyle::Posix, &home, &[".claude"]));
+        let searched = wsl_searched(&home);
         environment.home = home;
-        Ok(EnvironmentProbeResult { environment, executables, search_path: answer.path })
+        Ok(EnvironmentProbeResult { environment, executables, search_path: answer.path, searched })
     }
 }
 
@@ -476,6 +492,15 @@ mod tests {
         assert!(!env.home.is_empty());
         assert!(env.config_dir.contains(".claude") || env.config_dir_overridden);
         assert_eq!(env.kind, EnvKind::Host);
+    }
+
+    #[test]
+    fn the_folders_reported_as_searched_are_the_ones_searched() {
+        for folder in WSL_INSTALL_FOLDERS {
+            let looked = if folder.starts_with('/') { format!(" {folder}/claude") } else { format!("\"$HOME/{folder}/claude\"") };
+            assert!(WSL_PROBE_SCRIPT.contains(&looked), "{folder}");
+        }
+        assert_eq!(wsl_searched("/home/dev")[0], "/home/dev/.local/bin");
     }
 
     fn found(path: &str, on_path: bool) -> FoundExecutable {

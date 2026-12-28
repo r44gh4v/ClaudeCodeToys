@@ -262,6 +262,9 @@ define_api! {
     mcp_export => McpExport(McpExportArgs) -> ExportedFile;
     /// Reads a file of servers. Nothing is saved.
     mcp_import => McpImport(ImportTextArgs) -> McpImport;
+    /// What to tell the user before a server is added, changed or copied.
+    /// Writes nothing.
+    mcp_cautions => McpCautions(McpCautionArgs) -> Vec<String>;
 
     // ---- Plugins ------------------------------------------------------------
     /// Installed plugins, their enablement and the known marketplaces.
@@ -272,6 +275,9 @@ define_api! {
     // ---- Diagnostics --------------------------------------------------------
     /// Runs every check and reports what needs attention.
     diagnostics_run => DiagnosticsRun(SettingsQuery) -> DiagnosticsReport;
+    /// Why a sandbox that is turned on cannot run, if that can be told.
+    /// Programs are looked for, never run.
+    sandbox_check => SandboxCheck(SettingsQuery) -> Vec<Finding>;
 
     // ---- Usage ----------------------------------------------------------------
     /// Token usage from local session transcripts.
@@ -289,6 +295,11 @@ define_api! {
     profiles_save => ProfilesSave(SaveProfileArgs) -> Profile;
     /// Deletes a saved profile.
     profiles_delete => ProfilesDelete(IdArgs) -> ();
+    /// Puts back a profile deleted since the app started, as it was.
+    profiles_restore => ProfilesRestore(IdArgs) -> Profile;
+    /// What is wrong with a profile's settings, and what deserves a second
+    /// look, setting by setting. Saves and changes nothing.
+    profiles_check => ProfilesCheck(ProfileCheckArgs) -> Vec<ProfileFinding>;
     /// The change that applies a profile to a settings file. Writes nothing:
     /// the result goes through the normal preview and commit.
     profiles_plan => ProfilesPlan(ProfileTarget) -> ChangeRequest;

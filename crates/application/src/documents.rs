@@ -14,6 +14,7 @@ use cct_contracts::dto::{
 use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_domain::documents::{DocProblem, ProblemLevel, approx_tokens, check_name, field_specs, find_imports, noun, template, validate, with_name};
 use cct_domain::frontmatter;
+use cct_domain::hidden::hidden_note;
 use cct_domain::pathutil::{file_name, is_absolute, is_within, join, normalize, parent, same_path};
 use cct_domain::scope::{ClaudePaths, project_slug};
 use cct_domain::skill_files::{self, MAIN_FILE, MAX_DEPTH, MAX_FILES, MAX_TOTAL_BYTES, Obstacle};
@@ -22,8 +23,8 @@ use serde_json::Value as Json;
 use crate::config::{ConfigService, MAX_FILE_BYTES};
 use crate::environments::EnvironmentService;
 use crate::plugins::PluginService;
-use crate::policy::{check_access, check_file};
-use crate::ports::{EnvFs, ProjectRepo};
+use crate::policy::{Checked, check_access, read_checked};
+use crate::ports::{EnvFs, PortError, ProjectRepo};
 use crate::projects::registered_root;
 
 pub(crate) mod sharing;
@@ -311,24 +312,26 @@ impl DocumentService {
             item.note = Some(BROKEN_LINK.to_owned());
             return Some(item);
         }
-        // A link can lead outside, where nothing is changed, or to a file
-        // that is never opened, such as a key. A skill's folder can be one.
-        let linked = stat.is_link || (kind == DocKind::Skill && self.fs.stat(env, &parent(env.path_style, path)?).await.ok()?.is_link);
-        if linked {
-            match check_file(self.fs.as_ref(), env, projects, path, &self.fs.resolve(env, path).await.ok()?).await {
-                Ok((access, _)) => item.writable &= access.writable(),
-                Err(_) => {
-                    item.writable = false;
-                    item.note = Some(NOT_OPENED.to_owned());
-                    return Some(item);
-                }
+        // A link, on the file or on a folder above it, can lead to a file
+        // that is never opened, such as a key, or outside, where nothing is
+        // changed.
+        let bytes = match read_checked(self.fs.as_ref(), env, projects, path, MAX_DOC_BYTES).await {
+            Checked::Content(bytes, access) => {
+                item.writable &= access.writable();
+                bytes
             }
-        }
-        if stat.size > MAX_DOC_BYTES {
-            item.note = Some("Too large to analyse here".to_owned());
-            return Some(item);
-        }
-        let bytes = self.fs.read(env, path).await.ok()??;
+            Checked::Refused | Checked::NotAFile => {
+                item.writable = false;
+                item.note = Some(NOT_OPENED.to_owned());
+                return Some(item);
+            }
+            Checked::TooLarge(access) => {
+                item.writable &= access.writable();
+                item.note = Some("Too large to analyse here".to_owned());
+                return Some(item);
+            }
+            Checked::Missing => return None,
+        };
         let text = String::from_utf8_lossy(&bytes);
         item.approx_tokens = approx_tokens(&text);
 
@@ -350,8 +353,11 @@ impl DocumentService {
                 } else {
                     join(env.path_style, &base, &[&import.raw])
                 };
-                let exists = self.fs.stat(env, &resolved).await.map(|s| s.exists).unwrap_or(false);
-                item.imports.push(DocImport { raw: import.raw, resolved, exists, openable: false, line: import.line });
+                let (exists, elsewhere) = match self.fs.stat(env, &resolved).await {
+                    Ok(stat) => (stat.exists, false),
+                    Err(error) => (false, matches!(error, PortError::Elsewhere(_))),
+                };
+                item.imports.push(DocImport { raw: import.raw, resolved, exists, elsewhere, openable: false, line: import.line });
             }
             return Some(item);
         }
@@ -370,6 +376,15 @@ impl DocumentService {
         }
         item.frontmatter = Json::Object(parsed.fields);
         Some(item)
+    }
+
+    /// The text of a listed document, when it may be read.
+    pub(crate) async fn text_of(&self, env: &EnvironmentInfo, path: &str) -> Option<String> {
+        let projects = self.projects.list(Some(&env.id)).await.ok()?;
+        match read_checked(self.fs.as_ref(), env, &projects, path, MAX_DOC_BYTES).await {
+            Checked::Content(bytes, _) => Some(String::from_utf8_lossy(&bytes).into_owned()),
+            _ => None,
+        }
     }
 
     pub async fn overview(&self, query: &DocsQuery) -> ApiResult<DocsOverview> {
@@ -605,6 +620,17 @@ impl DocumentService {
             })
     }
 
+    /// Refused before anything is written: a rename or a folder copy has no
+    /// step at which the user could confirm a change to another owner's file.
+    async fn keep_to_one_owner(&self, env: &EnvironmentInfo, path: &str) -> ApiResult<()> {
+        if self.config.reaches_another_owner(&FileRef { environment: env.id.clone(), path: path.to_owned() }).await? {
+            return Err(ApiError::unsupported(
+                "Nothing was changed: this folder is a link to a place that belongs somewhere else. Make this change where the folder really is.",
+            ));
+        }
+        Ok(())
+    }
+
     /// Works out where a copy of a document goes and what it holds. Nothing
     /// is created here: the copy is saved like any new document. A skill
     /// with other files in its folder is copied with `copy_folder` instead.
@@ -644,6 +670,7 @@ impl DocumentService {
         check_name(name).map_err(ApiError::invalid)?;
         let new_folder = join(env.path_style, &Self::copy_container(&located, args)?, &[name]);
         self.ensure_folder_free(env, &new_folder, name).await?;
+        self.keep_to_one_owner(env, &join(env.path_style, &new_folder, &[MAIN_FILE])).await?;
 
         let old_folder = parent(env.path_style, &located.path).ok_or_else(|| ApiError::not_found("The original is no longer there."))?;
         let mut files = self.checked_folder(env, &old_folder, &new_folder, name, COPY).await?;
@@ -702,6 +729,7 @@ impl DocumentService {
         }
         let target = FileRef { environment: env.id.clone(), path: path_for(env, args.kind, &located.container, name) };
         self.ensure_free(env, &target.path, name).await?;
+        self.keep_to_one_owner(env, &target.path).await?;
         let text = with_name(&original.text, name).map_err(|error| ApiError::invalid(error.to_string()))?;
 
         let batch = self.config.new_batch();
@@ -737,6 +765,7 @@ impl DocumentService {
         }
         let new_folder = join(style, &located.container, &[name]);
         self.ensure_folder_free(env, &new_folder, name).await?;
+        self.keep_to_one_owner(env, &join(style, &new_folder, &[MAIN_FILE])).await?;
 
         let files = self.checked_folder(env, &old_folder, &new_folder, name, RENAME).await?;
         if let Some(file) = files.iter().find(|file| !file.writable) {
@@ -1007,7 +1036,10 @@ impl DocumentService {
     /// Reads and validates a draft. A pure transformation.
     pub fn inspect(args: &DocInspectArgs) -> DocInspection {
         let parsed = frontmatter::parse(&args.text);
-        DocInspection { problems: validate(args.kind, &parsed), approx_tokens: approx_tokens(&args.text), frontmatter: Json::Object(parsed.fields) }
+        let mut problems = validate(args.kind, &parsed);
+        // A warning only: the text is the user's, and saving it is allowed.
+        problems.extend(hidden_note(&args.text).map(|message| DocProblem { level: ProblemLevel::Warning, message }));
+        DocInspection { problems, approx_tokens: approx_tokens(&args.text), frontmatter: Json::Object(parsed.fields) }
     }
 
     /// Changes frontmatter fields in a text. A pure transformation.

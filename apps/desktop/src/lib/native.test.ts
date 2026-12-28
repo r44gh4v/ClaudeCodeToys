@@ -65,4 +65,6 @@ it("asks the system for one folder, and gives nothing when the user backs out or
   expect(await pickFolder("Choose")).toBe("C:\\work\\app");
   expect(open).toHaveBeenLastCalledWith({ directory: true, multiple: false, title: "Choose" });
   expect(await pickFolder("Choose")).toBeNull();
+  await pickFolder("Choose", "\\\\wsl.localhost\\Ubuntu\\home\\dev");
+  expect(open).toHaveBeenLastCalledWith({ directory: true, multiple: false, title: "Choose", defaultPath: "\\\\wsl.localhost\\Ubuntu\\home\\dev" });
 });

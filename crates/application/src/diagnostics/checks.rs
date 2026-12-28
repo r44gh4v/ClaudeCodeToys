@@ -252,8 +252,8 @@ impl DiagnosticsService {
                     continue;
                 }
                 let Some(folder) = parent(env.path_style, &item.file.path) else { continue };
-                let Ok(Some(bytes)) = self.fs.read(&env, &item.file.path).await else { continue };
-                for link in relative_links(&String::from_utf8_lossy(&bytes)) {
+                let Some(text) = self.documents.text_of(&env, &item.file.path).await else { continue };
+                for link in relative_links(&text) {
                     let parts: Vec<&str> = link.split('/').filter(|part| !part.is_empty() && *part != ".").collect();
                     let target = join(env.path_style, &folder, &parts);
                     if self.fs.stat(&env, &target).await.is_ok_and(|stat| !stat.exists) {

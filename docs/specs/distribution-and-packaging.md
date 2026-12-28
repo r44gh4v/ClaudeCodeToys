@@ -72,17 +72,17 @@ A Windows folder from an earlier build (`%APPDATA%`) is copied into the data fol
 | Updates | Per channel, see [update-management.md](update-management.md) |
 | Uninstall | See "Data and leftovers" |
 | Downgrade | Not supported across a database migration; see the rollback section of the update spec |
-| Single instance | Enforced by the app on every channel |
+| Single instance | Enforced by the app on Windows and Linux. On macOS the system brings the open app forward; starting the program file inside the bundle directly can open a second copy |
 
 ## Release pipeline
 
 Building can never publish by accident: the workflows that build have a read-only token.
 
-**`ci.yml`**, on pushes to `main` and on every pull request: Clippy and the Rust tests on Windows, macOS and Linux, and on Linux the frontend checks, release script tests, browser journeys, dependency checks, secret scan and sign-off check.
+**`ci.yml`**, on pushes to `main` and on every pull request: Clippy and the Rust tests on Windows, macOS and Linux, and on Linux the frontend checks, release script tests, browser journeys, dependency checks, secret scan and sign-off check. cargo-deny and gitleaks are downloaded at a named version and checked against a checksum. **`codeql.yml`** scans the code on the same events and once a week.
 
-**`installers.yml`**, on pull requests that touch packaging, when a person starts it, and as part of a release. It builds the Windows installer and Store bundle on Windows, the universal disk image on macOS and the Linux packages in Ubuntu 22.04 containers on both architectures; gathers the release files; then installs, starts and removes them on Windows x64 and ARM64, macOS on both chips, and Ubuntu, Debian, Fedora and Arch containers. The bundle uses the made-up identity until the real one is committed.
+**`installers.yml`**, on pull requests that touch packaging, when a person starts it, and as part of a release. It builds the Windows installer and Store bundle on Windows, the universal disk image on macOS and the Linux packages in Ubuntu 22.04 containers on both architectures; gathers the release files; then installs, starts and removes them on Windows x64 and ARM64, macOS on both chips, and Ubuntu, Debian, Fedora and Arch containers. Jobs take each other's files by the id of the upload, not by name. The bundle uses the made-up identity until the real one is committed.
 
-**`release.yml`**, started only by hand, or by a version tag a maintainer pushes. It calls `installers.yml`, and only when everything there passed, records provenance and creates a **draft** release. A person reviews and publishes it.
+**`release.yml`**, started only by hand, or by a version tag a maintainer pushes. It goes on only for a commit that is part of `main` and passed the status checks the rules of `main` require. It calls `desktop.yml` and `installers.yml`, and only when everything there passed and the gathered files are still the ones that were gathered, records provenance and creates a **draft** release. A person reviews and publishes it.
 
 Package-manager and store submissions are never automated. `pnpm release:manifests` fills the winget templates and the AUR's `.SRCINFO` from a published release's `SHA256SUMS`, reading local files only. The `ubuntu:22.04` containers outlast the retirement of the Ubuntu 22.04 runners in April 2027.
 
@@ -123,7 +123,7 @@ Semantic versioning. **One version number for the whole app and for every channe
 |---|---|---|
 | D0 | This document; install-channel model in the backend; CI workflow | Done |
 | D1 | Unsigned installers built in CI for every platform and architecture, and installed there | `installers.yml`; a person installing on a Mac and a Linux desktop is still to do |
-| D2 | Release workflow producing a draft release with checksums, notices and SBOM | Done for the old file set: a trial on 2026-12-27. Not yet run with the new one |
+| D2 | Release workflow producing a draft release with checksums, notices and SBOM | Done: a trial from `main` on 2026-12-28, its draft deleted. The check of the commit and the handing over by id were added after it |
 | D3 | Signed and notarised artifacts; update signing; self-update on `direct` | A decision on signing |
 | D4 | Homebrew tap and AUR | A published release; AUR accounts opening |
 | DS | Microsoft Store | A Store account and identity, both the maintainer's |

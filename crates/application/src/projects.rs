@@ -4,11 +4,11 @@ use std::sync::Arc;
 
 use cct_contracts::dto::{AddProjectArgs, DiscoveredProject, EnvironmentId, EnvironmentInfo, Project, UpdateProjectArgs};
 use cct_contracts::error::{ApiError, ApiResult};
-use cct_domain::pathutil::{PathStyle, file_name, is_absolute, join, normalize, parent};
+use cct_domain::pathutil::{PathStyle, file_name, is_absolute, join, normalize, parent, unc_to_wsl, windows_to_wsl_mount};
 use cct_domain::scope::ClaudePaths;
 
 use crate::environments::EnvironmentService;
-use crate::ports::{Clock, EnvFs, IdGen, ProjectRepo};
+use crate::ports::{Clock, EnvFs, IdGen, PortError, ProjectRepo};
 
 /// The registered project root matching `root`. Project files are only
 /// opened for folders the user has registered.
@@ -22,17 +22,53 @@ pub async fn registered_root(repo: &dyn ProjectRepo, env: &EnvironmentInfo, root
         .ok_or_else(|| ApiError::invalid("Add this folder as a project first."))
 }
 
+/// A typed or chosen folder as the environment spells it. The system's folder
+/// dialog gives a distribution's files through its share and Windows drives by
+/// their letter, while inside the distribution both are Linux paths.
+fn path_in_environment(env: &EnvironmentInfo, typed: &str) -> ApiResult<String> {
+    let shared = unc_to_wsl(typed);
+    let choose = |distro: &str| format!("Choose \"{distro} (WSL)\" at the top of the window, then add it there.");
+    match (env.id.wsl_distro(), shared) {
+        (Some(distro), Some((named, inside))) if named.eq_ignore_ascii_case(distro) => Ok(inside),
+        (Some(distro), Some((named, _))) => Err(ApiError::invalid(format!("That folder is in {named}, not in {distro}. {}", choose(&named)))),
+        // What the folder dialog gives for a share of another computer, which has no path inside the distribution.
+        (Some(distro), None) if typed.starts_with(r"\\") => Err(ApiError::invalid(format!(
+            "That folder is on the network, so it cannot be used from {distro}. Choose a folder inside {distro} or on a drive of this computer."
+        ))),
+        (Some(_), None) => Ok(windows_to_wsl_mount(typed).unwrap_or_else(|| typed.to_owned())),
+        // Kept as a Windows folder it would miss everything Claude Code does there in Linux.
+        (None, Some((named, _))) if env.path_style == PathStyle::Windows => {
+            Err(ApiError::invalid(format!("That folder is inside the Linux environment {named}. {}", choose(&named))))
+        }
+        (None, _) => Ok(typed.to_owned()),
+    }
+}
+
+/// A whole Windows drive as a distribution sees it, such as `/mnt/c`.
+fn is_mounted_drive(env: &EnvironmentInfo, path: &str) -> bool {
+    env.id.wsl_distro().is_some() && path.strip_prefix("/mnt/").is_some_and(|rest| rest.len() == 1 && rest.chars().all(|c| c.is_ascii_alphabetic()))
+}
+
 pub struct ProjectService {
     environments: Arc<EnvironmentService>,
     fs: Arc<dyn EnvFs>,
+    /// For a folder the user chose, which may be anywhere, a share included.
+    chosen: Arc<dyn EnvFs>,
     repo: Arc<dyn ProjectRepo>,
     clock: Arc<dyn Clock>,
     ids: Arc<dyn IdGen>,
 }
 
 impl ProjectService {
-    pub fn new(environments: Arc<EnvironmentService>, fs: Arc<dyn EnvFs>, repo: Arc<dyn ProjectRepo>, clock: Arc<dyn Clock>, ids: Arc<dyn IdGen>) -> Self {
-        Self { environments, fs, repo, clock, ids }
+    pub fn new(
+        environments: Arc<EnvironmentService>,
+        fs: Arc<dyn EnvFs>,
+        chosen: Arc<dyn EnvFs>,
+        repo: Arc<dyn ProjectRepo>,
+        clock: Arc<dyn Clock>,
+        ids: Arc<dyn IdGen>,
+    ) -> Self {
+        Self { environments, fs, chosen, repo, clock, ids }
     }
 
     /// Registered projects, with their on-disk facts refreshed for
@@ -43,7 +79,7 @@ impl ProjectService {
         let reachable = self.environments.list(false).await?;
         for project in &mut projects {
             if let Some(env) = reachable.iter().find(|env| env.id == project.environment && env.available && !env.home.is_empty()) {
-                self.refresh_facts(env, project).await;
+                self.refresh_facts(self.fs.as_ref(), env, project).await;
             }
         }
         projects.sort_by(|a, b| {
@@ -52,10 +88,10 @@ impl ProjectService {
         Ok(projects)
     }
 
-    async fn refresh_facts(&self, env: &EnvironmentInfo, project: &mut Project) {
+    async fn refresh_facts(&self, fs: &dyn EnvFs, env: &EnvironmentInfo, project: &mut Project) {
         let style = env.path_style;
-        let is_dir = |path: String| async move { self.fs.stat(env, &path).await.map(|s| s.exists && s.is_dir).unwrap_or(false) };
-        let is_file = |path: String| async move { self.fs.stat(env, &path).await.map(|s| s.exists && !s.is_dir).unwrap_or(false) };
+        let is_dir = |path: String| async move { fs.stat(env, &path).await.map(|s| s.exists && s.is_dir).unwrap_or(false) };
+        let is_file = |path: String| async move { fs.stat(env, &path).await.map(|s| s.exists && !s.is_dir).unwrap_or(false) };
         project.exists = is_dir(project.path.clone()).await;
         project.has_claude_dir = is_dir(join(style, &project.path, &[".claude"])).await;
         project.has_claude_md =
@@ -66,25 +102,25 @@ impl ProjectService {
     pub async fn add(&self, args: &AddProjectArgs) -> ApiResult<Project> {
         let env = self.environments.ready(&args.environment).await?;
         let style = env.path_style;
-        let path = args.path.trim();
-        if path.is_empty() || path.contains('\0') || !is_absolute(style, path) {
+        let path = path_in_environment(&env, args.path.trim())?;
+        if path.is_empty() || path.contains('\0') || !is_absolute(style, &path) {
             return Err(ApiError::invalid("Choose a folder using its full path."));
         }
-        let path = normalize(style, path);
+        let path = normalize(style, &path);
         // A link is judged by where it leads.
-        let real = self.fs.resolve(&env, &path).await?;
-        if parent(style, &path).is_none() || parent(style, &real).is_none() {
+        let real = self.chosen.resolve(&env, &path).await?;
+        if parent(style, &path).is_none() || parent(style, &real).is_none() || is_mounted_drive(&env, &path) || is_mounted_drive(&env, &real) {
             return Err(ApiError::invalid("A whole drive or the filesystem root cannot be registered as a project."));
         }
         let same = |a: &str, b: &str| match style {
             PathStyle::Windows => a.eq_ignore_ascii_case(b),
             PathStyle::Posix => a == b,
         };
-        let real_home = self.fs.resolve(&env, &env.home).await?;
+        let real_home = self.chosen.resolve(&env, &env.home).await?;
         if same(&path, &normalize(style, &env.home)) || same(&real, &real_home) {
             return Err(ApiError::invalid("Your home folder cannot be registered as a project. Choose the folder of a specific project."));
         }
-        let stat = self.fs.stat(&env, &path).await?;
+        let stat = self.chosen.stat(&env, &path).await?;
         if !stat.exists || !stat.is_dir {
             return Err(ApiError::invalid(format!("The folder \"{path}\" does not exist in {}.", env.label)));
         }
@@ -104,7 +140,7 @@ impl ProjectService {
             has_claude_md: false,
             has_mcp_json: false,
         };
-        self.refresh_facts(&env, &mut project).await;
+        self.refresh_facts(self.chosen.as_ref(), &env, &mut project).await;
         self.repo.upsert(&project).await?;
         Ok(project)
     }
@@ -144,7 +180,12 @@ impl ProjectService {
                 if !is_absolute(style, &path) || parent(style, &path).is_none() {
                     continue;
                 }
-                let exists = self.fs.stat(&env, &path).await.map(|s| s.exists && s.is_dir).unwrap_or(false);
+                let exists = match self.fs.stat(&env, &path).await {
+                    Ok(stat) => stat.exists && stat.is_dir,
+                    // Not looked at. Adding it is the user's choice, and looks then.
+                    Err(PortError::Elsewhere(_)) => true,
+                    Err(_) => false,
+                };
                 let already_registered = registered.iter().any(|r| match style {
                     PathStyle::Windows => r.eq_ignore_ascii_case(&path),
                     PathStyle::Posix => *r == path,
@@ -196,7 +237,7 @@ mod tests {
         let probe = Arc::new(FixedProbe::new(vec![host, stopped], &[]));
         let clock = Arc::new(StepClock::default());
         let environments = Arc::new(EnvironmentService::new(probe, Arc::new(ScriptedRunner::new()), fs.clone(), clock.clone()));
-        let service = ProjectService::new(environments, fs, repo, clock, Arc::new(SequentialIds::default()));
+        let service = ProjectService::new(environments, fs.clone(), fs, repo, clock, Arc::new(SequentialIds::default()));
 
         let listed = service.list(None).await.expect("listed");
         let facts = |id: &str| {

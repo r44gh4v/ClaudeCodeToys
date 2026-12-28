@@ -55,7 +55,14 @@
   const view = $derived(query.view === "raw" && scope !== "effective" ? "raw" : "form");
   const focusKey = $derived(query.key ?? null);
 
+  // Each new filter can draw hundreds of rows, so it waits for a pause in the typing.
+  let typed = $state("");
   let search = $state("");
+  $effect(() => {
+    const next = typed;
+    const timer = setTimeout(() => (search = next), 150);
+    return () => clearTimeout(timer);
+  });
   let onlySet = $state(false);
 
   const scopeOptions = $derived([
@@ -197,7 +204,7 @@
       </label>
       <div class="relative">
         <Search class="text-fg-subtle pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2" />
-        <Input type="search" bind:value={search} placeholder="Filter settings" aria-label="Filter settings" class="w-56 pl-8" />
+        <Input type="search" bind:value={typed} placeholder="Filter settings" aria-label="Filter settings" class="w-56 pl-8" />
       </div>
     {/if}
   {/snippet}

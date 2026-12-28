@@ -1,5 +1,6 @@
 <script lang="ts">
   import { cn } from "@/lib/cn";
+  import { showHidden } from "@/lib/hidden";
   import type { TextDiffResult } from "@/lib/ipc";
 
   interface Props {
@@ -44,7 +45,7 @@
             <span class="w-8 shrink-0 text-center select-none" role="cell">
               <span aria-hidden="true">{marker[line.kind]}</span><span class="sr-only">{described[line.kind]}</span>
             </span>
-            <span class="pr-4 whitespace-pre" role="cell">{line.text}</span>
+            <span class="pr-4 whitespace-pre" role="cell">{showHidden(line.text)}</span>
           </div>
         {/each}
       {/each}

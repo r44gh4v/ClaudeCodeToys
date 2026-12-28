@@ -36,6 +36,9 @@ pub struct DocImport {
     /// Where it points, resolved against the importing file.
     pub resolved: String,
     pub exists: bool,
+    /// It names another computer, so nothing was looked at and `exists` says
+    /// nothing.
+    pub elsewhere: bool,
     /// The app may read it, and it is in the list to be opened.
     pub openable: bool,
     pub line: u32,
@@ -593,6 +596,15 @@ pub struct McpCopyArgs {
     pub remove_source: bool,
 }
 
+/// The server that is about to be added, changed or copied.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", content = "args", rename_all = "camelCase")]
+pub enum McpCautionArgs {
+    Add(McpCheckArgs),
+    Edit(McpEditArgs),
+    Copy(McpCopyArgs),
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct McpCopyPlan {
@@ -717,6 +729,8 @@ pub struct PluginInfo {
     pub last_updated: Option<String>,
     /// The installed files are present on disk.
     pub present: bool,
+    /// Its folder is on another computer, so it was not looked at.
+    pub elsewhere: bool,
     /// The effective state, when any settings file sets it.
     #[ts(optional = nullable)]
     pub enabled: Option<bool>,
@@ -890,6 +904,28 @@ pub struct Profile {
     pub owner: Owner,
     #[ts(optional = nullable)]
     pub updated_at: Option<String>,
+}
+
+/// The settings of a profile being edited, to be checked.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileCheckArgs {
+    pub settings: Json,
+}
+
+/// Something to say beside one setting of a profile.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileFinding {
+    /// Where in the profile it is, as object keys from the top.
+    pub path: Vec<String>,
+    pub severity: Severity,
+    /// Stable identifier, such as `permissions.bypass-mode`.
+    pub code: String,
+    /// Plain-language explanation. The same words the review of a change uses.
+    pub message: String,
+    /// The profile cannot be saved while this stands.
+    pub blocks: bool,
 }
 
 /// A file the app hands to the user to keep or to share.

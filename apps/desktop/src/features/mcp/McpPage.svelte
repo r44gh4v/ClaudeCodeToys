@@ -29,8 +29,9 @@
     Segmented,
     Textarea,
   } from "@/design-system";
-  import { BackendError, type JsonValue, type McpScope, type McpServer, backend } from "@/lib/ipc";
+  import { BackendError, type JsonValue, type McpCautionArgs, type McpScope, type McpServer, backend } from "@/lib/ipc";
   import { dateTime, relativeTime } from "@/lib/format";
+  import { showHidden } from "@/lib/hidden";
   import { useCommand } from "@/lib/query";
   import { changes } from "@/stores/changes.svelte";
   import { drafts } from "@/stores/drafts.svelte";
@@ -39,9 +40,11 @@
   import { session } from "@/stores/session.svelte";
   import CopyServerDialog from "./CopyServerDialog.svelte";
   import McpTransfer from "./McpTransfer.svelte";
+  import SignIn from "./SignIn.svelte";
+  import SignOut from "./SignOut.svelte";
   import { connectionChecks } from "./checks.svelte";
   import { approvalOf } from "./decide";
-  import { explain, healthFor, healthLabels, howItStarts, placeName, startPlan, summary, unlisted } from "./health";
+  import { canSignOut, explain, healthFor, healthLabels, howItStarts, placeName, signInFolder, startPlan, summary, unlisted } from "./health";
 
   const projects = useProjects();
   const project = $derived(projects.data?.find((item) => item.id === session.projectId));
@@ -58,8 +61,7 @@
   };
 
   function endpoint(server: McpServer): string {
-    if (server.url) return server.url;
-    return [server.command ?? "", ...server.args].join(" ").trim();
+    return showHidden(server.url ?? [server.command ?? "", ...server.args].join(" ").trim());
   }
 
   async function decide(server: McpServer, approve: boolean) {
@@ -133,6 +135,21 @@
     reopen();
     reopen = null;
   });
+  // What has to be read before the next press goes ahead, for exactly the
+  // server that was asked about: any change asks again.
+  let cautioned = $state<{ about: string; texts: string[] }>({ about: "", texts: [] });
+  async function readFirst(run: McpCautionArgs): Promise<boolean> {
+    const about = JSON.stringify(run);
+    if (cautioned.about === about) return false;
+    const texts = await backend.call("mcp_cautions", run);
+    cautioned = { about: texts.length > 0 ? about : "", texts };
+    return texts.length > 0;
+  }
+  const addRun = (): McpCautionArgs => ({
+    kind: "add",
+    args: { name: name.trim(), scope: target, config: buildConfig(), environment: session.environment, projectRoot: project?.path ?? null },
+  });
+  const addCautions = $derived(dialogOpen && cautioned.about === JSON.stringify(addRun()) ? cautioned.texts : []);
   const unfinishedPair = "Press Add to include the name and value you typed, or clear those boxes.";
 
   const targets = $derived(
@@ -190,6 +207,10 @@
     let result: { problems: string[]; added: boolean };
     checking = true;
     try {
+      if (await readFirst(addRun())) {
+        problems = [];
+        return;
+      }
       result = await addServer(name.trim(), scope, buildConfig());
     } catch (error) {
       problems = [error instanceof BackendError ? error.message : "The server could not be added."];
@@ -242,15 +263,9 @@
     editing = server;
   }
 
-  async function saveEdit() {
-    const server = editing;
-    if (!server) return;
-    if (pairPending) {
-      editProblem = unfinishedPair;
-      return;
-    }
+  function editRequest(server: McpServer) {
     const args = lines(editArgs);
-    const request = {
+    return {
       environment: session.environment,
       projectRoot: project?.path ?? null,
       name: server.name,
@@ -262,9 +277,21 @@
       set: { ...editSet },
       remove: editRemove.filter((key) => !(key in editSet)),
     };
+  }
+  const editCautions = $derived(editing && cautioned.about === JSON.stringify({ kind: "edit", args: editRequest(editing) }) ? cautioned.texts : []);
+
+  async function saveEdit() {
+    const server = editing;
+    if (!server) return;
+    if (pairPending) {
+      editProblem = unfinishedPair;
+      return;
+    }
+    const request = editRequest(server);
     editProblem = null;
     saving = true;
     try {
+      if (await readFirst({ kind: "edit", args: request })) return;
       if (server.scope === "project") {
         const change = await backend.call("mcp_plan_edit", request);
         const saved = await changes.apply(change, { feature: "mcp", summary: `Changed the MCP server "${server.name}"`, review: true, confirmLabel: "Save server" });
@@ -329,7 +356,8 @@
   // the page says which before it runs, and runs only when asked.
   let confirmCheck = $state(false);
   const environments = useEnvironments();
-  const place = $derived(placeName(environments.data?.find((item) => item.id === session.environment)));
+  const environment = $derived(environments.data?.find((item) => item.id === session.environment));
+  const place = $derived(placeName(environment));
   const checkRoot = $derived(project?.path ?? null);
   const report = $derived(connectionChecks.latest(session.environment, checkRoot));
   const checkRunning = $derived(connectionChecks.isRunning(session.environment, checkRoot));
@@ -411,6 +439,9 @@
                 <code class="text-fg">{other.name}</code>
                 <Chip tone={healthLabels[other.health].tone}>{healthLabels[other.health].label}</Chip>
                 <span class="text-fg-muted">Not listed above: it comes from a plugin or another place this page does not show.</span>
+                {#if other.health === "needsAuth"}
+                  <div class="w-full"><SignIn name={other.name} folder={null} {environment} /></div>
+                {/if}
               </li>
             {/each}
           </ul>
@@ -467,6 +498,9 @@
               {#if health && health !== "missing" && explain(health) && !(health.health === "notChecked" && server.approval !== "not-needed" && server.approval !== "approved")}
                 <p class={["mt-1 text-xs", health.health === "failed" ? "text-danger-fg" : "text-fg-muted"]}>{explain(health)}</p>
               {/if}
+              {#if health && health !== "missing" && health.health === "needsAuth"}
+                <SignIn name={server.name} folder={signInFolder(server, project?.path ?? null)} {environment} />
+              {/if}
               {#if server.scope === "project" && approvalOf(server.rejectedIn).blocked}
                 <p class="text-fg-muted mt-1 text-xs">{approvalOf(server.rejectedIn).blocked}</p>
               {:else if server.scope !== "project" && server.approval === "rejected"}
@@ -484,6 +518,7 @@
                 {#if server.approval !== "approved"}<Button variant="outline" size="sm" disabled={changes.busy || approvalOf(server.rejectedIn).blocked !== null} onclick={() => decide(server, true)}>Approve</Button>{/if}
                 {#if server.approval !== "rejected"}<Button variant="ghost" size="sm" disabled={changes.busy} onclick={() => decide(server, false)}>Turn off</Button>{/if}
               {/if}
+              {#if canSignOut(server)}<SignOut {server} cwd={project?.path} />{/if}
               {#if server.owner !== "managed"}
                 <Button variant="ghost" size="icon-sm" aria-label={`Copy or move ${server.name}`} title="Copy or move" disabled={runner.busy} onclick={() => (copying = server)}><Files /></Button>
                 <Button variant="ghost" size="icon-sm" aria-label={`Change ${server.name}`} title="Change" disabled={runner.busy} onclick={() => openEdit(server)}><Pencil /></Button>
@@ -548,11 +583,11 @@
         {#if kind === "stdio"}
           <div class="flex flex-col gap-1.5">
             <Label for="mcp-command">Program</Label>
-            <Input id="mcp-command" bind:value={command} placeholder="npx" spellcheck={false} class="font-mono text-xs" />
+            <Input autocomplete="off" id="mcp-command" bind:value={command} placeholder="npx" spellcheck={false} class="font-mono text-xs" />
           </div>
           <div class="flex flex-col gap-1.5">
             <Label for="mcp-args">Arguments, one per line</Label>
-            <Textarea id="mcp-args" bind:value={argsText} rows={3} spellcheck={false} class="font-mono text-xs" placeholder={argsPlaceholder} />
+            <Textarea autocomplete="off" id="mcp-args" bind:value={argsText} rows={3} spellcheck={false} class="font-mono text-xs" placeholder={argsPlaceholder} />
           </div>
           <div class="flex flex-col gap-1.5">
             <Label>Environment variables</Label>
@@ -561,7 +596,7 @@
         {:else}
           <div class="flex flex-col gap-1.5">
             <Label for="mcp-url">Address</Label>
-            <Input id="mcp-url" bind:value={url} placeholder="https://mcp.example.com/mcp" spellcheck={false} class="font-mono text-xs" />
+            <Input autocomplete="off" id="mcp-url" bind:value={url} placeholder="https://mcp.example.com/mcp" spellcheck={false} class="font-mono text-xs" />
           </div>
           <div class="flex flex-col gap-1.5">
             <Label>Headers</Label>
@@ -574,14 +609,14 @@
         {:else}
           <Notice tone="info">Claude Code stores this entry itself, so it is added by running <code>claude mcp add-json</code>. You will see its output.</Notice>
         {/if}
-        {#each problems as problem (problem)}
+        {#each [...problems, ...addCautions] as problem (problem)}
           <Notice tone="warning">{problem}</Notice>
         {/each}
       </div>
 
       <DialogFooter>
         <Button type="button" variant="outline" onclick={() => (dialogOpen = false)}>Cancel</Button>
-        <Button type="submit" disabled={checking || runner.busy || !name.trim() || (kind === "stdio" ? !command.trim() : !url.trim())}>Add server</Button>
+        <Button type="submit" disabled={checking || runner.busy || !name.trim() || (kind === "stdio" ? !command.trim() : !url.trim())}>{addCautions.length > 0 ? "Add anyway" : "Add server"}</Button>
       </DialogFooter>
     </form>
   </DialogContent>
@@ -606,16 +641,16 @@
           {#if editRemote}
             <div class="flex flex-col gap-1.5">
               <Label for="mcp-edit-url">Address</Label>
-              <Input id="mcp-edit-url" bind:value={editUrl} spellcheck={false} class="font-mono text-xs" />
+              <Input autocomplete="off" id="mcp-edit-url" bind:value={editUrl} spellcheck={false} class="font-mono text-xs" />
             </div>
           {:else}
             <div class="flex flex-col gap-1.5">
               <Label for="mcp-edit-command">Program</Label>
-              <Input id="mcp-edit-command" bind:value={editCommand} spellcheck={false} class="font-mono text-xs" />
+              <Input autocomplete="off" id="mcp-edit-command" bind:value={editCommand} spellcheck={false} class="font-mono text-xs" />
             </div>
             <div class="flex flex-col gap-1.5">
               <Label for="mcp-edit-args">Arguments, one per line</Label>
-              <Textarea id="mcp-edit-args" bind:value={editArgs} rows={3} spellcheck={false} class="font-mono text-xs" />
+              <Textarea autocomplete="off" id="mcp-edit-args" bind:value={editArgs} rows={3} spellcheck={false} class="font-mono text-xs" />
               <p class="text-fg-muted text-xs">A hidden value is shown as dots. Leave such a line as it is to keep the value, or type a new one over it.</p>
             </div>
           {/if}
@@ -663,12 +698,13 @@
             <Notice tone="info">Claude Code stores this server itself, so it is changed by asking Claude Code to remove it and add the changed one. If that fails, it is put back as it was.</Notice>
           {/if}
           {#if editProblem}<Notice tone="warning">{editProblem}</Notice>{/if}
+          {#each editCautions as caution (caution)}<Notice tone="warning">{caution}</Notice>{/each}
         </div>
 
         <DialogFooter>
           <Button type="button" variant="outline" onclick={() => (editing = null)}>Cancel</Button>
           <Button type="submit" disabled={saving || changes.busy || runner.busy || (editRemote ? !editUrl.trim() : !editCommand.trim())}>
-            {editing.scope === "project" ? "Review and save" : "Save changes"}
+            {editCautions.length > 0 ? "Save anyway" : editing.scope === "project" ? "Review and save" : "Save changes"}
           </Button>
         </DialogFooter>
       </form>

@@ -59,7 +59,12 @@ test("compare what each settings file says, without showing credentials", async 
 
 test("find an environment variable by name and pick it", async ({ app }) => {
   await openPage(app, "Claude settings");
+  const rows = app.locator("[data-setting]");
+  await expect(rows.first()).toBeVisible();
+  const all = await rows.count();
   await app.getByRole("searchbox", { name: "Filter settings" }).fill("ANTHROPIC_MODEL");
+  // The filter waits for a pause, so the page is still moving until the list has narrowed.
+  await expect.poll(() => rows.count()).toBeLessThan(all);
   await app.getByRole("button", { name: "2 entries" }).click();
   await app.getByRole("searchbox", { name: "Find a variable" }).fill("ANTHROPIC_MODEL");
   await app.getByRole("list", { name: "Matching variables" }).getByRole("button", { name: /^ANTHROPIC_MODEL/ }).click();

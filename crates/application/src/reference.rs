@@ -146,7 +146,7 @@ impl ReferenceService {
         let share = *self.minimum_share.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let enough = |got: usize, shipped: usize| got > 0 && got as f64 >= shipped as f64 * share;
         let pages = KINDS.iter().all(|kind| enough(data.documented.count(*kind), bundled.documented.count(*kind)));
-        if pages && enough(data.schema.properties.len(), bundled.schema.properties.len()) {
+        if pages && !data.schema.cut_off && enough(data.schema.properties.len(), bundled.schema.properties.len()) {
             return Ok(());
         }
         Err(ApiError::new(

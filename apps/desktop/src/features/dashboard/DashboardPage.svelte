@@ -4,11 +4,14 @@
   import CircleCheck from "@lucide/svelte/icons/circle-check";
   import LayoutList from "@lucide/svelte/icons/layout-list";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
+  import History from "@lucide/svelte/icons/history";
   import Undo2 from "@lucide/svelte/icons/undo-2";
   import { toast } from "svelte-sonner";
+  import InstallSteps from "@/components/InstallSteps.svelte";
   import { Button, Chip, EmptyState, ErrorState, LoadingRows, Notice, Page, Row, ScopeStack, Section, scopeMeta } from "@/design-system";
   import { type CapabilityKind, type ConfigScope, backend } from "@/lib/ipc";
   import { relativeTime } from "@/lib/format";
+  import { groupHistory, stepCount } from "@/lib/history";
   import { mergeOrder } from "@/lib/ordering";
   import { refreshAll, useCommand } from "@/lib/query";
   import { overviewSections } from "@/navigation/overview";
@@ -50,7 +53,9 @@
     enabled: () => showing("registry"),
   });
   const notices = useCommand("registry_changes", () => ({ environment: session.environment, refresh: false }), { enabled: () => showing("attention") });
-  const history = useCommand("history_list", () => ({ environment: session.environment, path: null, limit: 6 }), { enabled: () => showing("history") });
+  // Steps, not rows: enough of them that the steps of one change can be shown as one.
+  const history = useCommand("history_list", () => ({ environment: session.environment, path: null, limit: 60 }), { enabled: () => showing("history") });
+  const recent = $derived(groupHistory(history.data ?? []).slice(0, 6));
 
   const scoped = () => ({ environment: session.environment, projectRoot: project?.path ?? null });
   const ready = () => !projects.isPending;
@@ -72,6 +77,8 @@
   const brokenServers = $derived((servers.data?.servers ?? []).filter((server) => server.problems.length > 0));
 
   const active = $derived(status.data?.installations.find((installation) => installation.active));
+  // One is active as soon as any reports a version, so without one this is a program that did not.
+  const found = $derived(status.data?.installations[0]);
   const unread = $derived((notices.data ?? []).filter((notice) => !notice.acknowledged));
 
   // Reading the settings or the options can be what notices a change, so the
@@ -87,15 +94,29 @@
       .then(() => refreshAll())
       .catch(() => toast.error("That could not be marked as read."));
 
+  let checkingInstall = $state(false);
+  async function checkInstall() {
+    checkingInstall = true;
+    try {
+      const found = await backend.call("environment_status", { environment: session.environment, refresh: true });
+      await refreshAll();
+      if (found.installations.length === 0) toast.info("Claude Code was not found yet.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "The check could not be run.");
+    } finally {
+      checkingInstall = false;
+    }
+  }
+
   // Things worth the user's attention, most serious first.
   const attention = $derived.by(() => {
-    const items: { tone: "danger" | "warning" | "info"; title: string; body: string; action?: { label: string; run: () => void } }[] = [];
+    const items: { tone: "danger" | "warning" | "info"; title: string; body: string; action?: { label: string; run: () => void }; install?: boolean }[] = [];
     if (status.data && status.data.installations.length === 0) {
       items.push({
         tone: "warning",
         title: "Claude Code is not installed in this environment",
-        body: "You can still view and edit settings. Installation steps are on the Environments page.",
-        action: { label: "Show how to install", run: () => router.navigate("environments") },
+        body: "You can still view and edit settings. To install it, follow the steps below.",
+        install: true,
       });
     }
     for (const layer of settings.data?.layers ?? []) {
@@ -234,6 +255,10 @@
           <span class="text-success-fg flex items-center gap-1 font-medium"><CircleCheck class="size-4" /> Installed</span>
         </div>
         <code class="text-fg-muted mt-1 block truncate text-xs" title={active.path}>{active.path}</code>
+      {:else if found}
+        <div class="text-fg mt-1.5 text-xl font-semibold">Found, but it did not report a version</div>
+        <code class="text-fg-muted mt-1 block truncate text-xs" title={found.path}>{found.path}</code>
+        <Button variant="outline" size="sm" class="mt-2" onclick={() => router.navigate("environments")}>See why</Button>
       {:else}
         <div class="text-fg mt-1.5 text-xl font-semibold">Not installed</div>
       {/if}
@@ -262,6 +287,12 @@
               {#if item.action}<Button variant="outline" size="sm" onclick={item.action.run}>{item.action.label}</Button>{/if}
             {/snippet}
           </Notice>
+          <!-- Below the notice, not in it: a warning is read out whole when it appears. -->
+          {#if item.install && env}
+            <div class="bg-surface rounded-surface border-[length:var(--border-w)] px-4 py-3">
+              <InstallSteps {env} checking={checkingInstall} oncheck={checkInstall} />
+            </div>
+          {/if}
         {/each}
       </div>
     </Section>
@@ -370,19 +401,33 @@
       <div class="p-4 text-fg-muted">Loading…</div>
     {:else if history.error}
       <div class="p-4"><ErrorState message={history.error.message} detail={history.error.detail} onretry={() => history.refetch()} /></div>
-    {:else if (history.data ?? []).length === 0}
+    {:else if recent.length === 0}
       <EmptyState title="No changes yet" description="When you change a setting here, it appears in this list with an Undo button." />
     {:else}
-      {#each history.data ?? [] as entry (entry.id)}
-        <Row title={entry.summary}>
-          {#snippet meta()}
-            <span class="text-fg-subtle text-xs">{relativeTime(entry.at)}</span>
-            <code class="text-fg-muted truncate text-xs" title={entry.file.path}>{entry.file.path}</code>
-          {/snippet}
-          {#snippet control()}
-            <Button variant="ghost" size="sm" disabled={changes.busy} onclick={() => changes.undo(entry.id)}><Undo2 /> Undo</Button>
-          {/snippet}
-        </Row>
+      {#each recent as item (item.kind === "single" ? item.entry.id : item.batch)}
+        {#if item.kind === "single"}
+          {const entry = $derived(item.entry)}
+          <Row title={entry.summary}>
+            {#snippet meta()}
+              <span class="text-fg-subtle text-xs">{relativeTime(entry.at)}</span>
+              <code class="text-fg-muted truncate text-xs" title={entry.file.path}>{entry.file.path}</code>
+            {/snippet}
+            {#snippet control()}
+              <Button variant="ghost" size="sm" disabled={changes.busy} onclick={() => changes.undo(entry.id)}><Undo2 /> Undo</Button>
+            {/snippet}
+          </Row>
+        {:else}
+          <!-- One change of several files. Undoing one of its steps would leave it half done, so all of it is undone in History. -->
+          <Row title={item.title}>
+            {#snippet meta()}
+              <span class="text-fg-subtle text-xs">{relativeTime(item.at)}</span>
+              <span class="text-fg-muted text-xs">{stepCount(item.steps.length)}</span>
+            {/snippet}
+            {#snippet control()}
+              <Button variant="ghost" size="sm" onclick={() => router.navigate("history", { batch: item.batch })}><History /> Open in History</Button>
+            {/snippet}
+          </Row>
+        {/if}
       {/each}
     {/if}
   </Section>

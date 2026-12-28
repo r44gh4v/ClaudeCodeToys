@@ -13,3 +13,13 @@ test("advanced settings are hidden until asked for", async ({ app }) => {
   await expect(note).toHaveCount(0);
   await expect(rows).toHaveCount(before + hidden);
 });
+
+test("a setting that needs another one says so and leads to it", async ({ app }) => {
+  await openPage(app, "Settings");
+  await app.getByRole("searchbox").first().fill("vimInsertModeRemaps");
+  const row = app.locator('[data-setting="vimInsertModeRemaps"]');
+  await expect(row).toContainText('Has no effect while Editor mode is not "vim" in these settings files.');
+  await row.getByRole("link", { name: "Editor mode" }).click();
+  await expect(app).toHaveURL(/#\/settings\?key=editorMode/);
+  await expect(app.locator('[data-setting="editorMode"]')).toBeInViewport();
+});

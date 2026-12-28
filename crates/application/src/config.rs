@@ -11,14 +11,15 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use cct_contracts::dto::{
-    ChangePreview, ChangeRequest, ChangeWarning, CommitRequest, CommitResult, EnvironmentInfo, FileChange, FileRef, FileState, HistoryEntry, HistoryKind,
-    ParseProblem, Severity,
+    ChangePreview, ChangeRequest, ChangeWarning, CommitRequest, CommitResult, ConfigScope, EnvironmentInfo, FileChange, FileRef, FileState, HistoryEntry,
+    HistoryKind, ParseProblem, Severity,
 };
 use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_domain::documents::skill_folder;
 use cct_domain::jsondoc::{self, JsonDocError, JsonEdit, display_path};
-use cct_domain::pathutil::{PathStyle, file_name, is_within, normalize};
+use cct_domain::pathutil::{PathStyle, file_name, is_within, normalize, same_path};
 use cct_domain::redaction::{mask_secrets_in_line, redact_text, secret_paths, secret_strings};
+use cct_domain::scope::ClaudePaths;
 use cct_domain::security::{Level, assess_settings_change};
 use cct_domain::textdiff::{TextDiffResult, diff_text};
 use sha2::{Digest, Sha256};
@@ -26,7 +27,7 @@ use tokio::sync::Mutex;
 
 use crate::environments::EnvironmentService;
 use crate::knowledge::Knowledge;
-use crate::policy::{Access, check_file};
+use crate::policy::{Access, check_file, leads_to_another_owner};
 use crate::ports::{CHANGED_ON_DISK, Clock, EnvFs, HistoryRecord, HistoryRepo, IdGen, PortError, ProjectRepo, Store};
 
 /// Largest file the pipeline will load. Configuration files are small;
@@ -50,6 +51,19 @@ fn kind_of(env: &EnvironmentInfo, path: &str) -> FileKind {
         FileKind::Json
     } else {
         FileKind::Text
+    }
+}
+
+/// The level of a settings file that can be changed, asked for by any of
+/// `paths`: your own, or one of a project's two.
+fn level_of(env: &EnvironmentInfo, paths: [&str; 2]) -> ConfigScope {
+    let own = ClaudePaths::new(env).settings_file(ConfigScope::User, None);
+    if own.is_some_and(|own| paths.iter().any(|path| same_path(env.path_style, path, &own))) {
+        ConfigScope::User
+    } else if paths.iter().any(|path| file_name(env.path_style, path).eq_ignore_ascii_case("settings.local.json")) {
+        ConfigScope::Local
+    } else {
+        ConfigScope::Project
     }
 }
 
@@ -77,6 +91,8 @@ struct Current {
     /// The permissions, where they were asked for: kept, because asking
     /// costs a process in WSL.
     mode: Option<u32>,
+    /// Set when a link led to a file of another owner than the link's.
+    another_owner: Option<String>,
 }
 
 /// The outcome of planning a change, before anything is written.
@@ -146,7 +162,7 @@ impl ConfigService {
         let resolved = self.fs.resolve(&env, &normal).await?;
         let projects = self.projects.list(Some(&env.id)).await?;
         let (access, outside) = check_file(self.fs.as_ref(), &env, &projects, &normal, &resolved).await?;
-        let shown = if outside { normal } else { resolved.clone() };
+        let shown = if outside { normal.clone() } else { resolved.clone() };
 
         // Asked first, so that a huge file or a pipe is never read.
         let stat = self.fs.stat(&env, &resolved).await?;
@@ -185,7 +201,15 @@ impl ConfigService {
                 (Some(text), Some(revision))
             }
         };
-        Ok(Current { env, path: resolved, shown, access, text, revision, mode })
+        let another_owner =
+            (normal != resolved && !outside && leads_to_another_owner(self.fs.as_ref(), &env, &projects, &normal, &resolved).await?).then_some(normal);
+        Ok(Current { env, path: resolved, shown, access, text, revision, mode, another_owner })
+    }
+
+    /// Whether a change to this path would go through a link and change a
+    /// file that belongs somewhere else, which has to be confirmed.
+    pub(crate) async fn reaches_another_owner(&self, file: &FileRef) -> ApiResult<bool> {
+        Ok(self.load(file, None).await?.another_owner.is_some())
     }
 
     /// Reads a file for display or editing.
@@ -353,7 +377,8 @@ impl ConfigService {
                 problems.extend(findings.problems);
             }
             warnings.extend(findings.warnings);
-            let assessments = assess_settings_change(before_json, after_json);
+            let scope = level_of(&current.env, [&request.file.path, &current.path]);
+            let assessments = assess_settings_change(before_json, after_json, scope);
             for assessment in assessments {
                 requires_confirmation |= assessment.needs_confirmation;
                 warnings.push(ChangeWarning {
@@ -366,6 +391,16 @@ impl ConfigService {
                     message: assessment.message,
                 });
             }
+        }
+        if let Some(asked) = &current.another_owner
+            && before != after
+        {
+            requires_confirmation = true;
+            warnings.push(ChangeWarning {
+                severity: Severity::Warning,
+                code: "link.other-owner".to_owned(),
+                message: format!("\"{asked}\" leads through a link to \"{}\", which belongs somewhere else. Saving changes that file.", current.path),
+            });
         }
         if matches!(request.change, FileChange::Delete) && before.is_some() {
             warnings.push(ChangeWarning {
@@ -468,6 +503,8 @@ impl ConfigService {
         if plan.preview.requires_confirmation && !commit.confirmed {
             let why = if plan.preview.warnings.iter().any(|warning| warning.code == "restore.invalid") {
                 "Restoring this version needs your confirmation, because it has a problem."
+            } else if plan.preview.warnings.iter().any(|warning| warning.code == "link.other-owner") {
+                "This change goes through a link to a file that belongs somewhere else, and needs your confirmation before it is saved."
             } else {
                 "This change reduces protection and needs your confirmation before it is saved."
             };
@@ -713,4 +750,28 @@ pub(crate) fn history_diff(path: &str, before: Option<&str>, after: Option<&str>
     let parse = |text: Option<&str>| text.filter(|_| is_json).and_then(|t| jsondoc::parse_json(t).ok()).map(|p| p.value);
     let (before_value, after_value) = (parse(before), parse(after));
     redacted_diff(kind, before, after, before_value.as_ref(), after_value.as_ref())
+}
+
+#[cfg(test)]
+mod tests {
+    use cct_contracts::dto::OsFamily;
+
+    use super::*;
+    use crate::testing::linux_env;
+
+    #[test]
+    fn a_settings_file_is_your_own_or_a_projects_whatever_the_system() {
+        let linux = linux_env();
+        let windows = EnvironmentInfo { os: OsFamily::Windows, path_style: PathStyle::Windows, config_dir: r"C:\profiles\me\.claude".into(), ..linux_env() };
+        for (env, own, project) in
+            [(&linux, "/home/me/.claude/settings.json", "/work/app/.claude"), (&windows, "c:/PROFILES/me/.claude/settings.json", r"C:\work\app\.claude")]
+        {
+            let of = |path: &str| level_of(env, [path, path]);
+            assert_eq!(of(own), ConfigScope::User);
+            assert_eq!(of(&format!("{project}/settings.json")), ConfigScope::Project);
+            assert_eq!(of(&format!("{project}/settings.local.json")), ConfigScope::Local);
+            // Your own file stays yours when it is a link to somewhere else.
+            assert_eq!(level_of(env, [own, &format!("{project}/settings.json")]), ConfigScope::User);
+        }
+    }
 }

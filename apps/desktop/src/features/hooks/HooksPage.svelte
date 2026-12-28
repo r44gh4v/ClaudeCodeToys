@@ -398,7 +398,7 @@
 
       <div class="flex flex-col gap-1.5">
         <Label for="hook-matcher">Only for (optional)</Label>
-        <Input id="hook-matcher" bind:value={newMatcher} placeholder="Edit|Write" spellcheck={false} class="font-mono text-xs" />
+        <Input autocomplete="off" id="hook-matcher" bind:value={newMatcher} placeholder="Edit|Write" spellcheck={false} class="font-mono text-xs" />
         <p class="text-fg-muted text-xs">For tool events, the tool names this applies to, separated by |. Leave empty to apply every time.</p>
       </div>
 
@@ -421,7 +421,7 @@
         {#if hidden}
           <HiddenCredential shown={assessmentFor(stored)?.shown ?? "…"} onreveal={() => (revealed = true)} />
         {:else}
-          <Textarea id="hook-text" bind:value={newText} rows={3} spellcheck={false} class="font-mono text-xs" placeholder={newType === "command" ? "prettier --write ." : newType === "http" ? "https://example.com/hook" : ""} />
+          <Textarea autocomplete="off" id="hook-text" bind:value={newText} rows={3} spellcheck={false} class="font-mono text-xs" placeholder={newType === "command" ? "prettier --write ." : newType === "http" ? "https://example.com/hook" : ""} />
         {/if}
         {#if newType === "command"}
           <p class="text-fg-muted text-xs">This runs with your permissions every time the event happens. Only add commands you trust.</p>
