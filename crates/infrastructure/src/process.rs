@@ -89,6 +89,11 @@ pub(crate) fn command_for(env: &EnvironmentInfo, spec: &ProcessSpec) -> Command 
                 command.current_dir(cwd);
             }
             command.envs(spec.env_vars.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+            // A `claude.cmd` that calls `node` by name would otherwise run a
+            // `node` lying in the working folder, which may be a cloned
+            // project, before the one on the search path.
+            #[cfg(windows)]
+            command.env("NoDefaultCurrentDirectoryInExePath", "1");
             command
         }
         Some(distro) => {
@@ -411,6 +416,16 @@ pub(crate) fn helper(program: &str, args: &[&str]) -> ProcessSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Seen on the command itself: a shell that already sets the variable
+    /// would make a run of it prove nothing.
+    #[cfg(windows)]
+    #[test]
+    fn a_program_started_on_windows_does_not_look_in_its_working_folder_first() {
+        let command = command_for(&crate::probe::host_environment(), &ProcessSpec::new("claude.cmd", &[]));
+        let name = std::ffi::OsStr::new("NoDefaultCurrentDirectoryInExePath");
+        assert!(command.as_std().get_envs().any(|(key, value)| key == name && value.is_some()));
+    }
     use cct_contracts::dto::{EnvKind, EnvironmentId, OsFamily, PathStyle};
 
     pub(crate) fn host_env() -> EnvironmentInfo {
