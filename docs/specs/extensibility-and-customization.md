@@ -99,6 +99,8 @@ App-owned settings are stored through the existing preferences repository (`pref
 
 Rules for shortcuts: actions are registered once with an id, a title and a default combination; the command palette and the shortcut editor both read that registry. A combination that is already taken is refused with the name of the action that holds it. Keys the system or text boxes keep for themselves are refused in the editor and also left out when they arrive another way (an imported file, a hand-edited value). "Reset" removes the key from preferences.
 
+The pages these operations are offered on are specified in [features/](features/README.md), among them [Overview](features/overview.md), [History](features/history.md) and [Appearance](features/appearance.md).
+
 Preferences as built (full detail in [features/preferences.md](features/preferences.md)):
 
 - A Preferences page, next to Appearance, is made of sections; a new one is a component and one line. It edits the shortcuts, the sidebar and the Overview, and exports and imports them.
