@@ -122,3 +122,24 @@ test("a plugin's skill is listed and cannot be changed", async ({ app }) => {
   await expect(app.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
   await expect(app.getByRole("button", { name: "Duplicate this skill" })).toHaveCount(0);
 });
+
+test("say which of two skills of one name is used, and warn before making another", async ({ app, backend }) => {
+  const theirs = "/work/app/.claude/skills/review-pr/SKILL.md";
+  try {
+    await create(backend, theirs, "---\ndescription: The team's way to review\n---\n");
+    await chooseProject(app, backend);
+    await openPage(app, "Skills and commands");
+    const list = app.getByRole("navigation", { name: "Skills and commands" });
+    await expect(list.getByText('Replaced by "User"')).toBeVisible();
+    await list.getByRole("button", { name: "Open review-pr, used instead of this skill" }).click();
+    await expect(app.getByRole("textbox", { name: "The whole file" })).not.toHaveValue(/The team's way/);
+
+    await list.getByRole("button", { name: "New skill" }).click();
+    const dialog = app.getByRole("dialog");
+    await dialog.getByRole("radio", { name: "Project" }).click();
+    await dialog.getByRole("textbox", { name: "Name" }).fill("release-notes");
+    await expect(dialog.getByText(/^Claude Code would not use it\./)).toBeVisible();
+  } finally {
+    await remove(backend, theirs);
+  }
+});
