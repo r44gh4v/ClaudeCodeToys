@@ -12,7 +12,7 @@ use cct_contracts::dto::{
     SettingsQuery, Severity, SupportStatus,
 };
 use cct_contracts::error::ApiResult;
-use cct_domain::permissions::analyse_rule;
+use cct_domain::permissions::{analyse_rule, needs_version, version_note};
 use serde_json::Value as Json;
 
 use crate::documents::DocumentService;
@@ -421,9 +421,28 @@ impl DiagnosticsService {
         }
         for (list, key) in [(RuleList::Allow, "allow"), (RuleList::Ask, "ask"), (RuleList::Deny, "deny")] {
             for rule in strings(permissions.and_then(|p| p.get(key))) {
-                let analysis = analyse_rule(rule, list);
+                let mut analysis = analyse_rule(rule, list);
                 let route = Some("permissions".to_owned());
-                if !analysis.valid {
+                // A form newer than some versions: the installed one decides.
+                let mut too_old = None;
+                if let Some(least) = needs_version(&analysis) {
+                    match checks::older_than(&installed, least) {
+                        Some(true) => too_old = Some(least),
+                        Some(false) => analysis.notes.retain(|note| *note != version_note(least)),
+                        None => {}
+                    }
+                }
+                if let Some(least) = too_old {
+                    report.add(
+                        "permissions.invalid-rule",
+                        Severity::Warning,
+                        "Permissions",
+                        format!("The {key} rule `{rule}` needs a newer Claude Code"),
+                        format!("Claude Code {} skips it, so it protects nothing. Update to {least} or later.", installed.as_deref().unwrap_or_default()),
+                        route,
+                        Some("Open permissions"),
+                    );
+                } else if !analysis.valid {
                     report.add(
                         "permissions.invalid-rule",
                         Severity::Warning,

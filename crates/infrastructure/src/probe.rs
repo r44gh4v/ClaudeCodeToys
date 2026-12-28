@@ -153,13 +153,22 @@ fn host_os() -> OsFamily {
     }
 }
 
+/// The home folder as Claude Code finds it. On Windows it takes `USERPROFILE`,
+/// which is normally the account's own folder but can name another: the app
+/// then has to look there too, and run `claude` there.
+fn home_folder(os: OsFamily, variable: impl Fn(&str) -> Option<String>, account: Option<String>) -> String {
+    let named = (os == OsFamily::Windows).then(|| variable("USERPROFILE")).flatten();
+    named.filter(|folder| !folder.trim().is_empty()).or(account).unwrap_or_default()
+}
+
 /// The host environment, with home and config directory resolved from the
 /// app's own environment variables. [`SystemProbe`] adds what the user's
 /// shell sets.
 pub fn host_environment() -> EnvironmentInfo {
     let os = host_os();
     let path_style = os.path_style();
-    let home = dirs::home_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    let account = dirs::home_dir().map(|p| p.to_string_lossy().into_owned());
+    let home = home_folder(os, |name| std::env::var(name).ok(), account);
     let override_dir = std::env::var("CLAUDE_CONFIG_DIR").ok().filter(|dir| !dir.trim().is_empty());
     let config_dir = match &override_dir {
         Some(dir) => dir.clone(),
@@ -539,6 +548,18 @@ mod tests {
             Some(r"C:\windows\;C:\Git;C:\Tools\;C:\home\me\.local\bin;%MISSING%\x")
         );
         assert_eq!(with_added_folders(r"C:\Windows", &[r"c:\windows\".to_owned()], variable), None);
+    }
+
+    #[test]
+    fn the_home_folder_on_windows_is_the_one_claude_code_takes() {
+        let named = |name: &str| (name == "USERPROFILE").then(|| r"D:\other".to_owned());
+        let account = || Some(r"C:\home\me".to_owned());
+        assert_eq!(home_folder(OsFamily::Windows, named, account()), r"D:\other");
+        assert_eq!(home_folder(OsFamily::Windows, |_| Some(" ".to_owned()), account()), r"C:\home\me");
+        assert_eq!(home_folder(OsFamily::Windows, |_| None, account()), r"C:\home\me");
+        // Elsewhere the account lookup reads HOME, and the variable means nothing.
+        assert_eq!(home_folder(OsFamily::Linux, named, Some("/home/me".to_owned())), "/home/me");
+        assert_eq!(home_folder(OsFamily::Macos, named, None), "");
     }
 
     #[cfg(windows)]

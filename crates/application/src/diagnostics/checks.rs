@@ -22,6 +22,12 @@ fn version(text: &str) -> Option<[u64; 3]> {
     Some([parts.next()?.parse().ok()?, parts.next()?.parse().ok()?, parts.next()?.parse().ok()?])
 }
 
+/// Whether the installed version is older than `least`. An installed version
+/// that is not known gives no answer.
+pub(super) fn older_than(installed: &Option<String>, least: &str) -> Option<bool> {
+    Some(installed.as_deref().and_then(version)? < version(least)?)
+}
+
 /// The version that dropped something, when the installed one is at least
 /// that. An installed version that is not known proves nothing.
 pub(super) fn gone_by<'a>(removed_in: Option<&'a str>, installed: &Option<String>) -> Option<&'a str> {

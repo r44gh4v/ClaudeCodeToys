@@ -264,7 +264,8 @@ impl PluginService {
         for (id, value) in settings.effective.merged.get("enabledPlugins").and_then(Json::as_object).into_iter().flatten() {
             let on = enablement(value).is_some_and(|found| found.on);
             let installed_here = overview.plugins.iter().any(|plugin| plugin.id == *id && plugin.installs.iter().any(|install| install.applies));
-            if on && !installed_here {
+            // A `@builtin` one is part of Claude Code and is never installed.
+            if on && !installed_here && !id.ends_with("@builtin") {
                 let scope = settings
                     .layers
                     .iter()
