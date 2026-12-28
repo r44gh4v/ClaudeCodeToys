@@ -19,18 +19,14 @@
 
   const stored = $derived((typeof values === "object" && values !== null && !Array.isArray(values) ? values : {}) as Record<string, JsonValue>);
 
-  function reveal(node: HTMLElement, wanted: boolean) {
-    const show = (now: boolean) => {
-      if (now) node.scrollIntoView({ block: "center" });
-    };
-    show(wanted);
-    return { update: show };
-  }
+  const reveal = (wanted: boolean) => (node: HTMLElement) => {
+    if (wanted) node.scrollIntoView({ block: "center" });
+  };
 </script>
 
 <Section title="Kept by Claude Code itself" description="These live in ~/.claude.json. Change them with /config inside Claude Code.">
   {#each rows as entry (entry.name)}
-    <div use:reveal={entry.name === focusKey} class={cn("transition-colors duration-700", entry.name === focusKey && "bg-brand-subtle")} data-setting={entry.name}>
+    <div {@attach reveal(entry.name === focusKey)} class={cn("transition-colors duration-700", entry.name === focusKey && "bg-brand-subtle")} data-setting={entry.name}>
       {const words = $derived(rowWords(entry))}
       {const title = $derived(entry.title ?? titleFromKey(entry.name))}
       {#snippet below()}

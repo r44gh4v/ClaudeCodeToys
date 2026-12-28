@@ -79,22 +79,25 @@
   const editable = $derived(scope !== "effective" && scope !== "managed" && (layer?.writable ?? false) && !layer?.parseProblem);
 
   // The JSON view shows the file as written and cannot mask it, so a file
-  // holding credentials is shown only after the user asks. The answer holds
-  // only while that file stays on screen in this view.
+  // holding credentials is shown only after the user asks, or stays shown when
+  // they save into it from here (the editor then judges what the file holds).
+  // Either holds only while that file stays on screen in this view.
   let revealed = $state<string | null>(null);
+  let savedHere = $state<string | null>(null);
   const files = $derived(scope === "managed" && managedFiles.length > 0 ? managedFiles : layer ? [layer] : []);
   const secretKeys = $derived(files.flatMap((item) => item.secretKeys));
   const layerKey = $derived(layer ? `${layer.file.environment} ${files.map((item) => item.file.path).join(" ")}` : null);
   // A file that does not parse has no known credentials: the backend finds them in the parsed
   // value, so for such a file the answer "none" would only mean "not looked for".
   const unreadable = $derived(files.some((item) => (item.parseProblem ?? null) !== null));
-  const showRaw = $derived((!unreadable && secretKeys.length === 0) || (layerKey !== null && revealed === layerKey));
+  const showRaw = $derived((!unreadable && (secretKeys.length === 0 || savedHere === layerKey)) || (layerKey !== null && revealed === layerKey));
   // Forgotten however the file is left: the two switches here, a project or
   // environment change, or a link that changes the address.
   const onScreen = $derived(view === "raw" ? layerKey : null);
   $effect(() => {
     void onScreen;
     revealed = null;
+    savedHere = null;
   });
 
   const items = $derived(
@@ -269,7 +272,7 @@
     {:else if view === "raw" && layer}
       {#each files as item (item.file.path)}
         {#if files.length > 1}<h2 class="text-fg text-sm break-all">{item.file.path}</h2>{/if}
-        <RawFileEditor file={item.file} revealed={layerKey !== null && revealed === layerKey} feature="settings" summary={`Edited ${scopeMeta[item.scope].label.toLowerCase()} settings as JSON`} template={"{\n  \n}\n"} />
+        <RawFileEditor file={item.file} revealed={layerKey !== null && revealed === layerKey} feature="settings" summary={`Edited ${scopeMeta[item.scope].label.toLowerCase()} settings as JSON`} template={"{\n  \n}\n"} onsave={() => (savedHere = layerKey)} />
       {/each}
     {:else if groups.length === 0 && globals.length === 0}
       <EmptyState
@@ -310,7 +313,7 @@
               <Section title={category}>
                 {#snippet aside()}
                   <!-- The whole group, whatever the filters show of it. -->
-                  {@const all = items.filter((item) => item.category === category)}
+                  {const all = $derived(items.filter((item) => item.category === category))}
                   {#if editable && resetEdits(all).length > 0 && category !== "Unrecognised keys"}
                     <Button variant="ghost" size="sm" aria-label={`Reset ${category}`} onclick={() => batch(resetEdits(all), `Reset "${category}" settings`, "Reset")}>Reset…</Button>
                   {/if}

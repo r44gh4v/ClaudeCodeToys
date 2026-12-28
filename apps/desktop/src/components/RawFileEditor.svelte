@@ -22,9 +22,11 @@
     rows?: number;
     /** The user has already agreed to see the credentials in this file. */
     revealed?: boolean;
+    /** The user is about to save their text: whoever decides whether this editor is shown keeps it. */
+    onsave?: () => void;
   }
 
-  let { file, feature, summary, template = "", rows = 22, revealed = false }: Props = $props();
+  let { file, feature, summary, template = "", rows = 22, revealed = false, onsave }: Props = $props();
 
   const loaded = useCommand("config_read", () => file);
 
@@ -41,9 +43,12 @@
     if (loaded.data?.exists && draft && sameText(draft.text, saved)) drafts.delete(key);
   });
 
-  // A file holding credentials is put on screen only when asked for.
+  // A file holding credentials is put on screen only when asked for, or while it holds
+  // what the user typed and saved here, which they have seen.
   let asked = $state<string | null>(null);
-  const concealed = $derived(!revealed && asked !== key && loaded.data?.holdsCredentials === true);
+  let written = $state<{ key: string; text: string } | null>(null);
+  const ownText = $derived(written?.key === key && sameText(saved, written.text));
+  const concealed = $derived(!revealed && asked !== key && !ownText && loaded.data?.holdsCredentials === true);
 
   let textBox = $state<HTMLTextAreaElement | null>(null);
   async function reveal() {
@@ -57,13 +62,14 @@
     if (!loaded.data || !draft || changed) return;
     const target = key;
     const sent = draft.text;
-    // What was just typed is on screen already, so saving does not hide it.
-    asked = target;
-    const written = await changes.apply(
+    // Before the save: the new contents can be read back before it has returned.
+    written = { key: target, text: sent };
+    onsave?.();
+    const applied = await changes.apply(
       { file: loaded.data.file, baseRevision: loaded.data.revision ?? null, change: { kind: "replaceText", text: sent } },
       { feature, summary, review: true },
     );
-    if (written) drafts.saved(target, sent);
+    if (applied) drafts.saved(target, sent);
   }
 </script>
 

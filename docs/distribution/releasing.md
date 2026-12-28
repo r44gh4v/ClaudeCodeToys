@@ -22,7 +22,7 @@ Status, 2026-12-28: the release workflow ran from `main` as a trial. It tried th
 ### 1. Prepare
 
 1. Choose the version. One number for every channel: set it in `Cargo.toml` (`[workspace.package] version`), `package.json`, `apps/desktop/package.json` and `apps/desktop/src-tauri/tauri.conf.json`, then run `cargo check` so `Cargo.lock` follows. `pnpm release:artifacts` refuses to run while they differ.
-2. In `CHANGELOG.md`, rename "Unreleased" to `[<version>] - <date>` and start a new, empty "Unreleased" above it. Check the text: the release notes are made from that section, word for word. Before the first release, turn the long list that has collected under "Unreleased" into a short text for the people who will read it. A release started by a tag is refused while the version has no section of its own.
+2. In `CHANGELOG.md`, rename "Unreleased" to `[<version>] - <date>` and start a new, empty "Unreleased" above it. Check the text: the release notes are made from that section, word for word. Before the first release, read it against what the app does on that day: it is the first thing people read about the app. A release started by a tag is refused while the version has no section of its own.
 3. Run the checks: `pnpm verify`, `pnpm e2e`, `pnpm reference:check`, `pnpm deps:check`.
 4. Commit.
 

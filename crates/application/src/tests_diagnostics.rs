@@ -313,7 +313,17 @@ async fn a_removal_is_reported_only_for_a_version_that_has_dropped_it() {
     h.fs.put(&h.env, USER, r#"{"permissionExplainerEnabled":true,"taskOutputMaxChars":10}"#);
     h.runner.respond(CLAUDE, &["--version"], "2.1.260 (Claude Code)\n");
     let removed = titles(&report(&h).await, "settings.removed");
-    assert_eq!(removed, vec!["\"permissionExplainerEnabled\" was removed in Claude Code 2.1.257"]);
+    assert_eq!(removed, vec!["\"permissionExplainerEnabled\" does nothing from Claude Code 2.1.257 on"]);
+}
+
+#[tokio::test]
+async fn a_setting_that_stopped_doing_anything_is_reported_in_its_short_sentence() {
+    let h = harness().await;
+    h.fs.put(&h.env, USER, r#"{"skipAutoPermissionPrompt":true}"#);
+    h.runner.respond(CLAUDE, &["--version"], "2.1.353 (Claude Code)\n");
+    let report = report(&h).await;
+    assert_eq!(titles(&report, "settings.removed"), vec!["\"skipAutoPermissionPrompt\" does nothing from Claude Code 2.1.353 on"]);
+    assert_eq!(found(&report, "settings.removed")[0].detail, "No longer does anything in newer versions; it used to hide the auto mode notice.");
 }
 
 #[tokio::test]

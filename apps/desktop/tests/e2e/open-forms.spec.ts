@@ -43,7 +43,7 @@ test("a status line form keeps what another program changed in the fields left a
   await openPage(app, "Status line");
   await app.getByRole("button", { name: "Change", exact: true }).click();
   const form = app.getByRole("dialog", { name: "Change the status line" });
-  await form.getByRole("spinbutton", { name: /Refresh interval/ }).fill("7");
+  await form.getByRole("spinbutton", { name: /Refresh status line every/ }).fill("7");
 
   await writeOutside(backend, USER_SETTINGS, settings({ statusLine: { type: "command", command: "echo theirs" } }));
   await comeBack(app);

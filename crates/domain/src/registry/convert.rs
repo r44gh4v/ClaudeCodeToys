@@ -299,15 +299,17 @@ pub fn entries_from_doc_settings(settings: &[DocSetting], fetched_at: &str) -> V
 
 /// Marks what a page says is on its way out, or already gone: a sentence that
 /// starts with its removal, dated or by version, one that says it does nothing
-/// from a version on, or one that calls it deprecated or is tagged so.
+/// from a version on, or one that calls it deprecated or is tagged so. A
+/// version given either way is the one from which it no longer has any effect.
 fn mark_notice(entry: &mut CapabilityEntry, text: &str) {
     let lower = text.to_ascii_lowercase();
     let removed = lower.starts_with("removed ");
-    if removed {
-        entry.removed_in = version_after(&lower, "removed in v");
+    let inert = lower.starts_with("does nothing in v");
+    if removed || inert {
+        let marker = if removed { "removed in v" } else { "does nothing in v" };
+        entry.removed_in = version_after(&lower, marker);
     }
     let tagged = lower.starts_with("deprecated") || lower.starts_with("[deprecated]");
-    let inert = lower.starts_with("does nothing in v");
     if removed || tagged || inert || lower.contains("is deprecated") || lower.contains("deprecated alias") {
         entry.deprecated = Some(text.to_owned());
     }
@@ -859,8 +861,8 @@ mod tests {
         assert_eq!(by_name(&entries, "versioned").removed_in.as_deref(), Some("2.1.9"));
         assert!(by_name(&entries, "leaving").deprecated.is_some());
         assert!(by_name(&entries, "inert").deprecated.is_some());
-        // The key is still accepted, so it is not reported as removed by a version.
-        assert_eq!(by_name(&entries, "inert").removed_in, None);
+        // The key is still accepted, but from that version on it is as good as removed.
+        assert_eq!(by_name(&entries, "inert").removed_in.as_deref(), Some("2.1.9"));
         assert!(by_name(&entries, "fine").deprecated.is_none());
 
         let vars = entries_from_doc_env_vars(
