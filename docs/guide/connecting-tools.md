@@ -37,7 +37,7 @@ On the **Plugins** page:
 - **Marketplaces** and **Add marketplace** manage where plugins are found.
 - **Browse marketplaces** shows what they offer.
 - **Install a plugin** installs one by name.
-- **Installed** shows what you have, with a switch to turn each one on or off.
+- **Installed** shows what you have, with a switch to turn each one on or off. Turning one on asks you first, because what it brings then runs.
 
 Installing, updating and removing plugins and marketplaces are done by Claude Code itself. The app shows the command and what it prints. None of this is recorded in **History**.
 
