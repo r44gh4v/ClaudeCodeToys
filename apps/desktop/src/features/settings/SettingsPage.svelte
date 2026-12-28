@@ -313,7 +313,7 @@
               <Section title={category}>
                 {#snippet aside()}
                   <!-- The whole group, whatever the filters show of it. -->
-                  {@const all = items.filter((item) => item.category === category)}
+                  {const all = $derived(items.filter((item) => item.category === category))}
                   {#if editable && resetEdits(all).length > 0 && category !== "Unrecognised keys"}
                     <Button variant="ghost" size="sm" aria-label={`Reset ${category}`} onclick={() => batch(resetEdits(all), `Reset "${category}" settings`, "Reset")}>Reset…</Button>
                   {/if}
