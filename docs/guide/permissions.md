@@ -50,13 +50,14 @@ Unless you change its settings, the fence has limits you should know:
 
 - It limits where commands can write: mainly to the folder Claude works in and a temporary folder.
 - A command that wants to reach a new web address usually needs permission first. A session that skips all permission checks lets it through.
-- It does not limit what commands can read. That includes files that hold keys and passwords, unless you block them.
+- From Claude Code 2.1.341 it hides the usual places for keys and passwords, such as `~/.ssh` and `~/.aws`, from those commands. Much else stays readable, unless you block it: for example a `.env` file in your project, the sign-ins that npm, Git, Docker and Kubernetes keep, and on WSL the keys in your Windows profile. It also does not stop Claude from opening these files with its own reading tool, and some sessions in the Claude desktop app do not hide them at all.
 - When the fence stops a command, Claude can try it again outside. Your rules and how much the session asks decide whether you see a question.
 - If the sandbox cannot start, for example because a program it needs is missing, commands run without it. On Linux and WSL, the app tells you when such a program is missing.
 
 To tighten this, turn on **Show advanced**. The **Sandbox** part then lists the other settings, among them:
 
 - `sandbox.filesystem.denyRead`: files that commands may not read.
+- `sandbox.filesystem.ask`: files and folders that commands may use only after you say yes (Claude Code 2.1.354 or later).
 - `sandbox.allowUnsandboxedCommands`: turn it off to stop the second try outside.
 - `sandbox.failIfUnavailable`: turn it on so that Claude Code does not run without the sandbox.
 
