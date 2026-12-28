@@ -25,7 +25,7 @@ Status, 2026-12-27: the release workflow has run once as a trial. It built the W
 
 ### 2. Build and try it on Windows
 
-1. `pnpm build`. It generates `THIRD_PARTY_NOTICES` for this machine's target, builds the release executable and makes the installer, `<target>/release/bundle/nsis/ClaudeCodeToys_<version>_x64-setup.exe` (x64 only; the release workflow builds the one for both chips). The installer carries `LICENSE.txt`, `NOTICE.txt` and `THIRD_PARTY_NOTICES.txt`.
+1. `pnpm build`. It generates `THIRD_PARTY_NOTICES` for this machine's target, builds the release executable and makes the installer, `<target>/release/bundle/nsis/ClaudeCodeToys_<version>_x64-setup.exe` (x64 only; the release workflow builds the one for both chips). The installer carries `LICENSE.txt`, `NOTICE.txt` and `THIRD_PARTY_NOTICES.txt`, which it puts in a `licences` folder.
 2. `pnpm release:try` installs it in Windows Sandbox for the current user, silently, starts the app, reads the install channel from the app's log, closes it, installs again over it, uninstalls, and lists what is left. It ends with `ok` or `FAIL` for each expectation, and keeps a screenshot of the app after it started. `pnpm release:try -- --channel winget` does the same with the switch the winget manifest uses, and expects the app to say `winget`. Windows Sandbox can register a WebView2 version whose files are gone after the host updated WebView2; the script then registers the version that is there and says so in its output.
 3. Optionally, install it on a real Windows machine and open About on the Appearance page: "Installed from" says "Downloaded installer", and "Updates" offers the releases page.
 

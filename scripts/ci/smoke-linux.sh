@@ -31,6 +31,9 @@ WEBKIT_DISABLE_COMPOSITING_MODE=1 timeout 30 xvfb-run -a dbus-run-session -- Cla
 test "$code" = 124
 data="$HOME/.local/share/io.github.r44gh4v.claudecodetoys"
 grep -rE "channel=\"?$channel" "$data/logs"
+for text in LICENSE.txt NOTICE.txt THIRD_PARTY_NOTICES.txt; do
+  test -s "/usr/lib/ClaudeCodeToys/licences/$text"
+done
 
 case $channel in
   deb) apt-get remove -y "$(dpkg -S /usr/bin/ClaudeCodeToys | cut -d: -f1)" ;;

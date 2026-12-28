@@ -26,7 +26,7 @@ Until these are settled, builds are for testing only and are labelled as such.
 
 Formats come from the Tauri bundler unless noted. `bundle.targets` in `apps/desktop/src-tauri/tauri.conf.json` lists the formats of every platform (`nsis`, `app`, `dmg`, `deb`, `rpm`). The executable is named `ClaudeCodeToys` on every platform (`mainBinaryName`).
 
-`pnpm build` adds `apps/desktop/src-tauri/tauri.release.conf.json`: before the build it generates `THIRD_PARTY_NOTICES` for the target being built, and it puts `LICENSE.txt`, `NOTICE.txt` and `THIRD_PARTY_NOTICES.txt` into every installer and package.
+`pnpm build` adds `apps/desktop/src-tauri/tauri.release.conf.json`: before the build it generates `THIRD_PARTY_NOTICES` for the target being built, and it puts `LICENSE.txt`, `NOTICE.txt` and `THIRD_PARTY_NOTICES.txt` into every installer and package, in a `licences` folder under the app's resource folder (on Windows the installation folder). A folder of their own, so that installing into a folder that holds other files never overwrites one of the same name, and uninstalling never deletes it. The Store package is laid out the same way.
 
 | Supported | Floor |
 |---|---|
@@ -99,7 +99,7 @@ Package-manager and store submissions are never automated. `pnpm release:manifes
 | Check | Result |
 |---|---|
 | Silent install (`/S`) | Exit code 0, into `%LOCALAPPDATA%\ClaudeCodeToys`; the entry is under `HKCU`, so it belongs to this user only. The sandbox's user is an administrator, so the absence of an elevation request was not itself tested; the installer asks for none (`RequestExecutionLevel user`) |
-| Files installed | `ClaudeCodeToys.exe`, `install-channel`, `LICENSE.txt`, `NOTICE.txt`, `THIRD_PARTY_NOTICES.txt`, `uninstall.exe` |
+| Files installed | `ClaudeCodeToys.exe`, `install-channel`, `LICENSE.txt`, `NOTICE.txt`, `THIRD_PARTY_NOTICES.txt` (since then in `licences\`), `uninstall.exe` |
 | Apps and Features | ClaudeCodeToys 0.1.0, publisher r44gh4v, with the repository as its support link |
 | Shortcuts | Start menu and desktop. A silent install always makes the desktop one; an interactive install offers it on its last page |
 | Marker | `direct`; with `/CHANNEL=winget`, `winget` |

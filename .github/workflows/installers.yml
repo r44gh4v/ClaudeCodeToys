@@ -296,6 +296,9 @@ jobs:
           $dir = "$env:LOCALAPPDATA\ClaudeCodeToys"
           $exe = "$dir\ClaudeCodeToys.exe"
           if ((Get-Content -Raw "$dir\install-channel").Trim() -ne 'direct') { throw 'wrong channel marker' }
+          foreach ($text in 'LICENSE.txt', 'NOTICE.txt', 'THIRD_PARTY_NOTICES.txt') {
+            if (-not (Test-Path "$dir\licences\$text")) { throw "licences\$text was not installed" }
+          }
           $bytes = [IO.File]::ReadAllBytes($exe)
           $machine = '{0:X4}' -f [BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 0x3c) + 4)
           if ($machine -ne $env:MACHINE) { throw "installed a $machine program on a $($env:MACHINE) computer" }
@@ -310,6 +313,7 @@ jobs:
           Start-Process "$dir\uninstall.exe" '/S' -Wait
           Start-Sleep -Seconds 15
           if (Test-Path $exe) { throw 'the program is still there' }
+          if (Test-Path $dir) { throw "left in the installation folder: $((Get-ChildItem -Recurse -Force $dir).FullName -join ', ')" }
           if (Test-Path 'HKCU:\Software\r44gh4v\ClaudeCodeToys') { throw 'the installer registry key is still there' }
           if (Test-Path "$env:APPDATA\io.github.r44gh4v.claudecodetoys") { throw 'data was written to the roaming folder' }
 
@@ -339,6 +343,9 @@ jobs:
           hdiutil detach "$mnt"
           app=/Applications/ClaudeCodeToys.app
           codesign --verify --deep --strict "$app"
+          for text in LICENSE.txt NOTICE.txt THIRD_PARTY_NOTICES.txt; do
+            test -s "$app/Contents/Resources/licences/$text"
+          done
           lipo "$app/Contents/MacOS/ClaudeCodeToys" -verify_arch arm64 x86_64
           "$app/Contents/MacOS/ClaudeCodeToys" & pid=$!
           sleep 30

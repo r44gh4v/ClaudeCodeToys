@@ -91,9 +91,15 @@ impl cct_application::ports::AppHost for DesktopHost {
     }
 
     fn third_party_notices(&self) -> Option<String> {
-        std::fs::read_to_string(self.app.path().resource_dir().ok()?.join("THIRD_PARTY_NOTICES.txt")).ok()
+        std::fs::read_to_string(self.app.path().resource_dir().ok()?.join(LICENCES).join(NOTICES)).ok()
     }
 }
+
+/// Where the installers put the license texts, under the app's resource folder
+/// (`tauri.release.conf.json`). A folder of their own, so that installing into
+/// a folder that holds other files never touches one of the same name.
+const LICENCES: &str = "licences";
+const NOTICES: &str = "THIRD_PARTY_NOTICES.txt";
 
 /// Started with this argument, the program only removes the app's data.
 const PURGE_ARG: &str = "--purge-data";
@@ -447,5 +453,18 @@ pub fn run() {
             eprintln!("ClaudeCodeToys could not start: {error}");
             std::process::exit(1);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_license_texts_are_installed_in_a_folder_of_their_own() {
+        let release: serde_json::Value = serde_json::from_str(include_str!("../tauri.release.conf.json")).unwrap();
+        let installed: Vec<&str> = release["bundle"]["resources"].as_object().unwrap().values().map(|to| to.as_str().unwrap()).collect();
+        assert!(installed.iter().all(|to| to.starts_with(&format!("{LICENCES}/"))), "{installed:?}");
+        assert!(installed.contains(&format!("{LICENCES}/{NOTICES}").as_str()), "{installed:?}");
     }
 }
