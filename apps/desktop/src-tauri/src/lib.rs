@@ -309,7 +309,9 @@ fn data_dir_override() -> Option<std::path::PathBuf> {
 /// the two run-time adjustments below can be applied to it.
 fn create_main_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let config = app.config().app.windows.iter().find(|window| window.label == "main").ok_or("tauri.conf.json has no window labelled main")?;
-    let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?;
+    // The web view would otherwise keep what was typed into the forms, which
+    // can be an address or a command with a key in it, and offer it again.
+    let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?.general_autofill_enabled(false);
     if let Some(dir) = data_dir_override() {
         builder = builder.data_directory(dir.join("webview"));
     } else if let Some(state) = app.try_state::<AppState>() {
@@ -400,12 +402,16 @@ pub fn run() {
         return;
     }
     cct_infrastructure::crash::record_panics(&LOG_DIR, env!("CARGO_PKG_VERSION"));
-    let result = tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            // A second launch focuses the window that is already open.
-            show_main_window(app);
-        }))
+    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    // Not on macOS, which brings an open app forward itself. The plugin would
+    // find the running copy through a socket in the shared /tmp folder, where
+    // another account could answer and keep the app from ever opening.
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        // A second launch focuses the window that is already open.
+        show_main_window(app);
+    }));
+    let result = builder
         .manage(close::SharedGuard::default())
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event
