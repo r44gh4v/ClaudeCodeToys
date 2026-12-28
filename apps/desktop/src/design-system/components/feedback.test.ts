@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import CopyButton from "./CopyButton.svelte";
 import DiffView from "./DiffView.svelte";
 import ErrorState from "./ErrorState.svelte";
+import Notice from "./Notice.svelte";
 import Segmented from "./Segmented.svelte";
 
 afterEach(() => {
@@ -40,6 +41,13 @@ describe("ErrorState", () => {
     expect(screen.getByText("os error 5")).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(onretry).toHaveBeenCalledOnce();
+  });
+
+  it("is marked in the page, so a page that failed is told from one with a warning", () => {
+    const failed = render(ErrorState, { message: "Access was refused." });
+    expect(failed.container.querySelector("[data-failed]")?.textContent).toContain("Access was refused.");
+    const warning = render(Notice, { tone: "danger", title: "This rule is wide." });
+    expect(warning.container.querySelector("[data-failed]")).toBeNull();
   });
 });
 

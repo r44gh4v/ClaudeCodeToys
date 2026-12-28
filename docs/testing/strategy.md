@@ -17,6 +17,7 @@ What is tested at each layer, with what, and how to run it.
 | Dependencies | Licenses within policy, no known vulnerabilities, sources | `cargo deny`, `pnpm audit` | `deny.toml` | `pnpm deps:check` |
 | Reference wording | Nothing Anthropic wrote is in the tracked files | A script | `scripts/check-no-reference-text.mjs` | `pnpm reference:check` (needs the reference folder) |
 | Release scripts | One version everywhere, notes taken from the changelog, artifact names, `SHA256SUMS`, the SBOM, filled templates. Pure helpers, text in and text out | Node's test runner | `scripts/lib/release.test.mjs` | `pnpm test:scripts` |
+| The real app | The window on each system against throwaway folders: saves and their undo, unsaved text, running commands, dialogs, data folders | `node:test`, driving the web view | `apps/desktop/tests/desktop/` | The Desktop workflow ([details](desktop.md)) |
 | Windows installer | A silent per-user install, the app starting and reporting its install channel, a second install over the first, a silent uninstall and what it leaves, inside Windows Sandbox | A script | `scripts/try-installer-in-sandbox.mjs` | `pnpm release:try` after `pnpm build` (Windows, by hand) |
 
 `pnpm verify` runs the Rust and frontend checks and the release script tests. `pnpm e2e` is separate because it starts servers and takes about four minutes.
@@ -51,8 +52,8 @@ A debug build also opens a console window; a tool that picks a window by process
 
 | Gap | Plan |
 |---|---|
-| The desktop window itself | Exercised by hand on Windows through the web view's debugging port. Playwright can attach the same way (`connectOverCDP`); automating that is next for Windows. macOS and Linux have no such port in their web views and need the WebDriver route |
-| macOS and native Linux | CI runs the Rust tests there on every pull request, the Unix-only ones included. Nothing has been run by hand |
+| The real desktop window | Tried by script on GitHub's machines ([details](desktop.md)); looks, real focus changes made by hand and screen readers are not |
+| macOS and native Linux | CI runs the Rust tests on every pull request, the Unix-only ones included, and the [desktop trials](desktop.md) start the app. Nothing has been run by hand |
 | Writing into WSL | Tested against a scripted runner. A real write has not been done |
 | Frontend components in isolation | Where a journey cannot reach a state cheaply: for example the shortcut editor, the list and value editors, the database notice and the shared pieces for copying, errors, differences and ordering. The pages are covered by the journeys |
 | Expanded rows, tooltips and hover states under axe | Not automated; pages, dialogs, menus and late-opening forms are. Button hover contrast has its own browser test |
