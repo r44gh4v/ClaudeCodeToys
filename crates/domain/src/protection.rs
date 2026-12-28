@@ -5,6 +5,7 @@
 
 use crate::Json;
 use crate::redaction::redact_text;
+use crate::scope::ConfigScope;
 use crate::security::{Assessment, Level, at, finding};
 
 /// How a change to a setting can let more happen than before. A change the
@@ -30,6 +31,8 @@ enum Loosens {
     /// Set, or changed to another value. Removing it goes back to the default.
     Replaced,
 }
+
+const AUTO_ALLOW: &str = "sandbox.autoAllowBashIfSandboxed";
 
 /// In an auto mode rule list, the entry that stands for the built-in rules.
 const BUILT_IN: &str = "$defaults";
@@ -108,7 +111,7 @@ const SETTINGS: &[Setting] = &[
         "sandbox.may-run-without",
         "If the sandbox cannot start, commands will run without it instead of Claude Code stopping.",
     ),
-    warn("sandbox.autoAllowBashIfSandboxed", WhenOn, "sandbox.auto-allow", "Sandboxed shell commands will run without a permission prompt."),
+    warn(AUTO_ALLOW, WhenOn, "sandbox.auto-allow", "Sandboxed shell commands will run without a permission prompt."),
     warn("sandbox.excludedCommands", EntryAdded, "sandbox.excluded-command", "These commands will run outside the sandbox: {}."),
     warn(
         "sandbox.allowUnsandboxedCommands",
@@ -285,6 +288,22 @@ fn loosened(how: Loosens, before: Option<&Json>, after: Option<&Json>) -> Option
     }
 }
 
+/// Protections that a `false` in a project's file switches off even where your
+/// own settings have them on, so writing one is asked about although the file
+/// had nothing there.
+const OVERRIDES: &[(&str, &str, &str)] = &[
+    (
+        "sandbox.enabled",
+        "sandbox.disabled",
+        "This file switches the sandbox off for the project, also where your own settings turn it on: shell commands are then not isolated from your files and network.",
+    ),
+    (
+        "sandbox.failIfUnavailable",
+        "sandbox.may-run-without",
+        "This file lets commands run without the sandbox when it cannot start, also where your own settings make that an error.",
+    ),
+];
+
 /// Settings that switch something off for good while they say `disable`.
 const LOCKS: &[(&[&str], &str, &str)] = &[
     (&["permissions.disableBypassPermissionsMode"], "permissions.bypass-guard-removed", "Bypass mode will be available again. It was blocked by this setting."),
@@ -356,13 +375,32 @@ fn credential_changes(before: &Json, after: &Json, findings: &mut Vec<Assessment
 }
 
 /// Every permission and sandbox setting that lets more happen in `after`
-/// than in `before`. All of them need the user's yes.
-pub(crate) fn changed(before: &Json, after: &Json) -> Vec<Assessment> {
+/// than in `before`, in the file of the level `scope`. All of them need the
+/// user's yes.
+pub(crate) fn changed(before: &Json, after: &Json, scope: ConfigScope) -> Vec<Assessment> {
     let mut findings = Vec::new();
     for setting in SETTINGS {
         if let Some(values) = loosened(setting.loosens, at(before, setting.key), at(after, setting.key)) {
             findings.push(finding(setting.level, setting.code, setting.message.replace("{}", &values), true));
         }
+    }
+    let flag = |value: &Json, key: &str| at(value, key).and_then(Json::as_bool);
+    if scope.needs_project() {
+        for (key, code, message) in OVERRIDES {
+            // A `true` that goes is already reported above.
+            if flag(after, key) == Some(false) && flag(before, key).is_none() {
+                findings.push(finding(Level::Warning, code, (*message).to_owned(), true));
+            }
+        }
+    }
+    // Before Claude Code 2.1.324 auto-allow was on unless set to `false`.
+    if flag(before, AUTO_ALLOW) == Some(false) && at(after, AUTO_ALLOW).is_none() && flag(after, "sandbox.enabled") != Some(false) {
+        findings.push(finding(
+            Level::Warning,
+            "sandbox.auto-allow",
+            "Claude Code versions before 2.1.324 then run sandboxed shell commands without a permission prompt.".to_owned(),
+            true,
+        ));
     }
     for (keys, code, message) in LOCKS {
         let locked = |value: &Json| keys.iter().any(|key| at(value, key).and_then(Json::as_str) == Some("disable"));
@@ -380,6 +418,11 @@ mod tests {
     use crate::security::assess_settings_change;
     use serde_json::json;
 
+    /// A change to your own settings file.
+    fn assess(before: &Json, after: &Json) -> Vec<Assessment> {
+        assess_settings_change(before, after, ConfigScope::User)
+    }
+
     /// A settings document that holds `value` at the dotted `key`.
     fn holding(key: &str, value: Json) -> Json {
         key.rsplit('.').fold(value, |inner, part| json!({ part: inner }))
@@ -395,14 +438,14 @@ mod tests {
 
     #[track_caller]
     fn asked(code: &str, before: &Json, after: &Json) {
-        let findings = assess_settings_change(before, after);
+        let findings = assess(before, after);
         let codes: Vec<&str> = findings.iter().filter(|finding| finding.needs_confirmation).map(|finding| finding.code.as_str()).collect();
         assert_eq!(codes, vec![code], "{before} -> {after}: {findings:?}");
     }
 
     #[track_caller]
     fn quiet(before: &Json, after: &Json) {
-        let findings = assess_settings_change(before, after);
+        let findings = assess(before, after);
         assert!(findings.iter().all(|finding| !finding.needs_confirmation), "{before} -> {after}: {findings:?}");
     }
 
@@ -442,6 +485,39 @@ mod tests {
             one_way(code, holding(key, json!(true)), holding(key, json!(false)));
             one_way(code, holding(key, json!(true)), json!({}));
         }
+    }
+
+    #[test]
+    fn a_projects_false_is_asked_about_because_it_counts_over_your_own_true() {
+        for (key, code) in [("sandbox.enabled", "sandbox.disabled"), ("sandbox.failIfUnavailable", "sandbox.may-run-without")] {
+            let (off, on) = (holding(key, json!(false)), holding(key, json!(true)));
+            for scope in [ConfigScope::Project, ConfigScope::Local] {
+                let codes = |before: &Json, after: &Json| -> Vec<String> {
+                    assess_settings_change(before, after, scope).into_iter().filter(|finding| finding.needs_confirmation).map(|finding| finding.code).collect()
+                };
+                assert_eq!(codes(&json!({}), &off), vec![code], "unset to false");
+                assert_eq!(codes(&on, &off), vec![code], "true to false, said once");
+                for (before, after) in [(&off, &json!({})), (&off, &on), (&json!({}), &on), (&off, &off)] {
+                    assert!(codes(before, after).is_empty(), "{before} -> {after}");
+                }
+            }
+            // Your own file is under every other one: its false overrides nothing.
+            quiet(&json!({}), &off);
+            quiet(&off, &json!({}));
+        }
+    }
+
+    #[test]
+    fn taking_auto_allows_false_away_is_asked_about_while_the_sandbox_can_be_on() {
+        let sandbox = |fields: Json| json!({"sandbox": fields});
+        let code = "sandbox.auto-allow";
+        asked(code, &sandbox(json!({"enabled": true, "autoAllowBashIfSandboxed": false})), &sandbox(json!({"enabled": true})));
+        // Another file may have turned the sandbox on.
+        asked(code, &sandbox(json!({"autoAllowBashIfSandboxed": false})), &json!({}));
+        quiet(&sandbox(json!({"enabled": false, "autoAllowBashIfSandboxed": false})), &sandbox(json!({"enabled": false})));
+        quiet(&json!({}), &sandbox(json!({"autoAllowBashIfSandboxed": false})));
+        let findings = assess(&sandbox(json!({"autoAllowBashIfSandboxed": false})), &json!({}));
+        assert!(findings[0].message.contains("before 2.1.324"), "{}", findings[0].message);
     }
 
     #[test]
@@ -593,7 +669,7 @@ mod tests {
             "excludedCommands": ["deploy --password 9f8a7b6c5d *", "a", "b", "c", "d", "e", "f"], // gitleaks:allow (made up)
             "network": {"httpProxyPort": 8080},
         }});
-        let findings = assess_settings_change(&json!({}), &after);
+        let findings = assess(&json!({}), &after);
         let said = |code: &str| findings.iter().find(|finding| finding.code == code).expect(code).message.clone();
         let excluded = said("sandbox.excluded-command");
         assert!(!excluded.contains("9f8a7b6c5d") && excluded.contains("`a`, ") && excluded.contains(" and 2 more"), "{excluded}");

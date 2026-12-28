@@ -226,7 +226,7 @@ impl DiagnosticsService {
                     Severity::Warning,
                     "Installation",
                     format!("{} runs on WSL 1", distro.name),
-                    "Claude Code's sandbox needs WSL 2. Convert the distribution with: wsl --set-version <name> 2",
+                    format!("Claude Code's sandbox needs WSL 2. Convert the distribution in PowerShell with: {}", sandbox::convert_to_wsl_2(&distro.name)),
                     route,
                     None,
                 );
@@ -635,7 +635,7 @@ impl DiagnosticsService {
 
 mod checks;
 mod programs;
-mod sandbox;
+pub(crate) mod sandbox;
 
 #[cfg(test)]
 mod redaction_tests {

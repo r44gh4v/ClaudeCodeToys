@@ -3,13 +3,17 @@
 //! Compares settings before and after an edit and reports every way the
 //! edit reduces protection. The check works on the documents, not on the
 //! feature that made the edit, so a raw JSON edit, a profile switch and a
-//! form toggle are all held to the same rules.
+//! form toggle are all held to the same rules. The one thing it is told about
+//! the file is its level, since a project's file and your own do not mean the
+//! same by every value.
 
 use serde::{Deserialize, Serialize};
 
 use crate::Json;
 use crate::jsondoc::{dotted_path, get_path};
 use crate::permissions::{RuleList, analyse_rule, can_be_excepted, exception_path, parse_rule};
+use crate::scope::ConfigScope;
+use crate::settings::USER_ONLY_MODES;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Level {
@@ -56,6 +60,33 @@ fn exceptions<'a>(rules: &[&'a str]) -> Vec<(&'a str, &'a str)> {
         }
     }
     pairs
+}
+
+fn tool_of(rule: &str) -> String {
+    parse_rule(rule).map(|rule| rule.tool).unwrap_or_default()
+}
+
+/// Whether the path of an allow rule leads out of the project, which sandboxed
+/// commands can write to anyway. In your own settings a single `/` starts in
+/// Claude Code's folder, not in the project.
+fn leaves_the_project(path: &str, scope: ConfigScope) -> bool {
+    path.starts_with("//")
+        || path == "~"
+        || path.starts_with("~/")
+        || (!scope.needs_project() && path.starts_with('/'))
+        || path.split('/').any(|part| part == "..")
+}
+
+/// What an allow rule also lets sandboxed commands do: Claude Code adds these
+/// rules to the sandbox's own lists of hosts and writable paths.
+fn opened_in_sandbox(rule: &str, scope: ConfigScope) -> Option<&'static str> {
+    let rule = parse_rule(rule).ok()?;
+    let specifier = rule.specifier?;
+    match rule.tool.as_str() {
+        "WebFetch" => specifier.starts_with("domain:").then_some("connect there"),
+        "Edit" => leaves_the_project(&specifier, scope).then_some("write there"),
+        _ => None,
+    }
 }
 
 fn became_true(before: &Json, after: &Json, key: &str) -> bool {
@@ -172,11 +203,13 @@ fn mode_freedom(mode: &str) -> u8 {
 /// What a change of the starting mode lets happen. With no mode set, Claude
 /// Code chooses one, and which differs between versions and ways of starting
 /// it. So it is read as the strictest choice before a change and as the freest
-/// one after it: a change is asked about when it can let more happen.
-fn starting_mode(before: &Json, after: &Json) -> Option<Assessment> {
+/// one after it: a change is asked about when it can let more happen. A mode
+/// that Claude Code ignores in a project's file was not set there.
+fn starting_mode(before: &Json, after: &Json, scope: ConfigScope) -> Option<Assessment> {
     let mode = |document| at(document, "permissions.defaultMode").and_then(Json::as_str);
-    let (old, new) = (mode(before), mode(after));
-    if old == new {
+    let (written, new) = (mode(before), mode(after));
+    let old = written.filter(|name| !(scope.needs_project() && USER_ONLY_MODES.contains(name)));
+    if written == new || old == new {
         return None;
     }
     let auto_off = ["disableAutoMode", "permissions.disableAutoMode"].iter().any(|key| at(after, key).and_then(Json::as_str) == Some("disable"));
@@ -209,11 +242,12 @@ fn starting_mode(before: &Json, after: &Json) -> Option<Assessment> {
     Some(finding(level, code, message.to_owned(), looser))
 }
 
-/// Reports how `after` is less protective than `before`.
-pub fn assess_settings_change(before: &Json, after: &Json) -> Vec<Assessment> {
+/// Reports how `after` is less protective than `before`, in the settings file
+/// of the level `scope`.
+pub fn assess_settings_change(before: &Json, after: &Json, scope: ConfigScope) -> Vec<Assessment> {
     let mut findings = Vec::new();
 
-    findings.extend(starting_mode(before, after));
+    findings.extend(starting_mode(before, after, scope));
 
     // Allow rules that were added.
     let allow_before = strings(at(before, "permissions.allow"));
@@ -236,6 +270,13 @@ pub fn assess_settings_change(before: &Json, after: &Json) -> Vec<Assessment> {
                 Level::Danger,
                 "permissions.broad-allow",
                 format!("The allow rule `{shown}` lets Claude use {covers} without asking. That is broad enough to delete files or send data elsewhere."),
+                true,
+            ));
+        } else if let Some(also) = opened_in_sandbox(rule, scope) {
+            findings.push(finding(
+                Level::Warning,
+                "permissions.sandbox-opened",
+                format!("Claude will no longer ask before using {covers}. With the sandbox on, sandboxed shell commands can {also} too."),
                 true,
             ));
         } else {
@@ -268,12 +309,11 @@ pub fn assess_settings_change(before: &Json, after: &Json) -> Vec<Assessment> {
         // An exception that now reaches a rule it did not reach before. A rule
         // added together with its exception held nothing back until now.
         let known = exceptions(&before_rules);
-        let mut reached: Vec<(&str, Vec<String>)> = Vec::new();
+        let mut reached: Vec<(&str, Vec<&str>)> = Vec::new();
         for (exception, rule) in exceptions(&after_rules) {
             if !before_rules.contains(&rule) || known.contains(&(exception, rule)) {
                 continue;
             }
-            let rule = format!("`{}`", crate::redaction::redact_text(rule));
             match reached.iter_mut().find(|(one, _)| *one == exception) {
                 Some((_, rules)) => rules.push(rule),
                 None => reached.push((exception, vec![rule])),
@@ -281,17 +321,31 @@ pub fn assess_settings_change(before: &Json, after: &Json) -> Vec<Assessment> {
         }
         for (exception, rules) in reached {
             let shown = crate::redaction::redact_text(exception);
-            let effect = if list == RuleList::Deny { "are no longer blocked by" } else { "are no longer asked about because of" };
+            let effect = if list == RuleList::Deny { "blocked by" } else { "asked about because of" };
+            let tool = tool_of(exception);
+            let (own, other): (Vec<&str>, Vec<&str>) = rules.into_iter().partition(|rule| tool_of(rule) == tool);
+            let names = |rules: &[&str]| rules.iter().map(|rule| format!("`{}`", crate::redaction::redact_text(rule))).collect::<Vec<_>>().join(", ");
+            let mut effects = Vec::new();
+            if !own.is_empty() {
+                effects.push(format!("are no longer {effect} {}", names(&own)));
+            }
+            // Whether `Read` and `Edit` rules share their exceptions is not
+            // documented, so it is said as a possibility.
+            let mut unsure = "";
+            if !other.is_empty() {
+                effects.push(format!("may no longer be {effect} {}", names(&other)));
+                unsure = " Claude Code's documentation does not say whether an exception for one tool reaches the rules of another.";
+            }
             findings.push(finding(
                 Level::Warning,
                 "permissions.exception-added",
-                format!("`{shown}` is an exception: files it matches {effect} {}, unless their whole folder is covered.", rules.join(", ")),
+                format!("`{shown}` is an exception: files it matches {}, unless their whole folder is covered.{unsure}", effects.join(" and ")),
                 true,
             ));
         }
     }
 
-    findings.extend(crate::protection::changed(before, after));
+    findings.extend(crate::protection::changed(before, after, scope));
 
     // MCP approval.
     if became_true(before, after, "enableAllProjectMcpServers") {
@@ -378,26 +432,31 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// A change to your own settings file.
+    fn assess(before: &Json, after: &Json) -> Vec<Assessment> {
+        assess_settings_change(before, after, ConfigScope::User)
+    }
+
     fn codes(findings: &[Assessment]) -> Vec<&str> {
         findings.iter().map(|f| f.code.as_str()).collect()
     }
 
     #[test]
     fn harmless_changes_raise_nothing() {
-        let findings = assess_settings_change(&json!({"model": "opus"}), &json!({"model": "sonnet", "verbose": true}));
+        let findings = assess(&json!({"model": "opus"}), &json!({"model": "sonnet", "verbose": true}));
         assert!(findings.is_empty(), "{findings:?}");
         let same = json!({"permissions": {"allow": ["Bash"], "defaultMode": "bypassPermissions"}});
-        assert!(assess_settings_change(&same, &same).is_empty(), "unchanged risk is not re-reported");
+        assert!(assess(&same, &same).is_empty(), "unchanged risk is not re-reported");
     }
 
     #[test]
     fn bypass_mode_needs_confirmation() {
-        let findings = assess_settings_change(&json!({}), &json!({"permissions": {"defaultMode": "bypassPermissions"}}));
+        let findings = assess(&json!({}), &json!({"permissions": {"defaultMode": "bypassPermissions"}}));
         assert_eq!(codes(&findings), vec!["permissions.bypass-mode"]);
         assert_eq!(findings[0].level, Level::Danger);
         assert!(findings[0].needs_confirmation);
 
-        let safer = assess_settings_change(&json!({"permissions": {"defaultMode": "bypassPermissions"}}), &json!({"permissions": {"defaultMode": "plan"}}));
+        let safer = assess(&json!({"permissions": {"defaultMode": "bypassPermissions"}}), &json!({"permissions": {"defaultMode": "plan"}}));
         assert!(safer.is_empty());
     }
 
@@ -424,10 +483,62 @@ mod tests {
     }
 
     #[test]
+    fn a_mode_a_project_file_cannot_set_was_not_set_there() {
+        let mode = |name: &str| if name.is_empty() { json!({}) } else { json!({"permissions": {"defaultMode": name}}) };
+        for scope in [ConfigScope::Project, ConfigScope::Local] {
+            let codes = |before: &str, after: &str| -> Vec<String> {
+                assess_settings_change(&mode(before), &mode(after), scope).into_iter().filter(|f| f.needs_confirmation).map(|f| f.code).collect()
+            };
+            for ignored in ["auto", "bypassPermissions"] {
+                assert_eq!(codes(ignored, "acceptEdits"), vec!["permissions.accept-edits"], "{ignored}");
+                for quiet in ["", "plan", "default", ignored] {
+                    assert!(codes(ignored, quiet).is_empty(), "{ignored} -> {quiet}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_allow_rule_that_also_opens_the_sandbox_is_asked_about() {
+        let allow = |rule: &str, scope| assess_settings_change(&json!({}), &permissions(&[], &[], &[rule]), scope);
+        let outside = ["Edit(//**)", "Edit(//tmp/a)", "Edit(~/.kube/**)", "Edit(../other/**)", "Edit(docs/../../**)"];
+        let hosts = ["WebFetch(domain:attacker.example)", "WebFetch(domain:*.example.com)", "WebFetch(domain:*)"];
+        for scope in [ConfigScope::User, ConfigScope::Project, ConfigScope::Local] {
+            for rule in outside.iter().chain(&hosts) {
+                let findings = allow(rule, scope);
+                assert_eq!(codes(&findings), vec!["permissions.sandbox-opened"], "{rule}");
+                assert!(findings[0].needs_confirmation && findings[0].message.contains("sandboxed shell commands"), "{rule}");
+            }
+            for rule in ["Edit(src/**)", "Edit(./docs/a.md)", "Edit(a..b)", "Read(//**)", "Read(~/a)", "WebSearch(rust)", "Bash(npm test)"] {
+                assert_eq!(codes(&allow(rule, scope)), vec!["permissions.allow-added"], "{rule}");
+            }
+        }
+        // A single slash starts in the project only in a project's own file.
+        assert_eq!(codes(&allow("Edit(/notes/**)", ConfigScope::User)), vec!["permissions.sandbox-opened"]);
+        assert_eq!(codes(&allow("Edit(/notes/**)", ConfigScope::Project)), vec!["permissions.allow-added"]);
+    }
+
+    #[test]
+    fn an_exception_of_one_tool_only_may_reach_the_rules_of_the_other() {
+        let said = |deny: &[&str]| {
+            let findings = assess(&permissions(&deny[..deny.len() - 1], &[], &[]), &permissions(deny, &[], &[]));
+            assert_eq!(codes(&findings), vec!["permissions.exception-added"], "{deny:?}");
+            assert!(findings[0].needs_confirmation);
+            findings[0].message.clone()
+        };
+        let own = said(&["Read(*.env)", "Read(!sample.env)"]);
+        assert!(own.contains("are no longer blocked by `Read(*.env)`") && !own.contains("may no longer"), "{own}");
+        let other = said(&["Read(*.env)", "Edit(!sample.env)"]);
+        assert!(other.contains("may no longer be blocked by `Read(*.env)`") && !other.contains("are no longer"), "{other}");
+        let both = said(&["Read(*.env)", "Edit(*.env)", "Edit(!sample.env)"]);
+        assert!(both.contains("are no longer blocked by `Edit(*.env)` and may no longer be blocked by `Read(*.env)`"), "{both}");
+    }
+
+    #[test]
     fn allow_rules_are_graded() {
         let before = json!({"permissions": {"allow": ["Read"]}});
         let after = json!({"permissions": {"allow": ["Read", "Bash(npm test)", "Bash(rm *)", "Bash(oops"]}});
-        let findings = assess_settings_change(&before, &after);
+        let findings = assess(&before, &after);
         assert_eq!(codes(&findings), vec!["permissions.broad-allow", "permissions.invalid-rule", "permissions.allow-added"]);
         assert!(findings[0].needs_confirmation);
         assert!(!findings[2].needs_confirmation);
@@ -437,7 +548,7 @@ mod tests {
     fn removing_protection_needs_confirmation() {
         let before = json!({"permissions": {"deny": ["Read(./.env)"], "ask": ["Bash(git push *)"], "disableBypassPermissionsMode": "disable"}, "sandbox": {"enabled": true}});
         let after = json!({"permissions": {"deny": []}, "sandbox": {"enabled": false}});
-        let findings = assess_settings_change(&before, &after);
+        let findings = assess(&before, &after);
         assert_eq!(findings.len(), 4, "{findings:?}");
         assert!(findings.iter().all(|f| f.needs_confirmation));
         assert!(codes(&findings).contains(&"sandbox.disabled"));
@@ -450,7 +561,7 @@ mod tests {
 
     /// The codes of what has to be confirmed.
     fn asked(before: &Json, after: &Json) -> Vec<String> {
-        assess_settings_change(before, after).into_iter().filter(|finding| finding.needs_confirmation).map(|finding| finding.code).collect()
+        assess(before, after).into_iter().filter(|finding| finding.needs_confirmation).map(|finding| finding.code).collect()
     }
 
     #[test]
@@ -461,7 +572,7 @@ mod tests {
         let allowed = permissions(none, none, rule);
         let removed = vec!["permissions.protection-removed".to_owned()];
 
-        assert!(assess_settings_change(&asking, &denied).is_empty(), "ask to block is stricter");
+        assert!(assess(&asking, &denied).is_empty(), "ask to block is stricter");
         assert_eq!(asked(&denied, &asking), removed, "block to ask");
         assert!(asked(&asking, &allowed).contains(&removed[0]), "ask to allow");
         assert!(asked(&denied, &allowed).contains(&removed[0]), "block to allow");
@@ -486,10 +597,10 @@ mod tests {
             assert_eq!(asked(&permissions(&[&block], none, none), &permissions(&[&block, &exception], none, none)), added);
             assert_eq!(asked(&permissions(none, &[&block], none), &permissions(none, &[&block, &exception], none)), added);
             assert_eq!(asked(&without, &with), added);
-            assert!(assess_settings_change(&with, &without).is_empty(), "taking the exception away only tightens");
+            assert!(assess(&with, &without).is_empty(), "taking the exception away only tightens");
         }
 
-        let findings = assess_settings_change(
+        let findings = assess(
             &permissions(&["Read(*.env)", "Read(./keys/**)"], none, none),
             &permissions(&["Read(*.env)", "Read(./keys/**)", "Read(!sample.env)"], none, none),
         );
@@ -517,9 +628,7 @@ mod tests {
         assert!(asked(&deny(&[]), &deny(&["Read(*.env)", "Read(!sample.env)"])).is_empty());
         // In an allow list and on another tool nothing new is claimed.
         assert!(
-            assess_settings_change(&permissions(&[], &[], &["Read(a)"]), &permissions(&[], &[], &["Read(a)", "Read(!a)"]))
-                .iter()
-                .all(|f| f.code == "permissions.allow-added")
+            assess(&permissions(&[], &[], &["Read(a)"]), &permissions(&[], &[], &["Read(a)", "Read(!a)"])).iter().all(|f| f.code == "permissions.allow-added")
         );
         assert!(asked(&deny(&["Bash(a)"]), &deny(&["Bash(a)", "Bash(!a)"])).is_empty());
         assert_eq!(asked(&deny(&["Bash(!a)"]), &deny(&[])), vec!["permissions.protection-removed".to_owned()]);
@@ -529,7 +638,7 @@ mod tests {
     fn rules_are_masked_in_the_messages() {
         let rule = "Bash(deploy --password 9f8a7b6c5d)"; // gitleaks:allow (made up)
         for (before, after) in [(permissions(&[rule], &[], &[]), permissions(&[], &[], &[])), (permissions(&[], &[], &[]), permissions(&[], &[], &[rule]))] {
-            for finding in assess_settings_change(&before, &after) {
+            for finding in assess(&before, &after) {
                 assert!(!finding.message.contains("9f8a7b6c5d"), "{}", finding.message);
             }
         }
@@ -541,7 +650,7 @@ mod tests {
             "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "rm -rf /tmp/x"}]}],
             "Stop": [{"hooks": [{"type": "command", "command": "notify --token=abc123secret"}]}]
         }});
-        let findings = assess_settings_change(&json!({}), &after);
+        let findings = assess(&json!({}), &after);
         assert_eq!(codes(&findings), vec!["hooks.destructive-command", "hooks.command-added"]);
         assert!(findings.iter().all(|f| f.needs_confirmation));
         assert!(!findings[1].message.contains("abc123secret"));
@@ -549,33 +658,31 @@ mod tests {
         // Editing an unrelated key does not re-flag existing hooks.
         let mut later = after.clone();
         later["model"] = json!("opus");
-        assert!(assess_settings_change(&after, &later).is_empty());
+        assert!(assess(&after, &later).is_empty());
     }
 
     #[test]
     fn other_loosening_switches() {
-        let findings = assess_settings_change(
-            &json!({}),
-            &json!({"enableAllProjectMcpServers": true, "skipDangerousModePermissionPrompt": true, "apiKeyHelper": "/bin/get-key"}),
-        );
+        let findings =
+            assess(&json!({}), &json!({"enableAllProjectMcpServers": true, "skipDangerousModePermissionPrompt": true, "apiKeyHelper": "/bin/get-key"}));
         assert_eq!(codes(&findings), vec!["permissions.skip-bypass-prompt", "mcp.enable-all-project-servers", "settings.command-setting"]);
     }
 
     #[test]
     fn a_status_line_that_destroys_data_needs_the_same_tick_as_a_hook() {
         let line = |command: &str| json!({"statusLine": {"type": "command", "command": command}});
-        let plain = assess_settings_change(&json!({}), &line("~/.claude/show-branch.sh"));
+        let plain = assess(&json!({}), &line("~/.claude/show-branch.sh"));
         assert_eq!(codes(&plain), vec!["settings.command-setting"]);
         assert!(!plain[0].needs_confirmation);
 
-        let risky = assess_settings_change(&json!({}), &line("rm -rf ~/tmp/cache; echo API_TOKEN=abc123"));
+        let risky = assess(&json!({}), &line("rm -rf ~/tmp/cache; echo API_TOKEN=abc123"));
         assert_eq!(codes(&risky), vec!["statusline.destructive-command"]);
         assert_eq!(risky[0].level, Level::Danger);
         assert!(risky[0].needs_confirmation);
         assert!(!risky[0].message.contains("abc123"), "the command is shown masked: {}", risky[0].message);
 
         // Saving the same command again raises nothing.
-        assert!(assess_settings_change(&line("rm -rf x"), &line("rm -rf x")).is_empty());
+        assert!(assess(&line("rm -rf x"), &line("rm -rf x")).is_empty());
     }
 
     #[test]
@@ -592,7 +699,7 @@ mod tests {
 
         let before = json!({});
         let after = json!({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": notify}]}]}});
-        let findings = assess_settings_change(&before, &after);
+        let findings = assess(&before, &after);
         assert_eq!(codes(&findings), vec!["hooks.network-command"]);
         assert_eq!(findings[0].level, Level::Warning, "shown before saving, without the danger tick box");
         assert!(findings[0].needs_confirmation);

@@ -536,6 +536,16 @@ async fn a_sandbox_on_wsl_1_cannot_run_at_all() {
     h.fs.put(&h.env, USER, SANDBOX_ON);
     let found = sandbox_findings(&h).await;
     assert_eq!(found.iter().map(|finding| finding.id.as_str()).collect::<Vec<_>>(), vec!["sandbox.needs-wsl-2"]);
+    assert!(found[0].detail.ends_with("wsl --set-version Ubuntu 2"), "{}", found[0].detail);
+    let installation = report(&h).await.findings.into_iter().find(|finding| finding.id == "wsl.version-1").expect("the WSL 1 note");
+    assert!(installation.detail.ends_with("wsl --set-version Ubuntu 2"), "{}", installation.detail);
+}
+
+#[test]
+fn a_distribution_name_that_needs_quoting_is_quoted_in_the_command() {
+    use crate::diagnostics::sandbox::convert_to_wsl_2;
+    assert_eq!(convert_to_wsl_2("Ubuntu-24.04"), "wsl --set-version Ubuntu-24.04 2");
+    assert_eq!(convert_to_wsl_2("Old Ubuntu's"), "wsl --set-version 'Old Ubuntu''s' 2");
 }
 
 #[tokio::test]

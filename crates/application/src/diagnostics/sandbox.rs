@@ -16,6 +16,13 @@ const NAME: &str = "The programs the sandbox needs are installed";
 /// can name another place for it.
 const NEEDED: [(&str, &str, &str); 2] = [("bubblewrap", "bwrap", "bwrapPath"), ("socat", "socat", "socatPath")];
 
+/// The PowerShell command that moves a distribution to WSL 2.
+pub(crate) fn convert_to_wsl_2(distro: &str) -> String {
+    let plain = distro.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    let name = if plain { distro.to_owned() } else { format!("'{}'", distro.replace('\'', "''")) };
+    format!("wsl --set-version {name} 2")
+}
+
 fn sandbox_value<'a>(settings: &'a Json, key: &str) -> Option<&'a Json> {
     settings.get("sandbox").and_then(|sandbox| sandbox.get(key))
 }
@@ -74,7 +81,11 @@ impl DiagnosticsService {
         if let Some(distro) = env.wsl.as_ref().filter(|distro| distro.version == 1) {
             cannot_run(
                 "sandbox.needs-wsl-2",
-                format!("{} runs on WSL 1, and the sandbox needs WSL 2. {consequence} Convert it in PowerShell with: wsl --set-version <name> 2", distro.name),
+                format!(
+                    "{} runs on WSL 1, and the sandbox needs WSL 2. {consequence} Convert it in PowerShell with: {}",
+                    distro.name,
+                    convert_to_wsl_2(&distro.name)
+                ),
             );
             return Ok(());
         }
