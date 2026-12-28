@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { KeyPress } from "@/lib/keys";
 import { resolveBindings, shortcutActions } from "@/navigation/shortcuts";
-import { bindingNote, describeImport, recordPress, startRecording } from "./model";
+import { bindingNote, describeImport, issuesUrl, placeOf, recordPress, shownSummary, startRecording } from "./model";
 
 function press(key: string, code: string, held: Partial<KeyPress> = {}): KeyPress {
   return { key, code, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...held };
@@ -119,5 +119,36 @@ describe("what an import would change", () => {
       { key: "dashboard", value: { hidden: ["registry"] } },
     ], "linux");
     expect(areas.map((area) => area.change)).toEqual(["The defaults", "The defaults", "1 section hidden"]);
+  });
+});
+
+describe("addresses of parts of the page", () => {
+  it("opens the editor a part belongs to", () => {
+    expect(placeOf("overview")).toEqual({ id: "choose-overview", editor: "overview" });
+    expect(placeOf("appearance")).toEqual({ id: "settings-appearance" });
+  });
+
+  it("still understands the names the earlier pages used", () => {
+    expect(placeOf("transfer")?.id).toBe("settings-data");
+    expect(placeOf("reference")?.id).toBe("settings-general");
+    expect(placeOf("shortcuts")?.editor).toBe("shortcuts");
+    expect(placeOf("sidebar")?.editor).toBe("sidebar");
+  });
+
+  it("ignores what it does not have", () => {
+    expect(placeOf(undefined)).toBeNull();
+    expect(placeOf("toString")).toBeNull();
+  });
+});
+
+describe("summaries", () => {
+  it("says how much of a list is shown", () => {
+    expect(shownSummary(["a", "b"], new Set(), "part", "parts")).toBe("All 2 parts shown");
+    // A hidden id the list no longer has is not counted.
+    expect(shownSummary(["a", "b"], new Set(["b", "gone"]), "part", "parts")).toBe("1 of 2 parts shown");
+  });
+
+  it("finds where problems are reported from the privacy page's address", () => {
+    expect(issuesUrl("https://example.com/me/project/blob/main/PRIVACY.md")).toBe("https://example.com/me/project/issues");
   });
 });

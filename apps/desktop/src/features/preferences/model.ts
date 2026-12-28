@@ -1,7 +1,7 @@
 /**
- * The logic behind the Preferences page that does not need a screen: what
- * the shortcut recorder makes of a key press, and what an imported
- * preferences file would change.
+ * The logic behind the app's Settings page that does not need a screen: where
+ * an address points, how its rows sum things up, what the shortcut recorder
+ * makes of a key press, and what an imported preferences file would change.
  */
 import type { JsonValue, PrefEntry } from "@/lib/ipc";
 import { type KeyPress, type Os, comboText, heldText, readKeyPress, refusal } from "@/lib/keys";
@@ -10,6 +10,48 @@ import { PREF_KEYS, readLayout, readShortcuts } from "@/lib/preferences";
 import { overviewSections } from "@/navigation/overview";
 import { pageId, pages } from "@/navigation/pages";
 import { type Binding, holderOf, resolveBindings, shortcutActions } from "@/navigation/shortcuts";
+
+/** The long editors, each behind a row of General. */
+export type Editor = "shortcuts" | "sidebar" | "overview";
+
+/** A part of the page, and the editor to open there, if any. */
+export interface Place {
+  /** The id of the element to go to. */
+  id: string;
+  editor?: Editor;
+}
+
+const places: Readonly<Record<string, Place>> = {
+  appearance: { id: "settings-appearance" },
+  general: { id: "settings-general" },
+  data: { id: "settings-data" },
+  about: { id: "settings-about" },
+  shortcuts: { id: "choose-shortcuts", editor: "shortcuts" },
+  sidebar: { id: "choose-sidebar", editor: "sidebar" },
+  overview: { id: "choose-overview", editor: "overview" },
+  // Names that addresses of the earlier pages used.
+  transfer: { id: "settings-data" },
+  reference: { id: "settings-general" },
+};
+
+/** Where `?section=` points. Nothing for a name the page does not have. */
+export function placeOf(section: string | undefined): Place | null {
+  return section !== undefined && Object.hasOwn(places, section) ? places[section]! : null;
+}
+
+/** How much of a list is shown, such as "All 5 parts shown". */
+export function shownSummary(ids: readonly string[], hidden: ReadonlySet<string>, one: string, many: string): string {
+  const shown = ids.filter((id) => !hidden.has(id)).length;
+  return shown === ids.length ? `All ${plural(ids.length, one, many)} shown` : `${shown} of ${plural(ids.length, one, many)} shown`;
+}
+
+/** The look as it ships, which "Restore defaults" brings back. */
+export const DEFAULT_LOOK = { mode: "system", density: "comfortable", face: "geist", motion: "full" } as const;
+
+/** Where problems are reported: beside the privacy page, `<project>/blob/main/PRIVACY.md`, in the same project. */
+export function issuesUrl(privacyUrl: string): string {
+  return new URL("../../issues", privacyUrl).href;
+}
 
 export type Tone = "neutral" | "success" | "danger";
 

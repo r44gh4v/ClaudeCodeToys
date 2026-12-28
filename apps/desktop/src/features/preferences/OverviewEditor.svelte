@@ -1,7 +1,7 @@
 <script lang="ts">
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import ArrangeList, { type ArrangeItem } from "@/components/ArrangeList.svelte";
-  import { Button, Notice, Section } from "@/design-system";
+  import { Button } from "@/design-system";
   import { mergeOrder, moveId } from "@/lib/ordering";
   import { isDefaultLayout } from "@/lib/preferences";
   import { overviewSections } from "@/navigation/overview";
@@ -28,18 +28,14 @@
   }
 </script>
 
-<Section title="Overview" description="Choose which sections the Overview shows, and in which order. Problems are always listed on the Diagnostics page too.">
-  {#snippet aside()}
+<div class="flex flex-col gap-3">
+  <div class="flex items-start gap-3">
+    <p class="text-fg-muted min-w-0 flex-1 text-xs">Choose which sections the Overview shows, and in which order. Problems are always listed on the Diagnostics page too.</p>
     {#if !isDefaultLayout(preferences.dashboard, ids)}
       <Button variant="outline" size="sm" onclick={() => preferences.resetLayout("dashboard")}><RotateCcw /> Reset Overview</Button>
     {/if}
-  {/snippet}
-  {#if preferences.unreadable.includes("dashboard")}
-    <div class="p-4">
-      <Notice tone="warning" title="Your saved Overview layout could not be read">
-        The default order is in use, with every section shown. What was saved is kept until you change the Overview here.
-      </Notice>
-    </div>
-  {/if}
-  <ArrangeList {items} label="Sections of the Overview" onmove={move} ontoggle={toggle} toggleLabel={(item) => `Show “${item.title}” on the Overview`} />
-</Section>
+  </div>
+  <div class="-mx-row-x">
+    <ArrangeList {items} label="Sections of the Overview" onmove={move} ontoggle={toggle} toggleLabel={(item) => `Show “${item.title}” on the Overview`} />
+  </div>
+</div>
