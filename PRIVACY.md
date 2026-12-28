@@ -20,7 +20,7 @@ It does not open Claude Code's credential store (`.credentials.json`).
 In its own data folder on your computer:
 
 - Your preferences for the app, the projects you registered, and profiles you saved.
-- Themes and document templates you made or added. A template holds the text of the document you saved it from.
+- Document templates you made or added. A template holds the text of the document you saved it from.
 - A history of every change it made to a configuration file, with the file's content before and after, so that you can undo it. If a file contained a credential, that history contains it too. History is never sent anywhere, and never exported as a whole. You can save a copy of the version from before one change to a place you choose.
 - History is kept until you delete it. On the History page you can delete changes older than a number of days, or all of them, and you can choose to keep changes for 30 days, 90 days or a year instead, in which case older ones are deleted each time the app starts. Copies of the app's database kept beside it can hold history too: one made before upgrading to a new version (`claudecodetoys.db.pre-migration`, deleted after the next successful start), and a database you set aside to start fresh (`claudecodetoys.db.set-aside`). Deleting all history removes the copy made before an upgrade; deleting older changes does not. A database you set aside also holds your profiles and projects, so it stays until you delete the file yourself.
 - What it discovered about your Claude Code version's settings and options, and, if you downloaded it, a newer copy of the reference information.
@@ -61,7 +61,7 @@ This does not exist yet. It will be off until you turn it on, and will be descri
 
 ## Exports
 
-An export is written only where you choose. A copy of an earlier version saved from History is the file exactly as it was, with nothing masked; if it looks like it holds a password or token, the app asks you to confirm before writing it. A profile you export has credential-looking values removed. A theme you export holds its name, its description and its colour, shape, type and motion values, nothing else. A preferences file you export holds your keyboard shortcuts and the layout of the sidebar and the Overview, nothing else.
+An export is written only where you choose. A copy of an earlier version saved from History is the file exactly as it was, with nothing masked; if it looks like it holds a password or token, the app asks you to confirm before writing it. A profile you export has credential-looking values removed. A preferences file you export holds your keyboard shortcuts and the layout of the sidebar and the Overview, nothing else.
 
 ## Children, accounts, advertising, sale of data
 

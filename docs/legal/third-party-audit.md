@@ -49,8 +49,6 @@ No crate is available only under GPL, LGPL or AGPL.
 | Asset | Source | License | Duty |
 |---|---|---|---|
 | Geist, Geist Mono | `@fontsource-variable/geist*` | OFL-1.1 | Ship the license and copyright notice with the fonts; do not sell the fonts alone; keep reserved font names if modified |
-| Space Grotesk | `@fontsource-variable/space-grotesk` | OFL-1.1 | Same |
-| JetBrains Mono | `@fontsource/jetbrains-mono` | OFL-1.1 | Same |
 | Icons | `@lucide/svelte` | ISC, with some icons derived from Feather under MIT | Attribution |
 | App icon | `apps/desktop/app-icon.svg` and the generated sizes under `src-tauri/icons/` | Drawn for this project | Falls under the project license. Unrelated to any Anthropic mark |
 | Interface components | Generated into `design-system/vendor/` by the shadcn-svelte CLI | MIT | Attribution, since the code is copied into the repository |

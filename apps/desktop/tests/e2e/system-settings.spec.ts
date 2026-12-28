@@ -1,0 +1,59 @@
+/**
+ * What the system asks for: its own colours (Windows contrast themes) and
+ * more contrast. Both are answered by tokens, so this checks that what has
+ * to stay visible does.
+ */
+import type { Locator } from "@playwright/test";
+import { expect, test } from "./fixtures";
+
+const styleOf = (element: Locator, ...names: string[]) =>
+  element.evaluate((element, names) => names.map((name) => getComputedStyle(element).getPropertyValue(name)), names);
+
+test("under the system's own colours, switch states, the open page and focus stay visible", async ({ app }) => {
+  await app.emulateMedia({ forcedColors: "active" });
+  await app.addStyleTag({ content: "*, *::before, *::after { transition: none !important; animation: none !important; }" });
+  await app.evaluate(() => {
+    window.location.hash = "#/launch";
+  });
+
+  const current = app.getByRole("navigation", { name: "Main" }).locator('[aria-current="page"]');
+  expect(await styleOf(current, "outline-style")).toEqual(["solid"]);
+
+  const toggle = app.getByRole("main").getByRole("switch").first();
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
+  const thumb = toggle.locator('[data-slot="switch-thumb"]');
+  const [off] = await styleOf(toggle, "background-color");
+  expect((await styleOf(thumb, "background-color"))[0]).not.toBe(off);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
+  const [on] = await styleOf(toggle, "background-color");
+  expect(on).not.toBe(off);
+  expect((await styleOf(thumb, "background-color"))[0]).not.toBe(on);
+
+  // Reached with the keyboard, the switch has a solid ring.
+  await app.keyboard.press("Shift+Tab");
+  await app.keyboard.press("Tab");
+  await expect(toggle).toBeFocused();
+  expect(await styleOf(toggle, "outline-style", "outline-width")).toEqual(["solid", "2px"]);
+
+  // A floating layer, which only a shadow set apart, has an edge.
+  await app.keyboard.press("Control+k");
+  const dialog = app.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  expect(await styleOf(dialog, "outline-style")).toEqual(["solid"]);
+});
+
+test("more contrast, when the system asks for it, strengthens lines and quiet text", async ({ app }) => {
+  const tokens = () =>
+    app.evaluate(() => ["--line", "--fg-muted", "--focus", "--field-line"].map((name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()));
+  for (const mode of ["light", "dark"]) {
+    await app.evaluate((mode) => {
+      document.documentElement.dataset.mode = mode;
+    }, mode);
+    await app.emulateMedia({ contrast: "no-preference" });
+    const usual = await tokens();
+    await app.emulateMedia({ contrast: "more" });
+    const more = await tokens();
+    for (const [index, value] of more.entries()) expect(value, `${mode}: ${usual[index]}`).not.toBe(usual[index]);
+  }
+});

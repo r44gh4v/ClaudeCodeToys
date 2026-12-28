@@ -1,6 +1,6 @@
 # Extensibility and customisation
 
-Status: accepted 2026-11-17. Built: most of the document, hook, profile, MCP server and preference operations, whole skill folders, History batches, deleting history, user themes and user templates. Parts marked "planned" or "planned later" are specified but not built.
+Status: accepted 2026-11-17. Built: most of the document, hook, profile, MCP server and preference operations, whole skill folders, History batches, deleting history and user templates. Parts marked "planned" or "planned later" are specified but not built.
 
 ## Purpose
 
@@ -20,8 +20,8 @@ Every listed entity carries exactly one owner. The owner decides which operation
 
 | Owner | Meaning | Examples | Editable in the app |
 |---|---|---|---|
-| `builtIn` | Ships with ClaudeCodeToys | Built-in profiles, themes, document templates | No. Can be duplicated into a `user` copy |
-| `user` | Created or set by this user, for all their projects | User settings, `~/.claude/skills/*`, saved profiles, app preferences, their own themes and document templates | Yes |
+| `builtIn` | Ships with ClaudeCodeToys | Built-in profiles and document templates | No. Can be duplicated into a `user` copy |
+| `user` | Created or set by this user, for all their projects | User settings, `~/.claude/skills/*`, saved profiles, app preferences, their own document templates | Yes |
 | `project` | Belongs to a project folder, shared or local | `.claude/settings.json`, `.mcp.json`, project skills | Yes, with the scope named in the review |
 | `plugin` | Installed by a Claude Code plugin | Skills, agents and hooks inside a plugin directory | No. Enable, disable or uninstall the plugin |
 | `managed` | Set by an organisation | Managed settings directory | No. Shown with the reason |
@@ -50,7 +50,6 @@ Rules:
 | Plugin, marketplace | Built (install) | No: owned by its author | No | No | Built | No | No | No | No | Built (uninstall) | No |
 | Project | Built | Built | Built (display name) | No | No | Built (per environment) | Later | No | No | Built (unregister; files untouched) | No |
 | Profile | Built | Built | Built | Built | No | Later | Built | Built (the review before applying shows the difference from the current settings) | No | Built | Built (Undo in the message that confirms a delete) |
-| Theme | Built (a copy of any theme) | Built (user themes) | Built (the name; the folder keeps its name) | Built (a new theme can start from any theme, the user's own included) | No | No | Built (one JSON file) | No | Built (choose a built-in theme) | Built (user themes, after confirmation) | No: export first to keep a copy |
 | Keyboard shortcut | No | Built | No | No | Built (turn off) | No | Built (with preferences) | No | Built | No | No |
 | Dashboard section, sidebar entry | No | No | No | No | Built (show or hide) | Built | Built (with preferences) | No | Built | No | No |
 | Document template | Built (save an open document as one) | Built (save again under the same name, which replaces it after a warning) | No: save it under the new name and delete the old one | No: a new document from it is the copy | No | No | No: a template is a plain Markdown file in the data folder, which can be copied as it is | No | No | Built (user templates, after confirmation) | No |
@@ -89,7 +88,7 @@ App-owned settings are stored through the existing preferences repository (`pref
 
 | Key | Content | State |
 |---|---|---|
-| `appearance` | Theme, mode, density, motion | Built |
+| `appearance` | Theme, mode, density, typeface, motion | Built |
 | `session` | Active environment and project | Built |
 | `shortcuts` | Map of action id to key combination, `null` for turned off; absent means default | Built |
 | `sidebar` | Order and hidden page ids | Built |
@@ -108,34 +107,7 @@ Preferences as built (full detail in [features/preferences.md](features/preferen
 - The backend checks the shape of the four keys in `prefs_set` (`cct_domain::preferences`) and accepts fields it does not know. A stored value the interface cannot read is ignored for that key, reported once, and kept until the user changes that part.
 - The preferences file is `{ "kind": "claudecodetoys.preferences", "formatVersion": 1, "preferences": { "shortcuts", "sidebar", "dashboard" } }`, each value or `null` for the defaults, built by `prefs_export` and read by `prefs_import`, which stores nothing. The page shows what applying would change, area by area, and applying can be undone. The project order is not in it: project ids belong to one computer. Fields inside a known key's value are kept as they are; preference keys and file fields this version does not know are named in a note and left out, as for profiles, because storing them would let a file set any preference.
 
-**User themes and user templates** are files in the app's data folder rather than preferences, so that a user can copy one in by hand or keep a copy; they are described in the two sections below. The `appearance` key names the theme in use, a user theme as `user:<id>`.
-
-## User themes (built)
-
-A user theme is a folder in the app's data folder, `themes/<id>/`, with two files:
-
-- `theme.json`: `{ "name", "description", "modes": ["light", "dark"] }`. Other fields are ignored.
-- `theme.css`: token assignments in the theme's own blocks: `[data-theme="user:<id>"]` (every mode), `[data-theme="user:<id>"][data-mode="light"]` and `[data-theme="user:<id>"][data-mode="dark"]`. The app writes one block per mode.
-
-The folder name is the id: lowercase letters, digits and hyphens, up to 40 characters. New themes get it from their name (`Night shift` becomes `night-shift`, then `night-shift-2`). A rename changes the name only.
-
-**What is accepted.** The backend (`cct_domain::theme`) reads both files strictly, and a theme that breaks any rule is listed with the reason, line included, and cannot be chosen:
-
-- Only the tokens in the catalogue `cct_domain::theme::TOKENS`, which is the design system's list less `--density` (owned by the density setting) and the `--layout-*` sizes (layout, not appearance). A test reads `tokens.css` and the built-in themes and fails when the catalogue and the design system disagree.
-- Every token a built-in theme must set, in each mode the theme names.
-- Each value suits its token: a colour (`#hex`, `rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `transparent`, `currentcolor`, `black`, `white`), a size (`0`, or a number in `px`, `rem`, `em` or `%`), a number, a duration, an easing, a shadow or a font list ending in a general family. At most 240 characters, plain ASCII, and none of `;` `{` `}` `\` `@` `!` `:` `*` `<` `>`. A value left out of a mode falls back to the design system's default, for the tokens that have one.
-- An empty token value is refused; to fall back to the default, leave the token out (the editor does this when a field is cleared).
-- No at-rules (`@import`, `@font-face`, `@media`), no `url()` or other function that fetches, no `var()`, no other selector, no nested rule, no escape, no comment inside a value. Comments between assignments are allowed and dropped.
-
-**How it reaches the window.** Only checked name and value pairs leave the backend (`themes_list`). The interface writes them into one style element as rules for `[data-theme="user:<id>"][data-mode="<mode>"]`, after checking each value again against the same characters (`themes/user.svelte.ts`). The text of a theme file is never placed in the page.
-
-**In the app.** The Appearance page lists user themes after the built-in ones and marks them as the user's. New theme copies any theme's current values in each of its modes; the copy is put in use and opened in the editor, which shows the tokens under their headings (colours first, with a colour picker beside each value), a preview that follows every change, and the text and background pairs that fall below 4.5:1 (`themes/contrast.ts`). Saving checks every value again. Your themes lists every theme folder, usable or not, with Edit, Export, Rename and Delete; a broken one offers Delete only. Deleting the theme in use returns the app to the default theme first.
-
-**Export and import** are one JSON file, `<id>.theme.json`: `{ "kind": "claudecodetoys.theme", "formatVersion": 1, "name", "description", "modes", "tokens": { "light": { … }, "dark": { … } } }`. Export goes through `export_save` like a profile. Import reads the file the user chose, checks it exactly as a theme folder is checked, and adds it as a new theme; tokens this version does not know and fields it does not understand are left out and reported, and a file of another kind is refused.
-
-A theme is exported as one JSON file and not as a zip of the folder: it is the format of every other export (profiles), it is readable before importing, it needs no archive library (a new dependency, and an archive brings its own risks: paths inside it, sizes), and a theme is two small text files whose content fits naturally in one document. A folder can still be copied into the data folder by hand.
-
-Not built: an undo after deleting a theme (export first to keep a copy), changing the modes a theme has after it is made, and per-theme rules beyond tokens (such as Toybox's pressed buttons), which only a built-in theme can add.
+**User templates** are files in the app's data folder rather than preferences, so that a user can copy one in by hand or keep a copy; they are described below. The app ships one theme ([theme-and-design-system.md](theme-and-design-system.md)); making themes is not offered.
 
 ## User templates (built)
 
@@ -168,7 +140,7 @@ As built for profiles:
 |---|---|---|
 | Built | Ownership value in the contract; delete, rename, duplicate for documents, skill folders included; change and duplicate for hooks; profile import and export, which also covers exporting settings; edit for MCP servers | Nothing new |
 | Built | Preferences page; shortcut registry and editor; sidebar and dashboard order and visibility; project ordering; import and export of shortcuts and layouts | A general Preferences page |
-| Built | User themes; user templates (2026-12-01) | Import and export |
+| Built | User templates (2026-12-01) | Import and export |
 | Planned | Switching documents on or off where Claude Code has a switch; comparing two levels of the same name; import and export of documents, hooks, permission rules and MCP servers; an `editable` flag on entries | Nothing new |
 | Planned later | Saved launch commands, profile order, import and export of the project list | A general Preferences page |
 | Later | Third-party extensions | Evidence of demand; a decision record first |
@@ -245,8 +217,7 @@ A plugin framework for the app itself. It would be too early, and the provider a
 
 - Ownership is enforced in the backend.
 - Imports are data. Nothing in an import is executed by the app.
-- User themes cannot load resources or address elements; see above. Their values are checked in the backend and again before the interface writes them.
-- Themes and templates are read and written only inside the app's data folder, through the `AppFiles` port: paths are relative, made of plain names, and a link inside the folder is not followed (`cct_domain::appdata`, `cct_infrastructure::appfiles`).
+- Templates are read and written only inside the app's data folder, through the `AppFiles` port: paths are relative, made of plain names, and a link inside the folder is not followed (`cct_domain::appdata`, `cct_infrastructure::appfiles`).
 - Exports are redacted.
 
 ## Acceptance criteria
@@ -257,10 +228,7 @@ A plugin framework for the app itself. It would be too early, and the provider a
 4. An exported profile imported on a clean installation yields the same profile; a profile containing a credential-looking value cannot be exported with the value in it.
 5. Adding a setting to a registry fixture makes it appear in the Settings page with a suitable control, with no change under `apps/desktop/src/features`.
 6. Changing a shortcut takes effect without a restart and survives one; resetting returns the default. Covered by the journey "change a keyboard shortcut: refused while taken, works at once and after a restart, then reset" in `apps/desktop/tests/e2e/preferences.spec.ts`.
-7. A theme folder copied into the data folder appears on the Appearance page after it is checked; one that breaks a rule is listed with the reason and cannot be chosen.
-8. A theme made from Workshop, with a colour changed, applies at once, still applies after a restart, and survives export, delete and import unchanged.
-9. No value that could load a resource, run anything or leave its declaration reaches the page: `@import`, `url()`, a stray `}`, a comment inside a value, another selector, an unknown token and an overlong value are all refused.
-10. A document saved as a template starts a new document of its kind with the new name in its `name` line, and a built-in template cannot be deleted.
+7. A document saved as a template starts a new document of its kind with the new name in its `name` line, and a built-in template cannot be deleted.
 
 ## Testing
 
@@ -268,4 +236,4 @@ Application tests with in-memory ports for every new operation and its refusals;
 
 Preferences are covered by the domain and application tests of `preferences.rs`; `ShortcutsSection.test.ts` (the shortcut editor as a component); unit tests of the registry, key combinations, ordering, reading stored preferences and the store; and the journeys in `preferences.spec.ts`, one of which exports the preferences and imports them back.
 
-User themes and templates as built: `cct_domain::theme` tests (accepted and refused values and files, the escape attempts of criterion 9, the catalogue against `tokens.css` and the built-in themes), `cct_domain::appdata` (paths), `cct_application::themes` and `templates` (every operation and refusal, against `MemoryAppFiles`), `feature_tests::a_new_document_can_start_from_a_template_the_user_saved`, `cct_infrastructure::appfiles` (a real folder, paths that leave it, a link inside it); Vitest for the colour and contrast maths and the editor's model; the journeys in `apps/desktop/tests/e2e/themes-and-templates.spec.ts` for criteria 7, 8 and 10, and the theme and template dialogs in the dialog accessibility audit.
+User templates as built: `cct_domain::appdata` (paths), `cct_application::templates` (every operation and refusal, against `MemoryAppFiles`), `feature_tests::a_new_document_can_start_from_a_template_the_user_saved`, `cct_infrastructure::appfiles` (a real folder, paths that leave it, a link inside it); the journey in `apps/desktop/tests/e2e/templates.spec.ts` for criterion 7, and the template dialogs in the dialog accessibility audit.

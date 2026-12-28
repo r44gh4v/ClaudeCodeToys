@@ -14,7 +14,7 @@ A desktop toolbox for Claude Code: see what is installed, change settings safely
 - **Warns before weakening protection.** Changes that loosen permissions or turn off safeguards say so in plain words and need a second confirmation.
 - **Manages the extras.** Skills, commands, agents, output styles, rules and instruction files, with templates of your own; hooks; the status line; MCP servers, with a connection check; plugins and marketplaces; permission rules; reusable profiles.
 - **Puts changes back.** The files changed by one operation are one entry in History with "Undo all". History can be deleted, and you can choose how long it is kept.
-- **Fits the way you work.** Keyboard shortcuts you can change, a sidebar and Overview you can arrange, your own project order, and themes of your own.
+- **Fits the way you work.** Keyboard shortcuts you can change, a sidebar and Overview you can arrange, your own project order, and a light or dark look with compact spacing and your system's typeface if you like.
 - **Explains usage.** Token use per day, model and project, read from Claude Code's own session records on your machine.
 - **Checks for problems.** A diagnostics page that reads your configuration and points at what to fix.
 
@@ -41,7 +41,6 @@ All four are meant to be supported equally. A platform will be called supported 
 - Setting values are checked against the facts built into the app. A setting known only from your installed version is not checked, and text is not checked against a pattern.
 - Cancelling a command does not undo what it had already changed. Ending processes it started has been tried on Windows, Linux and WSL, not on macOS. A program that deliberately detaches itself can still survive.
 - A credential inside a hook or status line command is masked in lists and reviews, and the form for changing it shows it only when you ask. The text editor of a project's `.mcp.json` and the document editor show the stored text without asking.
-- The set of themes, including themes of your own, is expected to be reduced before the first release.
 
 ## Install
 

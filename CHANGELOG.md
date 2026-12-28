@@ -21,7 +21,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - Launch options has an input for each value a command takes, such as the name and address of an MCP server, and you can save a command under a name and use it again.
 - A single safe path for every configuration change: preview as a diff, confirmation for changes that weaken protection, history with undo, atomic writes, conflict detection, and preservation of formatting and unknown keys.
 - Pages: Overview, Settings, Launch options, Permissions, Hooks, Instructions, Skills and commands, Agents, MCP servers, Plugins, Projects, Environments, Profiles, History, Usage, Diagnostics, Appearance, Status line, Preferences.
-- Four themes (Workshop, Toybox, Terminal, High contrast) with light and dark modes, density and reduced-motion settings.
+- One look in light and dark, following the system by default, with comfortable or compact spacing, the bundled typeface or the system's own, and reduced motion. It also follows the system's settings for more contrast and forced colours.
 - A command palette. It also finds your skills, commands, agents, instruction files, MCP servers, hooks, plugins, projects, profiles, environment variables and advanced settings, by name and description only, and says when something could not be read.
 - A Conversations page lists your recent Claude Code conversations with the folder, date, model and size of each, and a command you can copy to continue one. What was said is not shown or kept.
 - A profile can be compared with another profile, or with what a settings file holds now, with credentials masked.
@@ -55,8 +55,6 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - A Windows installer that installs ClaudeCodeToys for your user account only, without administrator rights, and adds it to the Start menu and Apps and Features. It downloads Microsoft's WebView2 runtime only if none is registered.
 - Every installer includes the app's license and the licenses of the open-source software inside it, including the installer's own runtime on Windows.
 - Each release comes with SHA-256 checksums, a list of the open-source components (a CycloneDX SBOM), license notices and release notes that state the project's independence.
-- Themes of your own. On the Appearance page you can make a theme from any theme and change its colours, type, shape and motion. A live preview shows each change, and you are warned when text gets hard to read. You can rename, delete, export or import a theme.
-- A theme folder copied into the app's data folder appears once it is checked, also while the app is running, when you open Appearance. A theme that tries to do more than set design tokens is refused, with the reason.
 - Document templates. Save an open skill, command, agent, output style, rule or instruction file as a template, start new ones from it, and delete it when you no longer need it.
 - A Preferences page for the app itself: keyboard shortcuts, the sidebar and the Overview. You can export all three to a file and import them on another computer, after seeing what would change.
 - Keyboard shortcuts can be changed, turned off and reset, and any page can be given one. Keys already in use are refused, with the name of the action that uses them. Ctrl on Windows and Linux, Cmd on macOS.
@@ -122,12 +120,12 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - A credential written in backticks, brackets or bold, as in instruction files, is masked too.
 - A password given with a one-letter option, as in `mysql -pVALUE`, `sshpass -p VALUE`, `docker login -p VALUE` or `curl -u name:VALUE`, is masked too, also when a hook or MCP server gives its arguments as a list. The same letters after other programs, as in `mkdir -p`, are left alone.
 - A skill, command or instruction file that was exported with a credential masked says so when it is opened again, so the dots are not mistaken for the value.
-- A user theme can only set design tokens. It cannot import style sheets, load web addresses, style elements directly or run anything. The app reads and writes its own files only inside its data folder and does not follow links or junctions there.
+- The app reads and writes its own files only inside its data folder and does not follow links or junctions there.
 - A shortcut that comes from an imported file or a hand-edited value cannot take keys that this computer keeps for editing text or for the system (for example Ctrl+Y or Ctrl+C); such shortcuts are left out and shown as left out in the import preview.
 
 ### Accessibility
 
-- Every page, and every dialog, menu and form that opens later, passes an automated WCAG A and AA check in all four themes, light and dark. A screen reader pass, a keyboard-only pass and zoom have not been checked yet.
+- Every page, and every dialog, menu and form that opens later, passes an automated WCAG A and AA check in light and dark. A screen reader pass, a keyboard-only pass and zoom have not been checked yet.
 
 ### Known limitations
 

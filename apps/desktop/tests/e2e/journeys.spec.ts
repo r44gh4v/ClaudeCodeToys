@@ -690,19 +690,29 @@ test("a settings file that does not parse still asks before the JSON view shows 
   await expect(app.getByRole("textbox", { name: /^Contents of / })).toHaveValue(new RegExp(SAMPLE_SECRET));
 });
 
-test("the chosen theme applies at once and is remembered", async ({ app }) => {
+test("the chosen appearance applies at once and is remembered", async ({ app, backend }) => {
+  const root = app.locator("html");
   await openPage(app, "Appearance");
-  await expect(app.locator("html")).toHaveAttribute("data-theme", "workshop");
+  await expect(root).toHaveAttribute("data-theme", "standard");
 
-  await app.getByRole("button", { name: /Toybox/ }).or(app.getByRole("radio", { name: /Toybox/ })).first().click();
-  await expect(app.locator("html")).toHaveAttribute("data-theme", "toybox");
+  await app.getByRole("radio", { name: "Dark" }).click();
+  await app.getByRole("radio", { name: "Compact" }).click();
+  await expect(root).toHaveAttribute("data-mode", "dark");
+  await expect(root).toHaveAttribute("data-density", "compact");
 
   await app.reload();
-  await expect(app.locator("html")).toHaveAttribute("data-theme", "toybox");
+  await expect(root).toHaveAttribute("data-mode", "dark");
+  await expect(root).toHaveAttribute("data-density", "compact");
+
+  // A choice saved by an earlier version may name a theme that no longer exists.
+  await backend.call("prefs_set", { key: "appearance", value: { theme: "toybox", mode: "dark" } });
+  await app.reload();
+  await expect(root).toHaveAttribute("data-theme", "standard");
+  await expect(root).toHaveAttribute("data-mode", "dark");
 
   // Leave the default in place for the tests that follow.
-  await app.getByRole("button", { name: /Workshop/ }).or(app.getByRole("radio", { name: /Workshop/ })).first().click();
-  await expect(app.locator("html")).toHaveAttribute("data-theme", "workshop");
+  await app.getByRole("radio", { name: "Match system" }).click();
+  await backend.call("prefs_set", { key: "appearance", value: null });
 });
 
 test("choose how long history is kept, and delete it after being told it cannot be undone", async ({ app, backend }) => {

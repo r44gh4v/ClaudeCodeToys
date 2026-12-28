@@ -1,8 +1,8 @@
 /**
  * The page audit (accessibility.spec.ts) sees each page as it first appears.
  * This one opens what appears later (dialogs, menus, and forms that replace
- * part of a page) and checks each with the same rules, in every theme and
- * mode. Only the opened part is checked: the page behind it is covered by
+ * part of a page) and checks each with the same rules, in light and
+ * dark. Only the opened part is checked: the page behind it is covered by
  * the other test.
  */
 import type { Page } from "@playwright/test";
@@ -48,7 +48,7 @@ async function audit(page: Page, label: string, part: Part): Promise<string[]> {
     const still = document.createElement("style");
     still.textContent = "*, *::before, *::after { transition: none !important; animation: none !important; }";
     document.head.appendChild(still);
-    for (const theme of ["workshop", "toybox", "terminal", "contrast"]) {
+    for (const theme of ["standard"]) {
       for (const mode of ["light", "dark"]) {
         root.dataset.theme = theme;
         root.dataset.mode = mode;
@@ -69,7 +69,7 @@ async function audit(page: Page, label: string, part: Part): Promise<string[]> {
   return found.map((problem) => `${label}: ${problem}`);
 }
 
-test("dialogs, menus and forms that open later pass the accessibility rules in every theme", async ({ app, backend }) => {
+test("dialogs, menus and forms that open later pass the accessibility rules in light and dark", async ({ app, backend }) => {
   test.setTimeout(6 * 60_000);
   const problems: string[] = [];
   const check = async (label: string, part: Part) => {
@@ -87,27 +87,6 @@ test("dialogs, menus and forms that open later pass the accessibility rules in e
   await expect(dialog).toBeVisible();
   await check("welcome", "dialog");
   await escape();
-
-  // Themes: new, rename, delete, and the editor (with its further settings open).
-  await app.getByRole("button", { name: "New theme" }).click();
-  await expect(dialog).toBeVisible();
-  await check("new theme", "dialog");
-  await escape();
-  await app.getByRole("button", { name: "Rename Harbour" }).click();
-  await expect(dialog).toBeVisible();
-  await check("rename a theme", "dialog");
-  await escape();
-  await app.getByRole("button", { name: "Delete Harbour" }).click();
-  await expect(app.getByRole("alertdialog")).toBeVisible();
-  await check("delete a theme", "alertdialog");
-  await app.getByRole("alertdialog").getByRole("button", { name: "Keep it" }).click();
-  await expect(app.getByRole("alertdialog")).toHaveCount(0);
-  await app.getByRole("button", { name: "Edit", exact: true }).click();
-  await expect(app.getByRole("heading", { level: 1, name: "Harbour" })).toBeVisible();
-  await app.getByRole("button", { name: "Shape, shadows, type and motion" }).click();
-  await check("theme editor", "main");
-  await app.getByRole("button", { name: "Back to Appearance" }).click();
-  await expect(app.getByRole("heading", { level: 1, name: "Appearance" })).toBeVisible();
 
   // Search.
   await app.keyboard.press("Control+k");

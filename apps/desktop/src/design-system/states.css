@@ -147,6 +147,11 @@
   backdrop-filter: blur(var(--overlay-blur));
 }
 
+/* The veil is light, so the dialog's own shadow is what sets it apart. */
+:is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]) {
+  box-shadow: var(--elev-modal);
+}
+
 [data-sonner-toaster] {
   font-family: var(--font-ui);
 }
