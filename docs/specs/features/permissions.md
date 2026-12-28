@@ -80,7 +80,6 @@ Every other permission and sandbox setting of the settings reference (`protectio
 | Setting | Asks when |
 |---|---|
 | `skipDangerousModePermissionPrompt` | Turned on (tick box) |
-| `skipAutoPermissionPrompt` | Turned on |
 | `permissions.disableBypassPermissionsMode` | `disable` is removed |
 | `disableAutoMode`, `permissions.disableAutoMode` | `disable` is removed from both places |
 | `useAutoModeDuringPlan` | In effect again after it was `false` |
@@ -114,6 +113,8 @@ Every other permission and sandbox setting of the settings reference (`protectio
 | `sandbox.credentials.allowPlaintextInject` | Turned on |
 | `sandbox.credentials.awsPairs` | A pair is added |
 | `sandbox.credentials.sigv4.streaming`, `presigned`, `sigv4a` | Set to `passthrough` |
+
+Not asked about: `skipAutoPermissionPrompt`. It does nothing from Claude Code 2.1.353 on, and before that it only hid a one-time notice.
 
 Not judged: what another settings file says. The comparison is of the one file being changed.
 
