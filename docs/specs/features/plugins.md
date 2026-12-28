@@ -36,7 +36,7 @@ Show which Claude Code plugins and marketplaces are installed, whether each plug
    | Refresh marketplace | `plugin marketplace update <name>` |
    | Remove marketplace, after a confirmation dialog | `plugin marketplace remove <name>` |
 
-9. A run opens a dialog with the command line, output lines as they arrive (standard error marked), and the outcome. It cannot be closed while the command runs; **Cancel command** stops it and what it started, and the outcome says so. One run at a time. Afterwards every query is refreshed.
+9. A run opens a dialog with the command line, output lines as they arrive (standard error marked), and the outcome. It cannot be closed while the command runs; **Cancel command** stops it and what it started, and the outcome says so. One run at a time. Lines are added to the dialog in batches, so a command that prints thousands at once leaves the window usable. Afterwards every query is refreshed.
 10. The stream sends `started` (the command line), `stdout` and `stderr` lines, then exactly one of `exit` (code, success when zero) or `failed` (an `ApiError`). The command line and every output line are redacted before they leave the backend.
 
    Project and local commands run in that project's folder. A copy whose folder is not one of your projects cannot be updated or removed until you add it, and a managed copy cannot be changed; the page says so.

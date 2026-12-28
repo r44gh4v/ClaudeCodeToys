@@ -127,7 +127,8 @@ test("a new document does not follow to another computer", async ({ app }) => {
   const dialog = app.getByRole("dialog");
   await dialog.getByRole("textbox", { name: "Name" }).fill("style");
   await dialog.getByRole("button", { name: "Continue" }).click();
-  await expect(app.getByRole("heading", { name: "New rule" })).toBeVisible();
+  // In the page: for a moment the closing dialog still has the same title.
+  await expect(app.getByRole("main").getByRole("heading", { name: "New rule" })).toBeVisible();
   await app.getByRole("button", { name: /^Environment:/ }).click();
   await app.getByRole("menuitem", { name: /Ubuntu/ }).click();
   await question(app).getByRole("button", { name: "Discard changes" }).click();
