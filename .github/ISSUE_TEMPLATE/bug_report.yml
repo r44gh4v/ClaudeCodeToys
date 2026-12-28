@@ -28,7 +28,7 @@ body:
     id: version
     attributes:
       label: ClaudeCodeToys version
-      description: Shown at the bottom of the Appearance page, or the commit if built from source.
+      description: Shown under About on the Settings page, or the commit if built from source.
     validations:
       required: true
   - type: dropdown

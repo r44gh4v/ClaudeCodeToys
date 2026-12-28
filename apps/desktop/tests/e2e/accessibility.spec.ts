@@ -31,7 +31,7 @@ interface Audit {
 const audit = fs.readFileSync(path.resolve(import.meta.dirname, "../a11y/audit-in-page.js"), "utf8");
 
 // One test for each look, so that a failure names it and groups of tests can share the work.
-for (const theme of ["workshop", "toybox", "terminal", "contrast"]) {
+for (const theme of ["standard"]) {
   for (const mode of ["light", "dark"]) {
     test(`every page passes the automated accessibility rules: ${theme}, ${mode}`, async ({ app, backend }) => {
       test.setTimeout(3 * 60_000);
@@ -60,7 +60,7 @@ for (const theme of ["workshop", "toybox", "terminal", "contrast"]) {
         entry.violations.map((violation) => `${violation.id} on ${Object.keys(violation.pages).join(" ")} — ${violation.samples[0]?.target ?? ""} — ${violation.samples[0]?.why ?? ""}`),
       );
       expect(problems, problems.join("\n")).toEqual([]);
-      for (const entry of report) expect(entry.pages).toBeGreaterThanOrEqual(17);
+      for (const entry of report) expect(entry.pages).toBeGreaterThanOrEqual(19);
     });
   }
 }

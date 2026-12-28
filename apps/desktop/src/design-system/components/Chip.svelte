@@ -15,24 +15,18 @@
 
   let { tone = "neutral", mono = false, title, class: className, children }: Props = $props();
 
-  const tones: Record<Tone, string> = {
-    neutral: "bg-hover text-fg-muted",
-    brand: "bg-brand-subtle text-brand-fg",
-    success: "bg-success-subtle text-success-fg",
-    warning: "bg-warning-subtle text-warning-fg",
-    danger: "bg-danger-subtle text-danger-fg",
-    info: "bg-info-subtle text-info-fg",
+  // A state is a dot and a word. A plain fact is the word alone, quietly.
+  const tones: Record<Tone, { text: string; dot: string | null }> = {
+    neutral: { text: "text-fg-muted", dot: null },
+    brand: { text: "text-brand-fg", dot: "bg-brand" },
+    success: { text: "text-success-fg", dot: "bg-success" },
+    warning: { text: "text-warning-fg", dot: "bg-warning" },
+    danger: { text: "text-danger-fg", dot: "bg-danger" },
+    info: { text: "text-info-fg", dot: "bg-info" },
   };
 </script>
 
-<span
-  {title}
-  class={cn(
-    "rounded-pill inline-flex h-5 max-w-full items-center gap-1 px-2 text-xs font-medium whitespace-nowrap",
-    tones[tone],
-    mono && "font-mono font-normal",
-    className,
-  )}
->
+<span {title} class={cn("inline-flex min-h-5 max-w-full items-center gap-1.5 text-xs whitespace-nowrap", tones[tone].text, mono && "font-mono", className)}>
+  {#if tones[tone].dot}<span class={cn("rounded-pill size-[calc(var(--spacing)*1.75)] shrink-0", tones[tone].dot)} aria-hidden="true" data-dot></span>{/if}
   {@render children()}
 </span>

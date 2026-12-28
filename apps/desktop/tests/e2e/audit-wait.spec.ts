@@ -24,11 +24,11 @@ for (const [name, held] of [["waits for a slow page", 2_500], ["reports a page t
       await route.fallback();
     });
     const timer = held === null ? undefined : setTimeout(() => release(), held);
-    await app.evaluate(() => void Object.assign(window, { __axeOptions: { themes: ["workshop"], modes: ["light"], pages: ["#/usage"], readyLimit: 4_000 } }));
+    await app.evaluate(() => void Object.assign(window, { __axeOptions: { themes: ["standard"], modes: ["light"], pages: ["#/usage"], readyLimit: 4_000 } }));
     await app.evaluate(audit);
     await expect.poll(() => app.evaluate(() => (window as unknown as { __axeReport: Audit }).__axeReport.done), { intervals: [250], timeout: 15_000 }).toBe(true);
     const result = await app.evaluate(() => (window as unknown as { __axeReport: Audit }).__axeReport);
-    expect(result.notReady).toEqual(held === null ? ["workshop light #/usage: something is still loading"] : []);
+    expect(result.notReady).toEqual(held === null ? ["standard light #/usage: something is still loading"] : []);
     // Checked means drawn: once the slow answer is in, nothing says it is loading any more.
     expect(await app.locator('main [aria-busy="true"]').count()).toBe(held === null ? 1 : 0);
     clearTimeout(timer);

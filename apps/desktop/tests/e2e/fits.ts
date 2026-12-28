@@ -125,11 +125,16 @@ export async function faults(page: Page, scope: string): Promise<string[]> {
   }, scope);
 }
 
-/** The names of the controls that are on screen or can be scrolled to, to find what a smaller window drops. */
+/**
+ * The names of the controls that are on screen or can be scrolled to, to find what a smaller window drops.
+ * The sidebar beside a page is left out: a narrow window moves it into a drawer, and narrow.spec.ts
+ * checks that the drawer offers all of it.
+ */
 export async function offered(page: Page, scope: string): Promise<string[]> {
   return page.evaluate((scope) => {
     const root = [...document.querySelectorAll<HTMLElement>(scope)].at(-1);
     return [...(root?.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, [role='switch'], [role='checkbox'], [role='radio']") ?? [])]
+      .filter((element) => !element.closest('nav[aria-label="Main"]') || element.closest("[role='dialog']"))
       .filter((element) => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden")
       .map((element) => `${element.tagName.toLowerCase()} "${(element.getAttribute("aria-label") ?? element.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 50) || (element.getAttribute("placeholder") ?? element.getAttribute("type") ?? "")}"`);
   }, scope);

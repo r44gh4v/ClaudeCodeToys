@@ -4,6 +4,8 @@
 
   interface Props {
     title?: string;
+    /** How many things the section holds, shown beside the title. */
+    count?: number;
     description?: string;
     /** Shown on the right of the title, such as a count or a button. */
     aside?: Snippet;
@@ -13,15 +15,19 @@
     children: Snippet;
   }
 
-  let { title, description, aside, plain = false, class: className, children }: Props = $props();
+  let { title, count, description, aside, plain = false, class: className, children }: Props = $props();
 </script>
 
 <section class={cn("flex flex-col gap-3", className)}>
   {#if title || aside}
-    <div class="flex items-end gap-4">
+    <div class="px-row-x flex items-end gap-4">
       <div class="min-w-0 flex-1">
-        {#if title}<h2 class="text-fg text-lg">{title}</h2>{/if}
-        {#if description}<p class="text-fg-muted mt-0.5 max-w-[62ch]">{description}</p>{/if}
+        {#if title}
+          <h2 class="text-fg text-lg">
+            {title}{#if count !== undefined}&nbsp;<span class="text-fg-subtle text-base font-normal tracking-normal tabular-nums">{count}</span>{/if}
+          </h2>
+        {/if}
+        {#if description}<p class="text-fg-muted mt-0.5 max-w-[68ch] text-xs">{description}</p>{/if}
       </div>
       {#if aside}<div class="flex shrink-0 items-center gap-2">{@render aside()}</div>{/if}
     </div>
@@ -29,7 +35,8 @@
   {#if plain}
     {@render children()}
   {:else}
-    <div class="bg-surface rounded-surface divide-line-subtle shadow-raised divide-y border-[length:var(--border-w)]">
+    <!-- states.css draws the hairline between rows, inset from the card's edges. -->
+    <div class="bg-surface rounded-surface shadow-control border-[length:var(--border-w)]" data-rows>
       {@render children()}
     </div>
   {/if}

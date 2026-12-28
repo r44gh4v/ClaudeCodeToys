@@ -1,7 +1,8 @@
 /**
- * Journeys for the Preferences page: keyboard shortcuts, the sidebar, the
- * Overview, the project order, and sharing all of it as a file. Each checks
- * what the backend holds afterwards and leaves the defaults in place.
+ * Journeys for what the user arranges on the app's Settings page: keyboard
+ * shortcuts, the sidebar, the Overview, sharing them as a file, and the project
+ * order. Each checks what the backend holds afterwards and leaves the defaults
+ * in place.
  */
 import fs from "node:fs";
 import type { Page } from "@playwright/test";
@@ -22,15 +23,21 @@ function sidebarLinks(page: Page) {
   return page.getByRole("navigation", { name: "Main" }).getByRole("link");
 }
 
+/** Opens the app's Settings page with one of its long editors under its row. */
+async function openEditor(page: Page, button: "Change keyboard shortcuts" | "Choose sidebar entries" | "Choose Overview parts") {
+  await openPage(page, "Settings");
+  await page.getByRole("button", { name: button }).click();
+}
+
 // One backend serves the whole run: leave nothing arranged for the tests after these.
 test.afterEach(async ({ backend }) => {
   for (const key of ARRANGED) await backend.call("prefs_set", { key, value: null });
 });
 
 test("change a keyboard shortcut: refused while taken, works at once and after a restart, then reset", async ({ app, backend }) => {
-  await openPage(app, "Preferences");
-  await app.getByRole("button", { name: "Change the shortcut for Go to Settings" }).click();
-  const dialog = app.getByRole("dialog", { name: "Shortcut for “Go to Settings”" });
+  await openEditor(app, "Change keyboard shortcuts");
+  await app.getByRole("button", { name: "Change the shortcut for Go to Claude settings" }).click();
+  const dialog = app.getByRole("dialog", { name: "Shortcut for “Go to Claude settings”" });
   const box = dialog.getByRole("textbox", { name: "New shortcut" });
   await expect(box).toBeFocused();
 
@@ -51,7 +58,7 @@ test("change a keyboard shortcut: refused while taken, works at once and after a
 
   // It works at once; the old keys do nothing now.
   await app.keyboard.press("Control+Shift+P");
-  await heading(app, "Settings");
+  await heading(app, "Claude settings");
   await app.keyboard.press("Control+Shift+O");
   await heading(app, "Overview");
   await app.keyboard.press("Control+Shift+S");
@@ -60,33 +67,33 @@ test("change a keyboard shortcut: refused while taken, works at once and after a
   // Search shows the new keys next to the page.
   await app.keyboard.press("Control+K");
   const search = app.getByRole("dialog");
-  await search.getByRole("combobox").fill("Settings");
-  await expect(search.getByRole("option", { name: /^Settings/ })).toContainText("Control Shift P");
+  await search.getByRole("combobox").fill("Claude settings");
+  await expect(search.getByRole("option", { name: /^Claude settings/ })).toContainText("Control Shift P");
   await app.keyboard.press("Escape");
 
   // After a restart it still works, also while typing in a box.
   await app.reload();
   await heading(app, "Overview");
   await app.keyboard.press("Control+Shift+P");
-  await heading(app, "Settings");
+  await heading(app, "Claude settings");
   const filter = app.getByRole("searchbox", { name: "Filter settings" });
   await filter.fill("model");
   await filter.press("Control+Shift+H");
   await heading(app, "History");
 
   // Reset brings the default back, and removes the preference.
-  await openPage(app, "Preferences");
-  await app.getByRole("button", { name: "Reset the shortcut for Go to Settings" }).click();
+  await openEditor(app, "Change keyboard shortcuts");
+  await app.getByRole("button", { name: "Reset the shortcut for Go to Claude settings" }).click();
   await expect(app.getByText("Changed from Ctrl+Shift+S.")).toHaveCount(0);
   await app.keyboard.press("Control+Shift+S");
-  await heading(app, "Settings");
+  await heading(app, "Claude settings");
   await expect.poll(async () => (await stored(backend)).shortcuts).toBeUndefined();
 });
 
 test("a recorded shortcut is still there after going back with Shift+Tab", async ({ app }) => {
-  await openPage(app, "Preferences");
-  await app.getByRole("button", { name: "Change the shortcut for Go to Settings" }).click();
-  const dialog = app.getByRole("dialog", { name: "Shortcut for “Go to Settings”" });
+  await openEditor(app, "Change keyboard shortcuts");
+  await app.getByRole("button", { name: "Change the shortcut for Go to Claude settings" }).click();
+  const dialog = app.getByRole("dialog", { name: "Shortcut for “Go to Claude settings”" });
   const box = dialog.getByRole("textbox", { name: "New shortcut" });
   await app.keyboard.press("Control+Shift+P");
   await app.keyboard.press("Shift+Tab");
@@ -96,12 +103,12 @@ test("a recorded shortcut is still there after going back with Shift+Tab", async
 });
 
 test("turn a shortcut off, and reset every shortcut at once", async ({ app, backend }) => {
-  await openPage(app, "Preferences");
+  await openEditor(app, "Change keyboard shortcuts");
   await app.getByRole("button", { name: "Change the shortcut for Go to History" }).click();
   await app.getByRole("dialog").getByRole("button", { name: "Turn off" }).click();
   await expect(app.getByText("Turned off. It was Ctrl+Shift+H.")).toBeVisible();
   await app.keyboard.press("Control+Shift+H");
-  await heading(app, "Preferences");
+  await heading(app, "Settings");
 
   await app.getByRole("button", { name: "Reset all" }).click();
   await expect(app.getByText("Turned off. It was Ctrl+Shift+H.")).toHaveCount(0);
@@ -111,14 +118,17 @@ test("turn a shortcut off, and reset every shortcut at once", async ({ app, back
 });
 
 test("hide a page from the sidebar, reach it through search, move another, and put both back", async ({ app, backend }) => {
-  await openPage(app, "Preferences");
+  // Every group of the sidebar open, so that what is missing from it was hidden, not folded away.
+  await app.evaluate(() => localStorage.setItem("cct.sidebar.folded", "[]"));
+  await app.reload();
+  await openEditor(app, "Choose sidebar entries");
   await app.getByRole("switch", { name: "Show Usage in the sidebar" }).click();
   await expect(sidebarLinks(app).filter({ hasText: "Usage" })).toHaveCount(0);
   await expect.poll(async () => (await stored(backend)).sidebar).toMatchObject({ hidden: ["usage"] });
 
   // A hidden page is still found by search, and the choice survives a restart.
   await app.reload();
-  await heading(app, "Preferences");
+  await heading(app, "Settings");
   await expect(sidebarLinks(app).filter({ hasText: "Usage" })).toHaveCount(0);
   await app.keyboard.press("Control+K");
   await app.getByRole("dialog").getByRole("combobox").fill("Usage");
@@ -126,7 +136,7 @@ test("hide a page from the sidebar, reach it through search, move another, and p
   await heading(app, "Usage");
 
   // History moves above Environments, within its own group, from the keyboard.
-  await openPage(app, "Preferences");
+  await openEditor(app, "Choose sidebar entries");
   const moveUp = app.getByRole("button", { name: "Move History up" });
   await moveUp.focus();
   await app.keyboard.press("Enter");
@@ -147,16 +157,16 @@ test("hide a page from the sidebar, reach it through search, move another, and p
   }).toBe(true);
   await expect.poll(async () => (await stored(backend)).sidebar).toBeUndefined();
   // The page that changes all this cannot be hidden.
-  await expect(app.getByRole("switch", { name: "Show Preferences in the sidebar" })).toHaveCount(0);
+  await expect(app.getByRole("switch", { name: "Show Settings in the sidebar", exact: true })).toHaveCount(0);
 });
 
 test("arrange the Overview: move a section up, hide one, and reset", async ({ app, backend }) => {
-  const sections = () => app.getByRole("main").getByRole("heading", { level: 2 }).allTextContents();
+  const sections = async () => (await app.getByRole("main").getByRole("heading", { level: 2 }).allTextContents()).map((title) => title.trim());
   await expect.poll(sections).toEqual(expect.arrayContaining(["Where your settings come from", "Recent changes"]));
 
   // The Overview links to its own arrangement.
-  await app.getByRole("button", { name: "Arrange" }).click();
-  await heading(app, "Preferences");
+  await app.getByRole("button", { name: "Arrange", exact: true }).click();
+  await heading(app, "Settings");
   await expect(app.getByRole("list", { name: "Sections of the Overview" })).toBeInViewport();
 
   await app.getByRole("button", { name: "Move Recent changes up" }).click();
@@ -175,7 +185,7 @@ test("arrange the Overview: move a section up, hide one, and reset", async ({ ap
   await expect(app.getByRole("heading", { level: 2, name: "Recent changes" })).toBeVisible();
   await expect(app.getByRole("heading", { level: 2, name: "What ClaudeCodeToys knows about your version" })).toHaveCount(0);
 
-  await openPage(app, "Preferences");
+  await openEditor(app, "Choose Overview parts");
   await app.getByRole("button", { name: "Reset Overview" }).click();
   await openPage(app, "Overview");
   await expect(app.getByRole("heading", { level: 2, name: "What ClaudeCodeToys knows about your version" })).toBeVisible();
@@ -221,9 +231,9 @@ test("export the preferences to a file and import them back", async ({ app, back
   await backend.call("prefs_set", { key: "shortcuts", value: { "go.usage": "Mod+Alt+U", "go.history": null } });
   await backend.call("prefs_set", { key: "dashboard", value: { order: ["history", "status"], hidden: ["registry"] } });
   await app.reload();
-  await openPage(app, "Preferences");
+  await openPage(app, "Settings");
 
-  const [download] = await Promise.all([app.waitForEvent("download"), app.getByRole("button", { name: "Export…" }).click()]);
+  const [download] = await Promise.all([app.waitForEvent("download"), app.getByRole("button", { name: "Export", exact: true }).click()]);
   expect(download.suggestedFilename()).toBe("claudecodetoys-preferences.json");
   const exported = fs.readFileSync(await download.path(), "utf8");
   expect(JSON.parse(exported)).toEqual({
@@ -233,7 +243,9 @@ test("export the preferences to a file and import them back", async ({ app, back
   });
 
   // Everything back to the defaults, then the file brings it back after a look at what it changes.
+  await app.getByRole("button", { name: "Change keyboard shortcuts" }).click();
   await app.getByRole("button", { name: "Reset all" }).click();
+  await app.getByRole("button", { name: "Choose Overview parts" }).click();
   await app.getByRole("button", { name: "Reset Overview" }).click();
   await expect.poll(() => stored(backend)).toEqual({});
 
@@ -248,6 +260,7 @@ test("export the preferences to a file and import them back", async ({ app, back
     shortcuts: { "go.usage": "Mod+Alt+U", "go.history": null },
     dashboard: { order: ["history", "status"], hidden: ["registry"] },
   });
+  await app.getByRole("button", { name: "Change keyboard shortcuts" }).click();
   await expect(app.getByText("Turned off. It was Ctrl+Shift+H.")).toBeVisible();
 
   // A file of another kind is refused with the reason.
@@ -259,10 +272,30 @@ test("export the preferences to a file and import them back", async ({ app, back
   await expect(app.getByText("This is a ClaudeCodeToys file of another kind (claudecodetoys.profile), not preferences.")).toBeVisible();
 });
 
-test("Appearance and Preferences link to each other", async ({ app }) => {
-  await openPage(app, "Preferences");
-  await app.getByRole("button", { name: "Theme and colours" }).click();
-  await heading(app, "Appearance");
-  await app.getByRole("button", { name: "Shortcuts and layout" }).click();
-  await heading(app, "Preferences");
+test("an address of the earlier pages opens that part of Settings", async ({ app }) => {
+  await app.goto("/#/preferences?section=overview");
+  await heading(app, "Settings");
+  await expect(app.getByRole("list", { name: "Sections of the Overview" })).toBeInViewport();
+
+  await app.goto("/#/appearance");
+  await expect(app.getByRole("radiogroup", { name: "Light or dark" })).toBeInViewport();
+});
+
+test("restore the defaults after being asked, and undo it", async ({ app, backend }) => {
+  await backend.call("prefs_set", { key: "sidebar", value: { order: [], hidden: ["usage"] } });
+  await app.reload();
+  await openPage(app, "Settings");
+
+  await app.getByRole("button", { name: "Restore defaults" }).click();
+  const dialog = app.getByRole("alertdialog", { name: "Restore defaults?" });
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(async () => (await stored(backend)).sidebar).toMatchObject({ hidden: ["usage"] });
+
+  await app.getByRole("button", { name: "Restore defaults" }).click();
+  await dialog.getByRole("button", { name: "Restore defaults" }).click();
+  await expect.poll(async () => (await stored(backend)).sidebar).toBeUndefined();
+
+  await app.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(async () => (await stored(backend)).sidebar).toMatchObject({ hidden: ["usage"] });
 });

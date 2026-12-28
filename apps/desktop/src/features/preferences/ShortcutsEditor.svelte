@@ -2,7 +2,7 @@
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import { toast } from "svelte-sonner";
   import KeyCombo from "@/components/KeyCombo.svelte";
-  import { Button, Notice, Section } from "@/design-system";
+  import { Button } from "@/design-system";
   import { comboText } from "@/lib/keys";
   import type { Binding } from "@/navigation/shortcuts";
   import { platform } from "@/stores/platform.svelte";
@@ -40,30 +40,21 @@
   }
 </script>
 
-<Section
-  title="Keyboard shortcuts"
-  description={`Shortcuts work anywhere in the app. While you type in a box, only the ones with ${command} work, so typing is never taken over.`}
->
-  {#snippet aside()}
+<div class="flex flex-col gap-3">
+  <div class="flex items-start gap-3">
+    <p class="text-fg-muted min-w-0 flex-1 text-xs">Shortcuts work anywhere in the app. While you type in a box, only the ones with {command} work, so typing is never taken over.</p>
     {#if changed}
       <Button variant="outline" size="sm" onclick={resetAll}><RotateCcw /> Reset all</Button>
     {/if}
-  {/snippet}
-  {#if preferences.unreadable.includes("shortcuts")}
-    <div class="p-4">
-      <Notice tone="warning" title="Your saved shortcuts could not be read">
-        The defaults below are in use. What was saved is kept, in case a newer version of ClaudeCodeToys wrote it, until you change a shortcut here.
-      </Notice>
-    </div>
-  {/if}
+  </div>
   {#each groups as group (group.title)}
-    <div>
-      <h3 class="text-fg-subtle px-4 pt-3 pb-1 text-xs font-medium tracking-wide uppercase">{group.title}</h3>
-      <div class="divide-line-subtle divide-y">
+    <div class="-mx-row-x">
+      <h3 class="text-fg-subtle px-row-x -mb-1.5 pt-2 text-xs font-medium">{group.title}</h3>
+      <div data-rows>
         {#each group.bindings as binding (binding.action.id)}
           {const note = $derived(bindingNote(binding, platform.os))}
-          <!-- One line per action, its keys centred on it, like the sidebar and Overview lists below. -->
-          <div class="flex min-h-12 items-center gap-3 px-4 py-2">
+          <!-- One line per action, its keys centred on it, like the sidebar and Overview lists. -->
+          <div class="px-row-x flex min-h-14 items-center gap-3 py-2" data-action={binding.action.id}>
             <div class="min-w-0 flex-1">
               <div class="text-fg font-medium">{binding.action.title}</div>
               {#if note}<p class="text-fg-muted mt-0.5 text-xs">{note}</p>{/if}
@@ -99,6 +90,6 @@
       </div>
     </div>
   {/each}
-</Section>
+</div>
 
 <ShortcutDialog binding={editing} onclose={() => (editing = null)} />

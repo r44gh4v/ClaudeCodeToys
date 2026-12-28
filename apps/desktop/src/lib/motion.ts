@@ -1,5 +1,5 @@
 /**
- * Whether less movement was asked for, in Appearance or in the system. CSS
+ * Whether less movement was asked for, on the Settings page or in the system. CSS
  * sees to animations by itself (design-system/tokens.css): this is for what a
  * script moves, which that cannot reach.
  */

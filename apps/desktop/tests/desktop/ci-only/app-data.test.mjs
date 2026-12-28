@@ -101,8 +101,8 @@ trial("a move that stopped half way is finished on the next start", { skip: !win
 
 /** Asks for the removal and returns once the app that was asked has ended. */
 async function removeAppData(app) {
-  await app.ui.open("Appearance");
-  await app.ui.click(["button", "Remove app data…"]);
+  await app.ui.open("Settings");
+  await app.ui.click(["button", "Remove app data"]);
   await app.ui.click(["alertdialog"], ["button", "Remove and close"]);
   await until(async () => !(await app.running()), "the app to end", 30_000);
 }

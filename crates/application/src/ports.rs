@@ -321,8 +321,8 @@ pub trait ReferenceFetcher: Send + Sync {
 // ---------------------------------------------------------------------------
 
 /// Files the app keeps for itself in its data folder, next to its database:
-/// user themes (`themes/<id>/…`) and document templates
-/// (`templates/<kind>/<name>.md`).
+/// document templates (`templates/<kind>/<name>.md`) and downloaded reference
+/// information (`reference/`).
 ///
 /// Paths are relative to the data folder, plain names joined by `/`
 /// (`cct_domain::appdata::relative_parts`). An implementation refuses any

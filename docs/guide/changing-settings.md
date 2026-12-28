@@ -4,7 +4,7 @@ Claude Code reads its settings from small text files. The app reads and writes t
 
 ## Where a setting can be kept
 
-On the **Settings** page you choose one of these at the top:
+On the **Claude settings** page you choose one of these at the top:
 
 | Choice | Who it applies to |
 |---|---|

@@ -2,7 +2,7 @@
  * The shortcut registry: every action a key combination can start, each
  * declared once with an id, a title and its default combination. The shell
  * runs them, the command palette and the top bar show their keys, and the
- * Preferences page changes them. The user's changes are stored as the
+ * Settings page changes them. The user's changes are stored as the
  * preference `shortcuts` (action id to combination, `null` for none); an
  * action it does not name keeps its default.
  *
@@ -36,8 +36,24 @@ const pageDefaults: Readonly<Record<string, string>> = {
   overview: "Mod+Shift+O",
   settings: "Mod+Shift+S",
   history: "Mod+Shift+H",
-  preferences: "Mod+Comma",
+  app: "Mod+Comma",
 };
+
+/** Pages that are now part of the Settings page, the one whose key counts first. */
+const REPLACED = ["go.preferences", "go.appearance"] as const;
+
+/**
+ * Saved and imported choices can still name a page that is gone. The choice
+ * made for it moves to the page that took its place, so that keys the user
+ * turned off or changed do not come back as they were shipped.
+ */
+function currentOverrides(overrides: ShortcutOverrides): ShortcutOverrides {
+  const next = { ...overrides };
+  const from = REPLACED.find((id) => Object.hasOwn(next, id));
+  if (from && !Object.hasOwn(next, "go.app")) next["go.app"] = next[from] ?? null;
+  for (const id of REPLACED) delete next[id];
+  return next;
+}
 
 export const shortcutActions: readonly ShortcutAction[] = [
   ...commands,
@@ -89,9 +105,10 @@ export interface Binding {
  */
 export function resolveBindings(
   actions: readonly ShortcutAction[],
-  overrides: ShortcutOverrides,
+  saved: ShortcutOverrides,
   refuse: (combo: string) => string | null = () => null,
 ): Binding[] {
+  const overrides = currentOverrides(saved);
   const taken = new Map<string, ShortcutAction>();
   const result = new Map<string, Binding>();
   for (const action of actions) {
@@ -137,7 +154,7 @@ export function holderOf(bindings: readonly Binding[], combo: string, actionId: 
  * default is not stored, so a later change of default reaches the user.
  */
 export function withShortcut(overrides: ShortcutOverrides, actionId: string, combo: string | null | undefined): ShortcutOverrides {
-  const next = { ...overrides };
+  const next = currentOverrides(overrides);
   const action = findShortcutAction(actionId);
   if (combo === undefined || (action && combo === action.defaultCombo)) delete next[actionId];
   else next[actionId] = combo;

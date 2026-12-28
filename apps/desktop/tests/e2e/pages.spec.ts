@@ -41,7 +41,7 @@ test("Usage shows the period chosen, as a chart or a table, and the chart follow
 });
 
 test("Settings lists keys it does not know, and says so when the file changed under it", async ({ app, backend }) => {
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   await expect(main(app)).toContainText("someFutureSetting");
 
   const fastMode = app.getByRole("switch", { name: "Fast mode", exact: true });
@@ -57,7 +57,7 @@ test("Settings lists keys it does not know, and says so when the file changed un
 });
 
 test("a link to a setting marks it, and \"Only what is set\" leaves the rest out", async ({ app }) => {
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   const unset = app.getByRole("switch", { name: "Fast mode", exact: true });
   await expect(unset).toBeVisible();
   await app.getByRole("switch", { name: "Only what is set" }).click();
@@ -102,6 +102,8 @@ test("a rule is changed where it stands, or moved to another list with the chang
   await app.getByRole("button", { name: "Change the rule Bash(git status)" }).click();
   await expect(box).toHaveValue("Bash(git status)");
   await expect(save).toBeDisabled();
+  // The whole button is on screen: nothing around it cuts it off.
+  await expect(save).toBeInViewport({ ratio: 1 });
   await box.fill("Bash(git diff)");
   await save.click();
   await expect(dialog).toHaveCount(0);

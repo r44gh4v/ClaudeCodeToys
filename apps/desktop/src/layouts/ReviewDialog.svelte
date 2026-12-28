@@ -31,17 +31,18 @@
   }}
 >
   {#if pending && preview}
-    <DialogContent class="flex max-h-[85vh] flex-col gap-4 sm:max-w-[44rem]" onCloseAutoFocus={(event) => returnFocus(event, changes.busy)}>
+    <DialogContent class="flex max-h-[85vh] flex-col gap-4 sm:max-w-130" onCloseAutoFocus={(event) => returnFocus(event, changes.busy)}>
       <DialogHeader>
         <DialogTitle>{blocked ? "This change cannot be saved" : "Review before saving"}</DialogTitle>
         <DialogDescription>
           {#if !blocked}<span class="text-fg block">{pending.title}</span>{/if}
-          <span class="font-mono text-xs break-all">{preview.file.path}</span>
+          <span class="text-fg-subtle font-mono text-caption break-all">{preview.file.path}</span>
           {#if preview.createsFile}<span> · this file will be created</span>{/if}
         </DialogDescription>
       </DialogHeader>
 
-      <div class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
+      <!-- In a short window, as at 200% zoom, the whole dialog scrolls instead of this part of it. -->
+      <div class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto [@media(max-height:32rem)]:flex-none [@media(max-height:32rem)]:overflow-visible">
         {#each preview.problems as problem (problem)}
           <Notice tone="danger" title="Nothing was saved">{problem}</Notice>
         {/each}
@@ -49,6 +50,9 @@
           <Notice tone={tone[warning.severity]}>{showHidden(warning.message)}</Notice>
         {/each}
         <DiffView diff={preview.diff} maxHeight="18rem" />
+        {#if !blocked && !preview.createsFile}
+          <p class="text-fg-muted text-xs">A copy of the file is kept, so you can undo this.</p>
+        {/if}
       </div>
 
       {#if hasDanger && !blocked}
@@ -61,7 +65,8 @@
       <DialogFooter>
         <Button variant="outline" onclick={() => changes.settle(false)}>{blocked ? "Close" : "Cancel"}</Button>
         {#if !blocked}
-          <Button variant={hasDanger ? "destructive" : "default"} disabled={hasDanger && !acknowledged} onclick={() => changes.settle(true)}>
+          <!-- The notice and the box above carry the warning; a risky save is not a removal. -->
+          <Button disabled={hasDanger && !acknowledged} onclick={() => changes.settle(true)}>
             {pending.confirmLabel}
           </Button>
         {/if}

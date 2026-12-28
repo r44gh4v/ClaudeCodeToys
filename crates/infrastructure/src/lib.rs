@@ -28,7 +28,7 @@ pub use sqlite::{Database, OpenOutcome};
 pub const DATABASE_FILE: &str = "claudecodetoys.db";
 
 /// Builds the production ports for the app's data folder: the database in
-/// it, and its own files (themes, templates) beside the database.
+/// it, and its own files (templates) beside the database.
 pub async fn build_ports(data_dir: &Path) -> PortResult<(Ports, OpenOutcome)> {
     let (database, outcome) = Database::open_or_degrade(&data_dir.join(DATABASE_FILE)).await?;
     let database = Arc::new(database);

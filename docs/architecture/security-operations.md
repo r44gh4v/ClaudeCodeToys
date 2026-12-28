@@ -121,12 +121,6 @@ These hold for all of them:
 | `prefs_set` | Changes one preference, including the one that allows downloads | Names and values checked | No | `known_preferences_are_stored_only_in_a_shape_the_interface_reads` |
 | `prefs_export` | Returns preferences for saving elsewhere | Holds preferences only | No | `an_export_imports_back_to_the_same_preferences` |
 | `prefs_import` | Reads a preferences file you chose; changes nothing | You choose which areas to apply | No | `a_file_that_is_not_preferences_is_refused_with_the_reason` |
-| `themes_list` | Reads your themes | App data only | No | `a_theme_is_created_listed_changed_renamed_and_deleted` |
-| `themes_save` | Writes a theme to the app's data folder | Only known design tokens and safe values | No | `values_are_checked_before_anything_is_written` |
-| `themes_rename` | Renames a theme | App data only | No | `a_theme_is_created_listed_changed_renamed_and_deleted` |
-| `themes_delete` | Deletes a theme | App data only; other names refused | Page | `a_theme_is_created_listed_changed_renamed_and_deleted`, `folders_copied_in_by_hand_are_listed_with_the_reason_when_they_cannot_be_used` |
-| `themes_export` | Returns a theme for saving elsewhere | One file of values | No | `a_theme_goes_out_as_one_file_and_comes_back_the_same` |
-| `themes_import` | Adds a theme from a file you chose | The same checks as a save; never over another theme | No | `a_theme_goes_out_as_one_file_and_comes_back_the_same` |
 | `reference_status` | Says which reference information is in use | App data only | No | `a_download_is_used_kept_as_facts_and_dropped_when_turned_off` |
 | `reference_update` | Downloads reference information | Nothing is fetched until you turn the setting on | No, its own button | `nothing_is_fetched_until_it_is_allowed` |
 | `database_status` | Says whether the app's database works | App data only | No | `corrupt_database_is_left_alone_until_it_is_set_aside` |

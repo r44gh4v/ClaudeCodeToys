@@ -73,7 +73,7 @@ test("a value typed for one level stays there, and survives a cancelled save", a
   const website = await backend.call<{ id: string }>("projects_add", { environment: "host", path: "/work/website", name: "Website" });
   await backend.call("prefs_set", { key: "session", value: { environment: "host", projects: { host: website.id }, advanced: false } });
   await app.reload();
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   const row = app.locator('[data-setting="hooks"]');
   await row.getByRole("button", { expanded: false }).first().click();
   const box = row.getByRole("textbox", { name: /as JSON/ });
@@ -93,7 +93,7 @@ test("a value typed for one level stays there, and survives a cancelled save", a
 
 test("undo after a later change shows what else it would take back", async ({ app, backend }) => {
   const before = await backend.file(USER_SETTINGS);
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   const model = app.getByRole("textbox", { name: "Default model", exact: true });
   await model.fill("sonnet");
   await model.press("Enter");
@@ -108,11 +108,11 @@ test("undo after a later change shows what else it would take back", async ({ ap
 });
 
 test("skip to content moves to the page, not to a page that does not exist", async ({ app }) => {
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   await app.getByRole("link", { name: "Skip to content" }).focus();
   await app.keyboard.press("Enter");
   await expect(app.getByRole("main")).toBeFocused();
-  await expect(app.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+  await expect(app.getByRole("heading", { level: 1, name: "Claude settings" })).toBeVisible();
 });
 
 test("a server form is not half submitted, and comes back when the command fails", async ({ app }) => {

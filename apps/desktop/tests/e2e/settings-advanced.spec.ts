@@ -2,7 +2,7 @@
 import { expect, openPage, test } from "./fixtures";
 
 test("advanced settings are hidden until asked for", async ({ app }) => {
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   const note = app.getByText(/advanced settings? (is|are) hidden/);
   await expect(note).toBeVisible();
   const hidden = Number(/(\d+) advanced/.exec(await note.innerText())?.[1]);
@@ -15,7 +15,7 @@ test("advanced settings are hidden until asked for", async ({ app }) => {
 });
 
 test("a setting that needs another one says so and leads to it", async ({ app }) => {
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   await app.getByRole("searchbox").first().fill("vimInsertModeRemaps");
   const row = app.locator('[data-setting="vimInsertModeRemaps"]');
   await expect(row).toContainText('Has no effect while Typing style is not "vim" in these settings files.');

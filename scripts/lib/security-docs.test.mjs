@@ -76,7 +76,7 @@ test("every operation names a test that exists", () => {
 
 test("every security requirement names a test or a file that exists", () => {
   const requirements = rows(read("docs/specs/security-and-privacy.md"), /^S\d+$/);
-  assert.ok(requirements.length >= 20, `only ${requirements.length} requirements were read`);
+  assert.ok(requirements.length >= 19, `only ${requirements.length} requirements were read`);
   const places = ["", "apps/desktop/src-tauri/", "apps/desktop/src/"];
   const missing = requirements.flatMap(([id, requirement, , proof]) => {
     // A requirement for something not built yet has nothing to prove it.

@@ -8,7 +8,7 @@
  * that has started to grow badly, not a slow machine.
  */
 import type { Page } from "@playwright/test";
-import { expect, test } from "./fixtures";
+import { expect, sidebarLink, test } from "./fixtures";
 
 const LIMIT_MS = 20_000;
 test.setTimeout(90_000);
@@ -42,13 +42,17 @@ async function timed(page: Page, label: string, act: () => Promise<unknown>, don
   expect(ms, label).toBeLessThan(LIMIT_MS);
 }
 
-const open = (page: Page, name: string) => () => page.getByRole("navigation", { name: "Main" }).getByRole("link", { name, exact: true }).click();
+/** The click that opens a page. A folded group is opened first, so that only the page is timed. */
+async function open(page: Page, name: string) {
+  const link = await sidebarLink(page, name);
+  return () => link.click();
+}
 
 test("History with 10,000 changes", async ({ app }) => {
   await inflate(app, "history_list", (entries: Answer[], args: { limit: number }) =>
     many(entries.length ? entries : [sampleEntry], Math.min(args.limit, 10_000), (_, n) => ({ id: `perf-${n}`, summary: `Perf change ${n}`, batch: null })),
   );
-  await timed(app, "History, the first 300", open(app, "History"), () => expect(app.getByText("Perf change 299", { exact: true })).toBeAttached({ timeout: LIMIT_MS }));
+  await timed(app, "History, the first 300", await open(app, "History"), () => expect(app.getByText("Perf change 299", { exact: true })).toBeAttached({ timeout: LIMIT_MS }));
   for (let step = 2; step <= 4; step++) {
     await timed(
       app,
@@ -78,7 +82,7 @@ test("conversations, hundreds listed", async ({ app }) => {
     total: 2000,
     items: many(list.items, args.limit * 6, (_, n) => ({ id: `perf-${n}`, project: `/work/perf-${n}` })),
   }));
-  await timed(app, "Conversations, 300 listed", open(app, "Conversations"), () => expect(app.getByText("/work/perf-299", { exact: true })).toBeAttached({ timeout: LIMIT_MS }));
+  await timed(app, "Conversations, 300 listed", await open(app, "Conversations"), () => expect(app.getByText("/work/perf-299", { exact: true })).toBeAttached({ timeout: LIMIT_MS }));
   await timed(
     app,
     "Conversations, 600 listed",
@@ -98,12 +102,12 @@ test("300 skills and commands", async ({ app }) => {
       ),
     ),
   }));
-  await timed(app, "Skills, 300", open(app, "Skills and commands"), () => expect(app.getByText("perf-command-149").first()).toBeAttached({ timeout: LIMIT_MS }));
+  await timed(app, "Skills, 300", await open(app, "Skills and commands"), () => expect(app.getByText("perf-command-149").first()).toBeAttached({ timeout: LIMIT_MS }));
 });
 
 test("60 MCP servers", async ({ app }) => {
   await inflate(app, "mcp_list", (mcp: { servers: Answer[] }) => ({ ...mcp, servers: many(mcp.servers, 60, (_, n) => ({ name: `perf-server-${n}` })) }));
-  await timed(app, "MCP servers, 60", open(app, "MCP servers"), () => expect(app.getByText("perf-server-59", { exact: true }).first()).toBeAttached({ timeout: LIMIT_MS }));
+  await timed(app, "MCP servers, 60", await open(app, "MCP servers"), () => expect(app.getByText("perf-server-59", { exact: true }).first()).toBeAttached({ timeout: LIMIT_MS }));
 });
 
 test("200 projects", async ({ app }) => {
@@ -111,7 +115,7 @@ test("200 projects", async ({ app }) => {
     many(projects, 200, (_, n) => ({ id: `perf-${n}`, name: `perf-project-${n}`, path: `/work/perf-${n}` })),
   );
   await app.reload();
-  await timed(app, "Projects, 200", open(app, "Projects"), () => expect(app.getByText("/work/perf-199", { exact: true }).first()).toBeAttached({ timeout: LIMIT_MS }));
+  await timed(app, "Projects, 200", await open(app, "Projects"), () => expect(app.getByText("/work/perf-199", { exact: true }).first()).toBeAttached({ timeout: LIMIT_MS }));
 });
 
 test("every advanced setting and 400 variables", async ({ app, backend }) => {
@@ -136,10 +140,10 @@ test("every advanced setting and 400 variables", async ({ app, backend }) => {
     ),
   }));
   await app.reload();
-  await timed(app, "Settings, everything shown", open(app, "Settings"), () => expect(app.getByText("perfSetting199").first()).toBeAttached({ timeout: LIMIT_MS }));
+  await timed(app, "Claude settings, everything shown", await open(app, "Claude settings"), () => expect(app.getByText("perfSetting199").first()).toBeAttached({ timeout: LIMIT_MS }));
   const filter = app.getByRole("searchbox", { name: "Filter settings" });
-  await timed(app, "Settings, filter typed", () => filter.fill("perfSetting19"), () => expect(app.getByText("perfSetting20", { exact: true })).toHaveCount(0, { timeout: LIMIT_MS }));
-  await timed(app, "Settings, filter cleared", () => filter.fill(""), () => expect(app.getByText("perfSetting20").first()).toBeAttached({ timeout: LIMIT_MS }));
+  await timed(app, "Claude settings, filter typed", () => filter.fill("perfSetting19"), () => expect(app.getByText("perfSetting20", { exact: true })).toHaveCount(0, { timeout: LIMIT_MS }));
+  await timed(app, "Claude settings, filter cleared", () => filter.fill(""), () => expect(app.getByText("perfSetting20").first()).toBeAttached({ timeout: LIMIT_MS }));
   // As typed by hand, with advanced settings hidden: every letter of a search brings them in.
   await filter.fill("");
   await app.evaluate(() => {
@@ -157,9 +161,9 @@ test("every advanced setting and 400 variables", async ({ app, backend }) => {
       for (const entry of list.getEntries()) (window as unknown as { blocked: number }).blocked += entry.duration;
     }).observe({ type: "longtask" });
   });
-  await timed(app, "Settings, typed letter by letter", () => filter.pressSequentially("perfSetting1", { delay: 40 }), () => expect(app.getByText("perfSetting199").first()).toBeAttached({ timeout: LIMIT_MS }));
+  await timed(app, "Claude settings, typed letter by letter", () => filter.pressSequentially("perfSetting1", { delay: 40 }), () => expect(app.getByText("perfSetting199").first()).toBeAttached({ timeout: LIMIT_MS }));
   const blocked = await app.evaluate(() => Math.round((window as unknown as { blocked: number }).blocked));
-  process.stdout.write(`[performance] Settings, page blocked while typing: ${blocked} ms\n`);
+  process.stdout.write(`[performance] Claude settings, page blocked while typing: ${blocked} ms\n`);
 });
 
 test("200 launch options", async ({ app }) => {
@@ -171,7 +175,7 @@ test("200 launch options", async ({ app }) => {
     return { ...registry, entries: [...registry.entries, ...extra] };
   });
   await app.reload();
-  await timed(app, "Launch options, 200 more", open(app, "Launch options"), () => expect(app.getByText("--perf-option-199", { exact: true }).first()).toBeAttached({ timeout: LIMIT_MS }));
+  await timed(app, "Launch options, 200 more", await open(app, "Launch options"), () => expect(app.getByText("--perf-option-199", { exact: true }).first()).toBeAttached({ timeout: LIMIT_MS }));
   const filter = app.getByRole("searchbox", { name: "Filter options" });
   await timed(app, "Launch options, filter typed", () => filter.fill("perf-option-19"), () => expect(app.getByText("--perf-option-20", { exact: true })).toHaveCount(0, { timeout: LIMIT_MS }));
 });
@@ -179,7 +183,7 @@ test("200 launch options", async ({ app }) => {
 test("the settings filter waits for a pause in the typing", async ({ app }) => {
   await app.clock.install();
   await app.reload();
-  await open(app, "Settings")();
+  await (await open(app, "Claude settings"))();
   const filter = app.getByRole("searchbox", { name: "Filter settings" });
   await expect(filter).toBeVisible();
   // With the clock held, nothing that waits can happen: the list stays as it was.

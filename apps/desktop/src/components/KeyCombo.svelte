@@ -12,7 +12,7 @@
 
 <!-- The caps are for the eye; a screen reader hears the keys in words. -->
 <span class={cn("inline-flex items-center", className)} data-combo={combo}>
-  <span class="inline-flex items-center gap-0.5" aria-hidden="true">
+  <span class="inline-flex items-center gap-[calc(var(--spacing)*0.75)]" aria-hidden="true">
     {#each labels as label, index (index)}<Kbd>{label}</Kbd>{/each}
   </span>
   <span class="sr-only">{comboSpoken(combo, platform.os)}</span>

@@ -29,8 +29,8 @@ test("a newcomer is welcomed once, told what was found, and offered a first step
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
-test("the welcome can be opened again from Appearance and closed with Escape", async ({ app }) => {
-  await app.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Appearance" }).click();
+test("the welcome can be opened again from Settings and closed with Escape", async ({ app }) => {
+  await app.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings", exact: true }).click();
   await app.getByRole("button", { name: "Show it again" }).click();
   const welcome = app.getByRole("dialog", { name: "Welcome to ClaudeCodeToys" });
   await expect(welcome).toBeVisible();

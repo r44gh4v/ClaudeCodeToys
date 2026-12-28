@@ -22,9 +22,9 @@ trial("every page that writes Claude Code's files saves, and History undoes it",
   const { ui } = app;
   await addProject(app);
 
-  await t.test("Settings", () =>
+  await t.test("Claude settings", () =>
     savesAndUndoes(app, SETTINGS, async () => {
-      await ui.open("Settings");
+      await ui.open("Claude settings");
       await ui.fill("fast mode", ["searchbox", "Filter settings"]);
       await ui.click(["switch", "Fast mode"]);
     }, '"fastMode": true'));
@@ -123,7 +123,7 @@ trial("what the app keeps for itself is still there after a restart", async (t) 
   await app.ui.click(["main"], ["button", "Save"]);
   await app.ui.see(["button", "Use Trial command"]);
 
-  await app.ui.open("Appearance");
+  await app.ui.open("Settings");
   await app.ui.click(["radio", "Dark"]);
   await until(async () => (await app.ui.attribute("aria-checked", ["radio", "Dark"])) === "true", "the dark mode");
 
@@ -136,6 +136,6 @@ trial("what the app keeps for itself is still there after a restart", async (t) 
   await app.ui.see(["navigation", "Profiles"], ["link", /Trial profile/]);
   await app.ui.open("Launch options");
   await app.ui.see(["button", "Use Trial command"]);
-  await app.ui.open("Appearance");
+  await app.ui.open("Settings");
   assert.equal(await app.ui.attribute("aria-checked", ["radio", "Dark"]), "true");
 });

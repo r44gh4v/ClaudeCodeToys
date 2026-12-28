@@ -1,9 +1,12 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { createRawSnippet } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import Chip from "./Chip.svelte";
 import CopyButton from "./CopyButton.svelte";
 import DiffView from "./DiffView.svelte";
 import ErrorState from "./ErrorState.svelte";
 import Notice from "./Notice.svelte";
+import Page from "./Page.svelte";
 import Segmented from "./Segmented.svelte";
 
 afterEach(() => {
@@ -29,6 +32,26 @@ describe("CopyButton", () => {
     render(CopyButton, { text: "x", label: "Copy" });
     await fireEvent.click(screen.getByRole("button"));
     expect(screen.getByRole("button").textContent).not.toContain("Copied");
+  });
+});
+
+const words = (text: string) => createRawSnippet(() => ({ render: () => `<span>${text}</span>` }));
+
+describe("Chip", () => {
+  it("marks a state with a dot, and leaves a plain fact as words alone", () => {
+    const state = render(Chip, { tone: "success", children: words("Connected") });
+    expect(state.container.querySelector("[data-dot]")?.getAttribute("aria-hidden")).toBe("true");
+    const fact = render(Chip, { children: words("Not set") });
+    expect(fact.container.querySelector("[data-dot]")).toBeNull();
+  });
+});
+
+describe("Page", () => {
+  it("names the page once, so the slim title bar adds nothing to read or find", () => {
+    const { container } = render(Page, { title: "Permissions", children: words("Rules") });
+    expect(screen.getAllByText("Permissions")).toHaveLength(1);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Permissions");
+    expect(container.querySelector("[data-slim-bar]")?.getAttribute("aria-hidden")).toBe("true");
   });
 });
 

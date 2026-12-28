@@ -52,16 +52,16 @@ Strings and values in, values out. No I/O.
 | `permissions`, `security` | Rule analysis and explanation; whether a settings change weakens protection |
 | `redaction` | Finding and masking secrets |
 | `textdiff`, `usage` | Line diffs; digesting session records into token totals |
-| `theme`, `appdata` | The design tokens a user theme may set and the strict reader of a theme's files and of a shared theme file; which paths inside the app's data folder are acceptable |
+| `appdata` | Which paths inside the app's data folder are acceptable |
 | `ownership` | Who a listed thing belongs to, and what that allows |
 
 ### 2.2 Application
 
 **Ports** (traits implemented outside): `EnvFs`, `ProcessRunner` with `OutputSink`, `EnvironmentProbe`, `Clock`, `IdGen`, `SystemOpener`, `FileSaver` (the system's save dialog, for exports), `AppFiles` (the app's own files in its data folder: list, read, write, remove, by relative path only), and the repositories `HistoryRepo`, `PrefRepo`, `ProjectRepo`, `RegistryRepo`, `ProfileRepo`.
 
-**Services**: `environments`, `config` (the write path), `history`, `policy` (file access), `settings`, `registry`, `projects`, `cli` (command composer), `documents`, `mcp`, `plugins`, `usage`, `profiles`, `diagnostics`, `themes` (user themes), `templates` (document templates). `api::AppApi` implements the contract's `ApiHandler` by delegating to them, and holds the allow-list for `claude` management commands.
+**Services**: `environments`, `config` (the write path), `history`, `policy` (file access), `settings`, `registry`, `projects`, `cli` (command composer), `documents`, `mcp`, `plugins`, `usage`, `profiles`, `diagnostics`, `templates` (document templates). `api::AppApi` implements the contract's `ApiHandler` by delegating to them, and holds the allow-list for `claude` management commands.
 
-The app's data folder holds the database and the app's own files beside it: `themes/<id>/` and `templates/<kind>/<name>.md`. Those files are not Claude Code configuration, so they do not go through `ConfigService` and its history; `AppFiles` is the only way to them.
+The app's data folder holds the database and the app's own files beside it, such as `templates/<kind>/<name>.md`. Those files are not Claude Code configuration, so they do not go through `ConfigService` and its history; `AppFiles` is the only way to them.
 
 `testing` provides in-memory implementations of every port. Application tests and the development bridge's sample-data mode use them.
 
@@ -130,9 +130,9 @@ One wire type: a code, a user-safe message, optional detail. Codes: `NotFound`, 
 ```text
 app/            bootstrap and root component
 navigation/     hash router; page registry built from features/**/*Page.svelte; shortcut registry; the Overview's sections
-layouts/        AppShell (runs shortcuts), Sidebar, TopBar, CommandPalette, ReviewDialog, RunDialog
+layouts/        AppShell (runs shortcuts; a drawer replaces the sidebar in a narrow window), Sidebar, TopBar, CommandPalette, ReviewDialog, RunDialog
 design-system/  tokens, vendored primitives, composed components, generated index
-themes/         registry, appearance state, user themes at run time, contrast pairs, one folder per theme
+themes/         registry, appearance state, contrast pairs, the one theme in its own folder
 components/     shared product components: raw file editor, scope picker, value editors, key combinations, lists arranged by hand
 features/<x>/   one folder per page
 stores/         session (environment, project), context, changes (the save path), runner, preferences (shortcuts and layouts), platform
@@ -160,9 +160,9 @@ What has been added across layers, and what is planned.
 | Install channel and update policy as a domain function, read by an infrastructure adapter, exposed in `app_info` | domain, infrastructure, contract | Done. So no update code can exist without it ([decision 0011](../decisions/0011-install-channel-aware-updates.md)) |
 | An `Ownership` value on every listed entity | contract, application | Done, except for plugins. One model for "whose is this and may I change it" ([extensibility spec](../specs/extensibility-and-customization.md)) |
 | Delete, rename and duplicate as operations of the write path | application | Done, skill folders included. The write path handles edits only; removing or moving a file must get the same history and review |
-| Import and export as preview-then-commit operations with redaction | application | Done for profiles, user themes and preferences. Reuses the review flow or a preview; nothing imported is applied directly |
-| An action registry in the frontend, read by the command palette and the shortcut editor | frontend | Done: `navigation/shortcuts.ts`; the shell runs it, search and the Preferences page read it |
-| Preference keys for shortcuts, sidebar and dashboard | frontend, existing repository | Done, with `projects.order`; their shape is checked in the domain when stored ([preferences spec](../specs/features/preferences.md)) |
+| Import and export as preview-then-commit operations with redaction | application | Done for profiles and preferences. Reuses the review flow or a preview; nothing imported is applied directly |
+| An action registry in the frontend, read by the command palette and the shortcut editor | frontend | Done: `navigation/shortcuts.ts`; the shell runs it, search and the Settings page read it |
+| Preference keys for shortcuts, sidebar and dashboard | frontend, existing repository | Done, with `projects.order`; their shape is checked in the domain when stored ([settings spec](../specs/features/app-settings.md)) |
 | A network port, added only with the first feature that needs it, with its setting | application, infrastructure | [Decision 0012](../decisions/0012-local-first-no-telemetry.md) |
 | Layer check script and CI | tooling | Done: the script runs locally and in CI, on every pull request |
 | Shipped reference data kept apart from test fixtures | application | Done: `crates/application/data/` holds the settings schema and the facts read from the reference pages |
@@ -180,5 +180,5 @@ What each layer covers and how to run it: [testing strategy](../testing/strategy
 | Infrastructure | `cargo test`, temporary folders, a real SQLite file | Run on Windows |
 | Contract | Regenerate and compare | In place |
 | Frontend unit | Vitest, Testing Library | In place. One component covered so far, the shortcut editor |
-| Browser journeys | Playwright against the sample-data bridge | In place, with the accessibility audit of every page and dialog in every theme (`pnpm e2e`) |
+| Browser journeys | Playwright against the sample-data bridge | In place, with the accessibility audit of every page and dialog in light and dark (`pnpm e2e`) |
 | Desktop end to end | Playwright attached to the web view on Windows; the WebDriver route on macOS and Linux | Not written |

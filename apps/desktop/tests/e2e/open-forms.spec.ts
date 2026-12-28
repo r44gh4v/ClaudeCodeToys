@@ -76,7 +76,7 @@ test("Escape on a filled form asks before throwing it away", async ({ app }) => 
   await expect(server.getByRole("textbox", { name: "Name", exact: true })).toHaveValue("tickets");
 });
 
-test("a half-written rule or theme is not left without asking", async ({ app, backend }) => {
+test("a half-written rule is not left without asking", async ({ app }) => {
   const hooks = app.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Hooks", exact: true });
   await openPage(app, "Permissions");
   const rule = app.getByRole("textbox", { name: "Rule" });
@@ -86,24 +86,6 @@ test("a half-written rule or theme is not left without asking", async ({ app, ba
   await expect(rule).toHaveValue("Bash(ls)");
   await hooks.click();
   await question(app).getByRole("button", { name: "Discard changes" }).click();
-
-  await openPage(app, "Appearance");
-  await app.getByRole("button", { name: "New theme" }).click();
-  const create = app.getByRole("dialog", { name: "New theme" });
-  await create.getByRole("textbox", { name: "Name" }).fill("Draft theme");
-  await create.getByRole("button", { name: "Create theme" }).click();
-  const accent = app.getByRole("textbox", { name: "Accent, light mode", exact: true });
-  await accent.fill("#2f5fb3");
-  await hooks.click();
-  await question(app).getByRole("button", { name: "Keep editing" }).click();
-  await app.getByRole("button", { name: "Back to Appearance" }).click();
-  await question(app).getByRole("button", { name: "Keep editing" }).click();
-  await expect(accent).toHaveValue("#2f5fb3");
-  await app.getByRole("button", { name: "Back to Appearance" }).click();
-  await question(app).getByRole("button", { name: "Discard changes" }).click();
-  await expect(app.getByRole("heading", { level: 1, name: "Appearance" })).toBeVisible();
-  await backend.call("themes_delete", { id: "draft-theme" });
-  await backend.call("prefs_set", { key: "appearance", value: null });
 });
 
 test("text another program also wrote is no longer unsaved", async ({ app, backend }) => {
@@ -170,7 +152,7 @@ test("a key, a link and a notice that do not work say so", async ({ app }) => {
   await expect(app.getByText("That could not be marked as read.")).toBeVisible();
 
   await app.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("no")) } }));
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   const more = app.getByRole("button", { name: "More actions for Default model", exact: true });
   await more.click();
   await app.getByRole("menuitem", { name: "Copy the key" }).click();

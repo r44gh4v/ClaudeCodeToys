@@ -22,11 +22,16 @@ export interface Overlay {
   then?: (app: Page) => Promise<void>;
   /** Where focus goes when it closes, when the opener is gone by then. */
   returnsTo?: (app: Page) => Locator;
+  /** It exists only in a narrow window, so a check at the usual size is made in one of `NARROW` size. */
+  narrow?: boolean;
   /** Escape leaves it open, as for a command that is still running. `restore` ends what holds it. */
   stays?: boolean;
   /** Puts back what getting there changed. */
   restore?: (app: Page, backend: Backend) => Promise<void>;
 }
+
+/** A window too narrow for the sidebar. */
+export const NARROW = { width: 960, height: 820 };
 
 const button = (app: Page, name: string | RegExp) => app.getByRole("button", { name, exact: typeof name === "string" });
 const inDialog = (app: Page, name: string | RegExp) => app.getByRole("dialog").getByRole("button", { name, exact: typeof name === "string" });
@@ -105,14 +110,14 @@ export const overlays: Overlay[] = [
     source: "layouts/Welcome.svelte Dialog 1",
     part: "dialog",
     title: "Welcome to ClaudeCodeToys",
-    opener: async (app) => (await openPage(app, "Appearance"), button(app, "Show it again")),
+    opener: async (app) => (await openPage(app, "Settings"), button(app, "Show it again")),
   },
   {
     name: "search",
     source: "layouts/CommandPalette.svelte CommandDialog 1",
     part: "dialog",
     title: "Search",
-    opener: async (app) => button(app, /Search settings and actions/),
+    opener: async (app) => app.getByRole("banner").getByRole("button", { name: /^Search/ }),
     // What it offers arrives after it opens: the settings last.
     then: async (app) => expect(app.getByRole("dialog").getByText("advisorModel", { exact: true })).toBeAttached(),
   },
@@ -129,6 +134,18 @@ export const overlays: Overlay[] = [
     opener: async (app) => button(app, /^Project:/),
   },
   {
+    // Only a narrow window has it: the sidebar takes its place in a wider one.
+    name: "the pages as a drawer",
+    source: "layouts/AppShell.svelte Dialog 1",
+    part: "dialog",
+    title: "Menu",
+    narrow: true,
+    opener: async (app) => {
+      if (app.viewportSize()!.width >= NARROW.width) await app.setViewportSize(NARROW);
+      return button(app, "Menu");
+    },
+  },
+  {
     name: "the question before leaving unsaved text",
     source: "layouts/DraftDialog.svelte AlertDialog 1",
     part: "alertdialog",
@@ -136,7 +153,8 @@ export const overlays: Overlay[] = [
     opener: async (app) => {
       await openPage(app, "Permissions");
       await app.getByRole("textbox", { name: "Rule" }).fill("Bash(ls)");
-      return app.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Hooks", exact: true });
+      // A link that a window of any width has: the app's name leads to the Overview.
+      return app.getByRole("banner").getByRole("link", { name: "ClaudeCodeToys" });
     },
   },
   {
@@ -220,7 +238,7 @@ export const overlays: Overlay[] = [
     source: "components/settings/SettingRow.svelte DropdownMenu 1",
     part: "menu",
     opener: async (app) => {
-      await openPage(app, "Settings");
+      await openPage(app, "Claude settings");
       await filterSettings(app, "model");
       return button(app, "More actions for Default model");
     },
@@ -230,7 +248,7 @@ export const overlays: Overlay[] = [
     source: "components/value/InlineValue.svelte Select 1",
     part: "listbox",
     opener: async (app) => {
-      await openPage(app, "Settings");
+      await openPage(app, "Claude settings");
       await filterSettings(app, "effortLevel");
       return app.getByRole("main").locator('[data-slot="select-trigger"]').first();
     },
@@ -321,45 +339,31 @@ export const overlays: Overlay[] = [
     opener: async (app) => (await within(app, "Skills and commands", "New skill"), inDialog(app, "Delete the template fix-issue")),
   },
   {
-    name: "a new theme",
-    source: "features/appearance/AppearancePage.svelte Dialog 1",
-    part: "dialog",
-    title: "New theme",
-    opener: async (app) => (await openPage(app, "Appearance"), button(app, "New theme")),
-  },
-  {
-    name: "the list of themes a new one can start from",
-    source: "features/appearance/AppearancePage.svelte Select 1",
+    name: "the list of typefaces",
+    source: "features/preferences/AppearanceSection.svelte Select 1",
     part: "listbox",
-    opener: async (app) => (await within(app, "Appearance", "New theme")).getByLabel("Start from"),
-  },
-  {
-    name: "renaming a theme",
-    source: "features/appearance/YourThemes.svelte Dialog 1",
-    part: "dialog",
-    title: /^Rename the theme/,
-    opener: async (app) => (await openPage(app, "Appearance"), button(app, "Rename Harbour")),
-  },
-  {
-    name: "deleting a theme",
-    source: "features/appearance/YourThemes.svelte AlertDialog 1",
-    part: "alertdialog",
-    title: /^Delete the theme/,
-    opener: async (app) => (await openPage(app, "Appearance"), button(app, "Delete Harbour")),
+    opener: async (app) => (await openPage(app, "Settings"), app.getByRole("main").getByRole("combobox", { name: "Typeface" })),
   },
   {
     name: "the licences",
-    source: "features/appearance/AboutData.svelte Dialog 1",
+    source: "features/preferences/AboutSection.svelte Dialog 1",
     part: "dialog",
     title: "Licences",
-    opener: async (app) => (await openPage(app, "Appearance"), button(app, "View licences")),
+    opener: async (app) => (await openPage(app, "Settings"), button(app, "Show licences")),
+  },
+  {
+    name: "restoring the app's defaults",
+    source: "features/preferences/DataSection.svelte AlertDialog 1",
+    part: "alertdialog",
+    title: "Restore defaults?",
+    opener: async (app) => (await openPage(app, "Settings"), button(app, "Restore defaults")),
   },
   {
     name: "removing the app's data",
-    source: "features/appearance/AboutData.svelte AlertDialog 1",
+    source: "features/preferences/DataSection.svelte AlertDialog 2",
     part: "alertdialog",
     title: /^Remove all of/,
-    opener: async (app) => (await openPage(app, "Appearance"), button(app, "Remove app data…")),
+    opener: async (app) => (await openPage(app, "Settings"), button(app, "Remove app data")),
   },
   {
     name: "updating Claude Code",
@@ -584,7 +588,11 @@ export const overlays: Overlay[] = [
     source: "features/preferences/ShortcutDialog.svelte Dialog 1",
     part: "dialog",
     title: /^Shortcut for/,
-    opener: async (app) => (await openPage(app, "Preferences"), button(app, "Change the shortcut for Go to Settings")),
+    opener: async (app) => {
+      await openPage(app, "Settings");
+      await button(app, "Change keyboard shortcuts").click();
+      return button(app, "Change the shortcut for Go to Claude settings");
+    },
   },
   {
     name: "signing out of a server",
@@ -618,10 +626,10 @@ export const overlays: Overlay[] = [
   },
   {
     name: "importing preferences",
-    source: "features/preferences/TransferSection.svelte Dialog 1",
+    source: "features/preferences/DataSection.svelte Dialog 1",
     part: "dialog",
     title: /^Import preferences from/,
-    opener: async (app) => (await openPage(app, "Preferences"), button(app, "Import…")),
+    opener: async (app) => (await openPage(app, "Settings"), button(app, "Import")),
     file: async () =>
       json(
         "preferences.json",

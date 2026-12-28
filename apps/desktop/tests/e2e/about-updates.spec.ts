@@ -1,6 +1,6 @@
 /**
  * How this copy of the app was installed and how it is updated, as the About section on the
- * Appearance page tells it. The sample backend says it is a direct download (playwright.config.ts
+ * Settings page tells it. The sample backend says it is a direct download (playwright.config.ts
  * starts it with `--channel direct`), which is what the Windows installer records. There is no
  * updater yet, so the page must send the reader to the releases page and never promise that
  * the app updates itself.
@@ -16,7 +16,7 @@ test("see how this copy is updated, and open the releases page", async ({ app, b
   expect(install.channel).toBe("direct");
   expect(install.releasesUrl).toMatch(/^https:\/\/\S+\/releases$/);
 
-  await openPage(app, "Appearance");
+  await openPage(app, "Settings");
   const about = app.locator("section").filter({ has: app.getByRole("heading", { name: "About", exact: true }) });
   await expect(about).toContainText("Installed from");
   await expect(about).toContainText(install.label);

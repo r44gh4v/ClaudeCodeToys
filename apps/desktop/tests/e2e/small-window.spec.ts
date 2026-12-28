@@ -10,7 +10,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { faults, offered } from "./fits";
 import { forms } from "./forms";
-import { open, overlays } from "./overlays";
+import { NARROW, open, overlays } from "./overlays";
 import { declared, goTo, settled } from "./pages";
 
 const config = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../../src-tauri/tauri.conf.json"), "utf8")) as {
@@ -89,7 +89,7 @@ for (const form of forms) {
 for (const overlay of overlays) {
   test(`${overlay.name} fits a small window`, async ({ app, backend }) => {
     const scope = `[role="${overlay.part}"]`;
-    const full = app.viewportSize()!;
+    const full = overlay.narrow ? NARROW : app.viewportSize()!;
     const problems: string[] = [];
     let before: Awaited<ReturnType<typeof usual>> | null = null;
     for (const size of [null, ...sizes]) {

@@ -196,20 +196,3 @@ export function contrastRatio(first: Rgba, second: Rgba): number {
   const [light, dark] = [luminance(first), luminance(second)].sort((a, b) => b - a) as [number, number];
   return (light + 0.05) / (dark + 0.05);
 }
-
-/** `#rrggbb`, for a colour picker, which knows no transparency. */
-export function toHex(colour: Rgba): string {
-  const byte = (channel: number) => Math.round(clamp(channel) * 255).toString(16).padStart(2, "0");
-  return `#${byte(colour.r)}${byte(colour.g)}${byte(colour.b)}`;
-}
-
-/** What a colour picker shows for a value: the colour without transparency, or black when it cannot be read. */
-export function pickerValue(text: string): string {
-  return toHex(parseColour(text) ?? { r: 0, g: 0, b: 0, a: 1 });
-}
-
-/** A picked `#rrggbb` that keeps the transparency of the colour it replaces. */
-export function withAlphaOf(picked: string, previous: Rgba | null): string {
-  if (!previous || previous.a >= 1) return picked;
-  return `${picked}${Math.round(clamp(previous.a) * 255).toString(16).padStart(2, "0")}`;
-}

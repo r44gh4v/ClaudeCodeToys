@@ -28,7 +28,6 @@ pub mod settings;
 pub mod templates;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
-pub mod themes;
 pub mod usage;
 pub mod values;
 

@@ -46,7 +46,7 @@ The first release. ClaudeCodeToys shows how Claude Code is set up on your comput
 
 ### Making it yours
 
-- Light and dark modes, a choice of themes, themes of your own, density and reduced motion.
+- One Settings page for the app: light or dark, following your system, comfortable or compact spacing, the bundled typeface or your system's own, and less movement. Your system's settings for more contrast and forced colours are followed too.
 - Keyboard shortcuts you can change, and a sidebar and Overview you can arrange. These can be moved to another computer as a file.
 
 ### Installing
@@ -64,13 +64,13 @@ The first release. ClaudeCodeToys shows how Claude Code is set up on your comput
 - Claude Code's sign-in file is never opened.
 - Things you cannot change, such as what your organisation or a plugin provides, are marked as such.
 - A project file that your team shares only receives references such as `${API_KEY}` when the app copies a server into it, never your password or key.
-- A theme can only change how the app looks. Profiles, MCP servers, hooks and documents you import are shown to you before anything is written.
+- Profiles, MCP servers, hooks and documents you import are shown to you before anything is written.
 
 ### Accessibility
 
 - Everything can be done with the keyboard alone, and focus comes back to where you were after a review or a command.
 - Every page and dialog fits the smallest window and 200% zoom, and with reduced animation, chosen here or in your system, nothing keeps moving.
-- Automated checks cover all of this, and every page, dialog, menu and form passes WCAG A and AA rules in every built-in theme, light and dark. It has not yet been checked with a screen reader.
+- Automated checks cover all of this, and every page, dialog, menu and form passes WCAG A and AA rules in light and dark. It has not yet been checked with a screen reader.
 
 ### Known limitations
 

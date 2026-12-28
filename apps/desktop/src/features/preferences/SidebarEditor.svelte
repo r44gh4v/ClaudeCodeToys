@@ -2,7 +2,7 @@
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import ArrangeList, { type ArrangeItem } from "@/components/ArrangeList.svelte";
   import KeyCombo from "@/components/KeyCombo.svelte";
-  import { Button, Notice, Section } from "@/design-system";
+  import { Button } from "@/design-system";
   import { mergeOrder, moveId } from "@/lib/ordering";
   import { isDefaultLayout } from "@/lib/preferences";
   import { type PageGroup, alwaysInSidebar, groupTitles, pageId, pages } from "@/navigation/pages";
@@ -42,29 +42,24 @@
   }
 </script>
 
-<Section title="Sidebar" description="Put the pages in the order you use them, and hide the ones you never need. A hidden page can still be opened from search.">
-  {#snippet aside()}
+<div class="flex flex-col gap-3">
+  <div class="flex items-start gap-3">
+    <p class="text-fg-muted min-w-0 flex-1 text-xs">
+      Put the pages in the order you use them, and hide the ones you never need. A hidden page can still be opened from search.
+      {#if hidden.size > 0 && searchCombo}
+        <span class="mt-1 flex flex-wrap items-center gap-1.5">To open a hidden page, press <KeyCombo combo={searchCombo} /> and type its name.</span>
+      {/if}
+    </p>
     {#if !isDefaultLayout(preferences.sidebar, ids)}
       <Button variant="outline" size="sm" onclick={() => preferences.resetLayout("sidebar")}><RotateCcw /> Reset sidebar</Button>
     {/if}
-  {/snippet}
-  {#if preferences.unreadable.includes("sidebar")}
-    <div class="p-4">
-      <Notice tone="warning" title="Your saved sidebar could not be read">
-        The default order is in use, with every page shown. What was saved is kept until you change the sidebar here.
-      </Notice>
-    </div>
-  {/if}
-  {#if hidden.size > 0 && searchCombo}
-    <p class="text-fg-muted flex flex-wrap items-center gap-1.5 px-4 py-3 text-xs">
-      To open a hidden page, press <KeyCombo combo={searchCombo} /> and type its name.
-    </p>
-  {/if}
+  </div>
+  <!-- The lists bring the padding of a row, so they are drawn out to line up with the row's text. -->
   {#each groups as group (group)}
     {const items = $derived(itemsOf(group))}
     {#if items.length > 0}
-      <div>
-        <h3 class="text-fg-subtle px-4 pt-3 pb-1 text-xs font-medium tracking-wide uppercase">{groupNames[group]}</h3>
+      <div class="-mx-row-x">
+        <h3 class="text-fg-subtle px-row-x -mb-1.5 pt-2 text-xs font-medium">{groupNames[group]}</h3>
         <ArrangeList
           {items}
           label={listLabel(group)}
@@ -75,4 +70,4 @@
       </div>
     {/if}
   {/each}
-</Section>
+</div>

@@ -17,7 +17,11 @@ vi.mock("svelte-sonner", () => ({ toast: { error: vi.fn(), success: vi.fn(), war
 const { toast } = await import("svelte-sonner");
 const { preferences } = await import("@/stores/preferences.svelte");
 const { platform } = await import("@/stores/platform.svelte");
-const { default: ShortcutsSection } = await import("./ShortcutsSection.svelte");
+const { findShortcutAction } = await import("@/navigation/shortcuts");
+const { default: ShortcutsEditor } = await import("./ShortcutsEditor.svelte");
+
+/** The "Go to" action of Claude Code's settings, by whatever the page is called. */
+const SETTINGS = findShortcutAction("go.settings")!.title;
 
 let stored: Record<string, unknown> = {};
 
@@ -42,7 +46,7 @@ beforeEach(async () => {
 /** The row of one action in the list. */
 function row(title: string): HTMLElement {
   const heading = screen.getByText(title, { selector: "div" });
-  return heading.closest<HTMLElement>(".px-4") ?? heading;
+  return heading.closest<HTMLElement>("[data-action]") ?? heading;
 }
 
 async function openRecorder(user: ReturnType<typeof userEvent.setup>, title: string) {
@@ -52,16 +56,16 @@ async function openRecorder(user: ReturnType<typeof userEvent.setup>, title: str
 
 describe("the shortcut editor", () => {
   it("lists every action with its keys", () => {
-    render(ShortcutsSection);
+    render(ShortcutsEditor);
     expect(within(row("Search")).getByText("Control K")).toBeInTheDocument();
-    expect(within(row("Go to Settings")).getByText("Control Shift S")).toBeInTheDocument();
+    expect(within(row(SETTINGS)).getByText("Control Shift S")).toBeInTheDocument();
     expect(within(row("Go to Usage")).getByText("None")).toBeInTheDocument();
   });
 
   it("refuses keys another action has, naming it, and saves free ones at once", async () => {
     const user = userEvent.setup();
-    render(ShortcutsSection);
-    const dialog = await openRecorder(user, "Go to Settings");
+    render(ShortcutsEditor);
+    const dialog = await openRecorder(user, SETTINGS);
     const box = within(dialog).getByRole("textbox", { name: "New shortcut" });
     const save = within(dialog).getByRole("button", { name: "Save" });
 
@@ -80,15 +84,15 @@ describe("the shortcut editor", () => {
 
     // The dialog stays in the page for a moment while it closes.
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(within(row("Go to Settings")).getByText("Control Shift P")).toBeInTheDocument();
-    expect(within(row("Go to Settings")).getByText("Changed from Ctrl+Shift+S.")).toBeInTheDocument();
+    expect(within(row(SETTINGS)).getByText("Control Shift P")).toBeInTheDocument();
+    expect(within(row(SETTINGS)).getByText("Changed from Ctrl+Shift+S.")).toBeInTheDocument();
     await preferences.whenSaved();
     expect(stored.shortcuts).toEqual({ "go.settings": "Mod+Shift+P" });
   });
 
   it("pauses every shortcut while it records", async () => {
     const user = userEvent.setup();
-    render(ShortcutsSection);
+    render(ShortcutsEditor);
     expect(preferences.recording).toBe(false);
     const dialog = await openRecorder(user, "Search");
     expect(preferences.recording).toBe(true);
@@ -101,7 +105,7 @@ describe("the shortcut editor", () => {
     const user = userEvent.setup();
     preferences.setShortcut("search", "Mod+J");
     preferences.setShortcut("go.usage", "Mod+K");
-    render(ShortcutsSection);
+    render(ShortcutsEditor);
 
     await user.click(screen.getByRole("button", { name: "Reset the shortcut for Search" }));
     expect(toast.warning).toHaveBeenCalledWith("“Search” has no shortcut: its default, Ctrl+K, is used by “Go to Usage”");
@@ -114,17 +118,17 @@ describe("the shortcut editor", () => {
   it("lets a choice that clashes with another be reset", async () => {
     const user = userEvent.setup();
     await preferences.applyEntries([{ key: "shortcuts", value: { search: "Mod+J", "go.settings": "Mod+J" } }]);
-    render(ShortcutsSection);
+    render(ShortcutsEditor);
 
-    await user.click(screen.getByRole("button", { name: "Reset the shortcut for Go to Settings" }));
-    expect(within(row("Go to Settings")).getByText("Control Shift S")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: `Reset the shortcut for ${SETTINGS}` }));
+    expect(within(row(SETTINGS)).getByText("Control Shift S")).toBeInTheDocument();
     await preferences.whenSaved();
     expect(stored.shortcuts).toEqual({ search: "Mod+J" });
   });
 
   it("turns a shortcut off, and resets it to the default", async () => {
     const user = userEvent.setup();
-    render(ShortcutsSection);
+    render(ShortcutsEditor);
     const dialog = await openRecorder(user, "Go to History");
     await user.click(within(dialog).getByRole("button", { name: "Turn off" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());

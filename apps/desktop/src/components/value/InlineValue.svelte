@@ -77,7 +77,7 @@
     bind:value={() => current, (next) => void onchange(next === UNSET ? undefined : next)}
     {disabled}
   >
-    <SelectTrigger aria-label={label} class="w-48">
+    <SelectTrigger aria-label={label} class="w-field">
       {#if typeof value === "string"}
         <span class="truncate">{value}</span>
       {:else}
@@ -106,7 +106,7 @@
     type="number"
     inputmode="decimal"
     aria-label={label}
-    class="w-32 text-right tabular-nums"
+    class="w-field text-right tabular-nums"
     value={typeof value === "number" ? value : ""}
     placeholder={typeof fallback === "number" ? String(fallback) : "Not set"}
     min={spec?.minimum ?? undefined}
@@ -118,7 +118,7 @@
   <Input
     type="text"
     aria-label={label}
-    class="w-56"
+    class="w-field"
     spellcheck={false}
     autocomplete="off"
     value={typeof value === "string" ? value : value === undefined ? "" : String(value)}

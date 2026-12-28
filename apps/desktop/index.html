@@ -6,24 +6,19 @@
     <meta name="color-scheme" content="light dark" />
     <title>ClaudeCodeToys</title>
     <script>
-      // Apply the saved theme before first paint to avoid a flash.
+      // Apply the saved appearance before first paint to avoid a flash
+      // (themes/appearance.svelte.ts keeps it here).
       try {
         var t = JSON.parse(localStorage.getItem("cct.appearance") || "{}");
-        var mode = t.mode === "light" || t.mode === "dark" ? t.mode : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
         var r = document.documentElement;
-        r.dataset.theme = t.theme || "workshop";
-        // A user theme's rules, as the app last wrote them (themes/user.svelte.ts).
-        // This file must not hold a style tag of its own: see that module.
-        var u = JSON.parse(localStorage.getItem("cct.userTheme") || "null");
-        if (u && u.id === t.theme && typeof u.css === "string" && !/[<>@\\]|url\(/i.test(u.css)) {
-          var s = document.createElement("style");
-          s.id = "cct-user-themes";
-          s.textContent = u.css;
-          document.head.appendChild(s);
-          if (u.modes && u.modes.indexOf(mode) < 0) mode = u.modes[0];
-        }
-        r.dataset.mode = mode;
-        r.dataset.density = t.density || "comfortable";
+        // A saved name of a removed theme must not leave the first frame unstyled.
+        r.dataset.theme = t.theme && !/^(workshop|toybox|terminal|contrast$|user:)/.test(t.theme) ? t.theme : "standard";
+        r.dataset.mode = t.mode === "light" || t.mode === "dark" ? t.mode : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        r.dataset.density = t.density === "compact" ? "compact" : "comfortable";
+        r.dataset.face = t.face === "system" ? "system" : "geist";
+        r.dataset.motion = t.motion === "reduced" ? "reduced" : "full";
+        // Kept by an earlier version for themes people made; nothing reads it now.
+        localStorage.removeItem("cct.userTheme");
       } catch (e) {}
     </script>
   </head>

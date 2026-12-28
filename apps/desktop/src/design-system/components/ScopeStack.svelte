@@ -38,14 +38,15 @@
   });
 </script>
 
-<span role="img" aria-label={summary} title={summary} class={cn("inline-flex h-[18px] w-4 flex-col justify-between", className)}>
+<span role="img" aria-label={summary} title={summary} data-scope-stack class={cn("inline-flex h-[18px] w-4 flex-col justify-between", className)}>
   {#each layers as scope (scope)}
     {const sets = $derived(contributors.includes(scope))}
     {const wins = $derived(sets && (combined || winner === scope))}
     <span
+      data-set={sets ? "" : undefined}
       class={cn(
         "h-[3px] rounded-[1px] transition-[width] duration-150",
-        sets ? scopeMeta[scope].dot : "bg-line-strong opacity-50",
+        sets ? scopeMeta[scope].dot : "bg-line-strong",
         wins ? "w-4" : sets ? "w-2.5 opacity-55" : "w-1.5",
         ignored.includes(scope) && "bg-warning w-2.5 opacity-100",
       )}

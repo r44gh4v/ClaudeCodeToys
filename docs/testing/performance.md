@@ -61,8 +61,8 @@ The sample backend's answers are multiplied on their way to the page. Each line 
 | Skills and commands, 300 | 0.3 s |
 | MCP servers, 60 | 0.4 s |
 | Projects, 200 | 0.5 s |
-| Settings, every setting with 400 variables set | 1.8 s |
-| Settings, filter cleared again | 1.0 s |
+| Claude settings, every setting with 400 variables set | 1.8 s |
+| Claude settings, filter cleared again | 1.0 s |
 | Launch options, 200 extra | 0.6 s |
 
 Why nothing is virtualised: History and Conversations add rows a step at a time, plugins from marketplaces are cut off at 50, and search results in the command palette at 30 per group. The other long pages drew in under two seconds. 2,000 conversations arriving at once took 5 to 7 s, which the page only reaches after about 40 presses of "Show more". Revisit this if a real list gets that long.

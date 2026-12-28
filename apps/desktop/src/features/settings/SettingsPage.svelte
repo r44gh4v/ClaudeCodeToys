@@ -173,7 +173,7 @@
   }
 </script>
 
-<Page title="Settings" description="Every setting Claude Code reads, with the file each value comes from. Changes are saved straight away and can be undone." wide>
+<Page title="Claude settings" description="Every setting Claude Code reads, with the file each value comes from. Changes are saved straight away and can be undone." wide>
   {#snippet toolbar()}
     <Segmented
       label="Which settings file"

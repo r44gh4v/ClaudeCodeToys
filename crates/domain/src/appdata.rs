@@ -1,10 +1,10 @@
 //! Paths inside the app's own data folder.
 //!
-//! The app keeps a few files of its own next to its database: user themes
-//! and document templates. They are addressed by a path relative to the
-//! data folder, such as `themes/harbour/theme.css`. This module decides
-//! which such paths are acceptable, so that no caller can reach outside the
-//! folder or name something the operating system treats specially.
+//! The app keeps a few files of its own next to its database, such as
+//! document templates. They are addressed by a path relative to the data
+//! folder, such as `templates/skill/fix-issue.md`. This module decides which
+//! such paths are acceptable, so that no caller can reach outside the folder
+//! or name something the operating system treats specially.
 
 /// Longest relative path accepted.
 pub const MAX_PATH_CHARS: usize = 200;

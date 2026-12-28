@@ -9,7 +9,7 @@
 (() => {
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
   const options = window.__axeOptions ?? {};
-  const themes = options.themes ?? ["workshop", "toybox", "terminal", "contrast"];
+  const themes = options.themes ?? ["standard"];
   const modes = options.modes ?? ["light", "dark"];
   const readyLimit = options.readyLimit ?? 15_000;
   window.__axeReport = { done: false, progress: "starting", report: [], notReady: [] };

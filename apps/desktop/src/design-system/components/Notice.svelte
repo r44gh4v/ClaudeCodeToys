@@ -21,9 +21,10 @@
 
   let { tone = "info", title, failed = false, actions, class: className, children }: Props = $props();
 
+  // Something to know sits on a plain card; something to look at is tinted as well.
   const styles: Record<Tone, { box: string; icon: string }> = {
-    info: { box: "bg-info-subtle", icon: "text-info" },
-    success: { box: "bg-success-subtle", icon: "text-success" },
+    info: { box: "bg-surface shadow-control", icon: "text-info" },
+    success: { box: "bg-surface shadow-control", icon: "text-success" },
     warning: { box: "bg-warning-subtle", icon: "text-warning-fg" },
     danger: { box: "bg-danger-subtle", icon: "text-danger" },
   };
@@ -34,13 +35,15 @@
 <div
   role={tone === "danger" || tone === "warning" ? "alert" : "status"}
   data-failed={failed || undefined}
-  class={cn("rounded-control flex flex-wrap items-start gap-3 px-3.5 py-3", styles[tone].box, className)}
+  class={cn("rounded-surface flex items-start gap-3 border-[length:var(--border-w)] px-4 py-3", styles[tone].box, className)}
 >
-  <IconComponent class={cn("mt-0.5 size-4 shrink-0", styles[tone].icon)} aria-hidden="true" />
-  <!-- Wide enough to read; the buttons move underneath when there is not room for both. -->
-  <div class="text-fg min-w-48 flex-1 break-words">
-    {#if title}<div class="font-medium">{title}</div>{/if}
-    {#if children}<div class={cn("text-fg-muted", title && "mt-0.5")}>{@render children()}</div>{/if}
+  <IconComponent class={cn("mt-[calc((var(--type-sm-line)-var(--size-icon))/2)] size-icon shrink-0", styles[tone].icon)} aria-hidden="true" />
+  <!-- Where the buttons leave the words too little room, they move under them. -->
+  <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2">
+    <div class="text-fg min-w-0 flex-1 basis-64 break-words">
+      {#if title}<div class="font-medium">{title}</div>{/if}
+      {#if children}<div class={cn("text-fg-muted", title && "mt-0.5 text-xs")}>{@render children()}</div>{/if}
+    </div>
+    {#if actions}<div class="flex flex-wrap items-center gap-2">{@render actions()}</div>{/if}
   </div>
-  {#if actions}<div class="flex shrink-0 items-center gap-2">{@render actions()}</div>{/if}
 </div>

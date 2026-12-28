@@ -6,7 +6,7 @@ import fs from "node:fs";
 import { type Backend, SAMPLE_SECRET, USER_SETTINGS, expect, filterSettings, openPage, reviewDialog, test, writeOutside } from "./fixtures";
 
 test("understand a setting: search, see its value, and find its documentation", async ({ app }) => {
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   await filterSettings(app, "model");
 
   const model = app.getByRole("textbox", { name: "Default model", exact: true });
@@ -28,7 +28,7 @@ test("change a setting, then undo it from History, leaving the file exactly as i
   const before = await backend.file(USER_SETTINGS);
   expect(before).toContain('"someFutureSetting": { "keep": ["me", "exactly"] }');
 
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   const fastMode = app.getByRole("switch", { name: "Fast mode", exact: true });
   await expect(fastMode).not.toBeChecked();
   await fastMode.click();
@@ -111,7 +111,7 @@ test("diagnose: findings are explained and lead to the page that fixes them", as
 });
 
 test("work across environments: switching shows that environment's own settings", async ({ app }) => {
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   await app.getByRole("searchbox", { name: "Filter settings" }).fill("model");
   await expect(app.getByRole("textbox", { name: "Default model", exact: true })).toHaveValue("opus");
 
@@ -626,7 +626,7 @@ test("check MCP connections: the servers are named first, then each shows its re
   await run.getByRole("button", { name: "Close" }).first().click();
 
   // The result stays when the page is left and opened again.
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   await openPage(app, "MCP servers");
   await expect(main.getByRole("region", { name: "Connection check" })).toContainText("1 connected");
 });
@@ -636,13 +636,13 @@ test("a credential in the settings never appears on screen", async ({ app }) => 
   const fieldValues = () => app.getByRole("main").locator("input, textarea").evaluateAll((fields) => fields.map((field) => (field as HTMLInputElement).value));
   // The page's rows come after its heading: read only once nothing is loading any more.
   const loaded = () => expect(app.getByRole("main").locator('[role="status"][aria-label^="Loading"]')).toHaveCount(0);
-  for (const name of ["Settings", "MCP servers", "Hooks", "History", "Diagnostics", "Profiles"]) {
+  for (const name of ["Claude settings", "MCP servers", "Hooks", "History", "Diagnostics", "Profiles"]) {
     await openPage(app, name);
     await loaded();
     await expect(app.getByRole("main")).not.toContainText(SAMPLE_SECRET);
     expect((await fieldValues()).filter((value) => value.includes(SAMPLE_SECRET))).toEqual([]);
   }
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   await loaded();
   await expect(app.getByRole("main").getByRole("searchbox", { name: "Filter settings" })).toBeVisible();
 
@@ -679,7 +679,7 @@ test("a credential in the settings never appears on screen", async ({ app }) => 
 test("a credential typed into the JSON view stays on screen once it is saved", async ({ app, backend }) => {
   const before = await backend.file(USER_SETTINGS);
   await writeOutside(backend, USER_SETTINGS, "{}\n");
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   await app.getByRole("radio", { name: "JSON", exact: true }).click();
   const editor = app.getByRole("textbox", { name: /^Contents of / });
   const typed = JSON.stringify({ env: { GITHUB_TOKEN: SAMPLE_SECRET } }, null, 2);
@@ -722,7 +722,7 @@ test("a settings file that does not parse still asks before the JSON view shows 
   // Answers already fetched for the overview page would be reused, so start afresh.
   await app.reload();
   await expect(app.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   await expect(app.getByRole("alert").filter({ hasText: "This file is not valid JSON" })).toBeVisible();
   await app.getByRole("button", { name: "Fix it as JSON" }).click();
 
@@ -735,19 +735,36 @@ test("a settings file that does not parse still asks before the JSON view shows 
   await expect(app.getByRole("textbox", { name: /^Contents of / })).toHaveValue(new RegExp(SAMPLE_SECRET));
 });
 
-test("the chosen theme applies at once and is remembered", async ({ app }) => {
-  await openPage(app, "Appearance");
-  await expect(app.locator("html")).toHaveAttribute("data-theme", "workshop");
+test("the chosen appearance applies at once and is remembered", async ({ app, backend }) => {
+  const root = app.locator("html");
+  await openPage(app, "Settings");
+  await expect(root).toHaveAttribute("data-theme", "standard");
 
-  await app.getByRole("button", { name: /Toybox/ }).or(app.getByRole("radio", { name: /Toybox/ })).first().click();
-  await expect(app.locator("html")).toHaveAttribute("data-theme", "toybox");
+  await app.getByRole("radio", { name: "Dark" }).click();
+  await app.getByRole("radio", { name: "Compact" }).click();
+  await expect(root).toHaveAttribute("data-mode", "dark");
+  await expect(root).toHaveAttribute("data-density", "compact");
+  await app.getByRole("combobox", { name: "Typeface" }).click();
+  await app.getByRole("option", { name: "System" }).click();
+  await expect(root).toHaveAttribute("data-face", "system");
+  await app.getByRole("switch", { name: "Less movement" }).click();
+  await expect(root).toHaveAttribute("data-motion", "reduced");
 
   await app.reload();
-  await expect(app.locator("html")).toHaveAttribute("data-theme", "toybox");
+  await expect(root).toHaveAttribute("data-mode", "dark");
+  await expect(root).toHaveAttribute("data-density", "compact");
+  await expect(root).toHaveAttribute("data-face", "system");
+  await expect(root).toHaveAttribute("data-motion", "reduced");
+
+  // A choice saved by an earlier version may name a theme that no longer exists.
+  await backend.call("prefs_set", { key: "appearance", value: { theme: "toybox", mode: "dark" } });
+  await app.reload();
+  await expect(root).toHaveAttribute("data-theme", "standard");
+  await expect(root).toHaveAttribute("data-mode", "dark");
 
   // Leave the default in place for the tests that follow.
-  await app.getByRole("button", { name: /Workshop/ }).or(app.getByRole("radio", { name: /Workshop/ })).first().click();
-  await expect(app.locator("html")).toHaveAttribute("data-theme", "workshop");
+  await app.getByRole("radio", { name: "System" }).click();
+  await backend.call("prefs_set", { key: "appearance", value: null });
 });
 
 test("choose how long history is kept, and delete it after being told it cannot be undone", async ({ app, backend }) => {

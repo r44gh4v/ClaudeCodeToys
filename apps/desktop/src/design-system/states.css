@@ -1,12 +1,12 @@
 /*
- * Interaction states of the vendored components, set by the design system.
+ * How the tokens reach the vendored components, and their interaction states.
  *
  * The files under ./vendor are generated and never edited (AGENTS.md). Where
- * a vendored state cannot be put right through a token, the rule lives here
- * and still takes every colour from the semantic tokens, so each theme
- * decides the look. These rules are outside any cascade layer on purpose:
- * that makes them win over Tailwind's utilities whatever their specificity.
- * tests/e2e/button-hover.spec.ts measures the result in every theme.
+ * a vendored colour, outline or state cannot be put right through a token
+ * name, the rule lives here and still takes every value from the semantic
+ * tokens, so each theme decides the look. These rules are outside any cascade
+ * layer on purpose: that makes them win over Tailwind's utilities whatever
+ * their specificity. tests/e2e/button-hover.spec.ts measures the buttons.
  *
  * Buttons are matched by the class every vendored button variant carries,
  * not by data-slot: the confirm dialog's buttons use the same variants
@@ -18,33 +18,707 @@
  * mix is invalid and the button loses its fill under the pointer.
  */
 :root {
-  --secondary: var(--bg-active);
+  --secondary: var(--control);
   --foreground: var(--fg);
 }
 
+/* --- Icons -------------------------------------------------------------- */
+
+/* One line weight for every icon. A style sheet wins over the icon's own attribute. */
+svg.lucide {
+  stroke-width: var(--icon-stroke);
+}
+
+/* --- Buttons ------------------------------------------------------------ */
+
+/* The plain (outline) and secondary buttons are the theme's control. */
+.group\/button.border-border,
+.group\/button.bg-secondary {
+  border-color: var(--control-line);
+  box-shadow: var(--control-shadow);
+}
+
+.group\/button.border-border {
+  background-color: var(--control);
+}
+
+.group\/button.border-border[aria-expanded="true"] {
+  background-color: var(--bg-sunken);
+}
+
 /*
- * A filled (primary) button. The vendored hover makes the fill 80% opaque,
- * so the surface shows through: on a light surface the fill gets lighter
- * and its label drops below 4.5:1. Every theme defines --brand-hover as the
- * step that keeps the label readable instead: darker under light text,
- * lighter under dark text.
+ * The vendored sizes and radii, put on the theme's control sizes. Each rule
+ * names the vendored size class, so that a page which asks for another height
+ * still gets it.
  */
+.group\/button.h-8 {
+  height: var(--size-control);
+}
+
+.group\/button.size-8 {
+  width: var(--size-control);
+  height: var(--size-control);
+}
+
+.group\/button.h-7 {
+  height: var(--size-control-sm);
+  font-size: var(--type-xs);
+  line-height: var(--type-xs-line);
+  border-radius: calc(var(--shape-control) * 0.7);
+}
+
+.group\/button.size-7 {
+  width: var(--size-control-sm);
+  height: var(--size-control-sm);
+  border-radius: calc(var(--shape-control) * 0.7);
+}
+
+.group\/button:is(.h-6, .size-6) {
+  border-radius: calc(var(--shape-control) * 0.7);
+}
+
+/* A page's own "pl-" or "pr-" class wins. The vendored "has-data-[...]:pl-2" is not one. */
+.group\/button.h-8.px-2\.5:not([class^="pl-"], [class*=" pl-"], [class^="pr-"], [class*=" pr-"]) {
+  padding-inline: calc(var(--spacing) * 3.5);
+}
+
+.group\/button.h-7.px-2\.5:not([class^="pl-"], [class*=" pl-"], [class^="pr-"], [class*=" pr-"]) {
+  padding-inline: calc(var(--spacing) * 3);
+}
+
+.group\/button.bg-primary {
+  border-color: var(--primary);
+  box-shadow: var(--control-shadow);
+  /* The vendored fill stops inside the border, which leaves a pale seam round a solid button. */
+  background-clip: border-box;
+}
+
+/* A lone icon button at the end of a row has no box, so its glyph ends where the other controls do. */
+[data-row-control] > .group\/button.size-7:last-child {
+  margin-inline-end: calc((var(--size-control-sm) - var(--size-icon-sm)) / -2);
+}
+
+/* A destructive button is the plain control with the warning in its words. */
+.group\/button.text-destructive {
+  background-color: var(--control);
+  border-color: var(--control-line);
+  box-shadow: var(--control-shadow);
+}
+
+/* The button that confirms something destructive is filled. */
+:is([data-slot="alert-dialog-footer"], [data-slot="dialog-footer"]) .group\/button.text-destructive {
+  background-color: var(--danger-solid);
+  border-color: var(--danger-solid);
+  color: var(--bg-surface);
+  background-clip: border-box;
+}
+
+/* A link is coloured as links are, not as the filled button. */
+.group\/button.text-primary {
+  color: var(--brand-fg);
+}
+
 @media (hover: hover) {
+  /*
+   * A filled (primary) button. The vendored hover makes the fill 80% opaque,
+   * so the surface shows through and the label loses contrast. Every theme
+   * defines --primary-hover as the step that keeps the label readable.
+   */
   .group\/button.bg-primary:hover {
-    background-color: var(--brand-hover);
+    background-color: var(--primary-hover);
+  }
+
+  .group\/button.border-border:hover {
+    background-color: var(--control-hover);
+  }
+
+  .group\/button.text-destructive:hover {
+    background-color: var(--danger-subtle);
+  }
+
+  :is([data-slot="alert-dialog-footer"], [data-slot="dialog-footer"]) .group\/button.text-destructive:hover {
+    background-color: color-mix(in srgb, var(--danger-solid) 88%, var(--fg));
+  }
+}
+
+/*
+ * A plain (ghost) button is quiet until it is pointed at. In the components
+ * layer, so that a page's own text colour still wins.
+ */
+@layer components {
+  .group\/button.dark\:hover\:bg-muted\/50 {
+    color: var(--fg-muted);
+  }
+
+  .group\/button.dark\:hover\:bg-muted\/50:is(.size-6, .size-7, .size-8, .size-9) {
+    color: var(--fg-subtle);
+  }
+
+  /* Fields and selects in a row share one width, so their right edges and their left ones line up. */
+  [data-row-control] [data-slot="select-trigger"] {
+    min-width: var(--size-field);
+  }
+}
+
+/* --- Fields and selects ------------------------------------------------- */
+
+:is([data-slot="input"]:not([type="file"]), [data-slot="textarea"], [data-slot="input-group"]:not([data-slot="command-input-wrapper"] *)) {
+  background-color: var(--control);
+  border-color: var(--field-line);
+}
+
+:is([data-slot="input"]:not([type="file"]), [data-slot="textarea"]):disabled {
+  background-color: var(--bg-sunken);
+  border-color: var(--line-strong);
+}
+
+[data-slot="select-trigger"] {
+  background-color: var(--control);
+  border-color: var(--control-line);
+  box-shadow: var(--control-shadow);
+  padding-inline: calc(var(--spacing) * 3.25) calc(var(--spacing) * 2.5);
+}
+
+[data-slot="select-trigger"] > svg:last-child {
+  color: var(--fg-subtle);
+}
+
+[data-slot="select-trigger"][data-size="default"],
+:is([data-slot="input"], [data-slot="input-group"]).h-8 {
+  height: var(--size-control);
+}
+
+[data-slot="input"]:not([type="file"], [class^="pl-"], [class*=" pl-"], [class^="pr-"], [class*=" pr-"]).px-2\.5 {
+  padding-inline: calc(var(--spacing) * 3);
+}
+
+[data-slot="select-trigger"][data-state="open"] {
+  background-color: var(--bg-sunken);
+  border-color: var(--line-strong);
+}
+
+@media (hover: hover) {
+  [data-slot="select-trigger"]:hover:not(:disabled) {
+    background-color: var(--control-hover);
+  }
+}
+
+/* A field draws its focus as its own edge and a glow; the transparent outline is what a forced-colour mode paints. */
+:is([data-slot="input"], [data-slot="textarea"]):focus-visible {
+  border-color: var(--focus);
+  outline: 2px solid transparent;
+}
+
+:is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"])[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+/*
+ * One focus ring for the other controls. The vendored one is a faint shadow,
+ * which a forced-colour mode does not draw.
+ */
+:is(
+    .group\/button,
+    [data-slot="switch"],
+    [data-slot="checkbox"],
+    [data-slot="radio-group-item"],
+    [data-slot="select-trigger"],
+    [data-slot="tabs-trigger"],
+    [data-slot="toggle"],
+    [data-slot="toggle-group-item"]
+  ):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  --tw-ring-shadow: 0 0 #0000;
+}
+
+/* --- Switch ------------------------------------------------------------- */
+
+/* One size for every switch. The thumb sits the same distance from each edge. */
+[data-slot="switch"] {
+  width: var(--size-switch-w);
+  height: var(--size-switch-h);
+  background-color: var(--toggle-off);
+}
+
+[data-slot="switch"][data-state="checked"] {
+  background-color: var(--toggle-on);
+}
+
+[data-slot="switch"][data-disabled] {
+  background-color: var(--toggle-locked);
+  opacity: 1;
+}
+
+[data-slot="switch-thumb"] {
+  width: var(--size-thumb);
+  height: var(--size-thumb);
+  margin-inline-start: calc((var(--size-switch-h) - var(--size-thumb)) / 2 - var(--border-w));
+  background-color: var(--thumb-off);
+  box-shadow: var(--control-shadow);
+  translate: 0 0;
+}
+
+[data-slot="switch-thumb"][data-state="checked"] {
+  background-color: var(--thumb-on);
+  translate: calc(var(--size-switch-w) - var(--size-switch-h)) 0;
+}
+
+[data-slot="switch-thumb"][data-disabled] {
+  box-shadow: none;
+}
+
+/*
+ * In a row the switch says its state in words as well, unless the row wrote
+ * the word itself. The word is part of the switch, so it can be clicked; the
+ * empty text after the slash keeps it out of the accessible name.
+ */
+[data-row-control] [data-slot="switch"]:not(span[aria-hidden="true"] + *) {
+  margin-inline-start: calc(var(--spacing) * 8.5);
+
+  &::before {
+    content: "Off";
+    content: "Off" / "";
+    position: absolute;
+    top: 50%;
+    /* Counted from inside the switch's own 1px edge: 10px of space beside it. */
+    right: calc(100% + var(--spacing) * 2.75);
+    translate: 0 -50%;
+    color: var(--fg-muted);
+    font-size: var(--type-xs);
+    /* The line of the row's own text, so that the word sits where a written one would. */
+    line-height: var(--type-sm-line);
+
+    /* The switch keeps its own colours in a forced-colour mode, so its word needs a system one. */
+    @media (forced-colors: active) {
+      color: CanvasText;
+    }
+  }
+
+  &[data-state="checked"]::before {
+    content: "On";
+    content: "On" / "";
+  }
+}
+
+/* --- Menus -------------------------------------------------------------- */
+
+:is([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="select-content"], [data-slot="popover-content"]) {
+  border-radius: var(--shape-menu);
+  box-shadow: var(--elev-floating);
+}
+
+:is([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"]).p-1,
+[data-slot="select-content"] [data-select-viewport] {
+  padding: calc(var(--spacing) * 1.5);
+}
+
+:is([data-slot="dropdown-menu-item"], [data-slot="dropdown-menu-checkbox-item"], [data-slot="dropdown-menu-radio-item"], [data-slot="dropdown-menu-sub-trigger"], [data-slot="select-item"]) {
+  min-height: var(--size-control);
+  padding-block: calc(var(--spacing) * 1.5);
+  gap: calc(var(--spacing) * 2.5);
+  border-radius: calc(var(--shape-control) * 0.7);
+
+  &:not([data-inset]) {
+    padding-inline-start: calc(var(--spacing) * 2.5);
+  }
+
+  &[data-highlighted] {
+    background-color: var(--bg-selected);
+  }
+
+  &[data-variant="destructive"][data-highlighted] {
+    background-color: var(--danger-subtle);
+  }
+}
+
+:is([data-slot="dropdown-menu-label"], [data-slot="dropdown-menu-group-heading"]) {
+  padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 2.5);
+  color: var(--fg-subtle);
+}
+
+[data-slot="dropdown-menu-separator"] {
+  margin: calc(var(--spacing) * 1.25) calc(var(--spacing) * 0.5);
+}
+
+/* --- Veils -------------------------------------------------------------- */
+
+:is([data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"]) {
+  background-color: var(--bg-overlay);
+  backdrop-filter: blur(var(--overlay-blur));
+}
+
+/* --- Dialogs ------------------------------------------------------------ */
+
+/* The veil is light, so the dialog's own shadow is what sets it apart. */
+:is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]) {
+  background-color: var(--bg-surface);
+  border-radius: var(--shape-overlay);
+  box-shadow: var(--elev-modal);
+}
+
+/* A dialog that sets its own padding to nothing (the search) is left alone. */
+:is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]):not(.p-0) {
+  padding: calc(var(--spacing) * 6);
+
+  > [data-slot="dialog-close"],
+  > .group\/button.absolute {
+    top: calc(var(--spacing) * 4);
+    right: calc(var(--spacing) * 4);
+  }
+
+  :is([data-slot="dialog-footer"], [data-slot="alert-dialog-footer"]) {
+    /* With the dialog's own gap, 20px from the last line of the text to the foot. */
+    margin: var(--spacing) calc(var(--spacing) * -6) calc(var(--spacing) * -6);
+    padding: calc(var(--spacing) * 4) calc(var(--spacing) * 6);
+    background-color: var(--bg-sunken);
+    border-radius: 0 0 var(--shape-overlay) var(--shape-overlay);
+  }
+}
+
+/* A dialog that already leaves that much between its parts adds nothing. */
+:is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]).gap-5:not(.p-0) > [data-slot="dialog-footer"] {
+  margin-top: 0;
+}
+
+/*
+ * A form that scrolls with the foot inside it would cut off what the foot pulls
+ * past its edges, so the form reaches the dialog's edges itself.
+ */
+:is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]):not(.p-0) > form.overflow-y-auto {
+  margin: calc(var(--spacing) * -6);
+  padding: calc(var(--spacing) * 6);
+}
+
+/* Forms and questions share one width. Wider dialogs say so with their own class. */
+[data-slot="dialog-content"]:is(.sm\:max-w-sm, .sm\:max-w-md, .sm\:max-w-lg) {
+  max-width: min(calc(var(--layout-column) * 0.65), calc(100% - var(--spacing) * 8));
+}
+
+/* A form that scrolls keeps room on both sides, so that the focus glow of a field is not cut off. */
+[data-slot="dialog-content"] .overflow-y-auto.pr-1 {
+  margin-inline: calc(var(--spacing) * -1);
+  padding-inline: var(--spacing);
+}
+
+[data-slot="alert-dialog-content"][data-size="default"] {
+  max-width: min(calc(var(--layout-column) * 0.65), calc(100% - var(--spacing) * 8));
+}
+
+:is([data-slot="dialog-title"], [data-slot="alert-dialog-title"]) {
+  font-size: var(--type-xl);
+  line-height: var(--type-xl-line);
+  font-weight: var(--weight-display);
+  letter-spacing: var(--tracking-display);
+}
+
+/* --- Search ------------------------------------------------------------- */
+
+/* The search opens high on the window, so that a long list has room below. */
+[data-slot="dialog-content"]:has(> [data-slot="command"]) {
+  top: calc(11vh + var(--spacing) * 4);
+  max-width: min(calc(var(--layout-column) * 0.75), calc(100% - var(--spacing) * 8));
+}
+
+[data-slot="command"] {
+  padding: 0;
+  background-color: var(--bg-surface);
+}
+
+[data-slot="command-input-wrapper"] {
+  padding: 0;
+  border-bottom: var(--border-w) solid var(--line);
+}
+
+/* The typing line is the whole head of the panel: no box of its own. The caret shows where typing goes. */
+[data-slot="command-input-wrapper"] [data-slot="input-group"] {
+  min-height: var(--layout-titlebar-h);
+  padding-inline: calc(var(--spacing) * 3);
+  background-color: transparent;
+  border: 0;
+  --tw-ring-shadow: 0 0 #0000;
+}
+
+[data-slot="command-input"] {
+  font-size: var(--type-lg);
+  line-height: var(--type-lg-line);
+  caret-color: var(--focus);
+}
+
+[data-slot="command-list"] {
+  padding: calc(var(--spacing) * 2);
+  scroll-padding-block: calc(var(--spacing) * 2);
+}
+
+[data-slot="command-group"] {
+  padding: 0;
+}
+
+[data-command-group-heading] {
+  padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 3) var(--spacing);
+  color: var(--fg-subtle);
+}
+
+[data-slot="command-input-wrapper"] [data-slot="input-group-addon"] {
+  padding-inline-end: var(--spacing);
+}
+
+[data-slot="command-input-wrapper"] [data-slot="input-group-addon"] > svg {
+  width: calc(var(--spacing) * 4.5);
+  height: calc(var(--spacing) * 4.5);
+  color: var(--fg-subtle);
+  opacity: 1;
+}
+
+[data-slot="command-item"] {
+  min-height: calc(var(--size-control) + var(--spacing) * 2);
+  padding-inline: calc(var(--spacing) * 3);
+  gap: calc(var(--spacing) * 3);
+
+  > svg {
+    color: var(--fg-subtle);
+  }
+
+  &[data-selected] {
+    background-color: var(--bg-selected);
+
+    > svg {
+      color: var(--fg);
+    }
+  }
+}
+
+/* --- Toasts ------------------------------------------------------------- */
+
+/* A note sits low on the sheet, centred on it and not on the window. */
+:root [data-sonner-toaster][data-y-position="bottom"] {
+  bottom: calc(var(--spacing) * 7);
+}
+
+/* The sidebar shows from 1000px on, and is narrower up to 1180px (AppShell.svelte). */
+@media (min-width: 1000px) {
+  :root [data-sonner-toaster][data-x-position="center"] {
+    left: calc(50% + (var(--layout-sidebar-w) - var(--layout-frame-gap)) / 2);
+  }
+}
+
+@media (min-width: 1000px) and (max-width: 1180px) {
+  :root [data-sonner-toaster][data-x-position="center"] {
+    left: calc(50% + (var(--layout-sidebar-w-narrow) - var(--layout-frame-gap)) / 2);
+  }
+}
+
+/* An ink note: it is set apart from the page without a coloured tint. */
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
+  min-height: calc(var(--spacing) * 11);
+  padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 2) calc(var(--spacing) * 1.5) calc(var(--spacing) * 4);
+  font-family: var(--font-ui);
+  background: var(--primary);
+  color: var(--on-primary);
+  border: 0;
+  border-radius: var(--shape-menu);
+  box-shadow: var(--elev-floating);
+  font-size: var(--type-xs);
+  line-height: var(--type-xs-line);
+
+  [data-description] {
+    color: inherit;
+  }
+
+  [data-button] {
+    height: var(--size-control-sm);
+    border-radius: calc(var(--shape-control) * 0.7);
+    background: transparent;
+    color: inherit;
+    font-weight: var(--weight-display);
+
+    &:hover {
+      background: color-mix(in srgb, var(--on-primary) 16%, transparent);
+    }
+  }
+}
+
+/* --- Pages -------------------------------------------------------------- */
+
+/* How tall the slim title bar is. A row brought into view stops below it. */
+[data-page] {
+  --page-bar: calc(var(--layout-titlebar-h) - var(--spacing));
+}
+
+[data-page-body] {
+  scrollbar-gutter: stable both-edges;
+  scroll-padding-top: var(--page-bar);
+}
+
+/* What a page keeps at the top while it scrolls stays below the slim bar. */
+[data-page-body][data-slim] .sticky.top-0 {
+  top: var(--page-bar);
+}
+
+[data-page-body][data-slim] .sticky.top-36 {
+  top: calc(var(--spacing) * 36 + var(--page-bar));
+}
+
+/* An editor's save bar lies on the sheet, so it takes the sheet's tone. */
+[data-save-bar] {
+  background-color: var(--bg-sheet);
+}
+
+/* --- Cards -------------------------------------------------------------- */
+
+/* A hairline between the rows of a card, inset as far as the rows' own text. */
+[data-rows] > :not(.sr-only, .absolute, .sticky) {
+  position: relative;
+}
+
+[data-rows] > * + :not(.sr-only, .absolute, .sticky)::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: var(--row-x);
+  left: var(--row-x);
+  border-top: var(--border-w) solid var(--line-subtle);
+}
+
+/* A tinted first or last row follows the card's corners. */
+[data-rows] > :first-child {
+  border-top-left-radius: calc(var(--shape-surface) - var(--border-w));
+  border-top-right-radius: calc(var(--shape-surface) - var(--border-w));
+}
+
+[data-rows] > :last-child {
+  border-bottom-left-radius: calc(var(--shape-surface) - var(--border-w));
+  border-bottom-right-radius: calc(var(--shape-surface) - var(--border-w));
+}
+
+/* A card drawn by a page has its own line already: no second ring from the shadow. */
+.bg-surface.shadow-raised {
+  box-shadow: var(--control-shadow);
+}
+
+/*
+ * Its text starts where the hairlines and the section titles do. The chart of
+ * days keeps its own padding: its thirty bars need the width to stay big
+ * enough to point at.
+ */
+[data-rows] > .px-4,
+.rounded-surface:is(.px-4, .px-5, .p-4):not(:has([data-day])) {
+  padding-inline: var(--row-x);
+}
+
+/* The fill of a chosen first or last entry follows the corners of a list. */
+.rounded-surface.divide-y > li:first-child,
+.rounded-surface.divide-y > li:first-child > * {
+  border-top-left-radius: calc(var(--shape-surface) - var(--border-w));
+  border-top-right-radius: calc(var(--shape-surface) - var(--border-w));
+}
+
+.rounded-surface.divide-y > li:last-child,
+.rounded-surface.divide-y > li:last-child > * {
+  border-bottom-left-radius: calc(var(--shape-surface) - var(--border-w));
+  border-bottom-right-radius: calc(var(--shape-surface) - var(--border-w));
+}
+
+/* --- Words -------------------------------------------------------------- */
+
+/* Nothing is written in capitals, whatever an older heading asks for. */
+.uppercase {
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+/* --- Forced colours ----------------------------------------------------- */
+
+/*
+ * The system repaints borders and outlines and drops shadows and fills. So
+ * what a shadow or a fill alone set apart gets a line: floating layers, the
+ * chosen entry, and the switch, which keeps its own (system) colours.
+ */
+@media (forced-colors: active) {
+  :is(
+    [data-slot="dialog-content"],
+    [data-slot="alert-dialog-content"],
+    [data-slot="popover-content"],
+    [data-slot="dropdown-menu-content"],
+    [data-slot="dropdown-menu-sub-content"],
+    [data-slot="select-content"],
+    [data-slot="tooltip-content"],
+    [data-sonner-toast]
+  ) {
+    outline: 1px solid CanvasText;
+  }
+
+  /* The list of a select draws a clear outline of its own, so its edge is a border. */
+  [data-slot="select-content"] {
+    border: var(--border-w) solid CanvasText;
+  }
+
+  :is([aria-current]:not([aria-current="false"]), [role="radio"][aria-checked="true"], [role="tab"][aria-selected="true"], [role="option"][aria-selected="true"], [data-highlighted]):not(:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
 
   /*
-   * An outline button in dark mode. The vendored hover fills it with half
-   * the strong line colour, which is a mid grey under light text wherever
-   * that line is opaque. Instead it takes the theme's own surface states:
-   * the pressed fill with the hover tint laid over it, which reads as a step
-   * up from the resting fill and keeps the label as readable as those
-   * tokens promise.
+   * A row of search or of a menu hides its outline with a clear one, which the
+   * system paints on every row. Only the chosen row keeps one.
    */
-  [data-mode="dark"] .group\/button.border-border:hover {
-    background-color: var(--bg-active);
-    background-image: linear-gradient(var(--bg-hover), var(--bg-hover));
+  :is([data-slot="command-item"], [data-slot="dropdown-menu-item"], [data-slot="dropdown-menu-checkbox-item"], [data-slot="dropdown-menu-radio-item"], [data-slot="dropdown-menu-sub-trigger"], [data-slot="select-item"]) {
+    outline: 2px solid Canvas;
+    outline-offset: -2px;
+  }
+
+  :is([data-slot="command-item"][data-selected], [data-highlighted]) {
+    outline-color: Highlight;
+  }
+
+  /* Marked words would keep the system's mark colour on no background. */
+  mark {
+    background-color: Mark;
+    color: MarkText;
+  }
+
+  /* The search's typing line is the head of the panel, so the ring goes round all of it. */
+  [data-slot="command-input"] {
+    outline: none;
+  }
+
+  [data-slot="command-input-wrapper"] [data-slot="input-group"] {
+    outline: 2px solid Highlight;
+    outline-offset: -6px;
+  }
+
+  [data-slot="switch"],
+  [data-slot="switch-thumb"] {
+    forced-color-adjust: none;
+  }
+
+  /* The bars of the levels are fills alone: without their own colours only the unset ones would be left. */
+  [data-scope-stack],
+  [data-scope-stack] > span {
+    forced-color-adjust: none;
+  }
+
+  [data-scope-stack] > span {
+    background: GrayText;
+  }
+
+  [data-scope-stack] > span[data-set] {
+    background: CanvasText;
+    opacity: 1;
+  }
+
+  /* Off is hollow and on is filled, so the two never look alike. */
+  [data-slot="switch"][data-state="unchecked"]:not([data-disabled]) {
+    border-color: CanvasText;
+  }
+
+  [data-slot="switch"][data-disabled] [data-slot="switch-thumb"] {
+    background-color: Canvas;
+  }
+
+  /* The dot of a state keeps its colour; the word beside it says the same. */
+  [data-dot] {
+    forced-color-adjust: none;
   }
 }
 

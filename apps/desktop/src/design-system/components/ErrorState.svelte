@@ -19,7 +19,7 @@
     {#if onretry}<Button variant="outline" size="sm" onclick={onretry}>Try again</Button>{/if}
   {/snippet}
   {#if detail}
-    <button type="button" class="text-fg-muted underline underline-offset-2" onclick={() => (showDetail = !showDetail)}>
+    <button type="button" class="text-fg-muted inline-flex min-h-6 items-center underline underline-offset-2" onclick={() => (showDetail = !showDetail)}>
       {showDetail ? "Hide details" : "Show details"}
     </button>
     {#if showDetail}

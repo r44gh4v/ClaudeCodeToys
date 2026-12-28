@@ -20,20 +20,37 @@ let settingsBefore = "";
 
 export const forms: Form[] = [
   {
-    name: "the theme editor, with its further settings open",
+    name: "the editor of the sidebar entries, on the app's Settings",
     part: "main",
     show: async (app) => {
-      await openPage(app, "Appearance");
-      await app.getByRole("button", { name: "Edit", exact: true }).click();
-      await expect(app.getByRole("heading", { level: 1, name: "Harbour" })).toBeVisible();
-      await app.getByRole("button", { name: "Shape, shadows, type and motion" }).click();
+      await openPage(app, "Settings");
+      await app.getByRole("button", { name: "Choose sidebar entries" }).click();
+      await expect(app.getByRole("button", { name: "Done with Sidebar", expanded: true })).toBeVisible();
+    },
+  },
+  {
+    name: "the editor of the parts of the Overview, on the app's Settings",
+    part: "main",
+    show: async (app) => {
+      await openPage(app, "Settings");
+      await app.getByRole("button", { name: "Choose Overview parts" }).click();
+      await expect(app.getByRole("button", { name: "Done with Overview", expanded: true })).toBeVisible();
+    },
+  },
+  {
+    name: "the editor of the keyboard shortcuts, on the app's Settings",
+    part: "main",
+    show: async (app) => {
+      await openPage(app, "Settings");
+      await app.getByRole("button", { name: "Change keyboard shortcuts" }).click();
+      await expect(app.getByRole("button", { name: "Done with Keyboard shortcuts", expanded: true })).toBeVisible();
     },
   },
   {
     name: "the credentials notice before the JSON view",
     part: "main",
     show: async (app) => {
-      await openPage(app, "Settings");
+      await openPage(app, "Claude settings");
       await app.getByRole("radio", { name: "JSON", exact: true }).click();
       await expect(app.getByRole("button", { name: "Show the file, including credentials" })).toBeVisible();
     },
@@ -108,8 +125,9 @@ export const forms: Form[] = [
     name: "a recorded shortcut that is taken",
     part: "dialog",
     show: async (app) => {
-      await openPage(app, "Preferences");
-      await app.getByRole("button", { name: "Change the shortcut for Go to Settings" }).click();
+      await openPage(app, "Settings");
+      await app.getByRole("button", { name: "Change keyboard shortcuts" }).click();
+      await app.getByRole("button", { name: "Change the shortcut for Go to Claude settings" }).click();
       await expect(app.getByRole("dialog")).toBeVisible();
       await app.keyboard.press("Control+Shift+H");
     },
@@ -118,8 +136,9 @@ export const forms: Form[] = [
     name: "a recorded shortcut that is free",
     part: "dialog",
     show: async (app) => {
-      await openPage(app, "Preferences");
-      await app.getByRole("button", { name: "Change the shortcut for Go to Settings" }).click();
+      await openPage(app, "Settings");
+      await app.getByRole("button", { name: "Change keyboard shortcuts" }).click();
+      await app.getByRole("button", { name: "Change the shortcut for Go to Claude settings" }).click();
       await expect(app.getByRole("dialog")).toBeVisible();
       await app.keyboard.press("Control+Shift+P");
     },
@@ -201,7 +220,7 @@ export const forms: Form[] = [
     name: "the JSON view of the settings",
     part: "main",
     show: async (app) => {
-      await openPage(app, "Settings");
+      await openPage(app, "Claude settings");
       await app.getByRole("radio", { name: "JSON", exact: true }).click();
       await app.getByRole("button", { name: "Show the file, including credentials" }).click();
       await expect(app.getByRole("textbox", { name: /^Contents of / })).toBeVisible();

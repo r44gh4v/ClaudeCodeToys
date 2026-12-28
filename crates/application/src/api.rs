@@ -43,7 +43,6 @@ use crate::registry::RegistryService;
 use crate::runs::Runs;
 use crate::settings::SettingsService;
 use crate::templates::TemplateService;
-use crate::themes::ThemeService;
 use crate::usage::UsageService;
 
 /// Largest export the app will write. Exports are small text files.
@@ -76,7 +75,7 @@ pub struct Ports {
     pub opener: Arc<dyn SystemOpener>,
     pub saver: Arc<dyn FileSaver>,
     pub window: Arc<dyn AppWindow>,
-    /// The app's own files in its data folder: user themes and templates.
+    /// The app's own files in its data folder: document templates.
     pub app_files: Arc<dyn AppFiles>,
     /// The one way out to the network, used only when the user allows it.
     pub fetcher: Arc<dyn ReferenceFetcher>,
@@ -104,7 +103,6 @@ pub struct AppApi {
     pub conversations: Arc<ConversationService>,
     pub profiles: Arc<ProfileService>,
     pub diagnostics: Arc<DiagnosticsService>,
-    pub themes: Arc<ThemeService>,
     pub templates: Arc<TemplateService>,
     pub reference: Arc<ReferenceService>,
     pub runs: Runs,
@@ -190,7 +188,6 @@ impl AppApi {
             ports.store.clone(),
             ports.clock.clone(),
         ));
-        let themes = Arc::new(ThemeService::new(ports.app_files.clone()));
         let templates = Arc::new(TemplateService::new(ports.app_files.clone()));
         let reference = Arc::new(ReferenceService::new(knowledge, ports.fetcher.clone(), ports.app_files.clone(), ports.prefs.clone(), ports.clock.clone()));
         Self {
@@ -211,7 +208,6 @@ impl AppApi {
             conversations,
             profiles,
             diagnostics,
-            themes,
             templates,
             reference,
             runs: Runs::default(),
@@ -1119,30 +1115,6 @@ impl ApiHandler for AppApi {
     async fn cli_compose(&self, args: ComposeArgs) -> ApiResult<ComposedCommand> {
         let snapshot = self.registry.entries(&args.environment).await?;
         cli::compose(&snapshot.entries, &args)
-    }
-
-    async fn themes_list(&self, _: ()) -> ApiResult<ThemesOverview> {
-        self.themes.list().await
-    }
-
-    async fn themes_save(&self, args: SaveThemeArgs) -> ApiResult<UserTheme> {
-        self.themes.save(&args).await
-    }
-
-    async fn themes_rename(&self, args: RenameThemeArgs) -> ApiResult<UserTheme> {
-        self.themes.rename(&args).await
-    }
-
-    async fn themes_delete(&self, args: IdArgs) -> ApiResult<()> {
-        self.themes.delete(&args.id).await
-    }
-
-    async fn themes_export(&self, args: IdArgs) -> ApiResult<ExportedFile> {
-        self.themes.export(&args.id).await
-    }
-
-    async fn themes_import(&self, args: ImportThemeArgs) -> ApiResult<ImportedTheme> {
-        self.themes.import(&args.text).await
     }
 }
 

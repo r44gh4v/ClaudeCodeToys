@@ -94,7 +94,7 @@
       {#each keys as key (key)}
         {const secret = $derived(secretKeys.includes(key))}
         <li class="flex items-center gap-2">
-          <code class="text-fg bg-sunken rounded-control flex h-8 w-2/5 min-w-0 items-center truncate px-2.5 text-xs" title={key}>{key}</code>
+          <code class="text-fg bg-sunken rounded-control h-control flex w-2/5 min-w-0 items-center truncate px-2.5 text-xs" title={key}>{key}</code>
           <Input
             type={secret && !revealed[key] ? "password" : "text"}
             value={entries[key]}

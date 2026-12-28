@@ -6,7 +6,7 @@
  * the sample backend directly, to arrange state or to check what a save
  * really wrote.
  */
-import { type APIRequestContext, type Page, test as base, expect } from "@playwright/test";
+import { type APIRequestContext, type Locator, type Page, test as base, expect } from "@playwright/test";
 
 interface Reply<T> {
   ok?: T;
@@ -60,9 +60,19 @@ export const test = base.extend<{ backend: Backend; app: Page }>({
 
 export { expect };
 
+/** A page's entry in the sidebar, with the folded groups opened until it shows. */
+export async function sidebarLink(page: Page, name: string): Promise<Locator> {
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const link = nav.getByRole("link", { name, exact: true });
+  await expect(nav.getByRole("link").first()).toBeVisible();
+  const folded = nav.getByRole("button", { expanded: false });
+  while (!(await link.isVisible()) && (await folded.count()) > 0) await folded.first().click();
+  return link;
+}
+
 /** Opens a page of the app through the sidebar, as a user would. */
 export async function openPage(page: Page, name: string): Promise<void> {
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name, exact: true }).click();
+  await (await sidebarLink(page, name)).click();
   await expect(page.getByRole("heading", { level: 1, name, exact: true })).toBeVisible();
 }
 

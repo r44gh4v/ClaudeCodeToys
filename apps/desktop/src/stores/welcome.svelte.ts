@@ -30,7 +30,7 @@ class Welcome {
     void backend.call("prefs_set", { key: PREF_KEY, value: { seen: true } }).catch(() => undefined);
   }
 
-  /** Shows it again, from Appearance. */
+  /** Shows it again, from the Settings page. */
   show(): void {
     this.open = true;
   }

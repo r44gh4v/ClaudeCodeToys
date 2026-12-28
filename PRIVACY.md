@@ -12,7 +12,7 @@ ClaudeCodeToys runs on your computer and keeps everything there. It has no accou
 - The plugins you installed and the marketplaces Claude Code downloaded, to list them.
 - Claude Code's session records, to total up token use. It extracts token counts, dates, model names and folder paths. It does not extract what you or the model wrote. The Conversations page reads only the start and the end of recent records for the folder and model, with each file's name, size and date.
 - The installed Claude Code version and where it is installed, in each environment (for example each WSL distribution). On macOS and Linux it asks your login shell where `claude` is, what `PATH` holds and where the configuration is, which runs your shell's startup files.
-- Claude Code's own state file, `~/.claude.json`, which can hold credentials. The app opens it to find how Claude Code was installed, which project folders it knows, your MCP servers and which of a project's servers you approved or turned off, and the settings Claude Code keeps there, which the Settings page shows. It uses only those entries, masks credentials in them before showing them, and keeps no copy of the file. Changing an MCP server kept there records nothing in History. If such a change fails and the server cannot be put back either, its entry, credentials included, is written to a file in the app's data folder so that it is not lost.
+- Claude Code's own state file, `~/.claude.json`, which can hold credentials. The app opens it to find how Claude Code was installed, which project folders it knows, your MCP servers and which of a project's servers you approved or turned off, and the settings Claude Code keeps there, which the Claude settings page shows. It uses only those entries, masks credentials in them before showing them, and keeps no copy of the file. Changing an MCP server kept there records nothing in History. If such a change fails and the server cannot be put back either, its entry, credentials included, is written to a file in the app's data folder so that it is not lost.
 
 Adding, changing or copying one of your own servers is done by running `claude` with the whole entry, credentials included, as an argument. On macOS, Linux and WSL, other accounts on the same computer can read a running program's arguments, so they could read those values for the moment it runs. The app says so before it does this. A `${NAME}` reference, with the value set in your environment, keeps the value out.
 
@@ -23,7 +23,7 @@ It does not open Claude Code's credential store (`.credentials.json`).
 In its own data folder on your computer:
 
 - Your preferences for the app, the projects you registered, and profiles you saved.
-- Themes and document templates you made or added. A template holds the text of the document you saved it from.
+- Document templates you made or added. A template holds the text of the document you saved it from.
 - A history of every change it made to a configuration file, with the file's content before and after, so that you can undo it. If a file contained a credential, that history contains it too. History is never sent anywhere, and never exported as a whole. You can save a copy of the version from before one change to a place you choose.
 - History is kept until you delete it. On the History page you can delete changes older than a number of days, or all of them, and you can choose to keep changes for 30 days, 90 days or a year instead, in which case older ones are deleted each time the app starts. Copies of the app's database kept beside it can hold history too: one made before upgrading to a new version (`claudecodetoys.db.pre-migration`, deleted after the next successful start), and a database you set aside to start fresh (`claudecodetoys.db.set-aside`). Deleting all history removes the copy made before an upgrade; deleting older changes does not. A database you set aside also holds your profiles and projects, so it stays until you delete the file yourself.
 - What it discovered about your Claude Code version's settings and options, and, if you downloaded it, a newer copy of the reference information.
@@ -33,13 +33,13 @@ In its own data folder on your computer:
 
 On Windows, the web view that shows the app is told not to keep what you type into forms as suggestions.
 
-All of it is in one folder (on macOS the system also keeps a little for the web view in places of its own). On macOS and Linux only your account can open that folder; on Windows it lies in your user profile and takes its access rules. The Appearance page shows where it and the logs are, and "Remove app data" there deletes it (on macOS also the folders the system keeps for the app); it never touches Claude Code's files. A Microsoft Store copy's data goes when you uninstall it.
+All of it is in one folder (on macOS the system also keeps a little for the web view in places of its own). On macOS and Linux only your account can open that folder; on Windows it lies in your user profile and takes its access rules. The Settings page shows where it and the logs are, and "Remove app data" there deletes it (on macOS also the folders the system keeps for the app); it never touches Claude Code's files. A Microsoft Store copy's data goes when you uninstall it.
 
 ## What leaves your computer
 
 Nothing about you or your setup is sent by the app.
 
-**Downloading newer reference information** is off until you turn it on under Preferences, and even then happens only when you press Update. The app then asks these addresses for a public page each, using your computer's `curl`:
+**Downloading newer reference information** is off until you turn it on under Settings, and even then happens only when you press Update. The app then asks these addresses for a public page each, using your computer's `curl`:
 
 - `https://code.claude.com/docs/en/settings-reference.md`
 - `https://code.claude.com/docs/en/env-vars.md`
@@ -68,7 +68,7 @@ This does not exist yet. It will be off until you turn it on, and will be descri
 
 ## Exports
 
-An export is written only where you choose. A copy of an earlier version saved from History is the file exactly as it was, with nothing masked; if it looks like it holds a password or token, the app asks you to confirm before writing it. A profile you export has credential-looking values removed. A skill, command, agent, output style, rule or instruction file you export has lines that look like credentials masked, and MCP servers and hooks you export have credentials left out. A theme you export holds its name, its description and its colour, shape, type and motion values, nothing else. A preferences file you export holds your keyboard shortcuts and the layout of the sidebar and the Overview, nothing else.
+An export is written only where you choose. A copy of an earlier version saved from History is the file exactly as it was, with nothing masked; if it looks like it holds a password or token, the app asks you to confirm before writing it. A profile you export has credential-looking values removed. A skill, command, agent, output style, rule or instruction file you export has lines that look like credentials masked, and MCP servers and hooks you export have credentials left out. A preferences file you export holds your keyboard shortcuts and the layout of the sidebar and the Overview, nothing else.
 
 ## Children, accounts, advertising, sale of data
 

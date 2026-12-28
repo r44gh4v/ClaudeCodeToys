@@ -1,14 +1,14 @@
 /**
- * The choices on the Appearance page that no other journey makes: light or
- * dark, density and motion.
+ * The choices under Appearance on the Settings page that no other journey makes:
+ * light or dark, spacing and movement.
  */
 import { expect, openPage, test } from "./fixtures";
 
-const system = { theme: "workshop", mode: "system", density: "comfortable", motion: "full" };
+const system = { theme: "standard", mode: "system", density: "comfortable", face: "geist", motion: "full" };
 
-test("light or dark, density and motion apply at once and are remembered", async ({ app, backend }) => {
+test("light or dark, spacing and movement apply at once and are remembered", async ({ app, backend }) => {
   await app.emulateMedia({ colorScheme: "light" });
-  await openPage(app, "Appearance");
+  await openPage(app, "Settings");
   const page = app.locator("html");
   const choose = (group: string, choice: string) => app.getByRole("radiogroup", { name: group }).getByRole("radio", { name: choice }).click();
   try {
@@ -19,9 +19,9 @@ test("light or dark, density and motion apply at once and are remembered", async
 
     await choose("Light or dark", "Light");
     await expect(page).toHaveAttribute("data-mode", "light");
-    await choose("Density", "Compact");
+    await choose("Spacing", "Compact");
     await expect(page).toHaveAttribute("data-density", "compact");
-    await choose("Animation", "Reduced");
+    await app.getByRole("switch", { name: "Less movement" }).click();
     await expect(page).toHaveAttribute("data-motion", "reduced");
 
     await app.reload();
@@ -36,10 +36,10 @@ test("light or dark, density and motion apply at once and are remembered", async
   }
 });
 
-test("reduced animation stops what would repeat for ever, such as a loading spinner", async ({ app, backend }) => {
-  await openPage(app, "Appearance");
+test("less movement stops what would repeat for ever, such as a loading spinner", async ({ app, backend }) => {
+  await openPage(app, "Settings");
   try {
-    await app.getByRole("radiogroup", { name: "Animation" }).getByRole("radio", { name: "Reduced" }).click();
+    await app.getByRole("switch", { name: "Less movement" }).click();
     await expect(app.locator("html")).toHaveAttribute("data-motion", "reduced");
     const animation = await app.evaluate(() => {
       const spinner = document.body.appendChild(document.createElement("div"));
@@ -56,27 +56,27 @@ test("reduced animation stops what would repeat for ever, such as a loading spin
   }
 });
 
-test("the arrow keys move through the themes and choose one, from a single Tab stop", async ({ app, backend }) => {
-  await openPage(app, "Appearance");
-  const themes = app.getByRole("radiogroup", { name: "Theme" }).getByRole("radio");
-  const chosen = app.getByRole("radiogroup", { name: "Theme" }).getByRole("radio", { checked: true });
+test("the arrow keys move through a set of choices and choose one, from a single Tab stop", async ({ app, backend }) => {
+  await openPage(app, "Settings");
+  const group = app.getByRole("radiogroup", { name: "Light or dark" });
+  const choices = group.getByRole("radio");
   try {
-    await expect(themes.first()).toHaveAttribute("aria-checked", "true");
-    await expect(themes.and(app.locator('[tabindex="0"]'))).toHaveCount(1);
-    await chosen.focus();
+    await expect(choices.and(app.locator('[tabindex="0"]'))).toHaveCount(1);
+    await group.getByRole("radio", { checked: true }).focus();
+    await expect(choices.first()).toBeFocused();
     await app.keyboard.press("ArrowRight");
-    await expect(themes.nth(1)).toHaveAttribute("aria-checked", "true");
-    await expect(themes.nth(1)).toBeFocused();
-    await expect(app.locator("html")).toHaveAttribute("data-theme", "toybox");
+    await expect(choices.nth(1)).toHaveAttribute("aria-checked", "true");
+    await expect(choices.nth(1)).toBeFocused();
+    await expect(app.locator("html")).toHaveAttribute("data-mode", "light");
     // Round the ends, both ways.
     await app.keyboard.press("ArrowLeft");
     await app.keyboard.press("ArrowUp");
-    await expect(themes.last()).toHaveAttribute("aria-checked", "true");
-    await expect(themes.last()).toBeFocused();
+    await expect(choices.last()).toHaveAttribute("aria-checked", "true");
+    await expect(choices.last()).toBeFocused();
     await app.keyboard.press("ArrowDown");
-    await expect(themes.first()).toBeFocused();
+    await expect(choices.first()).toBeFocused();
     await app.keyboard.press("Tab");
-    expect(await app.getByRole("radiogroup", { name: "Theme" }).evaluate((group) => group.contains(document.activeElement))).toBe(false);
+    expect(await group.evaluate((element) => element.contains(document.activeElement))).toBe(false);
   } finally {
     await backend.call("prefs_set", { key: "appearance", value: system });
   }

@@ -1,5 +1,16 @@
 import { type ClassValue, clsx } from "clsx";
-import { twMerge } from "tailwind-merge";
+import { extendTailwindMerge } from "tailwind-merge";
+
+// The named sizes and the caption step of design-system/tokens.css. Without them `text-caption`
+// would pass for a colour, and `h-control` would not give way to a later height.
+const twMerge = extendTailwindMerge({
+  extend: {
+    theme: {
+      spacing: ["icon", "icon-sm", "control", "control-sm", "nav", "row", "field", "row-x", "row-y", "section", "frame", "sidebar", "titlebar"],
+      text: ["caption"],
+    },
+  },
+});
 
 /** Joins class names and resolves conflicting Tailwind utilities. */
 export function cn(...inputs: ClassValue[]): string {

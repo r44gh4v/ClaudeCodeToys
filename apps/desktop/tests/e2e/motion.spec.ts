@@ -1,5 +1,5 @@
 /**
- * With less movement asked for, by the system or in Appearance, nothing moves
+ * With less movement asked for, by the system or on the app's Settings page, nothing moves
  * for longer than an instant: on a page, while something loads or runs, and
  * when a dialog, a menu or a list opens.
  */
@@ -59,9 +59,9 @@ const ways = [
     async restore(_backend: Backend, _before: unknown) {},
   },
   {
-    name: "Appearance is set to reduced animation",
+    name: "the app's Settings asks for less movement",
     async ask(app: Page, backend: Backend) {
-      await backend.call("prefs_set", { key: "appearance", value: { theme: "workshop", mode: "light", density: "comfortable", motion: "reduced" } });
+      await backend.call("prefs_set", { key: "appearance", value: { theme: "standard", mode: "light", density: "comfortable", face: "geist", motion: "reduced" } });
       await app.reload();
       await expect(app.locator("html")).toHaveAttribute("data-motion", "reduced");
     },
@@ -132,7 +132,7 @@ for (const way of ways) {
     });
 
     test("choosing a settings category goes there at once", async ({ app }) => {
-      await openPage(app, "Settings");
+      await openPage(app, "Claude settings");
       const categories = app.getByRole("navigation", { name: "Setting categories" }).getByRole("button");
       await expect(categories.nth(3)).toBeVisible();
       // Read in the same turn as the click: a smooth scroll would not have started yet.

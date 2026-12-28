@@ -18,6 +18,16 @@ describe("router addresses", () => {
     expect(router.location).toEqual({ path: "instructions", rest: [], query: { file: value, scope: "user" } });
   });
 
+  it.each([
+    ["#/appearance", "appearance"],
+    ["#/preferences", "general"],
+    ["#/preferences?section=overview", "overview"],
+  ])("opens %s as a section of the Settings page", async (address, section) => {
+    window.location.hash = address;
+    await settled();
+    expect(router.location).toEqual({ path: "app", rest: [], query: { section } });
+  });
+
   it("takes a parameter named __proto__ as an ordinary entry", async () => {
     window.location.hash = "#/settings?__proto__=x&key=model";
     await settled();

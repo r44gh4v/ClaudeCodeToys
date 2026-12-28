@@ -110,7 +110,7 @@ pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
     // One distribution is left without Claude Code, to show how to install it.
     let mut probe = FixedProbe::new(vec![host, ubuntu, debian], &[CLAUDE]);
     probe.without = vec![EnvironmentId::wsl("Debian")];
-    let api = assemble(info, fs, runner, probe, app_files(repo_root), repo_root);
+    let api = assemble(info, fs, runner, probe, app_files(), repo_root);
     let _ = api.projects_add(AddProjectArgs { environment: EnvironmentId::host(), path: r"C:\work\app".to_owned(), name: Some("App".to_owned()) }).await;
     api
 }

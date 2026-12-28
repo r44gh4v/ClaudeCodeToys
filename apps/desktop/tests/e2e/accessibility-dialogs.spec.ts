@@ -2,7 +2,7 @@
  * The page audit (accessibility.spec.ts) sees each page as it first appears.
  * This one opens what appears later (dialogs, menus and lists, from
  * overlays.ts, and forms that replace part of a page, from forms.ts) and
- * checks each with the same rules, in every theme and mode. Only the opened part is checked:
+ * checks each with the same rules, in light and dark. Only the opened part is checked:
  * the page behind it is covered by the other test.
  */
 import fs from "node:fs";
@@ -23,7 +23,7 @@ interface AxeLike {
   run(context: Element, options: unknown): Promise<{ violations: { id: string; nodes: AxeNode[] }[] }>;
 }
 
-/** Runs the rules on the part that is open now, once per theme and mode. */
+/** Runs the rules on the part that is open now, once in light and once in dark. */
 async function audit(page: Page, part: Part): Promise<void> {
   // Resting colours are what is checked: the pointer is moved off whatever was just pressed.
   await page.mouse.move(0, 0);
@@ -56,7 +56,7 @@ async function audit(page: Page, part: Part): Promise<void> {
     const still = document.createElement("style");
     still.textContent = "*, *::before, *::after { transition: none !important; animation: none !important; }";
     document.head.appendChild(still);
-    for (const theme of ["workshop", "toybox", "terminal", "contrast"]) {
+    for (const theme of ["standard"]) {
       for (const mode of ["light", "dark"]) {
         root.dataset.theme = theme;
         root.dataset.mode = mode;
@@ -103,7 +103,7 @@ test("every dialog, menu and list in the code is checked here", () => {
 });
 
 for (const overlay of overlays) {
-  test(`${overlay.name} passes the accessibility rules in every theme`, async ({ app, backend }) => {
+  test(`${overlay.name} passes the accessibility rules in light and dark`, async ({ app, backend }) => {
     try {
       await open(app, backend, overlay, "mouse");
       await audit(app, overlay.part);
@@ -114,7 +114,7 @@ for (const overlay of overlays) {
 }
 
 for (const form of forms) {
-  test(`${form.name} passes the accessibility rules in every theme`, async ({ app, backend }) => {
+  test(`${form.name} passes the accessibility rules in light and dark`, async ({ app, backend }) => {
     try {
       await form.show(app, backend);
       await audit(app, form.part);

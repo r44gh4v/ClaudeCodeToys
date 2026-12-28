@@ -50,11 +50,16 @@ export async function webkitDriver(app, driver, port) {
   const { sessionId } = await send("POST", "/session", { capabilities: { alwaysMatch: { "webkitgtk:browserOptions": { binary: app, args: [] } } } });
   const at = `/session/${sessionId}`;
   const element = async (selector) => Object.values(await send("POST", `${at}/element`, { using: "css selector", value: selector }))[0];
+  const evaluate = (fn, arg) => send("POST", `${at}/execute/sync`, { script: `return (${fn}).apply(null, arguments);`, args: arg === undefined ? [] : [arg] });
+  // Playwright brings an element into view before it acts on it. This driver
+  // does not reliably scroll the page's own scrolling area, so it is done here.
+  const reveal = (selector) => evaluate((wanted) => document.querySelector(wanted)?.scrollIntoView({ block: "center", inline: "nearest" }), selector);
   return {
     kind: "webdriver",
     errors: [],
-    evaluate: (fn, arg) => send("POST", `${at}/execute/sync`, { script: `return (${fn}).apply(null, arguments);`, args: arg === undefined ? [] : [arg] }),
+    evaluate,
     async click(selector) {
+      await reveal(selector);
       try {
         await send("POST", `${at}/element/${await element(selector)}/click`, {});
       } catch (error) {
@@ -63,6 +68,7 @@ export async function webkitDriver(app, driver, port) {
       }
     },
     async fill(selector, text) {
+      await reveal(selector);
       const id = await element(selector);
       await send("POST", `${at}/element/${id}/clear`, {});
       await send("POST", `${at}/element/${id}/value`, { text });

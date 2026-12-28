@@ -237,7 +237,7 @@
     {/if}
   {:else}
     {#if preferences.loaded}
-      <EmptyState icon={LayoutList} title="Every section is hidden" description="Choose what the Overview shows, and in which order, on the Preferences page.">
+      <EmptyState icon={LayoutList} title="Every section is hidden" description="Choose what the Overview shows, and in which order, on the Settings page.">
         {#snippet actions()}
           <Button variant="outline" size="sm" onclick={() => router.navigate("preferences", { section: "overview" })}>Arrange the Overview</Button>
         {/snippet}

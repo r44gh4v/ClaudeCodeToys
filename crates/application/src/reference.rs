@@ -109,7 +109,7 @@ impl ReferenceService {
     /// arrives and reads properly.
     pub async fn update(&self) -> ApiResult<ReferenceStatus> {
         if !self.allowed().await? {
-            return Err(ApiError::new(ErrorCode::InvalidInput, "Downloading reference information is turned off. Turn it on in Preferences first."));
+            return Err(ApiError::new(ErrorCode::InvalidInput, "Downloading reference information is turned off. Turn it on in Settings first."));
         }
         {
             let _guard = self.changing.lock().await;

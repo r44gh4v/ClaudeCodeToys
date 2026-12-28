@@ -18,38 +18,37 @@
 {#if diff.identical || diff.hunks.length === 0}
   <p class="text-fg-muted bg-sunken rounded-control px-3 py-2">The file content does not change.</p>
 {:else}
-  <div class="rounded-control overflow-hidden border">
-    <div class="text-fg-muted bg-sunken flex items-center gap-3 border-b px-3 py-1.5 text-xs tabular-nums">
+  <!-- Not squeezed where a dialog has little room, which would cut off its heading: what holds it scrolls. -->
+  <div class="bg-sunken rounded-control shrink-0 overflow-hidden border-[length:var(--border-w)]">
+    <div class="text-fg-muted flex items-center gap-3 border-b-[length:var(--border-w)] px-3 py-1.5 text-xs tabular-nums">
       <span class="text-success-fg font-medium">+{diff.added}</span>
       <span class="text-danger-fg font-medium">−{diff.removed}</span>
       <span>lines</span>
     </div>
     <!-- Focusable so that a long change can be scrolled with the keyboard. The ring sits inside the frame, which would cut it off. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <div class="overflow-auto font-mono text-xs leading-5 focus-visible:-outline-offset-2" style:max-height={maxHeight} role="table" aria-label="Changes" tabindex="0">
+    <div class="overflow-auto py-2 font-mono text-xs leading-(--type-sm-line) focus-visible:-outline-offset-2" style:max-height={maxHeight} role="table" aria-label="Changes" tabindex="0">
       {#each diff.hunks as hunk, hunkIndex (hunkIndex)}
         {#if hunkIndex > 0}
-          <div class="text-fg-subtle bg-sunken border-y px-3 text-center select-none" aria-hidden="true">⋯</div>
+          <div class="text-fg-subtle border-y-[length:var(--border-w)] px-3 text-center select-none" aria-hidden="true">⋯</div>
         {/if}
         {#each hunk.lines as line, lineIndex (lineIndex)}
+          <!-- On a tinted row every part takes the row's own text colour: the quiet ones are too faint there. -->
           <div
             role="row"
             class={cn(
               "flex min-w-max",
-              line.kind === "added" && "bg-success-subtle",
-              line.kind === "removed" && "bg-danger-subtle",
+              line.kind === "added" && "bg-diff-add text-diff-add-fg font-medium",
+              line.kind === "removed" && "bg-diff-del text-diff-del-fg font-medium",
+              line.kind === "context" && "text-fg-muted",
             )}
           >
-            <!-- On a tinted row the quietest text colour is too faint, so line numbers there use the next one up. -->
-            <span class={cn("w-10 shrink-0 px-1.5 text-right tabular-nums select-none", line.kind === "context" ? "text-fg-subtle" : "text-fg-muted")} role="cell">{line.oldLine ?? ""}</span>
-            <span class={cn("w-10 shrink-0 px-1.5 text-right tabular-nums select-none", line.kind === "context" ? "text-fg-subtle" : "text-fg-muted")} role="cell">{line.newLine ?? ""}</span>
-            <span
-              class={cn("w-5 shrink-0 text-center select-none", line.kind === "added" && "text-success-fg", line.kind === "removed" && "text-danger-fg")}
-              role="cell"
-            >
+            <span class={cn("w-10 shrink-0 px-1.5 text-right font-normal tabular-nums select-none", line.kind === "context" && "text-fg-subtle")} role="cell">{line.oldLine ?? ""}</span>
+            <span class={cn("w-10 shrink-0 px-1.5 text-right font-normal tabular-nums select-none", line.kind === "context" && "text-fg-subtle")} role="cell">{line.newLine ?? ""}</span>
+            <span class="w-8 shrink-0 text-center select-none" role="cell">
               <span aria-hidden="true">{marker[line.kind]}</span><span class="sr-only">{described[line.kind]}</span>
             </span>
-            <span class="text-fg pr-4 whitespace-pre" role="cell">{showHidden(line.text)}</span>
+            <span class="pr-4 whitespace-pre" role="cell">{showHidden(line.text)}</span>
           </div>
         {/each}
       {/each}

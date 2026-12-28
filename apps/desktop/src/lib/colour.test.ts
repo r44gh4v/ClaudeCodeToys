@@ -1,5 +1,7 @@
-import { contrastRatio, over, parseColour, pickerValue, toHex, withAlphaOf } from "./colour";
+import { type Rgba, contrastRatio, over, parseColour } from "./colour";
 
+/** `#rrggbb`, without transparency: the form the expected values are written in. */
+const toHex = ({ r, g, b }: Rgba) => `#${[r, g, b].map((channel) => Math.round(channel * 255).toString(16).padStart(2, "0")).join("")}`;
 const close = (actual: number, expected: number, digits = 2) => expect(actual).toBeCloseTo(expected, digits);
 
 describe("reading colours", () => {
@@ -54,19 +56,5 @@ describe("contrast", () => {
     expect(veil.a).toBe(1);
     expect(toHex(veil)).toBe("#808080");
     expect(over(parseColour("transparent")!, parseColour("#123456")!)).toEqual(parseColour("#123456"));
-  });
-});
-
-describe("the colour picker", () => {
-  it("shows the colour without transparency, or black when it cannot be read", () => {
-    expect(pickerValue("oklch(1 0 0 / 0.5)")).toBe("#ffffff");
-    expect(pickerValue("rgb(255 0 0)")).toBe("#ff0000");
-    expect(pickerValue("not a colour")).toBe("#000000");
-  });
-
-  it("keeps the transparency of the colour it replaces", () => {
-    expect(withAlphaOf("#336699", parseColour("oklch(0.5 0.1 200)"))).toBe("#336699");
-    expect(withAlphaOf("#336699", parseColour("oklch(0.5 0.1 200 / 0.5)"))).toBe("#33669980");
-    expect(withAlphaOf("#336699", null)).toBe("#336699");
   });
 });

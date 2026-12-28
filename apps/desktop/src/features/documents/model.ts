@@ -56,7 +56,7 @@ export function planVisibility(layers: readonly SettingsLayerInfo[], skill: stri
   const scope: ConfigScope = deciding?.scope === "project" ? "local" : (deciding?.scope ?? (skillScope === "user" ? "user" : "local"));
   const layer = layers.find((candidate) => candidate.scope === scope);
   if (!layer) return { blocked: "Choose a project first." };
-  if (layer.parseProblem) return { blocked: "That settings file has a mistake in it. Fix it on the Settings page first." };
+  if (layer.parseProblem) return { blocked: "That settings file has a mistake in it. Fix it on the Claude settings page first." };
   if (!layer.writable) return { blocked: layer.readOnlyReason ?? "That settings file cannot be changed here." };
   const path = ["skillOverrides", skill];
   // "On" is what a skill is without an entry, unless a file below says otherwise.

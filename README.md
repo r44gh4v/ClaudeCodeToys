@@ -14,11 +14,11 @@ A desktop toolbox for Claude Code: see what is installed, change settings safely
 - **Warns before weakening protection.** A change to your files that turns off a safeguard or allows something broad says so in plain words and needs a second confirmation. Other allow rules are saved at once.
 - **Manages the extras.** Skills, commands, agents, output styles, rules and instruction files, with templates of your own; hooks; the status line; MCP servers, with a connection check; plugins and marketplaces; permission rules; reusable profiles.
 - **Puts changes back.** The files changed by one operation are one entry in History with "Undo all". History can be deleted, and you can choose how long it is kept.
-- **Fits the way you work.** Keyboard shortcuts you can change, a sidebar and Overview you can arrange, your own project order, and themes of your own.
+- **Fits the way you work.** Keyboard shortcuts you can change, a sidebar and Overview you can arrange, your own project order, and a light or dark look with compact spacing and your system's typeface if you like.
 - **Explains usage.** Token use per day, model and project, read from Claude Code's own session records on your machine.
 - **Checks for problems.** A diagnostics page that reads your configuration and points at what to fix.
 
-Pages: Overview, Settings, Launch options, Permissions, Instructions, Status line, Skills and commands, Agents, Hooks, MCP servers, Plugins, Projects, Profiles, Environments, History, Usage, Conversations, Diagnostics, Appearance, Preferences.
+Pages: Overview, Claude settings, Launch options, Permissions, Instructions, Status line, Skills and commands, Agents, Hooks, MCP servers, Plugins, Projects, Profiles, Environments, History, Usage, Conversations, Diagnostics, Settings.
 
 New to it? The [user guide](docs/guide/README.md) explains, in plain words, how to do things with it.
 
@@ -43,7 +43,6 @@ All four are meant to be supported equally. A platform will be called supported 
 - Setting values are checked against the facts built into the app. A setting known only from your installed version is not checked, and text is not checked against a pattern.
 - Cancelling a command does not undo what it had already changed. Ending processes it started has been tried on Windows, Linux and WSL, not on macOS. A program that deliberately detaches itself can still survive.
 - A credential inside a hook or status line command is masked in lists and reviews, and the form for changing it shows it only when you ask. The text editors ask before they show a file that holds one.
-- The set of themes, including themes of your own, is expected to be reduced before the first release.
 
 ## Install
 
@@ -59,7 +58,7 @@ What will be there, for 64-bit x64 and ARM64 computers:
 | Fedora and others with WebKitGTK 4.1 | `sudo dnf install ./ClaudeCodeToys_<version>_linux_<x86_64 or aarch64>.rpm` | `sudo dnf remove claude-code-toys` |
 | Arch Linux | the release's `PKGBUILD`: `makepkg -Csi` | `sudo pacman -Rns claudecodetoys-bin` |
 
-The builds are not signed, so Windows and macOS warn before the first start. Claude Code inside WSL is managed from the Windows app. The app does not update itself. To delete what it stored, use "Remove app data" under About (on the Appearance page) before uninstalling; Claude Code's own files are never touched.
+The builds are not signed, so Windows and macOS warn before the first start. Claude Code inside WSL is managed from the Windows app. The app does not update itself. To delete what it stored, use "Remove app data" on the Settings page before uninstalling; Claude Code's own files are never touched.
 
 What has been tried so far: on Windows 11, an x64 installer of an earlier design was installed, started, installed over and uninstalled in Windows Sandbox. In a trial of the release workflow, automated jobs on GitHub built the installers above and installed, started and removed them on throwaway x64 and ARM64 machines. No file has been published, and none has been used by a person on macOS, Linux or an ARM64 computer.
 

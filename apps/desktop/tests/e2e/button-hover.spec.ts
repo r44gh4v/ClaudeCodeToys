@@ -14,8 +14,8 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, openPage, test } from "./fixtures";
 
-const VARIANTS = ["default", "secondary", "outline", "ghost", "destructive"];
-const BACKDROPS = ["--bg-app", "--bg-surface", "--bg-raised"];
+const VARIANTS = ["default", "secondary", "outline", "ghost", "destructive", "link"];
+const BACKDROPS = ["--bg-app", "--bg-sheet", "--bg-surface", "--bg-raised"];
 const MINIMUM = 4.5;
 
 /** Hovers a button with the real pointer and measures its label against what is painted behind it. */
@@ -199,4 +199,35 @@ test("button labels keep 4.5:1 contrast under the pointer in every theme and mod
 
   expect(failures, failures.join("\n")).toEqual([]);
   expect(measured).toBe(themes.length * 2 * (VARIANTS.length * BACKDROPS.length + 2));
+});
+
+test("the filled button steps to its own hover colour, and a link button stays a link", async ({ app }) => {
+  await app.addStyleTag({ content: "*, *::before, *::after { transition: none !important; animation: none !important; }" });
+  await app.evaluate(async () => {
+    const url = "/src/design-system/index.ts";
+    const system = (await import(/* @vite-ignore */ url)) as { buttonVariants: (options: { variant: string }) => string };
+    for (const variant of ["default", "link"]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = system.buttonVariants({ variant });
+      button.textContent = `Sample ${variant}`;
+      document.querySelector("[data-page-body]")?.prepend(button);
+    }
+  });
+  /** A token as the browser writes a computed colour. */
+  const token = (name: string) =>
+    app.evaluate((name) => {
+      const sample = document.createElement("span");
+      sample.style.color = `var(${name})`;
+      document.body.append(sample);
+      const value = getComputedStyle(sample).color;
+      sample.remove();
+      return value;
+    }, name);
+
+  const filled = app.getByRole("button", { name: "Sample default" });
+  await expect(filled).toHaveCSS("background-color", await token("--primary"));
+  await filled.hover();
+  await expect(filled).toHaveCSS("background-color", await token("--primary-hover"));
+  await expect(app.getByRole("button", { name: "Sample link" })).toHaveCSS("color", await token("--brand-fg"));
 });

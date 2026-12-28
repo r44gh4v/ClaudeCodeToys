@@ -58,7 +58,11 @@ export async function controls(page: Page, scope = "body"): Promise<Control[]> {
       if (usable(element)) found.push(element);
     }
     found.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
-    return found.map((element) => {
+    // A save bar is measured where it belongs in the page, not where it is stuck: stuck to the
+    // foot of the window, it would count as above a text box that is still out of sight below it.
+    const bars = [...document.querySelectorAll<HTMLElement>("[data-save-bar]")];
+    for (const bar of bars) bar.style.position = "static";
+    const measured = found.map((element) => {
       element.dataset.kb ??= String((host.kbNext = (host.kbNext ?? 0) + 1));
       const group = element.closest<HTMLElement>("[role='radiogroup'], [role='tablist'], [role='toolbar'], [data-slot='toggle-group']");
       if (group) group.dataset.kbGroup ??= element.dataset.kb;
@@ -77,6 +81,8 @@ export async function controls(page: Page, scope = "body"): Promise<Control[]> {
         boxes,
       };
     });
+    for (const bar of bars) bar.style.position = "";
+    return measured;
   }, scope);
 }
 

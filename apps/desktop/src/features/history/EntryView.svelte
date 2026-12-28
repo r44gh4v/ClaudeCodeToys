@@ -82,7 +82,7 @@
 
     <!-- The buttons move underneath when there is not room for both. -->
     <div class="flex flex-wrap items-start gap-4">
-      <div class="min-w-48 flex-1 break-words">
+      <div class="min-w-64 flex-1 break-words">
         <h2 class="text-fg text-lg">{entry.summary}</h2>
         <div class="text-fg-muted mt-1 flex flex-wrap items-center gap-2">
           <Chip>{kindMeta[entry.kind].label}</Chip>
