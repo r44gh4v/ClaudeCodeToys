@@ -52,6 +52,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 - Ready-made hooks: a notification or sound when Claude Code is waiting for you, and formatting changed files with the project's Prettier. You see the command before adding it.
 - The Hooks page also lists the hooks that plugins, skills and agents bring, and says which entries Claude Code cannot use.
 - A welcome on first run that says what the app is, what it found on this computer and why it is safe to try.
+- A user guide in plain words, in `docs/guide/`.
 - Hooks that already exist and run commands able to destroy data are marked on the Hooks page and reported by Diagnostics.
 - The app records how it was installed and shows how updates reach that kind of installation. It will only ever update itself where it owns its own files.
 - A Windows installer that installs ClaudeCodeToys for your user account only, without administrator rights, and adds it to the Start menu and Apps and Features. It downloads Microsoft's WebView2 runtime only if none is registered.

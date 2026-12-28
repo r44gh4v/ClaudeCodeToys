@@ -17,6 +17,7 @@ What is tested at each layer, with what, and how to run it.
 | Dependencies | Licenses within policy, no known vulnerabilities, sources | `cargo deny`, `pnpm audit` | `deny.toml` | `pnpm deps:check` |
 | Reference wording | Nothing Anthropic wrote is in the tracked files | A script | `scripts/check-no-reference-text.mjs` | `pnpm reference:check` (needs the reference folder) |
 | Release scripts | One version everywhere, notes taken from the changelog, artifact names, `SHA256SUMS`, the SBOM, filled templates. Pure helpers, text in and text out | Node's test runner | `scripts/lib/release.test.mjs` | `pnpm test:scripts` |
+| Documents | Links between documents and to files lead somewhere; the pages and buttons the user guide writes in bold are in the interface's source; the guide's start page leads to every page of it | Node's test runner | `scripts/lib/docs.test.mjs` | `pnpm test:scripts` |
 | The real app | The window on each system against throwaway folders: saves and their undo, unsaved text, running commands, dialogs, data folders | `node:test`, driving the web view | `apps/desktop/tests/desktop/` | The Desktop workflow ([details](desktop.md)) |
 | Windows installer | A silent per-user install, the app starting and reporting its install channel, a second install over the first, a silent uninstall and what it leaves, inside Windows Sandbox | A script | `scripts/try-installer-in-sandbox.mjs` | `pnpm release:try` after `pnpm build` (Windows, by hand) |
 

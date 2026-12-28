@@ -36,6 +36,7 @@ On Windows, stop the bridge before rebuilding it; a running program cannot be re
 - Write for all four platforms (Windows, macOS, Linux, WSL) and say in the pull request which ones you ran.
 - Add tests for behaviour you add or change. Tests use real fixtures where they exist.
 - Update the documents your change makes untrue, in the same pull request.
+- A change of the interface updates the [user guide](docs/guide/README.md) too. `pnpm test:scripts` checks that the links in the documents lead somewhere and that the names the guide writes in bold are still in the interface.
 
 ## Check it
 

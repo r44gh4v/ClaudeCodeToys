@@ -20,6 +20,8 @@ A desktop toolbox for Claude Code: see what is installed, change settings safely
 
 Pages: Overview, Settings, Launch options, Permissions, Instructions, Status line, Skills and commands, Agents, Hooks, MCP servers, Plugins, Projects, Profiles, Environments, History, Usage, Conversations, Diagnostics, Appearance, Preferences.
 
+New to it? The [user guide](docs/guide/README.md) explains, in plain words, how to do things with it.
+
 ## Privacy
 
 The app works entirely on your computer. It has no telemetry, and it makes no network request of its own unless you turn on downloading newer reference information and press Update. Details in [PRIVACY.md](PRIVACY.md).
