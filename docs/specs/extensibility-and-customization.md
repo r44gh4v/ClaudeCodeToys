@@ -40,12 +40,12 @@ Rules:
 | Entity | Create | Edit | Rename | Duplicate | Enable or disable | Reorder | Import and export | Compare | Reset | Delete | Restore |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | Setting value | Built | Built | No: keys are Claude Code's | No | No | No | Built, as a profile: start one from the current settings and export it | Built (scopes side by side) | Built (remove the override) | Built | Built (History) |
-| CLI launch options | Built (composer) | Built | No | No | No | No | Later (saved commands) | No | Built | No | No |
+| CLI launch options | Built (composer; kept under a name) | Built | No | No | No | No | Later (saved commands) | No | Built | Built (saved commands) | No |
 | Skill, command, agent, output style, rule | Built | Built | Built (a skill moves with everything in its folder) | Built (a skill with everything in its folder) | Built for skills (`skillOverrides`) | No: order has no meaning | Built (one Markdown file; a skill's main file only) | Planned (two scopes of the same name) | No | Built | Built (History; Undo all for a change of several files) |
-| Instruction file (CLAUDE.md) | Built | Built | No: the name is fixed | No | No | No | No: it is a plain file | No | No | Built | Built (History) |
-| Hook | Built | Built (kinds the form knows; others in the JSON view) | No | Built | Built (global switch) | Built (a level to a file and back) | Planned | No | No | Built | Built |
-| Status line | Built | Built (fields from the registry; others kept) | No: one per settings file | No | Built (turn off removes it; the global hook switch also hides it) | No | Planned (with settings) | No | No | Built (turn off) | Built (History) |
-| Permission rule | Built | Built (its text, its list, or both) | No | No | No | No: deny beats ask and ask beats allow wherever a rule stands; only a rule starting with `!` depends on its place, which changing it keeps | Planned (with settings) | Built | No | Built | Built |
+| Instruction file (CLAUDE.md) | Built | Built | No: the name is fixed | No | No | No | Built (one Markdown file) | No | No | Built | Built (History) |
+| Hook | Built | Built (kinds the form knows; others in the JSON view) | No | Built | Built (global switch) | Built (a level to a file and back) | Built (a level to a file and back) | No | No | Built | Built |
+| Status line | Built | Built (fields from the registry; others kept) | No: one per settings file | No | Built (turn off removes it; the global hook switch also hides it) | No | Built, as part of a profile | No | No | Built (turn off) | Built (History) |
+| Permission rule | Built | Built (its text, its list, or both) | No | No | No | No: deny beats ask and ask beats allow wherever a rule stands; only a rule starting with `!` depends on its place, which changing it keeps | Built as part of a profile; on their own planned | Built | No | Built | Built |
 | MCP server | Built (through the CLI) | Built (a project's server in its file; one Claude Code keeps, through the CLI) | No: the name is the identity | Built (copy or move to another level or project) | Built (project servers: approve or reject) | No | Built (a level to a file and back) | No | Built (reset project choices, through the CLI) | Built | Built for a project's server (History); no for one Claude Code keeps, because removal runs in the CLI |
 | Plugin, marketplace | Built (install) | No: owned by its author | No | No | Built | No | No | No | No | Built (uninstall) | No |
 | Project | Built | Built | Built (display name) | No | No | Built (per environment) | Later | No | No | Built (unregister; files untouched) | No |
@@ -168,11 +168,12 @@ As built for profiles:
 
 | Stage | Content | Depends on |
 |---|---|---|
-| Built | Ownership value in the contract; delete, rename, duplicate for documents, skill folders included; change and duplicate for hooks; profile import and export, which also covers exporting settings; edit for MCP servers | Nothing new |
-| Built | Preferences page; shortcut registry and editor; sidebar and dashboard order and visibility; project ordering; import and export of shortcuts and layouts | A general Preferences page |
+| Built | Ownership value in the contract; delete, rename and duplicate for documents, skill folders included; switching a skill on or off (`skillOverrides`); change and duplicate for hooks; change, copy and move for MCP servers | Nothing new |
+| Built | Import and export of documents (a skill's main file only), hooks, MCP servers and profiles; a profile also carries settings, permission rules and the status line | Nothing new |
+| Built | Preferences page; shortcut registry and editor; sidebar and dashboard order and visibility; project ordering; import and export of shortcuts and layouts; saved launch commands | A general Preferences page |
 | Built | User themes; user templates (2026-12-01) | Import and export |
-| Planned | Switching documents on or off where Claude Code has a switch; comparing two levels of the same name; import and export of documents, hooks, permission rules and MCP servers; an `editable` flag on entries | Nothing new |
-| Planned later | Saved launch commands, profile order, import and export of the project list | A general Preferences page |
+| Planned | Switching off documents other than skills, where Claude Code has a switch; comparing two levels of the same name; import and export of permission rules on their own; an `editable` flag on entries | Nothing new |
+| Planned later | Profile order; import and export of saved launch commands and of the project list | A general Preferences page |
 | Later | Third-party extensions | Evidence of demand; a decision record first |
 
 ## Documents as built
