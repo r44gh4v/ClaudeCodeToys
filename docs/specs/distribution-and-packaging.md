@@ -6,7 +6,7 @@ Status: accepted as a roadmap 2026-11-17, redesigned under [decision 0016](../de
 
 1. Packaging is configuration and pipeline, not application code. The app learns how it was installed from one value, the install channel ([update-management.md](update-management.md)), and nothing else.
 2. One build per platform and architecture produces every format for that platform. Package-manager entries point at those artifacts; they are not separate builds unless the manager requires it.
-3. All of the app's own data lives in one folder per platform, never in the install directory, so install, update and repair cannot damage it. Uninstall removes it where the platform can, and otherwise names it; About offers "Remove app data". No route ever touches Claude Code's files.
+3. All of the app's own data lives in one folder per platform, never in the install directory, so install, update and repair cannot damage it. Uninstall removes it where the platform can, and otherwise names it; the Settings page offers "Remove app data". No route ever touches Claude Code's files.
 4. Fewer channels done properly beat many done badly. A channel is added when someone will maintain it.
 
 ## Decisions before the first release

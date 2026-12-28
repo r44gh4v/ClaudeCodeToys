@@ -94,7 +94,7 @@ pnpm check
 
 ## How it is built
 
-Tauri 2 with a Rust backend in layers (domain, application, infrastructure, desktop host) and a Svelte 5 frontend that talks to it only through a generated, typed contract. Themes are separate from features: the whole look can be replaced without touching them.
+Tauri 2 with a Rust backend in layers (domain, application, infrastructure, desktop host) and a Svelte 5 frontend that talks to it only through a generated, typed contract. The look is kept apart from the features and can be replaced without touching them.
 
 - [Architecture overview](docs/architecture/overview.md)
 - [Decisions and their reasons](docs/decisions/README.md)
