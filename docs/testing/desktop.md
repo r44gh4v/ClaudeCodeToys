@@ -9,9 +9,8 @@ These start the built application (real window, real backend, real files), not t
 | Windows | The web view's DevTools port (`CCT_WEBVIEW_DEBUG_PORT`, debug builds only), with Playwright; windows and the system's dialogs by window messages | All of `trials/`, then `ci-only/` |
 | Linux | `WebKitWebDriver` on a virtual screen with the fluxbox window manager; `xdotool` for dialogs | All of `trials/`, then the two of `ci-only/` about removing the app's data |
 | macOS | No driver reaches this web view | `trials/smoke.test.mjs`: the app starts, shows a window (screenshot kept), quits and leaves nothing running, its web view's processes included |
-| Claude Code | The real Claude Code from its official installer, not signed in | `real-claude.mjs`: version, help, `mcp add/list/remove` and plugin listing against a throwaway configuration |
 
-Every trial has its own `CLAUDE_CONFIG_DIR`, `CCT_DATA_DIR` and project folder, and a small stand-in (`stand-in/claude.mjs`) answers where `claude` would. Screenshots are kept as artifacts of the run.
+Every trial has its own `CLAUDE_CONFIG_DIR`, `CCT_DATA_DIR` and project folder, and a small stand-in (`stand-in/claude.mjs`) answers where `claude` would; the real Claude Code meets the app's backend in [trials of its own](claude-code.md). Screenshots are kept as artifacts of the run.
 
 | File | What it tries |
 |---|---|
@@ -42,7 +41,7 @@ The windows appear on your screen, and on Windows the app must not already be ru
 ## Not covered
 
 - macOS beyond starting and quitting: no page, save or dialog.
-- Installing, updating and removing a plugin: Claude Code does that, and only its commands are tried.
+- Installing, updating and removing a plugin through the window: the app's backend does it in the [trials with the real Claude Code](claude-code.md).
 - Linux: choosing a folder in the folder dialog (cancelling it is tried), and 200% zoom.
 - 200% zoom is emulated in the page on Windows. The app has no zoom keys of its own, so this stands for the system's display scaling.
 - Windows: the outside-change trial. No window gets the focus on a desktop nobody is using, so it is skipped there; on Linux it must pass.

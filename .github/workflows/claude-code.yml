@@ -1,0 +1,67 @@
+# Trials of the app's backend against the real Claude Code, on three systems, without an account
+# (docs/testing/claude-code.md). It reads the repository and publishes nothing.
+#
+# Runs when a pull request touches what it covers, when a person starts it (Actions, Claude Code,
+# Run workflow) and once a week, because Claude Code changes without this repository changing.
+# A release does not call it: a new version of Claude Code must not hold one back.
+name: Claude Code
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 5 * * 1"
+  pull_request:
+    paths:
+      - ".github/workflows/claude-code.yml"
+      - "apps/desktop/tests/claude-code/**"
+      - "apps/desktop/src/features/hooks/templates.ts"
+      - "crates/**"
+      - "Cargo.lock"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  trials:
+    name: Trials (${{ matrix.name }})
+    strategy:
+      # What fails on one system says something about the others only if they finish.
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, os: windows-2025 }
+          - { name: macOS, os: macos-26 }
+          - { name: Linux, os: ubuntu-24.04 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: 1.100.0
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: claude-code
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # The trials need no packages: they are Node's own test runner and one file of the interface.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Build the backend
+        run: cargo build --locked -p cct-devbridge
+
+      # Each trial file installs nothing twice: the official installer runs once, into a home of its own.
+      - name: Try the app with the current Claude Code
+        shell: bash
+        run: node --test --test-concurrency=1 --test-timeout=600000 --test-reporter=spec apps/desktop/tests/claude-code/*.test.mjs

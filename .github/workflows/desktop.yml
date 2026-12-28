@@ -195,26 +195,3 @@ jobs:
           path: ${{ runner.temp }}/trials/out/
           if-no-files-found: ignore
           retention-days: 7
-
-  claude-code:
-    name: Commands of the real Claude Code
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-
-      # From its official source, without signing in.
-      - name: Install Claude Code
-        run: |
-          curl -fsSL https://claude.ai/install.sh -o "$RUNNER_TEMP/install.sh"
-          bash "$RUNNER_TEMP/install.sh"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
-      - name: Run the commands the app relies on
-        run: node --test apps/desktop/tests/desktop/real-claude.mjs
