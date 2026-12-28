@@ -88,6 +88,15 @@ test("dialogs, menus and forms that open later pass the accessibility rules in l
   await check("welcome", "dialog");
   await escape();
 
+  // The pages as a drawer, which a narrow window has in place of the sidebar.
+  const wide = app.viewportSize()!;
+  await app.setViewportSize({ width: 960, height: wide.height });
+  await app.getByRole("button", { name: "Menu", exact: true }).click();
+  await expect(dialog).toBeVisible();
+  await check("drawer", "dialog");
+  await escape();
+  await app.setViewportSize(wide);
+
   // Search.
   await app.keyboard.press("Control+k");
   await expect(dialog).toBeVisible();

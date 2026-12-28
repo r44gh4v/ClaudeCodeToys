@@ -110,7 +110,7 @@ A switch, off by default (preference `reference.download`), allows downloading n
 
 30. `prefs_set` checks these four keys' values (`cct_domain::preferences::check`) and refuses one with the wrong shape: not an object; lists that are not lists of names; repeated names; more than 200 entries (2000 projects per environment); an action whose value is neither `null` nor a combination in the stored form. Names are letters, digits, `.`, `-`, `_` and `:`, up to 128 characters. Fields the rules do not know are accepted, so what a newer version adds survives, and the page writes them back when it changes a layout. `null` always removes a key.
 31. The interface reads the four keys once when it starts. A change applies at once and is saved in the background, one save after another, so the last change is the one kept. When a save fails a message says so and the page shows what is stored again.
-32. A stored value that cannot be read, because it has the wrong shape or is not JSON at all (the database adapter hands that text on as a string), is ignored for that key: its defaults are in use. This is said once, in a message when the app starts, and the affected section of Preferences shows a notice. The stored value is not written over until the user changes that part, so a newer version can still read it.
+32. A stored value that cannot be read, because it has the wrong shape or is not JSON at all (the database adapter hands that text on as a string), is ignored for that key: its defaults are in use. This is said once, in a message when the app starts, and Settings (General) shows a notice for that part. The stored value is not written over until the user changes that part, so a newer version can still read it.
 
 ### Export, import and defaults
 
@@ -246,6 +246,8 @@ The page registry (pages and groups), the Overview, Projects, search, the design
 | 15 | Journey "restore the defaults after being asked, and undo it"; `features/preferences/AppSettingsPage.test.ts` |
 | 16 | Journeys "see how this copy is updated, and open the releases page", "the licences can be read inside the app, and the privacy page opened" and those of `distribution.spec.ts` for removing the data; `features/preferences/DataSection.test.ts` |
 | 17 | Journey "an address of the earlier pages opens that part of Settings" |
+
+The sidebar of requirements 23 and 24: journeys "groups fold, and the group of the open page stays open" and "in a narrow window the pages are a drawer that keeps the focus and gives it back" (`narrow.spec.ts`), and the drawer in the dialog accessibility audit; `layouts/folds.test.ts`.
 
 The recorder and the import dialog are in the dialog accessibility audit; the page is in the page audit. Not tested: the system's reduced-motion setting, "Open folder" and the real removal of data outside the desktop app.
 

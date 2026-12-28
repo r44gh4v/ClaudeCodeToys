@@ -1,0 +1,83 @@
+/**
+ * The sidebar: groups that fold, and the drawer that takes its place in a
+ * window too narrow for it.
+ */
+import { expect, test } from "./fixtures";
+
+test("groups fold, and the group of the open page stays open", async ({ app }) => {
+  const nav = app.getByRole("navigation", { name: "Main" });
+  const group = (name: string) => nav.getByRole("button", { name, exact: true });
+  for (const name of ["Configure", "Extend"]) await expect(group(name)).toHaveAttribute("aria-expanded", "true");
+  for (const name of ["Workspace", "Insight"]) await expect(group(name)).toHaveAttribute("aria-expanded", "false");
+  await expect(nav.getByRole("link", { name: "Projects", exact: true })).toBeHidden();
+
+  await app.evaluate(() => {
+    window.location.hash = "#/projects";
+  });
+  await expect(nav.getByRole("link", { name: "Projects", exact: true })).toBeVisible();
+  await expect(group("Workspace")).toHaveAttribute("aria-disabled", "true");
+  // Pressing it does not fold it away. It says that it cannot, so the click is forced.
+  await group("Workspace").click({ force: true });
+  await expect(group("Workspace")).toHaveAttribute("aria-expanded", "true");
+
+  // Another group is folded by hand, and is still folded after a reload.
+  await group("Configure").click();
+  await expect(group("Configure")).toHaveAttribute("aria-expanded", "false");
+  await app.reload();
+  await expect(group("Configure")).toHaveAttribute("aria-expanded", "false");
+  await expect(group("Workspace")).toHaveAttribute("aria-expanded", "true");
+});
+
+test("in a narrow window the pages are a drawer that keeps the focus and gives it back", async ({ app }) => {
+  await app.setViewportSize({ width: 960, height: 720 });
+  const menu = app.getByRole("button", { name: "Menu", exact: true });
+  const drawer = app.getByRole("dialog", { name: "Menu" });
+  await expect(app.getByRole("navigation", { name: "Main" })).toHaveCount(0);
+
+  await menu.focus();
+  await app.keyboard.press("Enter");
+  await expect(drawer).toBeVisible();
+  await expect(drawer.getByRole("link", { name: "Overview", exact: true })).toBeFocused();
+
+  // More presses than it has entries: the focus goes round and never leaves.
+  const entries = await drawer.locator("a[href], button").count();
+  for (let press = 0; press <= entries; press++) {
+    await app.keyboard.press("Tab");
+    expect(await app.evaluate(() => document.activeElement?.closest('[role="dialog"]') !== null)).toBe(true);
+  }
+
+  await app.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+  await expect(menu).toBeFocused();
+
+  // Choosing a page closes it.
+  await menu.click();
+  await drawer.getByRole("link", { name: "Permissions", exact: true }).click();
+  await expect(drawer).toHaveCount(0);
+  await expect(app.getByRole("heading", { level: 1, name: "Permissions" })).toBeVisible();
+});
+
+// The same check as the desktop trial at 200% zoom, which only runs on Windows.
+test("at 640 by 410, a window at 200% zoom, every control of three pages can be reached", async ({ app }) => {
+  await app.setViewportSize({ width: 640, height: 410 });
+  for (const title of ["Claude settings", "Permissions", "MCP servers"]) {
+    await app.getByRole("button", { name: "Menu", exact: true }).click();
+    await app.getByRole("dialog", { name: "Menu" }).getByRole("link", { name: title, exact: true }).click();
+    await expect(app.getByRole("dialog")).toHaveCount(0);
+    await expect(app.getByRole("heading", { level: 1, name: title, exact: true })).toBeVisible();
+    await expect(app.locator('main [role="status"][aria-label^="Loading"]')).toHaveCount(0);
+    const hidden = await app.evaluate(() => {
+      const controls = document.querySelectorAll("main :is(a[href], button, input:not([type=hidden], [type=file]), textarea, select, [role=switch], [role=radio])");
+      return [...controls]
+        .filter((control): control is HTMLElement => control.getClientRects().length > 0 && !(control as HTMLButtonElement).disabled)
+        .filter((control) => {
+          control.scrollIntoView({ block: "center", inline: "center" });
+          const box = control.getBoundingClientRect();
+          const at = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+          return !(at && (control.contains(at) || at.contains(control) || at.closest("label")?.control === control));
+        })
+        .map((control) => (control.getAttribute("aria-label") ?? control.textContent ?? control.tagName).trim().slice(0, 60));
+    });
+    expect(hidden, `out of reach on ${title}`).toEqual([]);
+  }
+});
