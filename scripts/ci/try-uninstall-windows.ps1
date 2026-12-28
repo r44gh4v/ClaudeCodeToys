@@ -9,7 +9,19 @@ param([Parameter(Mandatory)][string]$Setup)
 
 $ErrorActionPreference = 'Stop'
 if (-not $env:GITHUB_ACTIONS) { throw 'this deletes the app and its data: it runs only on a throwaway GitHub machine' }
+# UI Automation finds the windows and controls; window messages work them, because UI
+# Automation in PowerShell offers no actions on the classic controls of an installer.
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type -Namespace Trial -Name Window -MemberDefinition @'
+[DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr first, IntPtr second);
+[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr first, IntPtr second);
+'@
+$WM_COMMAND = 0x0111
+$BM_GETCHECK = 0x00F0
+$BM_SETCHECK = 0x00F1
+$TDM_CLICK_BUTTON = 0x0466
+# The number of the Next, Uninstall and Close button, and of OK in a message.
+$IDOK = [IntPtr]1
 $Automation = [System.Windows.Automation.AutomationElement]
 $Scope = [System.Windows.Automation.TreeScope]
 
@@ -115,8 +127,17 @@ function Wait-Control([int]$process, [string]$name, [int]$seconds = 60) {
   }
 }
 
+# Presses the window's Next, Uninstall or Close button.
 function Press($found) {
-  $found.Control.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+  $window = [IntPtr]$found.Window.Current.NativeWindowHandle
+  $null = [Trial.Window]::PostMessage($window, $WM_COMMAND, $IDOK, [IntPtr]::Zero)
+}
+
+# Presses OK in a message, whichever of Windows' two kinds it is.
+function Close-Message($found) {
+  $window = [IntPtr]$found.Window.Current.NativeWindowHandle
+  $null = [Trial.Window]::PostMessage($window, $TDM_CLICK_BUTTON, $IDOK, [IntPtr]::Zero)
+  $null = [Trial.Window]::PostMessage($window, $WM_COMMAND, $IDOK, [IntPtr]::Zero)
 }
 
 # The uninstaller as a person uses it: tick the box, press Uninstall, press Close.
@@ -125,9 +146,9 @@ function Uninstall-WithWindow([scriptblock]$whileRemoving = {}) {
   Start-Process "$dir\uninstall.exe"
   $uninstaller = Wait-For { Get-Uninstaller } 30 'the uninstaller did not start'
   $box = (Wait-Control $uninstaller.Id 'Delete the application data').Control
-  $toggle = $box.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
-  $toggle.Toggle()
-  if ($toggle.Current.ToggleState -ne 'On') { throw 'the box could not be ticked' }
+  $handle = [IntPtr]$box.Current.NativeWindowHandle
+  $null = [Trial.Window]::SendMessage($handle, $BM_SETCHECK, [IntPtr]1, [IntPtr]::Zero)
+  if ([Trial.Window]::SendMessage($handle, $BM_GETCHECK, [IntPtr]::Zero, [IntPtr]::Zero) -ne [IntPtr]1) { throw 'the box could not be ticked' }
   Press (Wait-Control $uninstaller.Id 'Uninstall')
   & $whileRemoving
   Press (Wait-Control $uninstaller.Id 'Close')
@@ -173,7 +194,7 @@ Uninstall-WithWindow {
   $said = (Get-Contents $message.Window) -join ' '
   Write-Host $said
   if ($said -notmatch 'could not be removed' -or -not $said.Contains($local)) { throw "the message does not name what is left: $said" }
-  Press $message
+  Close-Message $message
 }
 if (-not (Test-Path "$local\held.txt")) { throw 'the held file is gone, so nothing was tried' }
 Assert-ProgramAndKeysGone
