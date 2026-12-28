@@ -150,6 +150,8 @@
   const importing = (kind: DocKind): RowMenuItem[] => [{ label: "Import from a file", icon: Upload, onselect: () => chooseFile(kind) }];
   /** A page of one kind has its buttons in the head; with several kinds, each group has its own. */
   const only = $derived(kinds.length === 1 ? kinds[0]! : null);
+  /** A search that fits nothing is said once, not once in every group. */
+  const nothingFound = $derived(wanted !== "" && found.data !== undefined && !found.error && !found.isPlaceholderData && items.length > 0 && shown.length === 0);
   /** Nothing of any kind here: one card says so, in place of the list and the editor. */
   const none = $derived(!docs.isPending && !docs.error && items.length === 0 && selected === null && !showingNew);
   // With no groups on screen, what their buttons offer is in the head's menu.
@@ -377,7 +379,8 @@
     {#if only && !none}
       <Button onclick={() => openDialog(only)}>New {labels[only]?.noun}</Button>
     {/if}
-    {#if only || none}
+    <!-- A page of one kind has its menu on the group, once there is something to list. -->
+    {#if none}
       <RowMenu label={`More for ${only ? labels[only]?.plural.toLowerCase() : title.toLowerCase()}`} items={headActions} boxed />
     {/if}
   {/snippet}
@@ -407,33 +410,44 @@
             </div>
             {#if wanted && found.error}<p class="text-fg-muted text-xs" role="status">The search did not work, so everything is shown. {found.error.message}</p>{/if}
           </div>
-          {#each kinds as kind (kind)}
+          {#if nothingFound}
+            <Card class="flex flex-col items-center gap-3 py-8 text-center">
+              <p class="text-fg-muted max-w-full wrap-anywhere" role="status">Nothing matches "{wanted}".</p>
+              <Button variant="outline" size="sm" onclick={() => (search = "")}>Clear search</Button>
+            </Card>
+          {/if}
+          {#each nothingFound ? [] : kinds as kind (kind)}
             {const label = $derived(labels[kind])}
             {const members = $derived(shown.filter((item) => item.kind === kind))}
             {#snippet add()}
               <Button variant="outline" size="sm" aria-label={`New ${label?.noun}`} onclick={() => openDialog(kind)}>New</Button>
+              {@render more()}
+            {/snippet}
+            {#snippet more()}
               <RowMenu label={`More for ${label?.plural.toLowerCase()}`} items={importing(kind)} />
             {/snippet}
-            <Section title={only ? `All ${label?.plural.toLowerCase()}` : label?.plural} count={members.length} aside={only ? undefined : add}>
+            <Section title={only ? `All ${label?.plural.toLowerCase()}` : label?.plural} count={members.length} aside={only ? more : add}>
               {#if members.length === 0}
                 <p class="text-fg-muted px-row-x py-row-y text-xs">{wanted ? "Nothing matches." : label?.hint}</p>
               {/if}
               {#each members as item (item.file.path)}
                 {const errors = $derived(item.problems.filter((problem) => problem.level === "error").length + item.imports.filter((imported) => !imported.exists && !imported.elsewhere).length)}
-                <div class="flex flex-col overflow-hidden">
+                {const current = $derived(item.file.path === selectedPath)}
+                {const own = $derived(item.owner === "user" || item.owner === "project")}
+                <!-- Without words of its own, a second line would only repeat the level beside the name. -->
+                {const about = $derived(item.description || item.note || (own ? "" : scopeMeta[item.scope].affects))}
+                <!-- One ground for the entry and what is said under it. -->
+                <div class={cn("flex flex-col overflow-hidden transition-colors", current ? "bg-selected" : "hover:bg-hover")}>
                   <!-- The level stands beside the name, and is read after what the thing is for. -->
                   <button
                     type="button"
-                    aria-current={item.file.path === selectedPath ? "true" : undefined}
+                    aria-current={current ? "true" : undefined}
                     onclick={() => select(item)}
-                    class={cn(
-                      "px-row-x py-row-y grid w-full grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 rounded-[inherit] text-left -outline-offset-2 transition-colors",
-                      item.file.path === selectedPath ? "bg-selected" : "hover:bg-hover",
-                    )}
+                    class={cn("px-row-x py-row-y grid w-full grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 rounded-[inherit] text-left -outline-offset-2", item.shadowedBy && "pb-2")}
                   >
                     <span class="text-fg col-start-1 row-start-1 min-w-0 truncate font-medium">{item.name}</span>
-                    <span class="text-fg-muted col-span-2 row-start-2 mt-0.75 min-w-0 truncate text-xs">{item.description || item.note || scopeMeta[item.scope].affects}</span>
-                    {#if item.owner !== "user" && item.owner !== "project"}
+                    {#if about}<span class="text-fg-muted col-span-2 row-start-2 mt-0.75 min-w-0 truncate text-xs">{about}</span>{/if}
+                    {#if !own}
                       <span class="text-fg-subtle text-caption col-start-2 row-start-1 whitespace-nowrap" title={ownerMeta[item.owner].why}>{ownerMeta[item.owner].label}</span>
                     {:else}
                       <span class="text-fg-subtle text-caption col-start-2 row-start-1 whitespace-nowrap" title={scopeMeta[item.scope].affects}>{placeWord[item.scope]}</span>
@@ -447,9 +461,8 @@
                     {const used = $derived(items.find((other) => other.file.path === winner.path))}
                     <div class="px-row-x pb-row-y flex flex-col items-start gap-1">
                       <Chip tone="warning" class="items-baseline whitespace-normal" title={winner.why}>{replacedBy(item.kind, winner)}</Chip>
-                      <p class="text-fg-muted text-xs">{winner.why}</p>
                       {#if used}
-                        <button type="button" class="text-brand-fg min-h-6 text-left text-xs font-medium hover:underline" aria-label={`Open ${used.name}, used instead of this ${label?.noun}`} onclick={() => select(used)}>
+                        <button type="button" class="text-fg min-h-6 text-left text-xs underline" title={winner.why} aria-label={`Open ${used.name}, used instead of this ${label?.noun}`} onclick={() => select(used)}>
                           Open the one that is used
                         </button>
                       {/if}

@@ -17,6 +17,7 @@
     CopyButton,
     ErrorState,
     Input,
+    Label,
     LoadingRows,
     Page,
     Popover,
@@ -34,7 +35,8 @@
   import { useEnvironments } from "@/stores/context.svelte";
   import { session } from "@/stores/session.svelte";
   import { controlFor } from "./controls";
-  import { type Typed, fill } from "./positionals";
+  import { cn } from "@/lib/cn";
+  import { type Typed, fill, positionalWords } from "./positionals";
   import SavedSetups from "./SavedSetups.svelte";
   import type { Setup } from "./setups";
 
@@ -170,26 +172,43 @@
 
 {#snippet field(positional: (typeof positionals)[number])}
   {const value = $derived(typed[positional.name])}
-  {const label = $derived(positional.name === "prompt" ? "Prompt" : positional.name)}
-  {const hint = $derived(positional.name === "prompt" ? "Optional prompt to start with" : `${positional.name}${positional.required ? " (needed)" : " (optional)"}`)}
-  {#if positional.repeatable}
-    <StringList
-      items={Array.isArray(value) ? value : []}
-      {label}
-      mono
-      placeholder={hint}
-      empty={`No ${positional.name} yet. Add one or more.`}
-      onchange={(items) => (typed = { ...typed, [positional.name]: items })}
-    />
-  {:else}
-    <Input
-      value={typeof value === "string" ? value : ""}
-      oninput={(event) => (typed = { ...typed, [positional.name]: (event.currentTarget as HTMLInputElement).value })}
-      placeholder={hint}
-      aria-label={label}
-      title={argumentHelp(positional.name)}
-    />
-  {/if}
+  {const label = $derived(positionalWords(positional.name))}
+  {const help = $derived(argumentHelp(positional.name))}
+  <!-- The name the command itself uses is in the hover text. -->
+  {const technical = $derived(help ? `${positional.name}: ${help}` : positional.name)}
+  {const prompt = $derived(positional.name === "prompt" && !positional.repeatable)}
+  <div class="flex min-w-0 flex-col gap-1.5 [&_p:empty]:hidden" title={technical}>
+    <!-- The prompt's box says what it is for by itself. -->
+    {#if !prompt}
+      <div class="flex flex-wrap items-baseline gap-x-2">
+        {#if positional.repeatable}
+          <span class="text-fg font-medium">{label}</span>
+        {:else}
+          <Label for={`argument-${positional.name}`} class="text-fg font-medium">{label}</Label>
+        {/if}
+        <span id={`argument-${positional.name}-need`} class="text-fg-subtle text-xs">{positional.required ? "needed" : "optional"}</span>
+      </div>
+    {/if}
+    {#if positional.repeatable}
+      <StringList
+        items={Array.isArray(value) ? value : []}
+        {label}
+        mono
+        placeholder="Add a value"
+        empty=""
+        onchange={(items) => (typed = { ...typed, [positional.name]: items })}
+      />
+    {:else}
+      <Input
+        id={`argument-${positional.name}`}
+        value={typeof value === "string" ? value : ""}
+        oninput={(event) => (typed = { ...typed, [positional.name]: (event.currentTarget as HTMLInputElement).value })}
+        placeholder={prompt ? "Optional prompt to start with" : undefined}
+        aria-label={prompt ? label : undefined}
+        aria-describedby={prompt ? undefined : `argument-${positional.name}-need`}
+      />
+    {/if}
+  </div>
 {/snippet}
 
 <Page title="Launch options" description="The flags your installed Claude Code accepts; choose what you need and copy the command.">
@@ -272,10 +291,10 @@
         </div>
         {#if lone}{@render field(lone)}{/if}
         {#if filled.missing.length > 0}
-          <p class="text-fg-muted text-xs">Still needed before the command will run: {filled.missing.join(", ")}.</p>
+          <p class="text-fg-muted text-xs">Still needed before the command will run: {filled.missing.map(positionalWords).join(", ")}.</p>
         {/if}
         {#if filled.gaps.length > 0}
-          {@render line(`Fill in ${filled.gaps.join(", ")} too, or the values after it take its place.`, "warning", "alert")}
+          {@render line(`Fill in ${filled.gaps.map(positionalWords).join(", ")} too, or the values after it take its place.`, "warning", "alert")}
         {/if}
         {#each composed.data?.warnings ?? [] as warning (warning.code + warning.message)}
           {@render line(warning.message, warning.severity, warning.severity === "info" ? "status" : "alert")}
@@ -302,57 +321,65 @@
       <SavedSetups current={{ command: commandKey, options: selections, arguments: typed, shell }} onuse={use} />
 
       <div class="flex min-w-0 flex-col gap-3">
-        <div class="px-row-x flex flex-wrap items-center gap-3">
-          <div class="relative min-w-48 flex-1">
-            <Search class="text-fg-icon size-icon-sm pointer-events-none absolute top-1/2 left-3 -translate-y-1/2" aria-hidden="true" />
-            <Input type="search" bind:value={search} placeholder="Search options" aria-label="Filter options" class="bg-surface pl-9" />
-          </div>
-          <label class="text-fg-muted flex items-center gap-2">
-            <Switch size="sm" checked={onlyChosen} onCheckedChange={(checked) => (onlyChosen = checked)} />
-            Only chosen
-          </label>
-        </div>
-
         {#if !command}
           <Card class="py-12 text-center">
             <h2 class="text-fg font-medium">That command was not found</h2>
             <p class="text-fg-muted mt-1 text-xs">It may not exist in the installed version. Choose another command above.</p>
           </Card>
         {:else}
-          <Section title="Options" count={options.length} description={plain(command.description) || undefined}>
-            {#if visible.length === 0}
-              <p class="text-fg-muted px-row-x py-row-y">
-                {options.length === 0 ? "This command has no options. Run it as shown above." : "No options match. Clear the filter to see every option."}
-              </p>
-            {/if}
-            {#each visible as entry (entry.id)}
-              {const kind = $derived(controlFor(entry.value))}
-              {const chosen = $derived(entry.id in selections)}
-              {const value = $derived(selections[entry.id])}
-              {#snippet listEditor()}
-                <StringList
-                  items={Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []}
-                  label={entry.name}
-                  mono
-                  placeholder={entry.value?.placeholder ?? "Add a value"}
-                  empty=""
-                  onchange={(items) => set(entry.id, items)}
-                />
-              {/snippet}
-              {#snippet word()}Chosen{/snippet}
-              <!-- The list belongs to the name above it: no line between the two. -->
-              <Row
-                class="[&_p:empty]:hidden [&>[data-row-below]]:mt-2 [&>[data-row-below]]:border-t-0 [&>[data-row-below]]:pt-0"
-                title={entry.name}
-                mono
-                description={plain(entry.description)}
-                titleAside={chosen ? word : undefined}
-                below={kind === "list" && (chosen || listsOpen[entry.id]) ? listEditor : undefined}
-              >
+          <Section title="Options" count={visible.length} description={plain(command.description) || undefined} plain>
+            <div class="px-row-x flex flex-wrap items-center gap-3">
+              <div class="relative min-w-48 flex-1">
+                <Search class="text-fg-icon size-icon-sm pointer-events-none absolute top-1/2 left-3 -translate-y-1/2" aria-hidden="true" />
+                <Input type="search" bind:value={search} placeholder="Search options" aria-label="Filter options" class="bg-surface pl-9" />
+              </div>
+              <label class="text-fg-muted flex items-center gap-2">
+                <Switch size="sm" checked={onlyChosen} onCheckedChange={(checked) => (onlyChosen = checked)} />
+                Only chosen
+              </label>
+            </div>
+
+            <div class="bg-surface rounded-surface shadow-control border-[length:var(--border-w)]" data-rows>
+              {#if visible.length === 0}
+                <p class="text-fg-muted px-row-x py-row-y">
+                  {options.length === 0
+                    ? "This command has no options. Run it as shown above."
+                    : onlyChosen && Object.keys(selections).length === 0
+                      ? "Nothing is chosen yet."
+                      : "No options match. Clear the filter to see every option."}
+                </p>
+              {/if}
+              {#each visible as entry (entry.id)}
+                {const kind = $derived(controlFor(entry.value))}
+                {const chosen = $derived(entry.id in selections)}
+                {const value = $derived(selections[entry.id])}
+                {#snippet listEditor()}
+                  <div title={entry.value?.placeholder ?? undefined}>
+                    <StringList
+                      items={Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []}
+                      label={entry.name}
+                      mono
+                      placeholder="Add a value"
+                      empty=""
+                      onchange={(items) => set(entry.id, items)}
+                    />
+                  </div>
+                {/snippet}
+                {const code = $derived(entry.value?.placeholder ?? undefined)}
+                {const extra = $derived(
+                  (entry.value?.default !== undefined && entry.value.default !== null) ||
+                    !helpSource(entry) ||
+                    !!entry.deprecated ||
+                    entry.status === "experimental" ||
+                    entry.securitySensitive ||
+                    !!entry.envVar,
+                )}
+                <!-- The short forms stand beside the name. -->
+                {#snippet word()}
+                  {#if entry.aliases.length > 0}<span class="font-mono">{entry.aliases.join(", ")}</span>{/if}
+                  {#if chosen}<span class={cn(entry.aliases.length > 0 && "ml-2")}>Chosen</span>{/if}
+                {/snippet}
                 {#snippet meta()}
-                  {#each entry.aliases as alias (alias)}<Chip mono>{alias}</Chip>{/each}
-                  <!-- A box for the value says its kind itself. -->
-                  {#if entry.value?.placeholder && kind === "number"}<Chip mono title="The kind of value this option takes">&lt;{entry.value.placeholder}&gt;</Chip>{/if}
                   {#if entry.value?.default !== undefined && entry.value.default !== null}<Chip>Default: {String(entry.value.default)}</Chip>{/if}
                   {#if !helpSource(entry)}
                     <Chip title="Described in Anthropic's documentation but not listed by your installed version's --help. It may be hidden, or belong to a newer version.">
@@ -364,46 +391,61 @@
                   {#if entry.securitySensitive}<Chip tone="warning" title="This option affects what Claude may do without asking">Affects safety</Chip>{/if}
                   {#if entry.envVar}<Chip mono title="Equivalent environment variable">{entry.envVar}</Chip>{/if}
                 {/snippet}
-                {#snippet control()}
-                  {#if kind === "flag"}
-                    <Switch aria-label={entry.name} checked={chosen} onCheckedChange={(checked) => set(entry.id, checked ? true : undefined)} />
-                  {:else if kind === "flag-value"}
-                    {#if chosen}
-                      <Input
-                        class="w-44 font-mono text-xs"
-                        aria-label={`Value for ${entry.name} (optional)`}
-                        placeholder={entry.value?.placeholder ?? "optional value"}
-                        value={typeof value === "string" ? value : ""}
-                        onchange={(event) => set(entry.id, (event.currentTarget as HTMLInputElement).value.trim() || null)}
-                      />
-                    {/if}
-                    <Switch aria-label={entry.name} checked={chosen} onCheckedChange={(checked) => set(entry.id, checked ? null : undefined)} />
-                  {:else if kind === "list"}
-                    {#if Array.isArray(value)}
-                      <span class="text-fg-muted tabular-nums">{value.length} chosen</span>
+                <!-- The list belongs to the name above it: no line between the two. -->
+                <Row
+                  class="[&_p:empty]:hidden [&>[data-row-below]]:mt-2 [&>[data-row-below]]:border-t-0 [&>[data-row-below]]:pt-0"
+                  title={entry.name}
+                  mono
+                  description={plain(entry.description)}
+                  titleAside={chosen || entry.aliases.length > 0 ? word : undefined}
+                  meta={extra ? meta : undefined}
+                  below={kind === "list" && (chosen || listsOpen[entry.id]) ? listEditor : undefined}
+                >
+                  {#snippet control()}
+                    {#if kind === "flag"}
+                      <Switch aria-label={entry.name} checked={chosen} onCheckedChange={(checked) => set(entry.id, checked ? true : undefined)} />
+                    {:else if kind === "flag-value"}
+                      {#if chosen}
+                        <Input
+                          class="w-44 font-mono text-xs"
+                          aria-label={`Value for ${entry.name} (optional)`}
+                          placeholder="Not set"
+                          title={code}
+                          value={typeof value === "string" ? value : ""}
+                          onchange={(event) => set(entry.id, (event.currentTarget as HTMLInputElement).value.trim() || null)}
+                        />
+                      {/if}
+                      <Switch aria-label={entry.name} checked={chosen} onCheckedChange={(checked) => set(entry.id, checked ? null : undefined)} />
+                    {:else if kind === "list"}
+                      {#if Array.isArray(value)}
+                        <span class="text-fg-muted tabular-nums">{value.length} chosen</span>
+                      {:else}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          aria-expanded={listsOpen[entry.id] === true}
+                          aria-label={listsOpen[entry.id] ? `Close the values of ${entry.name}` : `Add a value for ${entry.name}`}
+                          onclick={(event: MouseEvent) => void toggleList(entry.id, event)}
+                        >
+                          {listsOpen[entry.id] ? "Close" : "Add"}
+                        </Button>
+                      {/if}
                     {:else}
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        aria-expanded={listsOpen[entry.id] === true}
-                        aria-label={listsOpen[entry.id] ? `Close the values of ${entry.name}` : `Add a value for ${entry.name}`}
-                        onclick={(event: MouseEvent) => void toggleList(entry.id, event)}
-                      >
-                        {listsOpen[entry.id] ? "Close" : "Add"}
-                      </Button>
+                      <!-- The box says "Not set" like any other; the code word of its value is the hover text. -->
+                      <span class="contents" title={code}>
+                        <InlineValue
+                          kind={kind === "choice" ? "choice" : kind === "number" ? "number" : "text"}
+                          spec={entry.value ? { ...entry.value, placeholder: null } : entry.value}
+                          {value}
+                          label={entry.name}
+                          onchange={(next) => set(entry.id, next)}
+                        />
+                      </span>
                     {/if}
-                  {:else}
-                    <InlineValue
-                      kind={kind === "choice" ? "choice" : kind === "number" ? "number" : "text"}
-                      spec={entry.value}
-                      {value}
-                      label={entry.name}
-                      onchange={(next) => set(entry.id, next)}
-                    />
-                  {/if}
-                {/snippet}
-              </Row>
-            {/each}
+                  {/snippet}
+                </Row>
+              {/each}
+            </div>
           </Section>
           <p class="text-fg-muted px-row-x text-xs">
             This builds a command for you to run in your own terminal. ClaudeCodeToys does not start Claude Code sessions.

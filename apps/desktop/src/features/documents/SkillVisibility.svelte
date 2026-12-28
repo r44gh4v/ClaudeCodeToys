@@ -25,9 +25,9 @@
 
   const choices: Record<string, { label: string; means?: string }> = {
     on: { label: "Claude and you", means: "Claude can use it, and you can type its name" },
-    "name-only": { label: "Name only", means: "Claude sees its name but not its description" },
+    "name-only": { label: "Claude sees only its name", means: "It can still choose it, without the description" },
     "user-invocable-only": { label: "Only you", means: "Used only when you type its name" },
-    off: { label: "Off" },
+    off: { label: "Nobody (off)" },
   };
 
   const note = $derived(
@@ -48,7 +48,7 @@
 
 {#snippet control()}
   <Select type="single" {value} disabled={"blocked" in plan || changes.busy} onValueChange={choose}>
-    <SelectTrigger aria-label="Use of this skill" class="w-64 max-w-full">{choices[value]?.label ?? value}</SelectTrigger>
+    <SelectTrigger aria-label="Who can use this skill" class="w-64 max-w-full">{choices[value]?.label ?? value}</SelectTrigger>
     <SelectContent>
       {#each Object.entries(choices) as [key, choice] (key)}
         <SelectItem value={key} label={choice.label}>
@@ -64,6 +64,6 @@
 
 {#if settings.data}
   <Section>
-    <Row title="Use of this skill" description={note} {control} />
+    <Row title="Who can use this skill" description={note} {control} />
   </Section>
 {/if}

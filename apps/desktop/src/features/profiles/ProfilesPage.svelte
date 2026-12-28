@@ -34,7 +34,7 @@
   import CompareProfile from "./CompareProfile.svelte";
   import ProfileEditor from "./ProfileEditor.svelte";
   import ProfileSettings from "./ProfileSettings.svelte";
-  import { type Draft, type Settings, parseSettings } from "./model";
+  import { type Draft, type Settings, parseSettings, settingsOfWords } from "./model";
   import { saveTextFile } from "@/lib/native";
   import { refresh, useCommand } from "@/lib/query";
   import { router } from "@/navigation/router.svelte";
@@ -99,6 +99,7 @@
   }
 
   let target = $state<ConfigScope>("user");
+  const targetWords = $derived(settingsOfWords(target, project?.name ?? null));
   $effect(() => {
     if (!project && target !== "user") target = "user";
   });
@@ -266,7 +267,7 @@
 >
   {#snippet actions()}
     {#if !none}<Button variant={headVariant} onclick={newProfile}>New profile</Button>{/if}
-    <Button variant="outline" onclick={capture} title={`Start a profile from your current ${scopeMeta[target].label.toLowerCase()} settings, with credentials left out`}>
+    <Button variant="outline" onclick={capture} title={`Start a profile from ${targetWords.charAt(0).toLowerCase()}${targetWords.slice(1)}, with credentials left out`}>
       From current settings
     </Button>
     <RowMenu
@@ -325,7 +326,7 @@
             </div>
 
             {#key selected.id}
-              <CompareProfile profile={selected} profiles={profiles.data ?? []} scope={target} projectRoot={project?.path ?? null} />
+              <CompareProfile profile={selected} profiles={profiles.data ?? []} scope={target} projectRoot={project?.path ?? null} fileLabel={targetWords} />
             {/key}
 
             <Section title="What it sets" plain>

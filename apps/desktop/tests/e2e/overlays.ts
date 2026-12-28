@@ -405,7 +405,7 @@ export const overlays: Overlay[] = [
     opener: async (app) => {
       await openPage(app, "Skills and commands");
       await app.getByRole("navigation", { name: "Skills and commands" }).getByRole("button", { name: /review-pr/ }).click();
-      return app.getByRole("main").getByLabel("Use of this skill");
+      return app.getByRole("main").getByLabel("Who can use this skill");
     },
   },
   {

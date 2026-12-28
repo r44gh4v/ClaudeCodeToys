@@ -127,7 +127,7 @@
         bind:value={draft.json}
         rows={14}
         spellcheck={false}
-        class="bg-surface dark:bg-surface rounded-surface px-row-x py-row-y font-mono text-xs leading-5"
+        class="bg-surface! rounded-surface px-row-x py-row-y font-mono text-xs leading-5"
         aria-invalid={parsed.error ? true : undefined}
       />
       {#if parsed.error}{@render line(parsed.error, "danger", "alert")}{/if}
@@ -151,8 +151,10 @@
     <p class="text-fg-muted ps-row-x mr-auto text-xs" role="status">
       {#if unfinished.length > 0}
         Not in the profile yet: {unfinished.join(", ")}.
-      {:else if blocking.length > 0 || empty.length > 0}
+      {:else if parsed.error !== null || blocking.length > 0 || empty.length > 0}
         Fix what is marked above to save.
+      {:else if draft.name.trim() === ""}
+        Give it a name first.
       {/if}
     </p>
     <Button type="button" variant="ghost" onclick={() => void cancel()}>Cancel</Button>

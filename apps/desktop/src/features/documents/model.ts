@@ -23,10 +23,19 @@ export function memoryNote(note: string): { folder: string; after: string } | nu
   return found ? { folder: found[1]!, after: found[2] ?? "" } : null;
 }
 
+/** Whose thing is used instead, as in "Replaced by the project's skill". */
+const winnerOwner: Record<ConfigScope, string> = {
+  user: "your",
+  project: "the project's",
+  local: "your local",
+  managed: "your organisation's",
+};
+
 /** The words on a skill, command or agent that another one is used in place of. */
 export function replacedBy(kind: DocKind, winner: DocWinner): string {
   // Across kinds the level says nothing: a skill beats a command anywhere.
-  return winner.kind === kind ? `Replaced by "${placeWord[winner.scope]}"` : "Replaced by a skill";
+  if (winner.kind !== kind) return "Replaced by a skill";
+  return `Replaced by ${winnerOwner[winner.scope]} ${kind === "output-style" ? "output style" : kind}`;
 }
 
 /** A name for an imported file: the one written inside it, else the file's own. */

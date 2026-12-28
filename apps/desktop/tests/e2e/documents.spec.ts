@@ -49,8 +49,8 @@ test("search the skills, turn one off, and see what else is in its folder", asyn
     await list.getByRole("button", { name: /release-notes/ }).click();
     await expect(app.getByRole("list", { name: "Other files in this skill" })).toContainText("scripts/collect.sh");
 
-    await app.getByRole("combobox", { name: "Use of this skill" }).click();
-    await app.getByRole("option", { name: "Off", exact: true }).click();
+    await app.getByRole("combobox", { name: "Who can use this skill" }).click();
+    await app.getByRole("option", { name: "Nobody (off)", exact: true }).click();
     await expect.poll(async () => (JSON.parse(await backend.file(USER_SETTINGS)) as { skillOverrides?: unknown }).skillOverrides).toEqual({ "release-notes": "off" });
   } finally {
     await writeOutside(backend, USER_SETTINGS, original);
@@ -117,7 +117,7 @@ test("say which of two skills of one name is used, and warn before making anothe
     await chooseProject(app, backend);
     await openPage(app, "Skills and commands");
     const list = app.getByRole("navigation", { name: "Skills and commands" });
-    await expect(list.getByText('Replaced by "Yours"')).toBeVisible();
+    await expect(list.getByText("Replaced by your skill")).toBeVisible();
     await list.getByRole("button", { name: "Open review-pr, used instead of this skill" }).click();
     await expect(app.getByRole("textbox", { name: "The whole file" })).not.toHaveValue(/The team's way/);
 

@@ -27,7 +27,7 @@ To change it later, open it, edit and press **Save**, or **Discard**.
 
 ## Two with the same name
 
-If a skill, a command or an agent of yours has the same name as one of a project's, Claude Code uses only one of them. The list marks the other one "Replaced by", says why, and **Open the one that is used** takes you there. You are also warned while you type a name that would do this.
+If a skill, a command or an agent of yours has the same name as one of a project's, Claude Code uses only one of them. The list marks the other one "Replaced by", and **Open the one that is used** takes you there; opening the marked one says why. You are also warned while you type a name that would do this.
 
 - For skills and commands, your organisation's comes first, then yours, then the project's. A skill comes before a command.
 - For agents, your organisation's comes first, then the project's, then yours, then a plugin's.
@@ -44,7 +44,7 @@ A file that holds what looks like a password or key opens with it masked. Press 
 
 ## Looking after them
 
-With a file open, the menu (three dots) beside its name exports or deletes it, and most kinds can also be duplicated or renamed. Deleting asks first, and History keeps the text. **Import from a file**, in the menu of each group (on the **Agents** page, beside **New agent**), brings in a file that somebody shared with you: it opens unsaved, so you can read it first, and saving it shows you the file once more before it is written.
+With a file open, the menu (three dots) beside its name exports or deletes it, and most kinds can also be duplicated or renamed. Deleting asks first, and History keeps the text. **Import from a file**, in the menu of each group of files, brings in a file that somebody shared with you: it opens unsaved, so you can read it first, and saving it shows you the file once more before it is written.
 
 Some skills, commands and agents do more than give instructions: they can let Claude use tools without asking, set a freer permission mode, or run commands on your computer. Saving such a file shows you what it would let happen and asks you first.
 

@@ -120,15 +120,16 @@
           <Input type="search" bind:ref={searchBox} bind:value={search} placeholder="Add a setting: search by name, what it does or its group" aria-label="Add a setting" class="bg-surface pl-9" />
         </div>
         {#if search.trim()}
-          <ul aria-label="Settings that can be added" class="bg-surface rounded-surface shadow-control flex max-h-80 flex-col overflow-auto border-[length:var(--border-w)]" data-rows>
+          <!-- The page scrolls, not the list: no result is cut through. -->
+          <ul aria-label="Settings that can be added" class="bg-surface rounded-surface shadow-control flex flex-col border-[length:var(--border-w)]" data-rows>
             {#each found.slice(0, SHOWN) as item (item.key)}
               <li>
                 <button type="button" class="hover:bg-hover px-row-x w-full py-3 text-left -outline-offset-2" onclick={() => void add(item.path, item.key, item.title)}>
                   <span class="text-fg flex flex-wrap items-baseline gap-x-2">
                     <span class="font-medium">{item.title}</span>
-                    <code class="text-fg-subtle text-xs">{item.key}</code>
                     <span class="text-fg-muted text-xs">{item.category}</span>
                   </span>
+                  <code class="text-fg-subtle mt-0.75 block text-xs break-all">{item.key}</code>
                   {#if item.description}<span class="text-fg-muted mt-0.75 line-clamp-2 block text-xs"><CodeText text={item.description} /></span>{/if}
                 </button>
               </li>

@@ -30,9 +30,10 @@
   const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 </script>
 
-<Page title="Conversations" description="Copy a command to carry on a recent conversation; what was said is not shown here.">
+<Page title="Conversations" description="Copy a command and paste it into a terminal to carry on a conversation. What was said is not shown.">
   {#snippet toolbar()}
     {#if windows}
+      <span class="text-fg-muted text-xs" aria-hidden="true">Commands for</span>
       <Segmented
         label="Terminal to paste into"
         value={chosen}
@@ -70,7 +71,7 @@
     <Section
       title="Recent"
       count={list.data.total}
-      description={list.data.total > list.data.items.length ? `${count(list.data.items.length)} of ${count(list.data.total)} shown, the latest first.` : "Latest first."}
+      description={list.data.total > list.data.items.length ? `${count(list.data.items.length)} of ${count(list.data.total)} shown` : undefined}
     >
       {#each list.data.items as item (item.id)}
         {const name = $derived(item.project ? folderName(item.project) : "Folder not known")}
@@ -86,7 +87,7 @@
           {#snippet details()}
             <div class="flex flex-col gap-1.5">
               {#if item.resume}<code class="text-fg text-xs break-all">{item.resume}</code>{/if}
-              <p class="text-fg-muted text-xs">The record of it takes {kilobytes(item.sizeBytes)}.</p>
+              <p class="text-fg-muted text-xs">Saved conversation: {kilobytes(item.sizeBytes)}.</p>
             </div>
           {/snippet}
           {#snippet control()}

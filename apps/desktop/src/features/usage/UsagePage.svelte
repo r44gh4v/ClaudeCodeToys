@@ -1,6 +1,6 @@
 <script lang="ts">
   import Download from "@lucide/svelte/icons/download";
-  import { Button, Card, Chip, CodeText, ErrorState, Page, Section, Segmented } from "@/design-system";
+  import { Button, Card, CodeText, ErrorState, Page, Section, Segmented } from "@/design-system";
   import { compact, count } from "@/lib/format";
   import type { TokenTotals } from "@/lib/ipc";
   import { useCommand } from "@/lib/query";
@@ -25,6 +25,14 @@
   const money = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 2 });
 
   let asTable = $state(false);
+
+  // Dates read as they do on the chart's axis, with the year once where both ends share it.
+  const short = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", timeZone: "UTC" });
+  const dated = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  function period(from: string, to: string): string {
+    const format = from.slice(0, 4) === to.slice(0, 4) ? short : dated;
+    return `${format.format(new Date(`${from}T00:00:00Z`))} to ${dated.format(new Date(`${to}T00:00:00Z`))}`;
+  }
 
   async function exportFigures() {
     if (!usage.data) return;
@@ -62,7 +70,7 @@
   {#snippet toolbar()}
     <Segmented label="Period" value={range} options={ranges} onchange={(next) => router.replaceQuery({ days: next === "30" ? undefined : next })} />
     {#if usage.data}
-      <span class="text-fg-muted text-xs">{usage.data.from} to {usage.data.to} (UTC)</span>
+      <span class="text-fg-muted text-xs">{period(usage.data.from, usage.data.to)} (UTC)</span>
     {/if}
   {/snippet}
 
@@ -91,7 +99,8 @@
   {:else if usage.data}
     <!-- The headline: one figure leads, its parts and context follow. -->
     <Card>
-      <div class="flex flex-wrap items-end gap-x-10 gap-y-4">
+      <!-- Lined up at the top, so that the labels share one line and the big figure reaches further down. -->
+      <div class="flex flex-wrap items-start gap-x-10 gap-y-4">
         <div>
           <div class="text-fg-muted text-xs">Tokens used</div>
           <div class="text-fg mt-1 text-3xl font-semibold tracking-tight tabular-nums" title={count(sum(usage.data.totals))}>{compact(sum(usage.data.totals))}</div>
@@ -102,13 +111,13 @@
           <div><dt class="text-fg-muted text-xs">Days active</dt><dd class="text-fg text-lg tabular-nums">{activeDays} of {usage.data.days.length}</dd></div>
           {#if usage.data.largestContext !== null && usage.data.largestContext !== undefined}
             <div>
-              <dt class="text-fg-muted flex items-center gap-1.5 text-xs">Fullest context <Chip title="The most input one response was sent, worked out from the token counts.">Derived</Chip></dt>
+              <dt class="text-fg-muted text-xs">Fullest context <span class="text-fg-subtle" title="The most input one response was sent, worked out from the token counts."><span aria-hidden="true">·</span> <span>Derived</span></span></dt>
               <dd class="text-fg text-lg tabular-nums" title={`${count(usage.data.largestContext)} tokens`}>{compact(usage.data.largestContext)}</dd>
             </div>
           {/if}
           {#if usage.data.recordedCostUsd !== null && usage.data.recordedCostUsd !== undefined}
             <div>
-              <dt class="text-fg-muted flex items-center gap-1.5 text-xs">Cost <Chip title={`Claude Code's own estimate at list price. Not a bill. ${COST_COVERS}`}>Estimate</Chip></dt>
+              <dt class="text-fg-muted text-xs">Cost <span class="text-fg-subtle" title={`Claude Code's own estimate at list price. Not a bill. ${COST_COVERS}`}><span aria-hidden="true">·</span> <span>Estimate</span></span></dt>
               <dd class="text-fg text-lg tabular-nums">{money.format(usage.data.recordedCostUsd)}</dd>
             </div>
           {/if}
@@ -193,7 +202,6 @@
     <Section title="About these figures" plain>
       <ul class="text-fg-muted px-row-x flex list-disc flex-col gap-1.5 text-xs [&>li]:ml-4">
         {#each usage.data.notes as note (note)}<li><CodeText text={note} /></li>{/each}
-        {#if usage.data.recordedCostUsd !== null && usage.data.recordedCostUsd !== undefined}<li>Cost: {COST_COVERS}</li>{/if}
         <li>
           Read {count(usage.data.filesRead)} session {usage.data.filesRead === 1 ? "file" : "files"}. Only token counts, dates, model names and folders are read; conversation
           content is not.

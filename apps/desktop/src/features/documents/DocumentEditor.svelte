@@ -55,7 +55,7 @@
   import { drafts, sameText } from "@/stores/drafts.svelte";
   import { session } from "@/stores/session.svelte";
   import MiddlePath from "./MiddlePath.svelte";
-  import { placeWord } from "./model";
+  import { placeWord, replacedBy } from "./model";
   import SkillFiles from "./SkillFiles.svelte";
   import SkillVisibility from "./SkillVisibility.svelte";
 
@@ -106,11 +106,18 @@
   let written = $state<string | null>(null);
   const revealed = $derived(asked === key);
   let textBox = $state<HTMLTextAreaElement | null>(null);
+  let textBlock = $state<HTMLPreElement | null>(null);
   async function reveal() {
     asked = key;
     // The button is gone, so the focus moves to what it brought up.
     await tick();
-    textBox?.focus();
+    (textBox ?? textBlock)?.focus();
+  }
+  // The question about a changed file stands at the top, often far from the save bar.
+  let changedNotice = $state<HTMLDivElement | null>(null);
+  function review() {
+    changedNotice?.scrollIntoView({ block: "center" });
+    changedNotice?.focus({ preventScroll: true });
   }
   function edit(next: string) {
     // A new document is not on disk, so only the user changes what it holds.
@@ -290,6 +297,7 @@
 
   const displayName = $derived(item?.name ?? (typeof values.name === "string" && values.name ? values.name : (file.path.split(/[\\/]/).filter(Boolean).at(kind === "skill" ? -2 : -1) ?? "")));
   const UNSET = "\u0000unset";
+  const textTitle = $derived(fields.length > 0 ? "The whole file" : "Contents");
   // Copying and renaming work on the saved file, so they wait for the draft.
   const finishFirst = $derived(dirty ? "Save first" : undefined);
 
@@ -334,6 +342,13 @@
       {#if !isNew}<RowMenu label={`More for this ${noun}`} items={actions} boxed />{/if}
     </div>
 
+    {#if item?.shadowedBy}
+      <p class="px-row-x">
+        <Chip tone="warning" class="items-baseline whitespace-normal">
+          <span class="min-w-0 wrap-anywhere"><span class="font-medium">{replacedBy(item.kind, item.shadowedBy)}.</span> {item.shadowedBy.why}</span>
+        </Chip>
+      </p>
+    {/if}
     {#if !writable && loaded.data}
       <p class="text-fg-muted px-row-x flex items-start gap-2 text-xs" role="status">
         <Lock class="size-icon-sm mt-0.5 shrink-0" />
@@ -367,7 +382,7 @@
     />
   {:else}
     {#if changed && !concealed}
-      <div class="flex flex-col gap-3">
+      <div bind:this={changedNotice} class="rounded-surface flex flex-col gap-3" role="group" aria-label="Changed on disk" tabindex="-1">
         <ChangedOnDisk current={unseen ? (onDisk.data?.masked ?? "…") : savedText} onkeep={() => drafts.rebase(key, savedText)} onreload={() => drafts.delete(key)} />
       </div>
     {/if}
@@ -493,13 +508,20 @@
 
     {#if concealed}
       <HiddenCredential shown={inspection.data?.masked ?? "…"} onreveal={reveal} />
+    {:else if readOnly}
+      <!-- Plain text, as long as it is: nothing here can be typed in. -->
+      <section class="flex flex-col gap-3" aria-labelledby="document-text-title">
+        <h3 id="document-text-title" class="text-fg px-row-x text-lg font-semibold">{textTitle}</h3>
+        <pre bind:this={textBlock} class="bg-sunken text-fg rounded-surface px-row-x py-row-y font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap" tabindex="-1">{text}</pre>
+      </section>
     {:else}
       <div class="flex flex-col gap-3">
-        <Label for="document-text" class="text-fg px-row-x text-lg font-semibold">{fields.length > 0 ? "The whole file" : "Contents"}</Label>
+        <Label for="document-text" class="text-fg px-row-x text-lg font-semibold">{textTitle}</Label>
+        <!-- The sheet's own ground: the shared fill of fields would make a page-wide grey slab in the dark. -->
         <Textarea
           id="document-text"
           bind:ref={textBox}
-          class="bg-surface dark:bg-surface rounded-surface px-row-x py-row-y min-h-72 font-mono text-xs leading-5"
+          class="bg-surface! rounded-surface px-row-x py-row-y min-h-72 font-mono text-xs leading-5"
           spellcheck={false}
           value={text}
           readonly={!writable}
@@ -521,7 +543,15 @@
         keeps the bar apart from the text it covers.
       -->
       <div class="bg-app border-line-subtle sticky -bottom-6 z-10 -mx-2 -mb-6 flex items-center justify-end gap-2 border-t ps-2 pe-[calc(var(--row-x)+var(--spacing)*2)] pt-3 pb-6" data-save-bar>
-        {#if dirty && !isNew}<span class="text-fg-muted ps-row-x mr-auto">Unsaved changes</span>{/if}
+        {#if changed}
+          <!-- Why Save is off, and the way to what has to be chosen first. -->
+          <span class="ps-row-x mr-auto flex flex-wrap items-center gap-x-2">
+            <Chip tone="warning" class="items-baseline whitespace-normal">Changed on disk since you opened it</Chip>
+            <Button variant="ghost" size="sm" aria-label="Review the change on disk" onclick={review}>Review</Button>
+          </span>
+        {:else if dirty && !isNew}
+          <span class="text-fg-muted ps-row-x mr-auto">Unsaved changes</span>
+        {/if}
         {#if isNew}
           <Button variant="ghost" onclick={() => void cancel()}>Cancel</Button>
         {:else}
