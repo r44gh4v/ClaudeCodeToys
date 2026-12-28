@@ -151,7 +151,9 @@ fn skipped_because(written: &str, rule: &PermissionRule, list: RuleList) -> Opti
     // A wildcard is taken in an allow rule only after the name of one server.
     let one_server = mcp.and_then(|rest| rest.split_once("__")).is_some_and(|(server, _)| !server.contains('*'));
     if list == RuleList::Allow && tool.contains('*') && !one_server {
-        return Some("An allow rule may use `*` in a tool name only after one MCP server, as in mcp__server__*. Ask and deny rules may use it anywhere.");
+        return Some(
+            "In an allow rule, `*` can stand for the tools of one MCP server and no more, as in mcp__server__*. An ask or deny rule may match more widely.",
+        );
     }
     let specifier = rule.specifier.as_deref()?;
     if specifier.is_empty() {
@@ -161,13 +163,15 @@ fn skipped_because(written: &str, rule: &PermissionRule, list: RuleList) -> Opti
         let one_tool = mcp.is_some_and(|rest| rest.contains("__")) && !tool.contains('*');
         let parameter = specifier.split_once(':').is_some_and(|(name, value)| !name.trim().is_empty() && !value.trim().is_empty());
         return (list == RuleList::Allow || !one_tool || !parameter).then_some(
-            "Parentheses after an MCP name work only in ask and deny rules about one tool, as in mcp__server__tool(parameter:value). Otherwise use the bare name.",
+            "For MCP, only an ask or deny rule may add parentheses: parameter:value about a single tool, as in mcp__server__tool(parameter:value). Anywhere else, write the name alone.",
         );
     }
     match tool {
         "Bash" if specifier == ":*" => Some("There is no command before `:*`."),
         "Read" | "Edit" | "Write" | "Glob" | "NotebookEdit" if specifier.contains(":*") => Some("`:*` is for shell commands only. For files, use `*` or `**`."),
-        "WebSearch" if specifier != "*" && specifier.contains(['*', '?']) => Some("Web search rules take exact search words, without `*` or `?`."),
+        "WebSearch" if specifier != "*" && specifier.contains(['*', '?']) => {
+            Some("A web search rule spells out the words searched for: `*` and `?` do nothing but make it invalid.")
+        }
         "WebFetch" if specifier.contains("://") => Some("Web fetch rules name a domain, not an address, as in domain:example.com."),
         "WebFetch" if specifier != "*" && !specifier.starts_with("domain:") => Some("Write `domain:` before the name, as in domain:example.com."),
         _ => None,
