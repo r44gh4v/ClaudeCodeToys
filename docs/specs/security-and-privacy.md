@@ -15,7 +15,7 @@ The app edits files that can run code (hooks, MCP server commands, status lines)
 | S3 | Only allow-listed `claude` management commands run on the user's behalf | `check_manage_args` | Application tests |
 | S4 | Files outside Claude Code's configuration are out of reach | `policy::check_access` on the requested and the resolved path | Policy tests, including traversal and symlink cases |
 | S5 | Credential files are never read. `~/.claude.json`, wherever it lies, and Claude Code's copies of it are blocked from the file API; three services parse it in the backend and pass on named keys only (install method, project paths, MCP servers with credentials masked) | Policy blocks them; the services keep nothing else | Policy tests |
-| S6 | Secrets do not appear in previews, history summaries, logs, diagnostics, exports or profiles (except the copy of an earlier version the user asks to save and confirms) | `redaction` at each boundary; profiles refuse secret-looking values. In logs, only values that look like credentials are masked in error messages | Tests seeded with fake tokens |
+| S6 | Secrets do not appear in previews, history summaries, logs, diagnostics, exports or profiles (except the copy of an earlier version the user asks to save and confirms) | `redaction` at each boundary; profiles refuse secret-looking values. In logs, only values that look like credentials are masked in error messages. The connection check also masks the values the server list hides, and command output is cleared of terminal codes before it is masked. One limit: a credential of your own MCP server is an argument of `claude` while it is added, changed or copied, which other accounts on macOS, Linux and WSL can read; the app says so first | Tests seeded with fake tokens |
 | S7 | A change that weakens protection needs explicit confirmation | `assess_settings_change`; commit fails with `ConfirmationRequired` unless confirmed. Moving a skill folder, and removing only what a multi-file change added, do not ask (see the extensibility spec, "Skill folders as built") | Application tests |
 | S8 | A file is never left half-written or silently overwritten | Atomic write, revision check, history first | Pipeline tests |
 | S9 | Remote content cannot run in the window | Content Security Policy allows only bundled resources and the IPC origin | `tauri.conf.json` |
@@ -41,7 +41,7 @@ What the app reads, and what it keeps.
 | Skills, agents, commands, output styles, rules, instruction files | The same | The same, when changed through the app | No |
 | Session records | `~/.claude/projects/**.jsonl` | Nothing persistent. Only token counts, dates, model names and folder paths are extracted; message content is not read into the result | No |
 | Installed version, install method, registered project paths | The `claude` binary and named keys of `~/.claude.json` | Registry snapshots per version; project list | No |
-| Credentials | Not read | Nothing | No |
+| Credentials | `.credentials.json` is never read. Credentials written into configuration files are read with them | Only as part of those files in History, and, when a change to an MCP server fails and cannot be put back, that server's entry in `recovered/` in the data folder, readable only by its owner on macOS and Linux, until the user deletes it | No |
 | App preferences, profiles | Entered by the user | SQLite database in the app data directory | Only a profile, or the shortcuts and layouts, that the user exports, to a place they choose |
 | Themes and document templates of the user's own | Made in the app, imported from a file, or copied into the data folder by hand | Files in the app data directory: `themes/<id>/theme.json` and `theme.css`, `templates/<kind>/<name>.md`. A template holds the text of the document it was saved from, so it holds whatever that text held | Only a theme the user exports, to a place they choose |
 | Logs | Produced by the app | Daily files in the app log directory: command names, error codes and messages (values that look like credentials masked), paths. A message can repeat a refused value. No file contents, no environment values. A crash is appended to `crash.log` in the same directory (time, version, place in the code and message, credentials masked); it is not rotated and is kept until the user deletes it | No |
@@ -70,6 +70,7 @@ Network activity that can follow from using the app, all started by an explicit 
 | Check connections on the MCP servers page, after confirmation | The `claude mcp list` command, which starts local servers and contacts remote ones | Whatever Claude Code and each server send |
 | **Check sign-in** on the Environments page | `claude auth status`, run by the app only when pressed. The app keeps and shows whether you are signed in and how, never the account details, and does not read the sign-in file. An answer it cannot read is not shown at all | Whatever Claude Code sends for that command |
 | **Update Claude Code** on the Environments page, after confirmation | `claude update`, run by the app with its output shown, masked | Whatever Claude Code, or the package manager it was installed with, sends |
+| Using the app on Windows, if the web view crashes | Windows, not the app: it may send the crash data of the WebView2 component to Microsoft, according to the Windows diagnostic data setting. Not turned off by the app | Crash data, which can include what was in the window's memory |
 | Installing on Windows when the WebView2 runtime is missing (rare: Windows 11 and updated Windows 10 have it) | The installer, not the app: it downloads Microsoft's WebView2 bootstrapper, which downloads the runtime | Ordinary download requests to Microsoft |
 
 Planned features that would add network use, each requiring its own setting, off until chosen, and an entry in this table before it ships:
@@ -78,11 +79,11 @@ Planned features that would add network use, each requiring its own setting, off
 
 ## Telemetry
 
-There is none: no analytics, crash reporting or usage reporting. If any is ever proposed it needs a decision record, a setting that is off by default, a description here and in `PRIVACY.md` of exactly what is sent, and a way to see the data before it goes.
+The app has none: no analytics, crash reporting or usage reporting. On Windows, the system's WebView2 component can report its own crashes to Microsoft (see Network use). If any is ever proposed it needs a decision record, a setting that is off by default, a description here and in `PRIVACY.md` of exactly what is sent, and a way to see the data before it goes.
 
 ## Development-only surface
 
-`cct-devbridge` serves the backend over HTTP on `127.0.0.1` for UI work in a browser, protected by a token. It is a separate binary, is not part of the app bundle, and must never be shipped. CI checks that the desktop app does not depend on it (`pnpm layers:check`), and the release workflow builds only the desktop app.
+`cct-devbridge` serves the backend over HTTP on `127.0.0.1` for UI work in a browser, protected by a token. The dev server adds the token for POST requests of type `application/json` from its own page or with no origin, and refuses everything else. It cannot tell one account on the computer from another, so while `pnpm dev:web` and the bridge run, another account could use it: run them only on a computer you do not share, or with the sample data (`--fake`). The handoff file with the token is readable only by its owner on macOS and Linux. It is a separate binary, is not part of the app bundle, and must never be shipped. CI checks that the desktop app does not depend on it (`pnpm layers:check`), and the release workflow builds only the desktop app.
 
 ## Gaps
 

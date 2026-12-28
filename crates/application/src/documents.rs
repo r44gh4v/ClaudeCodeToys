@@ -14,6 +14,7 @@ use cct_contracts::dto::{
 use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_domain::documents::{DocProblem, ProblemLevel, approx_tokens, check_name, field_specs, find_imports, noun, template, validate, with_name};
 use cct_domain::frontmatter;
+use cct_domain::hidden::hidden_note;
 use cct_domain::pathutil::{file_name, is_absolute, is_within, join, normalize, parent, same_path};
 use cct_domain::scope::{ClaudePaths, project_slug};
 use cct_domain::skill_files::{self, MAIN_FILE, MAX_DEPTH, MAX_FILES, MAX_TOTAL_BYTES, Obstacle};
@@ -1035,7 +1036,10 @@ impl DocumentService {
     /// Reads and validates a draft. A pure transformation.
     pub fn inspect(args: &DocInspectArgs) -> DocInspection {
         let parsed = frontmatter::parse(&args.text);
-        DocInspection { problems: validate(args.kind, &parsed), approx_tokens: approx_tokens(&args.text), frontmatter: Json::Object(parsed.fields) }
+        let mut problems = validate(args.kind, &parsed);
+        // A warning only: the text is the user's, and saving it is allowed.
+        problems.extend(hidden_note(&args.text).map(|message| DocProblem { level: ProblemLevel::Warning, message }));
+        DocInspection { problems, approx_tokens: approx_tokens(&args.text), frontmatter: Json::Object(parsed.fields) }
     }
 
     /// Changes frontmatter fields in a text. A pure transformation.

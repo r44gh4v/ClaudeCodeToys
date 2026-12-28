@@ -1,0 +1,46 @@
+# What CodeQL looks for and where. Used by .github/workflows/codeql.yml.
+name: ClaudeCodeToys
+
+queries:
+  - uses: security-extended
+
+# Data from the network is always followed. This adds what comes from the machine itself (files,
+# arguments, the environment), which is most of what a desktop app reads.
+threat-models:
+  - local
+
+# Left out: code that runs only on a developer's machine or a throwaway one, never for a user.
+# Whatever builds or publishes a release stays in, and so does the development server.
+paths-ignore:
+  # End-to-end and integration tests, their tools and their input files.
+  - "**/tests/**"
+  # Frontend unit tests.
+  - "**/*.test.ts"
+  # Tests of the scripts.
+  - "**/*.test.mjs"
+  # Rust test modules, which are not compiled into the app.
+  - "**/tests*.rs"
+  - "**/*_tests.rs"
+  # Stand-ins for the file system and processes, for tests and the sample data.
+  - "**/testing.rs"
+  # Starts the servers the browser tests use.
+  - apps/desktop/playwright.config.ts
+  # Writes the design-system index on a developer's machine.
+  - "apps/desktop/scripts/**"
+  # Rebuilds the bundled facts from pages on a developer's machine.
+  - crates/application/src/bin/reference_data.rs
+  # Measures speed with made-up data, on a developer's machine.
+  - crates/devbridge/examples/perf.rs
+  # Writes the TypeScript contract on a developer's machine.
+  - crates/contracts/src/bin/export_bindings.rs
+  # Checks of the repository, run by a developer or CI.
+  - scripts/check-layers.mjs
+  - scripts/check-no-reference-text.mjs
+  - scripts/check-npm-licenses.mjs
+  - scripts/lib/npm-licenses.mjs
+  # Divides the browser tests into parts.
+  - scripts/journey-part.mjs
+  - scripts/lib/journey-parts.mjs
+  # Trials of an installer in Windows Sandbox, started by hand.
+  - scripts/try-installer-in-sandbox.mjs
+  - scripts/try-msix-in-sandbox.mjs
