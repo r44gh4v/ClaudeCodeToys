@@ -425,6 +425,17 @@ async fn a_credential_in_any_file_reaches_no_log_and_only_the_answers_that_edit_
     ]);
     assert_eq!(held, expected);
 
+    // The files name hooks, a status line, servers and plugins with commands of
+    // their own. Only Claude Code was run, with fixed words, and the one command
+    // that starts servers ran once, for the check that was confirmed.
+    let ran = s.runner.calls.lock().expect("lock").clone();
+    let fixed =
+        |args: &[String]| args == ["--version"] || args.last().is_some_and(|last| last == "--help") || args == ["auth", "status"] || args == ["mcp", "list"];
+    for (program, args) in &ran {
+        assert!(program == CLAUDE && fixed(args), "{program} {args:?}");
+    }
+    assert_eq!(ran.iter().filter(|(_, args)| args == &["mcp", "list"]).count(), 1);
+
     let errors = s.errors.lock().expect("lock").clone();
     assert!(places_in(&errors).is_empty(), "{errors}");
     let logged = String::from_utf8(LOGGED.take()).expect("text");

@@ -22,6 +22,34 @@ fn the_window_is_granted_these_permissions_and_no_other() {
     assert_eq!(others, 1, "a second capability file would grant more");
 }
 
+/// The policy docs/architecture/security.md quotes: nothing from elsewhere
+/// is loaded, and the only connection is to the backend.
+#[test]
+fn the_window_may_load_only_what_the_app_ships() {
+    let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).expect("JSON");
+    let security = &config["app"]["security"];
+    assert_eq!(
+        security["csp"],
+        serde_json::json!({
+            "default-src": "'self'",
+            "script-src": "'self'",
+            "style-src": "'self' 'unsafe-inline'",
+            "img-src": "'self' data:",
+            "font-src": "'self' data:",
+            "connect-src": "ipc: http://ipc.localhost",
+            "object-src": "'none'",
+            "base-uri": "'none'",
+            "frame-ancestors": "'none'"
+        })
+    );
+    assert_eq!(security["freezePrototype"], true);
+}
+
+#[test]
+fn the_window_opens_no_other_window() {
+    assert!(HOST.contains(".on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)"));
+}
+
 #[test]
 fn macos_does_not_ask_a_shared_socket_whether_the_app_is_open() {
     let before = HOST.split("builder.plugin(tauri_plugin_single_instance::init").next().unwrap_or_default();

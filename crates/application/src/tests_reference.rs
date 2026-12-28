@@ -112,11 +112,15 @@ async fn a_download_is_used_kept_as_facts_and_dropped_when_turned_off() {
     assert_eq!(f.fetcher.asked(), status.addresses);
     let kept = f.files.text("reference/documented-capabilities.json").expect("stored");
     assert!(kept.contains("\"description\":\"\""), "wording was kept: {kept:.200}");
+    // What the documents say is kept: the pages as facts, the schema whole.
+    assert_eq!(f.files.paths(), ["reference/documented-capabilities.json", "reference/settings-schema.json"]);
+    assert_eq!(f.files.text("reference/settings-schema.json").as_deref(), Some(crate::knowledge::BUNDLED_SCHEMA));
 
     allow(&f.api, false).await;
     let status = f.api.reference_status(()).await.expect("status");
     assert!(!status.downloaded && !status.allowed);
     assert!(!stored(&f.files).await);
+    assert!(f.files.paths().is_empty(), "{:?}", f.files.paths());
 }
 
 #[tokio::test]
