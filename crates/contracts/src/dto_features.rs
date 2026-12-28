@@ -593,6 +593,15 @@ pub struct McpCopyArgs {
     pub remove_source: bool,
 }
 
+/// The server that is about to be added, changed or copied.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", content = "args", rename_all = "camelCase")]
+pub enum McpCautionArgs {
+    Add(McpCheckArgs),
+    Edit(McpEditArgs),
+    Copy(McpCopyArgs),
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct McpCopyPlan {

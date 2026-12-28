@@ -17,11 +17,12 @@ Show every MCP server Claude Code would load for you and a project, and add, cha
 5. A change to a server, and how a kept one is removed and added again, is described in [security.md](../../architecture/security.md#changing-an-mcp-server).
 6. A server can be copied or moved between your entries, one project's entries and a project's `.mcp.json`. Its values stay in the backend. A copy into a shared file has references, listed before the review, in place of every variable and header value other than `true`, `false` and short numbers, and of every credential. The same goes for a value given to the program with `-H`, `--header`, `-e` or `--env`. Only a value that is wholly `$NAME` or `${NAME}`, optionally after `Bearer`, `Basic` or `Token`, is kept as a reference. A copy is refused when a credential would remain. Moving is refused when that would lose values. A copy to a private level runs `claude mcp add-json`, and a move removes the original only after that succeeded.
 7. The servers of one level can be exported to a file with references in place of values, also from a file that is read-only; an export is refused when a credential would remain. A file of servers, or a `.mcp.json`, can be imported: the servers are listed with references in place of credentials and each is added by the user.
-8. The connection check is described in [status-line.md](status-line.md).
+8. The connection check is described in [status-line.md](status-line.md). Its result hides the same values the list does.
+9. Before one of your own servers is added, changed or copied with a credential written out on macOS, Linux or WSL, or with characters that cannot be seen, the app says so and waits for a second press.
 
 ## Data contracts
 
-`mcp_list`, `mcp_check`, `mcp_plan_edit`, `mcp_plan_copy`, `mcp_export`, `mcp_import`, and the streams `mcpEdit` and `mcpCopy`.
+`mcp_list`, `mcp_check`, `mcp_plan_edit`, `mcp_plan_copy`, `mcp_export`, `mcp_import`, `mcp_cautions`, and the streams `mcpEdit` and `mcpCopy`.
 
 ## Acceptance criteria and testing
 
@@ -31,6 +32,7 @@ Show every MCP server Claude Code would load for you and a project, and add, cha
 | 2 | `tests_mcp_hooks::a_turned_off_project_server_says_where`; `features/mcp/decide.test.ts`; journey "approving a server turned off in your own settings turns it back on" |
 | 4 | `tests_mcp_hooks::a_taken_name_is_refused_at_the_level_it_is_taken`, `a_shared_file_may_not_hold_a_credential_anywhere` |
 | 6 | `tests_mcp_hooks` (copying, `a_value_given_to_a_header_or_variable_flag_is_not_shared`); journey "a server is copied into the project's shared file" |
+| 8, 9 | `tests_commands` |
 | 7 | `tests_mcp_hooks::exported_servers_leave_credentials_out_and_read_back`; journey "servers from a file are listed without credentials and added" |
 
 ## Not built
