@@ -611,10 +611,11 @@ pub fn check_manage_args(args: &[String]) -> ApiResult<()> {
     let words: Vec<&str> = args.iter().map(String::as_str).take_while(|a| !a.starts_with('-')).collect();
     let allowed = match words.as_slice() {
         ["plugin" | "plugins", "marketplace", action, ..] => matches!(*action, "add" | "list" | "remove" | "rm" | "update"),
-        ["plugin" | "plugins", action, ..] => matches!(
-            *action,
-            "install" | "i" | "uninstall" | "remove" | "enable" | "disable" | "update" | "list" | "details" | "validate" | "prune" | "autoremove"
-        ),
+        // Not `enable` or `disable`: the switch changes the settings file, so
+        // that the change is shown first and stands in History.
+        ["plugin" | "plugins", action, ..] => {
+            matches!(*action, "install" | "i" | "uninstall" | "remove" | "update" | "list" | "details" | "validate" | "prune" | "autoremove")
+        }
         // Not `get` or `list`: they start the project's local servers. The
         // connection check runs `list` itself, once the user has agreed.
         ["mcp", action, ..] => matches!(*action, "add" | "add-json" | "remove" | "logout" | "reset-project-choices" | "add-from-claude-desktop"),
@@ -1183,6 +1184,8 @@ mod tests {
             &["--print", "do something"],
             &["mcp", "serve"],
             &["plugin", "eval", "x"],
+            &["plugin", "enable", "x@y"],
+            &["plugins", "disable", "x@y"],
             &["update"],
             &["setup-token"],
             &["-p", "plugin", "install"],

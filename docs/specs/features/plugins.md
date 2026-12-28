@@ -53,8 +53,8 @@ Show which Claude Code plugins and marketplaces are installed, whether each plug
 | First words | Allowed actions |
 |---|---|
 | `plugin` or `plugins`, then `marketplace` | `add`, `list`, `remove`, `rm`, `update` |
-| `plugin` or `plugins` | `install`, `i`, `uninstall`, `remove`, `enable`, `disable`, `update`, `list`, `details`, `validate`, `prune`, `autoremove` |
-| `mcp` | `add`, `add-json`, `remove`, `get`, `list`, `logout`, `reset-project-choices`, `add-from-claude-desktop` |
+| `plugin` or `plugins` | `install`, `i`, `uninstall`, `remove`, `update`, `list`, `details`, `validate`, `prune`, `autoremove` |
+| `mcp` | `add`, `add-json`, `remove`, `logout`, `reset-project-choices`, `add-from-claude-desktop` |
 
 `plugin install` (and `i`) is refused with `CONFIRMATION_REQUIRED` unless the request has `confirmed`. A plugin command naming the `managed` level is refused, and one for the `project` or `local` level without a working folder is invalid. Anything else is refused with `SECURITY_BLOCKED`. More than 64 arguments, an argument over 8,192 bytes, or a NUL character is `INVALID_INPUT`.
 
