@@ -11,7 +11,7 @@
   import { Button, Chip, CodeText, Row, RowMenu, scopeMeta } from "@/design-system";
   import { cn } from "@/lib/cn";
   import type { JsonValue, ProfileFinding, Severity } from "@/lib/ipc";
-  import { type ProfileRow, credentialsAt, editorFor, holdsList, isEmptyGroup, onceEach, organisationOnly } from "./model";
+  import { type ProfileRow, choiceWord, credentialsAt, editorFor, holdsList, isEmptyGroup, onceEach, organisationOnly } from "./model";
 
   interface Props {
     row: ProfileRow;
@@ -19,8 +19,6 @@
     findings: readonly ProfileFinding[];
     /** A text or number setting that has nothing typed in it yet, or any more. */
     unfilled: boolean;
-    /** Other rows of the card open for more: this one keeps their right edge. */
-    keepEnd?: boolean;
     /** Names this draft and setting, so typed text stays with them. */
     draftKey: string;
     suggestions?: readonly { name: string; description: string }[];
@@ -30,7 +28,7 @@
     onremove: () => void;
   }
 
-  let { row, editable, findings, unfilled, keepEnd = false, draftKey, suggestions, onchange, onempty, onremove }: Props = $props();
+  let { row, editable, findings, unfilled, draftKey, suggestions, onchange, onempty, onremove }: Props = $props();
 
   const entry = $derived(row.entry);
   // An emptied number box keeps being a number box, though nothing in it is a number.
@@ -49,6 +47,14 @@
   const onlySome = $derived(scopes.length > 0 && !(["user", "project", "local"] as const).every((scope) => scopes.includes(scope)));
 
   const tones: Record<Severity, "info" | "warning" | "danger"> = { info: "info", warning: "warning", danger: "danger" };
+
+  const nothing = $derived(isEmptyGroup(row.value));
+  const entries = $derived(Array.isArray(row.value) ? row.value.map(String) : []);
+
+  /** A value that cannot be changed here, in words. */
+  const plainValue = $derived(
+    typeof row.value === "boolean" ? (row.value ? "On" : "Off") : kind === "choice" && typeof row.value === "string" ? choiceWord(row.value) : String(row.value),
+  );
 
   // What the check says of an empty box adds nothing to "Type a value".
   const said = $derived(onceEach(unfilled ? findings.filter((finding) => !finding.blocks) : findings));
@@ -86,24 +92,33 @@
     {#if !inline}
       {#if concealEditor}
         <HiddenCredential shown={MASK} onreveal={() => (revealed = true)} />
+      {:else if !editable && kind === "string-list"}
+        <!-- Plain lines: a list that cannot be changed needs no box of its own. -->
+        {#if entries.length > 0}
+          <ul aria-label={row.title} class="text-fg flex flex-col gap-1 font-mono text-xs wrap-anywhere">
+            {#each entries as item, index (`${index} ${item}`)}<li>{item}</li>{/each}
+          </ul>
+        {/if}
       {:else}
-        <ComplexValue
-          {kind}
-          value={row.value}
-          label={row.title}
-          {draftKey}
-          disabled={!editable}
-          secretKeys={revealed ? [] : credentials}
-          suggestions={editable ? suggestions : undefined}
-          onchange={commit}
-        />
+        <!-- An empty list says so once, below. -->
+        <div class={cn(nothing && "[&_p.text-fg-subtle]:hidden")}>
+          <ComplexValue
+            {kind}
+            value={row.value}
+            label={row.title}
+            {draftKey}
+            disabled={!editable}
+            secretKeys={revealed ? [] : credentials}
+            suggestions={editable ? suggestions : undefined}
+            onchange={commit}
+          />
+        </div>
       {/if}
     {/if}
-    {#if holdsList(row.value)}
-      <p class="text-fg-muted text-xs">Applying the profile adds these to the list in the file. Nothing already there is removed.</p>
-    {/if}
-    {#if editable && isEmptyGroup(row.value)}
+    {#if nothing}
       <p class="text-fg-muted text-xs">Nothing is in it yet, so applying the profile changes nothing here.</p>
+    {:else if holdsList(row.value)}
+      <p class="text-fg-muted text-xs">Applying the profile adds these to the list in the file. Nothing already there is removed.</p>
     {/if}
     {#if unfilled}
       <p role="alert"><Chip tone="danger">Type a value, or take this setting out.</Chip></p>
@@ -119,15 +134,20 @@
 {/snippet}
 
 {#snippet details()}
-  <p class="text-fg-muted max-w-[70ch] text-xs break-words"><CodeText text={row.longDescription ?? ""} /></p>
+  <div class="flex flex-col gap-1.5">
+    {#if row.longDescription}<p class="text-fg-muted max-w-[70ch] text-xs break-words"><CodeText text={row.longDescription} /></p>{/if}
+    <code class="text-fg-subtle text-xs break-all">{row.key}</code>
+  </div>
 {/snippet}
 
 {#snippet control()}
   {#if inline && concealed}
     <span class="text-fg-muted">{MASK}</span>
     <Button variant="outline" size="sm" aria-label={`Show ${row.title}, including the credential`} onclick={() => (revealed = true)}>Show</Button>
+  {:else if inline && editable}
+    <InlineValue {kind} spec={entry?.value} value={row.value} label={row.title} onchange={commit} />
   {:else if inline}
-    <InlineValue {kind} spec={entry?.value} value={row.value} label={row.title} disabled={!editable} onchange={commit} />
+    <span class="text-fg min-w-0 wrap-anywhere">{plainValue}</span>
   {/if}
 {/snippet}
 
@@ -138,14 +158,13 @@
 <!-- Can be focused from script, for where the focus goes when the setting above is taken out. -->
 <div role="group" aria-label={row.title} data-setting={row.key} data-profile-row={row.id} tabindex="-1">
   <Row
-    class={cn("break-words", keepEnd && "pe-[calc(var(--row-x)+var(--size-control-sm)+var(--spacing))]")}
+    class="break-words"
     title={row.title}
     description={row.description}
-    code={row.key}
     meta={organisationOnly(entry) || entry?.globalConfig || onlySome || entry?.deprecated || entry?.status === "experimental" ? meta : undefined}
     control={inline ? control : undefined}
     menu={editable ? menu : undefined}
-    details={row.longDescription ? details : undefined}
+    {details}
     below={!inline || holdsList(row.value) || unfilled || findings.length > 0 ? below : undefined}
   />
 </div>

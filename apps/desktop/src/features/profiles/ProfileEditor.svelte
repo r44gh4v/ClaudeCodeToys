@@ -127,7 +127,7 @@
         bind:value={draft.json}
         rows={14}
         spellcheck={false}
-        class="bg-surface rounded-surface px-row-x py-row-y font-mono text-xs leading-5"
+        class="bg-surface dark:bg-surface rounded-surface px-row-x py-row-y font-mono text-xs leading-5"
         aria-invalid={parsed.error ? true : undefined}
       />
       {#if parsed.error}{@render line(parsed.error, "danger", "alert")}{/if}
@@ -147,7 +147,7 @@
     {#if checked.error}{@render line(`The settings could not be checked: ${checked.error.message}`, "warning", "alert")}{/if}
   </Section>
 
-  <div class="bg-app border-line-subtle sticky -bottom-6 z-10 -mx-2 -mb-6 flex flex-wrap items-center justify-end gap-2 border-t px-2 pt-3 pb-6" data-save-bar>
+  <div class="bg-app border-line-subtle sticky -bottom-6 z-10 -mx-2 -mb-6 flex flex-wrap items-center justify-end gap-2 border-t ps-2 pe-[calc(var(--row-x)+var(--spacing)*2)] pt-3 pb-6" data-save-bar>
     <p class="text-fg-muted ps-row-x mr-auto text-xs" role="status">
       {#if unfinished.length > 0}
         Not in the profile yet: {unfinished.join(", ")}.

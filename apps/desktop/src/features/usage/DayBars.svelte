@@ -41,12 +41,13 @@
   }
 </script>
 
-<div class="relative pt-2 pl-12">
+<!-- A narrow gutter: the figures start on the card's inset, and 30 days keep 24 px each to point at. -->
+<div class="relative pt-2 pl-7.5">
   <!-- Gridlines and their labels sit behind the bars and stay quiet. -->
   <div class="pointer-events-none absolute inset-x-0 top-2 h-44" aria-hidden="true">
     {#each [1, 0.5, 0] as fraction (fraction)}
       <div class="absolute inset-x-0 flex items-center" style:top={`${(1 - fraction) * 100}%`}>
-        <span class="text-fg-subtle w-10 -translate-y-1/2 pr-2 text-right text-xs tabular-nums">{fraction === 0 ? "0" : compact(ceiling * fraction)}</span>
+        <span class="text-fg-subtle w-7.5 -translate-y-1/2 text-xs whitespace-nowrap tabular-nums">{fraction === 0 ? "0" : compact(ceiling * fraction)}</span>
         <span class={cn("h-px flex-1", fraction === 0 ? "bg-line-strong" : "bg-line-subtle")}></span>
       </div>
     {/each}

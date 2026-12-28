@@ -44,7 +44,7 @@
   } from "@/design-system";
   import ChangedOnDisk from "@/components/ChangedOnDisk.svelte";
   import HiddenCredential from "@/components/HiddenCredential.svelte";
-  import OwnerChip, { ownerMeta } from "@/components/OwnerChip.svelte";
+  import { ownerMeta } from "@/components/OwnerChip.svelte";
   import { cn } from "@/lib/cn";
   import { BackendError, type DocItem, type DocKind, type FieldSpec, type FileRef, type JsonValue, backend } from "@/lib/ipc";
   import { keepFocus } from "@/lib/focus-return";
@@ -54,6 +54,8 @@
   import { changes } from "@/stores/changes.svelte";
   import { drafts, sameText } from "@/stores/drafts.svelte";
   import { session } from "@/stores/session.svelte";
+  import MiddlePath from "./MiddlePath.svelte";
+  import { placeWord } from "./model";
   import SkillFiles from "./SkillFiles.svelte";
   import SkillVisibility from "./SkillVisibility.svelte";
 
@@ -121,13 +123,19 @@
     if (!isNew && loaded.data && draft && sameText(draft.text, savedText)) drafts.delete(key);
   });
   // A document that is not on disk yet is unsaved even before anything is typed in it.
-  onMount(() =>
-    drafts.guard({
-      dirty: () => isNew && text.trim() !== "",
-      label: () => `the new ${noun}`,
-      discard: () => ondeleted(),
-    }),
-  );
+  const newGuard = {
+    dirty: () => isNew && text.trim() !== "",
+    label: () => `the new ${noun}`,
+    discard: () => ondeleted(),
+  };
+  onMount(() => drafts.guard(newGuard));
+  /** Gives up a document that was never saved, asking first. */
+  async function cancel() {
+    const target = key;
+    if (!(await drafts.confirmClose(newGuard))) return;
+    drafts.delete(target);
+    ondeleted();
+  }
 
   // The draft is checked by the backend: at once when the text first
   // arrives, then shortly after typing stops. Nothing is checked before the
@@ -165,10 +173,21 @@
   const onDisk = useCommand("docs_inspect", () => ({ kind, text: savedText }), { enabled: () => changed && unseen });
 
   let showAll = $state(false);
+  // A document that cannot be changed shows what it says, as text: an empty, greyed box says nothing.
+  const readOnly = $derived(!writable && loaded.data !== undefined);
   const primary = $derived(fields.filter((field) => field.primary));
-  const secondary = $derived(fields.filter((field) => !field.primary));
-  const setSecondary = $derived(secondary.filter((field) => values[field.key] !== undefined));
-  const shownFields = $derived(showAll ? fields : [...primary, ...setSecondary]);
+  const setSecondary = $derived(fields.filter((field) => !field.primary && values[field.key] !== undefined));
+  const folded = $derived(readOnly ? fields.filter((field) => values[field.key] !== undefined) : [...primary, ...setSecondary]);
+  const shownFields = $derived(showAll ? fields : folded);
+
+  /** What a field of a document that cannot be changed holds, in words. */
+  function fieldText(field: FieldSpec, value: JsonValue | undefined): string {
+    if (value === undefined || value === null || value === "") return "Not set";
+    if (field.shape === "boolean") return value === true || value === "true" || value === "yes" ? "On" : "Off";
+    if (field.shape === "structured") return "Set. This field holds nested values: read it in the text below.";
+    if (Array.isArray(value)) return value.map(String).join(", ");
+    return String(value);
+  }
 
   // Field changes are applied one after another, each to the text the one
   // before left, so typing fast loses nothing.
@@ -272,7 +291,7 @@
   const displayName = $derived(item?.name ?? (typeof values.name === "string" && values.name ? values.name : (file.path.split(/[\\/]/).filter(Boolean).at(kind === "skill" ? -2 : -1) ?? "")));
   const UNSET = "\u0000unset";
   // Copying and renaming work on the saved file, so they wait for the draft.
-  const finishFirst = $derived(dirty ? "Save or discard your changes first" : undefined);
+  const finishFirst = $derived(dirty ? "Save first" : undefined);
 
   const showInFolder = () => void backend.call("reveal_path", file).catch(() => toast.error("The file could not be shown."));
   /** What is done seldom with a saved document. */
@@ -290,22 +309,27 @@
 
 <div class="gap-section flex min-w-0 flex-col">
   <div class="flex flex-col gap-2">
-    <div class="ps-row-x flex items-start gap-3">
+    <div class="px-row-x flex items-start gap-3">
       <div class="min-w-0 flex-1">
         <h2 class="text-fg text-lg wrap-anywhere">{isNew ? `New ${noun}` : displayName}</h2>
         <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
           {#if item}
-            <Chip title={scopeMeta[item.scope].affects}>{scopeMeta[item.scope].label}</Chip>
-            <OwnerChip owner={item.owner} />
+            <!-- One phrase says whose it is. A note on somebody else's thing says that and more. -->
+            {const own = $derived(item.owner === "user" || item.owner === "project")}
+            {#if own}
+              <Chip title={scopeMeta[item.scope].affects}>{placeWord[item.scope]}</Chip>
+            {:else}
+              <Chip title={ownerMeta[item.owner].why} class="whitespace-normal">{item.note ?? ownerMeta[item.owner].label}</Chip>
+            {/if}
             <span class="text-fg-muted text-xs tabular-nums" title="About four characters per token. An estimate.">
               about {count(inspection.data?.approxTokens ?? item.approxTokens)} tokens
             </span>
-            {#if item.note}<Chip>{item.note}</Chip>{/if}
+            {#if own && item.note}<Chip class="whitespace-normal">{item.note}</Chip>{/if}
           {:else}
             <Chip tone="info">Not saved yet</Chip>
           {/if}
         </div>
-        <code class="text-fg-subtle mt-1 block text-xs break-all">{file.path}</code>
+        <MiddlePath path={file.path} class="text-fg-subtle mt-1 text-xs" />
       </div>
       {#if !isNew}<RowMenu label={`More for this ${noun}`} items={actions} boxed />{/if}
     </div>
@@ -322,8 +346,8 @@
     {/if}
     {#if ready && !screening}
       {#each problems as problem (problem.message)}
-        <p class="px-row-x" role="alert">
-          <Chip tone={problem.level === "error" ? "danger" : "warning"} class="items-baseline whitespace-normal">
+        <p class="px-row-x" role={problem.level === "note" ? "status" : "alert"}>
+          <Chip tone={problem.level === "error" ? "danger" : problem.level === "warning" ? "warning" : "info"} class="items-baseline whitespace-normal">
             <span class="min-w-0 wrap-anywhere"><CodeText text={problem.message} /></span>
           </Chip>
         </p>
@@ -377,16 +401,23 @@
         {#each shownFields as field (field.key)}
           {const value = $derived(values[field.key])}
           {const id = $derived(`field-${field.key}`)}
-          <div class={cn("px-row-x py-row-y grid gap-x-6 gap-y-2", field.shape === "paragraph" || field.shape === "structured" ? "grid-cols-1" : "grid-cols-1 items-center @lg:grid-cols-[minmax(0,1fr)_minmax(0,16rem)]")}>
+          {const wide = $derived(field.shape === "paragraph" || field.shape === "structured")}
+          <div class={cn("px-row-x py-row-y grid gap-x-6 gap-y-2", wide ? "grid-cols-1" : "grid-cols-1 items-center @lg:grid-cols-[minmax(0,1fr)_minmax(0,16rem)]")}>
             <div class="min-w-0">
-              <Label for={id} class="text-fg font-medium">{field.label}{#if field.required}<span class="text-danger" aria-hidden="true"> *</span>{/if}</Label>
+              {#if readOnly}
+                <span class="text-fg font-medium">{field.label}</span>
+              {:else}
+                <Label for={id} class="text-fg font-medium">{field.label}{#if field.required}<span class="text-danger" aria-hidden="true"> *</span>{/if}</Label>
+              {/if}
               <p class="text-fg-muted mt-0.75 text-xs">{field.help}</p>
             </div>
-            <div class="flex min-w-0 items-center justify-end" data-row-control={field.shape === "boolean" || field.shape === "choice" ? "" : undefined}>
-              {#if field.shape === "boolean"}
-                <Switch {id} checked={value === true || value === "true" || value === "yes"} disabled={!writable} onCheckedChange={(checked) => setField(field, checked)} />
+            <div class={cn("flex min-w-0 items-center", !(readOnly && wide) && "justify-end")} data-row-control={!readOnly && (field.shape === "boolean" || field.shape === "choice") ? "" : undefined}>
+              {#if readOnly}
+                <span data-field-value class={cn("min-w-0 wrap-anywhere", value === undefined ? "text-fg-subtle" : "text-fg", field.shape === "list" && "font-mono text-xs")}>{fieldText(field, value)}</span>
+              {:else if field.shape === "boolean"}
+                <Switch {id} checked={value === true || value === "true" || value === "yes"} onCheckedChange={(checked) => setField(field, checked)} />
               {:else if field.shape === "choice"}
-                <Select type="single" value={typeof value === "string" ? value : UNSET} disabled={!writable} onValueChange={(next) => setField(field, next === UNSET ? undefined : next)}>
+                <Select type="single" value={typeof value === "string" ? value : UNSET} onValueChange={(next) => setField(field, next === UNSET ? undefined : next)}>
                   <SelectTrigger {id} class="w-full">{typeof value === "string" ? value : "Not set"}</SelectTrigger>
                   <SelectContent>
                     <SelectItem value={UNSET} label="Not set"><span class="text-fg-muted">Not set</span></SelectItem>
@@ -399,7 +430,6 @@
                   type="number"
                   class="w-32 text-right tabular-nums"
                   value={shown(field, typeof value === "number" ? String(value) : "")}
-                  disabled={!writable}
                   oninput={(event) => type(field, event, (raw) => void setField(field, raw.trim() === "" ? undefined : Number(raw)))}
                   onblur={done}
                 />
@@ -408,9 +438,8 @@
                   {id}
                   class="w-full font-mono text-xs"
                   spellcheck={false}
-                  placeholder="Separate entries with commas"
+                  placeholder="Comma separated"
                   value={shown(field, listText(value))}
-                  disabled={!writable}
                   oninput={(event) => type(field, event, (raw) => void setList(field, raw))}
                   onblur={done}
                 />
@@ -420,7 +449,6 @@
                   rows={2}
                   class="w-full"
                   value={shown(field, typeof value === "string" ? value : "")}
-                  disabled={!writable}
                   oninput={(event) => type(field, event, (raw) => void setField(field, raw.trim() || undefined))}
                   onblur={done}
                 />
@@ -433,7 +461,6 @@
                   spellcheck={false}
                   list={field.choices.length > 0 ? `${id}-choices` : undefined}
                   value={shown(field, typeof value === "string" || typeof value === "number" ? String(value) : "")}
-                  disabled={!writable}
                   oninput={(event) => type(field, event, (raw) => void setField(field, raw.trim() || undefined))}
                   onblur={done}
                 />
@@ -444,7 +471,7 @@
             </div>
           </div>
         {/each}
-        {#if secondary.length > setSecondary.length || showAll}
+        {#if fields.length > folded.length}
           <div>
             <button
               type="button"
@@ -453,7 +480,7 @@
               onclick={() => (showAll = !showAll)}
             >
               <ChevronDown class={cn("size-icon-sm transition-transform", showAll && "rotate-180")} />
-              {showAll ? "Show fewer fields" : `Show ${secondary.length - setSecondary.length} more fields`}
+              {showAll ? "Show fewer fields" : `Show ${fields.length - folded.length} more ${fields.length - folded.length === 1 ? "field" : "fields"}`}
             </button>
           </div>
         {/if}
@@ -472,7 +499,7 @@
         <Textarea
           id="document-text"
           bind:ref={textBox}
-          class="bg-surface rounded-surface px-row-x py-row-y min-h-72 font-mono text-xs leading-5"
+          class="bg-surface dark:bg-surface rounded-surface px-row-x py-row-y min-h-72 font-mono text-xs leading-5"
           spellcheck={false}
           value={text}
           readonly={!writable}
@@ -493,9 +520,13 @@
         overhang covers the text box's focus ring. The line on top
         keeps the bar apart from the text it covers.
       -->
-      <div class="bg-app border-line-subtle sticky -bottom-6 z-10 -mx-2 -mb-6 flex items-center justify-end gap-2 border-t px-2 pt-3 pb-6" data-save-bar>
-        {#if dirty}<span class="text-fg-muted ps-row-x mr-auto">Unsaved changes</span>{/if}
-        {#if !isNew}<Button variant="ghost" onclick={discard}>Discard</Button>{/if}
+      <div class="bg-app border-line-subtle sticky -bottom-6 z-10 -mx-2 -mb-6 flex items-center justify-end gap-2 border-t ps-2 pe-[calc(var(--row-x)+var(--spacing)*2)] pt-3 pb-6" data-save-bar>
+        {#if dirty && !isNew}<span class="text-fg-muted ps-row-x mr-auto">Unsaved changes</span>{/if}
+        {#if isNew}
+          <Button variant="ghost" onclick={() => void cancel()}>Cancel</Button>
+        {:else}
+          <Button variant="ghost" onclick={discard}>Discard</Button>
+        {/if}
         <Button disabled={!dirty || changed || changes.busy} onclick={save}>{isNew ? `Create ${noun}` : "Save"}</Button>
       </div>
     {/if}

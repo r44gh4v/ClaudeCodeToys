@@ -123,7 +123,7 @@ const AGENT_FIELDS: &[Raw] = &[
     Raw("description", "Description", "When Claude should delegate to this agent. Be specific: Claude decides from this text.", Paragraph, &[], true, true),
     Raw("tools", "Tools", "Tools the agent may use. Leave empty to inherit every tool.", List, &[], false, true),
     Raw("disallowedTools", "Disallowed tools", "Tools removed from the inherited or listed set.", List, &[], false, false),
-    Raw("model", "Model", "Model for this agent. inherit uses the main conversation's model.", Text, MODELS, false, true),
+    Raw("model", "Model", "Model for this agent. Choose inherit to use the main conversation's model.", Text, MODELS, false, true),
     Raw("permissionMode", "Permission mode", "How the agent handles permission prompts.", Choice, PERMISSION_MODES, false, false),
     Raw("maxTurns", "Maximum turns", "Stop the agent after this many turns.", Number, &[], false, false),
     Raw("effort", "Effort", "Effort level for this agent.", Choice, EFFORT, false, false),

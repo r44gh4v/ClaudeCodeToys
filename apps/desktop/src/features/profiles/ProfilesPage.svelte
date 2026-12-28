@@ -1,7 +1,6 @@
 <script lang="ts">
   import Copy from "@lucide/svelte/icons/copy";
   import Download from "@lucide/svelte/icons/download";
-  import Lock from "@lucide/svelte/icons/lock";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import Upload from "@lucide/svelte/icons/upload";
   import { onMount } from "svelte";
@@ -20,7 +19,6 @@
     CopyButton,
     ErrorState,
     ListDetail,
-    LoadingRows,
     Page,
     RowMenu,
     type RowMenuItem,
@@ -32,7 +30,7 @@
   import { cn } from "@/lib/cn";
   import { BackendError, type ConfigScope, type JsonValue, type Profile, backend } from "@/lib/ipc";
   import LevelSentence from "@/components/LevelSentence.svelte";
-  import OwnerChip from "@/components/OwnerChip.svelte";
+  import SplitLoading from "@/components/SplitLoading.svelte";
   import CompareProfile from "./CompareProfile.svelte";
   import ProfileEditor from "./ProfileEditor.svelte";
   import ProfileSettings from "./ProfileSettings.svelte";
@@ -204,6 +202,14 @@
     router.replaceQuery({ id: undefined });
   }
 
+  const builtIn = $derived((profiles.data ?? []).filter((profile) => profile.owner === "builtIn"));
+  const own = $derived((profiles.data ?? []).filter((profile) => profile.owner !== "builtIn"));
+  const newProfile = () => void open({ id: null, name: "", description: "", json: "{}", notes: [] });
+  /** No profile at all and none being written: one card says so. */
+  const none = $derived(profiles.data?.length === 0 && draft === null);
+  // One ink button on a screen: with a profile open or being written, it is that one's.
+  const headVariant = $derived(profiles.isPending || draft !== null || selected !== null ? "outline" : "default");
+
   /** What is done seldom with a profile. */
   function actionsOf(profile: Profile): RowMenuItem[] {
     const items: RowMenuItem[] = [
@@ -229,13 +235,37 @@
   }
 </script>
 
+{#snippet group(title: string, members: readonly Profile[])}
+  {#if members.length > 0}
+    <Section {title} count={members.length} plain>
+      <ul aria-label={title} class="bg-surface rounded-surface shadow-control border-[length:var(--border-w)]" data-rows>
+        {#each members as profile (profile.id)}
+          <li class="flex flex-col overflow-hidden">
+            <a
+              href={router.href("profiles", { id: profile.id })}
+              aria-current={profile.id === selectedId && !draft ? "true" : undefined}
+              class={cn(
+                "px-row-x py-row-y text-fg block rounded-[inherit] no-underline -outline-offset-2 transition-colors",
+                profile.id === selectedId && !draft ? "bg-selected" : "hover:bg-hover",
+              )}
+            >
+              <span class="block truncate font-medium">{profile.name}</span>
+              <span class="text-fg-muted mt-0.75 line-clamp-2 text-xs">{profile.description}</span>
+            </a>
+          </li>
+        {/each}
+      </ul>
+    </Section>
+  {/if}
+{/snippet}
+
 <Page
   title="Profiles"
   description="A profile is a named set of settings; applying one changes only the settings it names."
   split
 >
   {#snippet actions()}
-    <Button onclick={() => void open({ id: null, name: "", description: "", json: "{}", notes: [] })}>New profile</Button>
+    {#if !none}<Button variant={headVariant} onclick={newProfile}>New profile</Button>{/if}
     <Button variant="outline" onclick={capture} title={`Start a profile from your current ${scopeMeta[target].label.toLowerCase()} settings, with credentials left out`}>
       From current settings
     </Button>
@@ -252,34 +282,20 @@
   <input bind:this={fileInput} type="file" accept=".json,application/json" hidden aria-label="Profile file to import" onchange={importFile} />
 
   {#if profiles.isPending}
-    <LoadingRows rows={4} label="Loading profiles" />
+    <SplitLoading label="Loading profiles" />
   {:else if profiles.error}
     <ErrorState message={profiles.error.message} detail={profiles.error.detail} onretry={() => profiles.refetch()} />
+  {:else if none}
+    <Card class="flex flex-col items-center gap-4 py-12 text-center">
+      <p class="text-fg-muted max-w-[48ch]">No profiles yet: a profile keeps settings you use together.</p>
+      <Button variant="outline" onclick={newProfile}>New profile</Button>
+    </Card>
   {:else}
     <ListDetail chosen={draft !== null || selected !== null} backLabel="All profiles" onback={close}>
       {#snippet list()}
-        <nav aria-label="Profiles" class="min-w-0">
-          {#if profiles.data?.length === 0}<p class="text-fg-muted px-row-x text-xs">No profiles yet.</p>{/if}
-          <ul class="bg-surface rounded-surface shadow-control border-[length:var(--border-w)] empty:hidden" data-rows>
-            {#each profiles.data ?? [] as profile (profile.id)}
-              <li class="flex flex-col overflow-hidden">
-                <a
-                  href={router.href("profiles", { id: profile.id })}
-                  aria-current={profile.id === selectedId && !draft ? "true" : undefined}
-                  class={cn(
-                    "px-row-x py-row-y text-fg block rounded-[inherit] no-underline -outline-offset-2 transition-colors",
-                    profile.id === selectedId && !draft ? "bg-selected" : "hover:bg-hover",
-                  )}
-                >
-                  <span class="flex items-baseline gap-3 font-medium">
-                    <span class="min-w-0 flex-1 truncate">{profile.name}</span>
-                    <OwnerChip owner={profile.owner} />
-                  </span>
-                  <span class="text-fg-muted mt-0.75 line-clamp-2 text-xs">{profile.description}</span>
-                </a>
-              </li>
-            {/each}
-          </ul>
+        <nav aria-label="Profiles" class="gap-section flex min-w-0 flex-col">
+          {@render group("Built in", builtIn)}
+          {@render group("Yours", own)}
         </nav>
       {/snippet}
 
@@ -291,12 +307,9 @@
         {:else if selected}
           <div class="gap-section flex min-w-0 flex-col">
             <div class="flex flex-col gap-2">
-              <div class="ps-row-x flex flex-wrap items-start gap-3">
-                <div class="min-w-0 flex-1 basis-48">
-                  <h2 class="text-fg text-lg wrap-anywhere">{selected.name}</h2>
-                  <p class="text-fg-muted mt-0.5 max-w-[62ch]">{selected.description}</p>
-                </div>
-                <div class="flex items-center gap-2">
+              <div class="px-row-x flex flex-wrap items-center gap-3">
+                <h2 class="text-fg min-w-0 flex-1 basis-48 text-lg wrap-anywhere">{selected.name}</h2>
+                <div class="ml-auto flex items-center gap-2">
                   <Button disabled={changes.busy} onclick={() => apply(selected)}>Review and apply</Button>
                   {#if selected.owner === "user"}
                     <Button variant="outline" onclick={() => edit(selected, false)}>Edit</Button>
@@ -304,15 +317,11 @@
                   <RowMenu label={`More for ${selected.name}`} items={actionsOf(selected)} boxed />
                 </div>
               </div>
+              <!-- On a line of its own, so that the buttons never squeeze it. -->
+              <p class="text-fg-muted px-row-x max-w-[68ch] wrap-anywhere">{selected.description}</p>
               <p class="text-fg-muted px-row-x text-xs">
-                You see the exact change first, and it can be undone from History. List entries are added to what is already there.
+                You see the change first and can undo it in History.{selected.owner === "builtIn" ? " Built in: duplicate it to change it." : ""}
               </p>
-              {#if selected.owner === "builtIn"}
-                <p class="text-fg-muted px-row-x flex items-start gap-2 text-xs">
-                  <Lock class="size-icon-sm mt-0.5 shrink-0" />
-                  Built-in profiles cannot be changed. Duplicate one to make your own version.
-                </p>
-              {/if}
             </div>
 
             {#key selected.id}
@@ -341,8 +350,6 @@
               {/if}
             </Section>
           </div>
-        {:else if profiles.data?.length === 0}
-          <Card class="text-fg-muted py-12 text-center">A profile keeps settings you use together. Make one with New profile, or start from your current settings.</Card>
         {:else}
           <Card class="text-fg-muted py-12 text-center">Choose one from the list. Its settings and the option to apply it open here.</Card>
         {/if}

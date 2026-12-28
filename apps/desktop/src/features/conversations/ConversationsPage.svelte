@@ -67,17 +67,27 @@
         </Chip>
       </p>
     {/if}
-    <Section title="Recent" count={list.data.total} description={`${count(list.data.items.length)} of ${count(list.data.total)} shown, the latest first.`}>
+    <Section
+      title="Recent"
+      count={list.data.total}
+      description={list.data.total > list.data.items.length ? `${count(list.data.items.length)} of ${count(list.data.total)} shown, the latest first.` : "Latest first."}
+    >
       {#each list.data.items as item (item.id)}
         {const name = $derived(item.project ? folderName(item.project) : "Folder not known")}
         {#snippet used()}
           {#if item.lastUsedMs}<span title={dateTime(when(item.lastUsedMs))}>{relativeTime(when(item.lastUsedMs))}</span>{/if}
         {/snippet}
-        <Row title={name} titleAside={used} code={item.resume ?? undefined}>
+        <Row title={name} titleAside={used}>
           {#snippet meta()}
-            {#if item.project}<code class="text-fg-muted text-xs break-all">{item.project}</code>{/if}
-            <span class="text-fg-subtle text-xs">{item.model ?? "model not known"}</span>
-            <span class="text-fg-subtle text-xs">{kilobytes(item.sizeBytes)}</span>
+            <span class="text-fg-muted text-xs wrap-anywhere">
+              {item.model ?? "model not known"}{#if item.project}&nbsp;· <code>{item.project}</code>{/if}
+            </span>
+          {/snippet}
+          {#snippet details()}
+            <div class="flex flex-col gap-1.5">
+              {#if item.resume}<code class="text-fg text-xs break-all">{item.resume}</code>{/if}
+              <p class="text-fg-muted text-xs">The record of it takes {kilobytes(item.sizeBytes)}.</p>
+            </div>
           {/snippet}
           {#snippet control()}
             {#if item.resume}

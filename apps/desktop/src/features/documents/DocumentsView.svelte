@@ -18,9 +18,11 @@
 </script>
 
 <script lang="ts">
+  import Plus from "@lucide/svelte/icons/plus";
   import Search from "@lucide/svelte/icons/search";
   import Upload from "@lucide/svelte/icons/upload";
   import { toast } from "svelte-sonner";
+  import SplitLoading from "@/components/SplitLoading.svelte";
   import {
     AlertDialog,
     AlertDialogAction,
@@ -44,17 +46,18 @@
     Input,
     Label,
     ListDetail,
-    LoadingRows,
     Page,
+    RadioGroup,
+    RadioGroupItem,
     RowMenu,
     type RowMenuItem,
     Section,
-    Segmented,
     scopeMeta,
   } from "@/design-system";
   import { ownerMeta } from "@/components/OwnerChip.svelte";
   import { cn } from "@/lib/cn";
   import { returnFocus } from "@/lib/focus-return";
+  import { withArticle } from "@/lib/format";
   import { showHidden } from "@/lib/hidden";
   import { BackendError, type ConfigScope, type CopyDocArgs, type DocItem, type FileRef, backend } from "@/lib/ipc";
   import { refreshAll, useCommand } from "@/lib/query";
@@ -64,7 +67,8 @@
   import { useProjects } from "@/stores/context.svelte";
   import { session } from "@/stores/session.svelte";
   import DocumentEditor from "./DocumentEditor.svelte";
-  import { replacedBy, suggestName } from "./model";
+  import MiddlePath from "./MiddlePath.svelte";
+  import { memoryNote, placeChoice, placeWord, replacedBy, suggestName } from "./model";
   import NameWarnings from "./NameWarnings.svelte";
   import SaveTemplateDialog from "./SaveTemplateDialog.svelte";
   import TemplatePicker, { STARTER_KEY, templateKey } from "./TemplatePicker.svelte";
@@ -146,6 +150,17 @@
   const importing = (kind: DocKind): RowMenuItem[] => [{ label: "Import from a file", icon: Upload, onselect: () => chooseFile(kind) }];
   /** A page of one kind has its buttons in the head; with several kinds, each group has its own. */
   const only = $derived(kinds.length === 1 ? kinds[0]! : null);
+  /** Nothing of any kind here: one card says so, in place of the list and the editor. */
+  const none = $derived(!docs.isPending && !docs.error && items.length === 0 && selected === null && !showingNew);
+  // With no groups on screen, what their buttons offer is in the head's menu.
+  const headActions = $derived<RowMenuItem[]>(
+    only
+      ? importing(only)
+      : [
+          ...kinds.slice(1).map((kind) => ({ label: `New ${labels[kind]?.noun}`, icon: Plus, onselect: () => openDialog(kind) })),
+          ...kinds.map((kind, index) => ({ label: `Import ${withArticle(labels[kind]?.noun ?? "file")} from a file`, icon: Upload, group: index === 0, onselect: () => chooseFile(kind) })),
+        ],
+  );
 
   // New document dialog.
   let dialogOpen = $state(false);
@@ -330,28 +345,67 @@
 
 <input bind:this={fileInput} type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" hidden aria-label="File to import" onchange={importFile} />
 
+<!-- Who a new document is for. A line each, so that a long project name has room. -->
+{#snippet where(value: ConfigScope, choices: readonly ConfigScope[], onchange: (scope: ConfigScope) => void)}
+  <RadioGroup {value} onValueChange={(next) => onchange(next as ConfigScope)} aria-label="Where" class="gap-1">
+    {#each choices as scope (scope)}
+      <div class="hover:bg-hover rounded-control flex items-center gap-2.5 px-2 py-1.5">
+        <RadioGroupItem value={scope} id={`where-${scope}`} />
+        <Label for={`where-${scope}`} class="min-w-0 flex-1 font-normal wrap-anywhere">{placeChoice(scope, project?.name ?? null)}</Label>
+      </div>
+    {/each}
+  </RadioGroup>
+{/snippet}
+
+{#snippet notes()}
+  {#each docs.data?.notes ?? [] as note (note)}
+    {const memory = $derived(memoryNote(note))}
+    {#if memory}
+      <div class="text-fg-muted flex min-w-0 flex-col gap-1 text-xs">
+        <p>Auto memory is read from</p>
+        <MiddlePath path={memory.folder} class="text-fg" />
+        {#if memory.after}<p class="wrap-anywhere">{memory.after}</p>{/if}
+      </div>
+    {:else}
+      <p class="text-fg-muted text-xs break-words"><CodeText text={note} /></p>
+    {/if}
+  {/each}
+{/snippet}
+
 <Page {title} {description} split>
   {#snippet actions()}
-    {#if only}
+    {#if only && !none}
       <Button onclick={() => openDialog(only)}>New {labels[only]?.noun}</Button>
-      <RowMenu label={`More for ${labels[only]?.plural.toLowerCase()}`} items={importing(only)} boxed />
+    {/if}
+    {#if only || none}
+      <RowMenu label={`More for ${only ? labels[only]?.plural.toLowerCase() : title.toLowerCase()}`} items={headActions} boxed />
     {/if}
   {/snippet}
 
   {#if docs.isPending}
-    <LoadingRows rows={5} label={`Loading ${title.toLowerCase()}`} />
+    <SplitLoading label={`Loading ${title.toLowerCase()}`} />
   {:else if docs.error}
     <ErrorState message={docs.error.message} detail={docs.error.detail} onretry={() => docs.refetch()} />
+  {:else if none}
+    <div class="flex flex-col gap-3">
+      <Card class="flex flex-col items-center gap-4 py-12 text-center">
+        <p class="text-fg-muted max-w-[48ch]">No {title.toLowerCase()} yet: each one is a plain Markdown file you can also edit by hand.</p>
+        <Button variant="outline" onclick={() => openDialog(kinds[0]!)}>New {labels[kinds[0]!]?.noun}</Button>
+      </Card>
+      {#if (docs.data?.notes.length ?? 0) > 0}
+        <div class="px-row-x flex flex-col gap-2">{@render notes()}</div>
+      {/if}
+    </div>
   {:else}
     <ListDetail chosen={selected !== null || showingNew} backLabel={`All ${title.toLowerCase()}`} onback={close}>
       {#snippet list()}
         <nav aria-label={title} class="gap-section flex min-w-0 flex-col">
-          <div class="flex flex-col gap-2">
+          <div class="px-row-x flex flex-col gap-2">
             <div class="relative">
               <Search class="text-fg-icon size-icon-sm pointer-events-none absolute top-1/2 left-3 -translate-y-1/2" aria-hidden="true" />
               <Input type="search" aria-label="Search this list" placeholder="Search names and text" class="bg-surface pl-9" bind:value={search} />
             </div>
-            {#if wanted && found.error}<p class="text-fg-muted px-row-x text-xs" role="status">The search did not work, so everything is shown. {found.error.message}</p>{/if}
+            {#if wanted && found.error}<p class="text-fg-muted text-xs" role="status">The search did not work, so everything is shown. {found.error.message}</p>{/if}
           </div>
           {#each kinds as kind (kind)}
             {const label = $derived(labels[kind])}
@@ -382,7 +436,7 @@
                     {#if item.owner !== "user" && item.owner !== "project"}
                       <span class="text-fg-subtle text-caption col-start-2 row-start-1 whitespace-nowrap" title={ownerMeta[item.owner].why}>{ownerMeta[item.owner].label}</span>
                     {:else}
-                      <span class="text-fg-subtle text-caption col-start-2 row-start-1 whitespace-nowrap" title={scopeMeta[item.scope].affects}>{scopeMeta[item.scope].label}</span>
+                      <span class="text-fg-subtle text-caption col-start-2 row-start-1 whitespace-nowrap" title={scopeMeta[item.scope].affects}>{placeWord[item.scope]}</span>
                     {/if}
                     {#if errors > 0}
                       <span class="col-span-2 row-start-3 mt-1.5"><Chip tone="danger">{errors} {errors === 1 ? "problem" : "problems"}</Chip></span>
@@ -406,9 +460,7 @@
             </Section>
           {/each}
           {#if (docs.data?.notes.length ?? 0) > 0}
-            <div class="px-row-x flex flex-col gap-2">
-              {#each docs.data?.notes ?? [] as note (note)}<p class="text-fg-muted text-xs break-words"><CodeText text={note} /></p>{/each}
-            </div>
+            <div class="px-row-x flex flex-col gap-2">{@render notes()}</div>
           {/if}
         </nav>
       {/snippet}
@@ -456,11 +508,6 @@
                 (savingTemplate = { kind: selected.kind, noun: labels[selected.kind]?.noun ?? "file", text, name: diskName(selected).toLowerCase().replace(/[^a-z0-9_-]+/g, "-") })}
             />
           {/key}
-        {:else if items.length === 0}
-          <Card class="flex flex-col items-center gap-4 py-12 text-center">
-            <p class="text-fg-muted max-w-[48ch]">No {title.toLowerCase()} yet. Each is a plain Markdown file you can also edit by hand.</p>
-            <Button variant="outline" onclick={() => openDialog(kinds[0]!)}>Create the first one</Button>
-          </Card>
         {:else}
           <Card class="text-fg-muted py-12 text-center">Choose one from the list. Its settings and contents open here.</Card>
         {/if}
@@ -493,13 +540,7 @@
         {#if scopesFor.length === 0}
           <p class="text-fg-muted">Choose a project to create one there.</p>
         {:else}
-          <Segmented
-            label="Where"
-            value={newScope}
-            options={scopesFor.map((scope) => ({ value: scope, label: scopeMeta[scope].label, title: scopeMeta[scope].affects }))}
-            onchange={(scope) => (newScope = scope)}
-          />
-          <p class="text-fg-muted text-xs">{scopeMeta[newScope].affects}.</p>
+          {@render where(newScope, scopesFor, (scope) => (newScope = scope))}
         {/if}
       </div>
       {#if needsName}
@@ -553,13 +594,7 @@
             {#if actingScopes.length === 0}
               <p class="text-fg-muted">Choose a project to make a copy there.</p>
             {:else}
-              <Segmented
-                label="Where"
-                value={actingScope}
-                options={actingScopes.map((scope) => ({ value: scope, label: scopeMeta[scope].label, title: scopeMeta[scope].affects }))}
-                onchange={(scope) => (actingScope = scope)}
-              />
-              <p class="text-fg-muted text-xs">{scopeMeta[actingScope].affects}.</p>
+              {@render where(actingScope, actingScopes, (scope) => (actingScope = scope))}
             {/if}
           </div>
         {/if}

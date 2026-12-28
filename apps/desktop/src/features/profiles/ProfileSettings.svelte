@@ -31,7 +31,6 @@
   const known = $derived(catalogue(registry.data?.entries ?? []));
   const variables = $derived((registry.data?.entries ?? []).filter((entry) => entry.kind === "env-var").map((entry) => ({ name: entry.name, description: entry.description })));
   const rows = $derived(profileRows(settings, known));
-  const someOpen = $derived(rows.some((row) => row.longDescription));
 
   let search = $state("");
   const found = $derived(findSettings(known, settings, search));
@@ -95,7 +94,6 @@
         {#each rows as row (row.id)}
           <ProfileSettingRow
             {row}
-            keepEnd={someOpen && !row.longDescription}
             editable={onchange !== undefined}
             findings={findingsAt(findings, row.path)}
             unfilled={unfilled.has(row.key) && row.value === ""}

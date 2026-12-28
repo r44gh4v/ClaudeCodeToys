@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CapabilityEntry, ProfileFinding, ValueSpec, ValueType } from "@/lib/ipc";
-import { catalogue, credentialsAt, editorFor, findSettings, findingsAt, firstValue, holdsList, onceEach, parseSettings, profileRows, stillEmpty, withValue } from "./model";
+import { catalogue, choiceWord, credentialsAt, editorFor, findSettings, findingsAt, firstValue, holdsList, onceEach, parseSettings, profileRows, stillEmpty, withValue } from "./model";
 
 function setting(name: string, type: ValueType["type"], extra: Partial<CapabilityEntry> = {}, spec: Partial<ValueSpec> = {}): CapabilityEntry {
   const valueType = (
@@ -156,4 +156,11 @@ describe("showing a value", () => {
     expect(parseSettings("{").error).toMatch(/^Not valid JSON: /);
     expect(parseSettings("{}").settings).toEqual({});
   });
+});
+
+it("puts a value of a closed list in words", () => {
+  expect(choiceWord("acceptEdits")).toBe("Accept edits");
+  expect(choiceWord("default")).toBe("Default");
+  expect(choiceWord("dontAsk")).toBe("Don't ask");
+  expect(choiceWord("user-invocable-only")).toBe("User invocable only");
 });

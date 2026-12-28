@@ -3,7 +3,7 @@
   the skill's own files are not touched.
 -->
 <script lang="ts">
-  import { Card, Label, Select, SelectContent, SelectItem, SelectTrigger, scopeMeta } from "@/design-system";
+  import { Row, Section, Select, SelectContent, SelectItem, SelectTrigger, scopeSentence } from "@/design-system";
   import { type ConfigScope, type SettingsLayerInfo } from "@/lib/ipc";
   import { useCommand } from "@/lib/query";
   import { changes } from "@/stores/changes.svelte";
@@ -23,12 +23,18 @@
   const value = $derived(current?.value ?? "on");
   const plan = $derived(planVisibility(layers, skill, scope, value));
 
-  const choices: Record<string, string> = {
-    on: "On: Claude can use it, and you can type its name",
-    "name-only": "Claude sees its name but not its description",
-    "user-invocable-only": "Only when you type its name",
-    off: "Off",
+  const choices: Record<string, { label: string; means?: string }> = {
+    on: { label: "Claude and you", means: "Claude can use it, and you can type its name" },
+    "name-only": { label: "Name only", means: "Claude sees its name but not its description" },
+    "user-invocable-only": { label: "Only you", means: "Used only when you type its name" },
+    off: { label: "Off" },
   };
+
+  const note = $derived(
+    "blocked" in plan
+      ? plan.blocked
+      : `Saved in your settings, not in the skill.${current ? ` Set for ${scopeSentence(current.scope, "this project")}.` : ""}`,
+  );
 
   async function choose(next: string) {
     const change = planVisibility(layers, skill, scope, next);
@@ -40,22 +46,24 @@
   }
 </script>
 
+{#snippet control()}
+  <Select type="single" {value} disabled={"blocked" in plan || changes.busy} onValueChange={choose}>
+    <SelectTrigger aria-label="Use of this skill" class="w-64 max-w-full">{choices[value]?.label ?? value}</SelectTrigger>
+    <SelectContent>
+      {#each Object.entries(choices) as [key, choice] (key)}
+        <SelectItem value={key} label={choice.label}>
+          <div class="min-w-0">
+            <div>{choice.label}</div>
+            {#if choice.means}<div class="text-fg-muted text-xs whitespace-normal">{choice.means}</div>{/if}
+          </div>
+        </SelectItem>
+      {/each}
+    </SelectContent>
+  </Select>
+{/snippet}
+
 {#if settings.data}
-  <Card class="flex flex-col gap-2">
-    <Label for="skill-visibility" class="text-fg font-medium">Use of this skill</Label>
-    <Select type="single" {value} disabled={"blocked" in plan || changes.busy} onValueChange={choose}>
-      <SelectTrigger id="skill-visibility" class="w-full">{choices[value] ?? value}</SelectTrigger>
-      <SelectContent>
-        {#each Object.entries(choices) as [key, label] (key)}<SelectItem value={key} {label}>{label}</SelectItem>{/each}
-      </SelectContent>
-    </Select>
-    <p class="text-fg-muted text-xs">
-      {#if "blocked" in plan}
-        {plan.blocked}
-      {:else}
-        Saved in your settings, not in the skill.
-        {current ? `Set under "${scopeMeta[current.scope].label}".` : ""}
-      {/if}
-    </p>
-  </Card>
+  <Section>
+    <Row title="Use of this skill" description={note} {control} />
+  </Section>
 {/if}

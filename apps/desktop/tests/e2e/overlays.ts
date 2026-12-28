@@ -347,6 +347,7 @@ export const overlays: Overlay[] = [
     part: "menu",
     opener: async (app) => {
       await openPage(app, "Launch options");
+      await app.getByRole("button", { name: "Save these choices" }).click();
       await app.getByRole("textbox", { name: "Name for these choices" }).fill("Kept");
       await app.getByRole("button", { name: "Save", exact: true }).click();
       return button(app, "More for Kept");
@@ -424,7 +425,7 @@ export const overlays: Overlay[] = [
       await app.getByRole("navigation", { name: "Skills and commands" }).getByRole("button", { name: /runs-anything/ }).click();
       await (await fromMenu(app, "More for this skill", "Duplicate")).click();
       const dialog = app.getByRole("dialog");
-      await dialog.getByRole("radio", { name: "Project" }).click();
+      await dialog.getByRole("radio", { name: /^Everyone on / }).click();
       await dialog.getByRole("textbox", { name: "Name of the copy" }).fill("shared-runner");
       return inDialog(app, "Continue");
     },

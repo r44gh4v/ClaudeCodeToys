@@ -182,8 +182,10 @@ test("choosing a project in the top bar counts as opening it", async ({ app, bac
 
 test("past conversations can be picked up again, without showing what was said", async ({ app }) => {
   await openPage(app, "Conversations");
-  await expect(app.getByText("claude --resume sample-0", { exact: false })).toBeVisible();
   await expect(app.getByRole("button", { name: "Copy command" }).first()).toBeVisible();
+  // The command itself is in the details of its row.
+  await app.getByRole("main").locator("button[data-row-title]").last().click();
+  await expect(app.getByText("claude --resume sample-0", { exact: false })).toBeVisible();
   await expect(app.getByText("private", { exact: false })).toHaveCount(0);
 });
 

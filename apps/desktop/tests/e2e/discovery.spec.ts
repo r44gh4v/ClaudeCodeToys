@@ -20,6 +20,8 @@ test("save a command, bring it back, and keep passwords out", async ({ app, back
   await openPage(app, "Launch options");
   await app.getByRole("textbox", { name: "Prompt", exact: true }).fill("review the change");
   const name = app.getByRole("textbox", { name: "Name for these choices" });
+  const saveChoices = app.getByRole("button", { name: "Save these choices" });
+  await saveChoices.click();
   await name.fill("Review");
   await name.press("Enter");
   await expect(app.getByRole("button", { name: "Use Review" })).toBeVisible();
@@ -31,6 +33,7 @@ test("save a command, bring it back, and keep passwords out", async ({ app, back
   await expect(app.getByRole("textbox", { name: "Prompt", exact: true })).toHaveValue("review the change");
 
   await app.getByRole("textbox", { name: "Prompt", exact: true }).fill("use ghp_0123456789abcdefghij0123");
+  await saveChoices.click();
   await name.fill("Leaky");
   await name.press("Enter");
   await expect(app.getByText("looks like a password or key")).toBeVisible();

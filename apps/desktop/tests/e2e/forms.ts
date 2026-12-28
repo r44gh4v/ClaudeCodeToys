@@ -69,6 +69,15 @@ export const forms: Form[] = [
     },
   },
   {
+    name: "the box for naming a set of launch choices",
+    part: "main",
+    show: async (app) => {
+      await openPage(app, "Launch options");
+      await app.getByRole("button", { name: "Save these choices" }).click();
+      await expect(app.getByRole("textbox", { name: "Name for these choices" })).toBeFocused();
+    },
+  },
+  {
     name: "a new profile",
     part: "main",
     show: async (app) => {

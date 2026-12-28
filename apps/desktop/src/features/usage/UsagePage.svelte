@@ -1,6 +1,6 @@
 <script lang="ts">
   import Download from "@lucide/svelte/icons/download";
-  import { Button, Card, Chip, CodeText, ErrorState, LoadingRows, Page, Section, Segmented } from "@/design-system";
+  import { Button, Card, Chip, CodeText, ErrorState, Page, Section, Segmented } from "@/design-system";
   import { compact, count } from "@/lib/format";
   import type { TokenTotals } from "@/lib/ipc";
   import { useCommand } from "@/lib/query";
@@ -67,7 +67,19 @@
   {/snippet}
 
   {#if usage.isPending}
-    <LoadingRows rows={4} label="Reading session records" />
+    <!-- The shape of the figures and the chart that follow. -->
+    <div role="status" aria-label="Reading session records" aria-busy="true" class="gap-section flex flex-col">
+      <div class="bg-surface rounded-surface shadow-control px-row-x py-row-y border-[length:var(--border-w)]" aria-hidden="true">
+        <div class="bg-hover h-2.5 w-20 animate-pulse rounded-xs"></div>
+        <div class="bg-hover mt-2 h-8 w-32 animate-pulse rounded-xs"></div>
+        <div class="border-line-subtle mt-5 grid grid-cols-2 gap-x-6 gap-y-3 border-t pt-4 sm:grid-cols-4">
+          {#each { length: 4 }, index (index)}<div class="bg-hover h-8 animate-pulse rounded-xs opacity-60"></div>{/each}
+        </div>
+      </div>
+      <div class="bg-surface rounded-surface shadow-control px-row-x py-row-y border-[length:var(--border-w)]" aria-hidden="true">
+        <div class="bg-hover h-48 animate-pulse rounded-xs opacity-60"></div>
+      </div>
+    </div>
   {:else if usage.error}
     <ErrorState message={usage.error.message} detail={usage.error.detail} onretry={() => usage.refetch()} />
   {:else if usage.data && usage.data.messages === 0}
@@ -96,9 +108,8 @@
           {/if}
           {#if usage.data.recordedCostUsd !== null && usage.data.recordedCostUsd !== undefined}
             <div>
-              <dt class="text-fg-muted flex items-center gap-1.5 text-xs">Cost <Chip title="Claude Code's own estimate at list price. Not a bill.">Estimate</Chip></dt>
+              <dt class="text-fg-muted flex items-center gap-1.5 text-xs">Cost <Chip title={`Claude Code's own estimate at list price. Not a bill. ${COST_COVERS}`}>Estimate</Chip></dt>
               <dd class="text-fg text-lg tabular-nums">{money.format(usage.data.recordedCostUsd)}</dd>
-              <dd class="text-fg-muted max-w-64 text-xs">{COST_COVERS}</dd>
             </div>
           {/if}
         </dl>
@@ -117,7 +128,7 @@
       {#snippet aside()}
         <Button variant="ghost" size="sm" aria-pressed={asTable} onclick={() => (asTable = !asTable)}>{asTable ? "Show as chart" : "Show as table"}</Button>
       {/snippet}
-      <div class="bg-surface rounded-surface shadow-control border-[length:var(--border-w)] p-4">
+      <div class="bg-surface rounded-surface shadow-control px-row-x py-row-y border-[length:var(--border-w)]">
         {#if asTable}
           <div class="max-h-80 overflow-auto">
             <table class="w-full text-left tabular-nums">
@@ -182,6 +193,7 @@
     <Section title="About these figures" plain>
       <ul class="text-fg-muted px-row-x flex list-disc flex-col gap-1.5 text-xs [&>li]:ml-4">
         {#each usage.data.notes as note (note)}<li><CodeText text={note} /></li>{/each}
+        {#if usage.data.recordedCostUsd !== null && usage.data.recordedCostUsd !== undefined}<li>Cost: {COST_COVERS}</li>{/if}
         <li>
           Read {count(usage.data.filesRead)} session {usage.data.filesRead === 1 ? "file" : "files"}. Only token counts, dates, model names and folders are read; conversation
           content is not.

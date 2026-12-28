@@ -8,7 +8,7 @@ Claude Code can be started with extra options. The **Launch options** page build
 2. Choose your kind of terminal: **Bash / zsh**, **PowerShell** or **Command Prompt**.
 3. Press **Copy** and paste the line into the terminal.
 
-The app does not run it. You can keep a command you use often under **Saved commands**. All options are described in Anthropic's [command reference](https://code.claude.com/docs/en/cli-reference).
+The app does not run it. **Save these choices** keeps a command you use often; what you saved is listed under **Saved commands**. All options are described in Anthropic's [command reference](https://code.claude.com/docs/en/cli-reference).
 
 ## Projects
 

@@ -54,11 +54,12 @@ test("a profile is made from nothing without seeing JSON", async ({ app, backend
 
   await addSetting(app, "permissions.allow");
   await expect(setting(app, "permissions.allow").getByRole("textbox")).toBeFocused();
-  await expect(setting(app, "permissions.allow")).toContainText("Applying the profile adds these to the list in the file.");
+  await expect(setting(app, "permissions.allow")).toContainText("Nothing is in it yet, so applying the profile changes nothing here.");
   await setting(app, "permissions.allow").getByRole("textbox").fill("Bash(git status)");
   // Typed and not added: it would be lost, so saving waits.
   await expect(save(app)).toBeDisabled();
   await setting(app, "permissions.allow").getByRole("button", { name: "Add" }).click();
+  await expect(setting(app, "permissions.allow")).toContainText("Applying the profile adds these to the list in the file.");
 
   // A setting that only organisations may set is not offered.
   await app.getByRole("searchbox", { name: "Add a setting" }).fill("allowManagedHooksOnly");
@@ -78,7 +79,8 @@ test("a profile is made from nothing without seeing JSON", async ({ app, backend
   await save(app).click();
   await expect.poll(async () => (await mine(backend)).map((profile) => profile.settings)).toEqual([{ model: "opus", permissions: { allow: ["Bash(git status)"] } }]);
   // Looked at again, it is the same form, with nothing to change.
-  await expect(setting(app, "model").getByRole("textbox")).toBeDisabled();
+  await expect(setting(app, "model")).toContainText("opus");
+  await expect(setting(app, "model").getByRole("textbox")).toHaveCount(0);
   await expect(app.getByRole("main").locator("[data-setting]").getByRole("button", { name: /^More for / })).toHaveCount(0);
 });
 

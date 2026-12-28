@@ -63,7 +63,8 @@
   {#if side || chosen}
     <div class="flex min-w-0 flex-1 flex-col gap-3">
       {#if !side}
-        <Button bind:ref={back} variant="ghost" class="self-start" onclick={onback}><ArrowLeft /> {backLabel}</Button>
+        <!-- Its arrow stands where the words of the rows below start: the row's inset, less the button's own. -->
+        <Button bind:ref={back} variant="ghost" class="ms-[calc(var(--row-x)-var(--spacing)*3.5)] self-start" onclick={onback}><ArrowLeft /> {backLabel}</Button>
       {/if}
       {@render detail()}
     </div>

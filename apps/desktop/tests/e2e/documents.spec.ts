@@ -117,13 +117,13 @@ test("say which of two skills of one name is used, and warn before making anothe
     await chooseProject(app, backend);
     await openPage(app, "Skills and commands");
     const list = app.getByRole("navigation", { name: "Skills and commands" });
-    await expect(list.getByText('Replaced by "User"')).toBeVisible();
+    await expect(list.getByText('Replaced by "Yours"')).toBeVisible();
     await list.getByRole("button", { name: "Open review-pr, used instead of this skill" }).click();
     await expect(app.getByRole("textbox", { name: "The whole file" })).not.toHaveValue(/The team's way/);
 
     await list.getByRole("button", { name: "New skill" }).click();
     const dialog = app.getByRole("dialog");
-    await dialog.getByRole("radio", { name: "Project" }).click();
+    await dialog.getByRole("radio", { name: /^Everyone on / }).click();
     await dialog.getByRole("textbox", { name: "Name" }).fill("release-notes");
     await expect(dialog.getByText(/^Claude Code would not use it\./)).toBeVisible();
   } finally {
@@ -140,7 +140,7 @@ test("warn when a copy at another level keeps its name", async ({ app, backend }
     await app.getByRole("main").getByRole("button", { name: /release-checker/ }).click();
     await (await openRowMenu(app, "More for this agent")).getByRole("menuitem", { name: "Duplicate" }).click();
     const dialog = app.getByRole("dialog");
-    await dialog.getByRole("radio", { name: "User" }).click();
+    await dialog.getByRole("radio", { name: "You, in every project" }).click();
     await dialog.getByRole("textbox", { name: "Name of the copy" }).fill("release-checker");
     // A project's agent comes before yours, so this copy would be passed over.
     await expect(dialog.getByText(/^Claude Code would not use it\./)).toBeVisible();
@@ -215,7 +215,7 @@ test("copying a skill that may run any command into a project is asked about fir
     await app.getByRole("navigation", { name: "Skills and commands" }).getByRole("button", { name: /runs-anything/ }).click();
     await (await openRowMenu(app, "More for this skill")).getByRole("menuitem", { name: "Duplicate" }).click();
     const dialog = app.getByRole("dialog");
-    await dialog.getByRole("radio", { name: "Project" }).click();
+    await dialog.getByRole("radio", { name: /^Everyone on / }).click();
     // The folder cannot be copied the first time: what was typed stays.
     let fail = true;
     await app.route("**/__cct/call", async (route) => {

@@ -20,20 +20,20 @@ Show the commands and options the installed Claude Code accepts, let the user ch
 
 1. The page reads registry entries of kind `cli-command`, `cli-option` and `cli-argument` for the active environment. The registry builds them from the installed version's help output, read by the parser in `domain/src/cli_help.rs`, together with documented facts.
 2. A list of commands, opened from the "Command" button and filterable by name, selects the command shown. The command line and Copy stay in view while the options scroll. The choice is kept in the address (`?command=`, the command path joined by spaces; empty for `claude` itself). Each command shows how many options it has. `--help` is not listed as an option.
-3. Each option row shows its name, aliases, value placeholder, default, the equivalent environment variable, and chips for deprecated, experimental, safety-relevant and "from documentation only" (no help source).
+3. Each option row shows its name, aliases, default and the equivalent environment variable, and marks deprecated (a warning), safety-relevant (a warning), experimental and "from documentation only" (no help source; both as quiet words). The kind of value is shown by its box; a number option also names it.
 4. The control for an option follows its value type:
 
    | Value type | Control | Sent to the backend |
    |---|---|---|
    | Boolean | Switch | `true` |
    | Unknown, absent, or optional text | Switch plus an optional value box | `null`, or the text |
-   | List | List editor below the row | Array of strings |
+   | List | "Add" opens a list editor under the name; a row with values shows how many and keeps its list open | Array of strings |
    | Enum | Choice | Text |
    | Number, integer | Number box | Number |
    | Anything else | Text box | Text |
 
 5. Options can be filtered by name, alias or description (`?q=` gives the starting filter) and limited to the chosen ones. Changing command clears the choices and the typed values.
-6. A command has one input for each value its usage line takes by position (`<name>` needed, `[name]` optional, `...` any number), in order. The page says which needed ones are still empty, and warns when an empty one comes before a filled one. `claude` itself has a prompt box even when nothing is installed.
+6. A command has one input for each value its usage line takes by position (`<name>` needed, `[name]` optional, `...` any number), in order. The page says which needed ones are still empty, and warns when an empty one comes before a filled one. `claude` itself has a prompt box even when nothing is installed. A single value that is not repeatable, such as the prompt, is typed in the card that holds the command line; what is still missing is said there too, so that it stays beside Copy.
 7. The shell is Bash/zsh, PowerShell or Command Prompt. The starting choice is PowerShell when the environment's operating system is Windows, otherwise Bash/zsh.
 8. The backend composes the command on every change:
    - starts with `claude`, then the command path (letters, digits, hyphen, underscore; no leading hyphen);
@@ -53,7 +53,7 @@ Show the commands and options the installed Claude Code accepts, let the user ch
     | `cli.unverified-shape` | The option's shape is not understood | Info |
 
 11. Copy puts the command line on the clipboard. Clear removes every choice and typed value.
-12. **Saved commands.** The command, the chosen options, the typed values and the shell can be saved under a name (kept as the preference `launch.setups`, at most 100), used again and deleted. A save that holds something shaped like a password or key, or a value for an option or header named like one (also written as `Name: value`, as two arguments, or inside JSON), is refused. They are not part of the preferences export.
+12. **Saved commands.** "Save these choices" opens a box for a name. The command, the chosen options, the typed values and the shell can be saved under it (kept as the preference `launch.setups`, at most 100), used again and deleted. A save that holds something shaped like a password or key, or a value for an option or header named like one (also written as `Name: value`, as two arguments, or inside JSON), is refused. They are not part of the preferences export.
 
 ## Non-functional requirements
 
