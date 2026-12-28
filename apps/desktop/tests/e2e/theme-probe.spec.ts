@@ -56,8 +56,8 @@ function signatureOf(page: Page): Promise<Signature> {
           const value = getComputedStyle(root).getPropertyValue(name).trim();
           if (name.startsWith("--font-")) fonts.add(value.split(",")[0]!.replace(/["']/g, "").trim());
           else if (name.startsWith("--shape-")) {
-            // The radius scale is made of these: half and three quarters for small parts, 1.4 times for large ones.
-            for (const factor of [0.5, 0.75, 1, 1.4]) radii.add(read("borderTopLeftRadius", `calc(${value} * ${factor})`)!);
+            // The radius scale is made of these: a half and seven tenths for small parts, 1.4 times for large ones.
+            for (const factor of [0.5, 0.7, 1, 1.4]) radii.add(read("borderTopLeftRadius", `calc(${value} * ${factor})`)!);
           } else if (CSS.supports("color", value)) colours.add(read("color", value)!);
           else if (CSS.supports("box-shadow", value)) shadows.add(read("boxShadow", value)!);
         }

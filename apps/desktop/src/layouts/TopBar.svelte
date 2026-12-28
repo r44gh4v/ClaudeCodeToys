@@ -70,7 +70,7 @@
 
 <header class="bg-titlebar h-titlebar pr-frame flex shrink-0 items-center">
   {#if onmenu}
-    <div class="pl-frame flex shrink-0 items-center gap-2 pr-2">
+    <div class="pl-frame flex shrink-0 items-center gap-2.5 pr-2">
       <Button variant="ghost" size="icon" class="size-control-sm" aria-label="Menu" aria-haspopup="dialog" aria-expanded={menuOpen} onclick={onmenu}>
         <Menu class="size-4.5" />
       </Button>
@@ -82,7 +82,7 @@
   {:else}
     <!-- As wide as the sidebar below it, so that the two switchers start where the page does. -->
     <div class="w-sidebar flex shrink-0 items-center pl-5.5">
-      <a href={router.href("")} class="text-fg rounded-xs flex items-center gap-2.5 font-semibold tracking-tight whitespace-nowrap">
+      <a href={router.href("")} class="text-fg rounded-xs flex items-center gap-2.5 font-semibold tracking-(--tracking-display) whitespace-nowrap">
         <Mark />
         ClaudeCodeToys
       </a>
@@ -97,7 +97,7 @@
           <Button
             {...props}
             variant="ghost"
-            class={cn("h-control min-w-0 shrink gap-2 px-2.5 font-normal", active?.wsl ? "text-scope-local border-scope-local hover:text-scope-local font-semibold" : "text-fg-muted")}
+            class={cn("h-control min-w-0 shrink gap-2 px-2.25 font-normal", active?.wsl ? "text-scope-local border-scope-local hover:text-scope-local font-semibold" : "text-fg-muted")}
           >
             <span class="sr-only">Environment:</span>
             {#if active?.wsl}<Terminal class="text-scope-local size-4.25" />{:else}<Monitor class="text-fg-subtle size-4.25" />{/if}
@@ -135,7 +135,7 @@
     <DropdownMenu>
       <DropdownMenuTrigger>
         {#snippet child({ props })}
-          <Button {...props} variant="ghost" class="h-control max-w-64 min-w-0 shrink gap-2 px-2.5 font-normal">
+          <Button {...props} variant="ghost" class="h-control max-w-64 min-w-0 shrink gap-2 px-2.25 font-normal">
             <span class="sr-only">Project:</span>
             <Folder class="text-fg-subtle size-4.25" />
             <span class={cn("truncate", project ? "text-fg" : "text-fg-muted")}>{project?.name ?? "No project"}</span>
@@ -147,6 +147,8 @@
         <DropdownMenuGroup>
           <DropdownMenuLabel>Project</DropdownMenuLabel>
           <DropdownMenuItem onSelect={() => void switchTo(session.projectId, null, () => session.setProject(null))}>
+            <!-- The room the projects' folders take, so that every name starts on one line. -->
+            <span class="size-4 shrink-0" aria-hidden="true"></span>
             <div class="min-w-0 flex-1">
               <div>No project</div>
               <div class="text-fg-subtle text-caption">Only your user-level configuration</div>

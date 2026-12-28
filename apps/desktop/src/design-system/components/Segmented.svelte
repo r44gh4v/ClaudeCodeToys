@@ -54,7 +54,7 @@
       onclick={() => onchange(option.value)}
       class={cn(
         "rounded-sm whitespace-nowrap transition-colors select-none disabled:opacity-45",
-        size === "sm" ? "h-6 px-2.5 text-xs" : "h-[calc(var(--size-control)-var(--spacing)*1.5)] px-3",
+        size === "sm" ? "h-6 px-2.5 text-xs" : "h-[calc(var(--size-control)-var(--spacing)*1.5)] px-3.25",
         selected
           ? "bg-raised text-fg font-medium shadow-[0_0_0_var(--border-w)_var(--line-strong),var(--control-shadow)]"
           : "text-fg-muted hover:bg-hover hover:text-fg",

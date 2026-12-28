@@ -74,7 +74,8 @@
           </span>
         {/if}
       {/if}
-      <div class="flex shrink-0 items-center gap-0.5">
+      <!-- An arrow has no box, so its glyph ends where the other controls do. -->
+      <div class="-me-1.75 flex shrink-0 items-center gap-0.5">
         <Button variant="ghost" size="icon-sm" data-move="up" aria-label={`Move ${item.title} up`} disabled={index === 0} onclick={() => move(item, -1)}>
           <ArrowUp />
         </Button>

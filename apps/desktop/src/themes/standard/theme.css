@@ -13,11 +13,13 @@
   --font-heading: "Geist Variable", system-ui, "Segoe UI", sans-serif;
   --font-code: "Geist Mono Variable", ui-monospace, "Cascadia Mono", Consolas, monospace;
 
-  --shape-control: 0.625rem; /* 10px: buttons and fields; 5px and 7.5px derive from it */
+  --shape-control: 0.625rem; /* 10px: buttons and fields; 5px and 7px derive from it */
   --shape-surface: 0.875rem; /* 14px: cards */
   --shape-overlay: 1.125rem; /* 18px: dialogs */
   --shape-sheet: 0.875rem;
   --shape-menu: 0.75rem;
+
+  --icon-stroke: 1.75; /* the line of every icon, on its 24 unit grid */
 
   /* Frame, sheet and cards */
   --bg-app: #f3f2f0;
@@ -185,6 +187,8 @@
 /* People who ask for more contrast get stronger lines, quieter text and focus. */
 @media (prefers-contrast: more) {
   [data-theme="standard"][data-mode="light"] {
+    /* The edge of the page sheet; cards draw theirs with their own line. */
+    --elev-raised: 0 0 0 1px var(--line-strong);
     --line-subtle: #c9c7c1;
     --line: #a19f99;
     --line-strong: #77756f;
@@ -199,6 +203,7 @@
   }
 
   [data-theme="standard"][data-mode="dark"] {
+    --elev-raised: 0 0 0 1px var(--line-strong);
     --line-subtle: #4a4a4a;
     --line: #666666;
     --line-strong: #8c8c8c;

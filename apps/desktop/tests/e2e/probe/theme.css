@@ -19,6 +19,7 @@
   --shape-menu: 0px;
   --shape-pill: 0px;
   --border-w: 3px;
+  --icon-stroke: 1;
 
   --bg-app: rgb(255 0 255);
   --bg-titlebar: rgb(255 0 254);
@@ -111,6 +112,7 @@
   --type-3xl: 36px;
   --type-3xl-line: 44px;
   --tracking-display: 0.02em;
+  --tracking-title: 0.04em;
   --weight-display: 700;
 
   --density: 1.05;

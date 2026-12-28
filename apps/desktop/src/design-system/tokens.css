@@ -32,6 +32,7 @@
  *            --shape-menu
  * Elevation  --elev-raised --elev-floating --elev-modal
  * Type       --font-ui --font-heading --font-code
+ * Icons      --icon-stroke
  *
  * Tokens with a default below (:where(:root)), which a theme may change:
  * the type scale and its line heights, sizes and spacing, layout, the
@@ -170,7 +171,7 @@
 
   /* Shape */
   --radius-xs: calc(var(--shape-control) * 0.5);
-  --radius-sm: calc(var(--shape-control) * 0.75);
+  --radius-sm: calc(var(--shape-control) * 0.7);
   --radius-md: var(--shape-control);
   --radius-lg: var(--shape-control);
   --radius-xl: var(--shape-surface);
@@ -279,6 +280,7 @@
   --type-3xl: 2rem; /* 32px: large figures */
   --type-3xl-line: 2.375rem;
   --tracking-display: -0.015em;
+  --tracking-title: -0.025em; /* a page's title, which is large enough to sit closer */
   --weight-display: 600;
 
   /* Sizes of controls */
@@ -427,6 +429,10 @@
  */
 @media (forced-colors: active) {
   :root:root[data-theme] {
+    /* A link takes the system's link colour, which would set the app's name and the chosen page apart. */
+    --fg: CanvasText;
+    --fg-disabled: GrayText;
+    --brand-fg: CanvasText;
     /* Quiet text and its icons would read as switched off. */
     --fg-muted: CanvasText;
     --fg-subtle: CanvasText;

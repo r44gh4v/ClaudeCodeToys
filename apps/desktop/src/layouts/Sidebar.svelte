@@ -87,7 +87,7 @@
                 if (group !== currentGroup) folded = toggleFold(folded, group);
               }}
               class={cn(
-                "text-fg-subtle rounded-xs flex h-8 w-full items-center gap-1.5 px-2.5 text-xs font-medium focus-visible:-outline-offset-2",
+                "text-fg-subtle rounded-sm flex h-8 w-full items-center gap-1.5 px-2.5 text-xs leading-[var(--type-sm-line)] font-medium focus-visible:-outline-offset-2",
                 group !== currentGroup && "hover:bg-hover hover:text-fg",
               )}
             >

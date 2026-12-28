@@ -22,6 +22,13 @@
   --foreground: var(--fg);
 }
 
+/* --- Icons -------------------------------------------------------------- */
+
+/* One line weight for every icon. A style sheet wins over the icon's own attribute. */
+svg.lucide {
+  stroke-width: var(--icon-stroke);
+}
+
 /* --- Buttons ------------------------------------------------------------ */
 
 /* The plain (outline) and secondary buttons are the theme's control. */
@@ -57,17 +64,17 @@
   height: var(--size-control-sm);
   font-size: var(--type-xs);
   line-height: var(--type-xs-line);
-  border-radius: calc(var(--shape-control) * 0.75);
+  border-radius: calc(var(--shape-control) * 0.7);
 }
 
 .group\/button.size-7 {
   width: var(--size-control-sm);
   height: var(--size-control-sm);
-  border-radius: calc(var(--shape-control) * 0.75);
+  border-radius: calc(var(--shape-control) * 0.7);
 }
 
 .group\/button:is(.h-6, .size-6) {
-  border-radius: calc(var(--shape-control) * 0.75);
+  border-radius: calc(var(--shape-control) * 0.7);
 }
 
 /* A page's own "pl-" or "pr-" class wins. The vendored "has-data-[...]:pl-2" is not one. */
@@ -82,6 +89,8 @@
 .group\/button.bg-primary {
   border-color: var(--primary);
   box-shadow: var(--control-shadow);
+  /* The vendored fill stops inside the border, which leaves a pale seam round a solid button. */
+  background-clip: border-box;
 }
 
 /* A lone icon button at the end of a row has no box, so its glyph ends where the other controls do. */
@@ -97,10 +106,11 @@
 }
 
 /* The button that confirms something destructive is filled. */
-[data-slot="alert-dialog-footer"] .group\/button.text-destructive {
+:is([data-slot="alert-dialog-footer"], [data-slot="dialog-footer"]) .group\/button.text-destructive {
   background-color: var(--danger-solid);
   border-color: var(--danger-solid);
   color: var(--bg-surface);
+  background-clip: border-box;
 }
 
 /* A link is coloured as links are, not as the filled button. */
@@ -126,7 +136,7 @@
     background-color: var(--danger-subtle);
   }
 
-  [data-slot="alert-dialog-footer"] .group\/button.text-destructive:hover {
+  :is([data-slot="alert-dialog-footer"], [data-slot="dialog-footer"]) .group\/button.text-destructive:hover {
     background-color: color-mix(in srgb, var(--danger-solid) 88%, var(--fg));
   }
 }
@@ -264,18 +274,20 @@
  * empty text after the slash keeps it out of the accessible name.
  */
 [data-row-control] [data-slot="switch"]:not(span[aria-hidden="true"] + *) {
-  margin-inline-start: calc(var(--spacing) * 8);
+  margin-inline-start: calc(var(--spacing) * 8.5);
 
   &::before {
     content: "Off";
     content: "Off" / "";
     position: absolute;
     top: 50%;
-    right: calc(100% + var(--spacing) * 2);
+    /* Counted from inside the switch's own 1px edge: 10px of space beside it. */
+    right: calc(100% + var(--spacing) * 2.75);
     translate: 0 -50%;
     color: var(--fg-muted);
     font-size: var(--type-xs);
-    line-height: var(--type-xs-line);
+    /* The line of the row's own text, so that the word sits where a written one would. */
+    line-height: var(--type-sm-line);
 
     /* The switch keeps its own colours in a forced-colour mode, so its word needs a system one. */
     @media (forced-colors: active) {
@@ -305,7 +317,7 @@
   min-height: var(--size-control);
   padding-block: calc(var(--spacing) * 1.5);
   gap: calc(var(--spacing) * 2.5);
-  border-radius: calc(var(--shape-control) * 0.75);
+  border-radius: calc(var(--shape-control) * 0.7);
 
   &:not([data-inset]) {
     padding-inline-start: calc(var(--spacing) * 2.5);
@@ -356,11 +368,17 @@
   }
 
   :is([data-slot="dialog-footer"], [data-slot="alert-dialog-footer"]) {
-    margin: 0 calc(var(--spacing) * -6) calc(var(--spacing) * -6);
+    /* With the dialog's own gap, 20px from the last line of the text to the foot. */
+    margin: var(--spacing) calc(var(--spacing) * -6) calc(var(--spacing) * -6);
     padding: calc(var(--spacing) * 4) calc(var(--spacing) * 6);
     background-color: var(--bg-sunken);
     border-radius: 0 0 var(--shape-overlay) var(--shape-overlay);
   }
+}
+
+/* A dialog that already leaves that much between its parts adds nothing. */
+:is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]).gap-5:not(.p-0) > [data-slot="dialog-footer"] {
+  margin-top: 0;
 }
 
 /*
@@ -446,8 +464,8 @@
 }
 
 [data-slot="command-input-wrapper"] [data-slot="input-group-addon"] > svg {
-  width: var(--size-icon);
-  height: var(--size-icon);
+  width: calc(var(--spacing) * 4.5);
+  height: calc(var(--spacing) * 4.5);
   color: var(--fg-subtle);
   opacity: 1;
 }
@@ -509,7 +527,7 @@
 
   [data-button] {
     height: var(--size-control-sm);
-    border-radius: calc(var(--shape-control) * 0.75);
+    border-radius: calc(var(--shape-control) * 0.7);
     background: transparent;
     color: inherit;
     font-weight: var(--weight-display);
@@ -659,9 +677,34 @@
     color: MarkText;
   }
 
+  /* The search's typing line is the head of the panel, so the ring goes round all of it. */
+  [data-slot="command-input"] {
+    outline: none;
+  }
+
+  [data-slot="command-input-wrapper"] [data-slot="input-group"] {
+    outline: 2px solid Highlight;
+    outline-offset: -6px;
+  }
+
   [data-slot="switch"],
   [data-slot="switch-thumb"] {
     forced-color-adjust: none;
+  }
+
+  /* The bars of the levels are fills alone: without their own colours only the unset ones would be left. */
+  [data-scope-stack],
+  [data-scope-stack] > span {
+    forced-color-adjust: none;
+  }
+
+  [data-scope-stack] > span {
+    background: GrayText;
+  }
+
+  [data-scope-stack] > span[data-set] {
+    background: CanvasText;
+    opacity: 1;
   }
 
   /* Off is hollow and on is filled, so the two never look alike. */

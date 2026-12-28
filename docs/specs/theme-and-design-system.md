@@ -45,12 +45,13 @@ Names describe role, not appearance. A theme must assign every token in this tab
 | Shape | `--shape-control`, `--shape-surface`, `--shape-overlay`, `--shape-sheet`, `--shape-menu` |
 | Elevation | `--elev-raised`, `--elev-floating`, `--elev-modal` |
 | Type | `--font-ui`, `--font-heading`, `--font-code` |
+| Icons: the line weight | `--icon-stroke` |
 
 With a default, which a theme may change:
 
 | Family | Tokens |
 |---|---|
-| Type scale | `--type-caption` to `--type-3xl`, each with `-line`; `--tracking-display`, `--weight-display` |
+| Type scale | `--type-caption` to `--type-3xl`, each with `-line`; `--tracking-display`, `--tracking-title`, `--weight-display` |
 | Sizes | `--size-control`, `--size-control-sm`, `--size-nav`, `--size-row`, `--size-field`, `--size-switch-w`, `--size-switch-h`, `--size-thumb`, `--size-icon`, `--size-icon-sm` |
 | Space | `--row-x`, `--row-y`, `--section-gap`, `--density` |
 | Layout | `--layout-sidebar-w`, `--layout-titlebar-h`, `--layout-frame-gap`, `--layout-column`, `--layout-content-max` |
