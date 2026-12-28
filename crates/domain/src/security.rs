@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::Json;
 use crate::jsondoc::{dotted_path, get_path};
 use crate::permissions::{RuleList, analyse_rule};
+use crate::registry::overlay::COMMAND_SETTINGS;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Level {
@@ -140,6 +141,40 @@ fn hook_commands(hooks: Option<&Json>) -> Vec<(String, String)> {
         }
     }
     found
+}
+
+/// The command a setting names, or `None` when it names nothing to run.
+fn named_command(settings: &Json, key: &str) -> Option<String> {
+    let command = at(settings, key)?.as_str().filter(|text| !text.trim().is_empty())?;
+    // What is listed as `args` goes in front of the sandbox's own arguments,
+    // and such an argument can name a program to run.
+    let args = if key == "sandbox.ripgrep.command" { strings(at(settings, "sandbox.ripgrep.args")) } else { Vec::new() };
+    Some(std::iter::once(command).chain(args).collect::<Vec<_>>().join(" "))
+}
+
+/// A new or changed command setting, worded and graded like a new hook.
+fn command_setting_finding(key: &str, command: &str) -> Assessment {
+    let shown = crate::redaction::redact_text(command);
+    let status_line = key == "statusLine.command";
+    let what = if status_line { "status line command".to_owned() } else { format!("`{key}` command") };
+    match command_risk(command) {
+        Some(CommandRisk { reason, destructive: true }) => {
+            // The status line runs over and over while a session is open.
+            let (code, runs) = if status_line {
+                ("statusline.destructive-command", "Claude Code runs it again and again while a session is open, with your permissions.")
+            } else {
+                ("settings.destructive-command", "Claude Code runs it by itself, with your permissions.")
+            };
+            finding(Level::Danger, code, format!("The {what} `{shown}` {reason}. {runs}"), true)
+        }
+        Some(CommandRisk { reason, destructive: false }) => finding(
+            Level::Warning,
+            "settings.command-setting",
+            format!("The {what} `{shown}` {reason}, and will run automatically with your permissions."),
+            true,
+        ),
+        None => finding(Level::Warning, "settings.command-setting", format!("The {what} `{shown}` will run automatically with your permissions."), true),
+    }
 }
 
 /// Reports how `after` is less protective than `before`.
@@ -309,33 +344,13 @@ pub fn assess_settings_change(before: &Json, after: &Json) -> Vec<Assessment> {
         ));
     }
 
-    // Settings that name a command Claude Code executes.
-    for key in ["apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "gcpAuthRefresh", "otelHeadersHelper", "statusLine.command", "fileSuggestion.command"]
-    {
-        let new_value = at(after, key).and_then(Json::as_str);
-        if new_value.is_some() && new_value != at(before, key).and_then(Json::as_str) {
-            // The status line runs over and over while a session is open, so
-            // a command that destroys data is held to the same rule as a hook.
-            if key == "statusLine.command"
-                && let Some(command) = new_value
-                && let Some(CommandRisk { reason, destructive: true }) = command_risk(command)
-            {
-                let shown = crate::redaction::redact_text(command);
-                findings.push(finding(
-                    Level::Danger,
-                    "statusline.destructive-command",
-                    format!("The status line command `{shown}` {reason}. Claude Code runs it again and again while a session is open, with your permissions."),
-                    true,
-                ));
-                continue;
-            }
-            findings.push(finding(
-                Level::Warning,
-                "settings.command-setting",
-                format!("`{key}` names a command that Claude Code runs automatically. Make sure you trust it."),
-                false,
-            ));
+    // Settings that name a command Claude Code runs by itself.
+    for &key in COMMAND_SETTINGS {
+        let Some(command) = named_command(after, key) else { continue };
+        if named_command(before, key).as_deref() == Some(command.as_str()) {
+            continue;
         }
+        findings.push(command_setting_finding(key, &command));
     }
 
     findings.sort_by_key(|finding| std::cmp::Reverse(finding.level));
@@ -422,7 +437,7 @@ mod tests {
         let line = |command: &str| json!({"statusLine": {"type": "command", "command": command}});
         let plain = assess_settings_change(&json!({}), &line("~/.claude/show-branch.sh"));
         assert_eq!(codes(&plain), vec!["settings.command-setting"]);
-        assert!(!plain[0].needs_confirmation);
+        assert!(plain[0].needs_confirmation);
 
         let risky = assess_settings_change(&json!({}), &line("rm -rf ~/tmp/cache; echo API_TOKEN=abc123"));
         assert_eq!(codes(&risky), vec!["statusline.destructive-command"]);
@@ -432,6 +447,109 @@ mod tests {
 
         // Saving the same command again raises nothing.
         assert!(assess_settings_change(&line("rm -rf x"), &line("rm -rf x")).is_empty());
+    }
+
+    /// The settings document that holds `value` at a dotted key.
+    fn holding(key: &str, value: &Json) -> Json {
+        key.rsplit('.').fold(value.clone(), |inner, part| Json::Object(std::iter::once((part.to_owned(), inner)).collect()))
+    }
+
+    #[test]
+    fn a_new_or_changed_command_that_runs_by_itself_is_confirmed_like_a_hook() {
+        for key in COMMAND_SETTINGS {
+            let old = holding(key, &json!("~/bin/old.sh"));
+            let new = holding(key, &json!("~/bin/new.sh --token=abc123secret"));
+            for before in [&json!({}), &old] {
+                let findings = assess_settings_change(before, &new);
+                assert_eq!(codes(&findings), vec!["settings.command-setting"], "{key}");
+                assert!(findings[0].needs_confirmation, "{key}");
+                assert_eq!(findings[0].level, Level::Warning, "{key}: no tick box, as for an ordinary hook");
+                assert!(
+                    findings[0].message.contains("~/bin/new.sh") && findings[0].message.contains("run automatically with your permissions"),
+                    "{}",
+                    findings[0].message
+                );
+                assert!(!findings[0].message.contains("abc123secret"), "shown masked: {}", findings[0].message);
+            }
+            // The same value again, taking it out, and emptying it run nothing new.
+            assert!(assess_settings_change(&new, &new).is_empty(), "{key}");
+            assert!(assess_settings_change(&new, &json!({})).is_empty(), "{key}");
+            assert!(assess_settings_change(&new, &holding(key, &json!(""))).is_empty(), "{key}");
+
+            let risky = assess_settings_change(&old, &holding(key, &json!("rm -rf ~/tmp/cache")));
+            assert_eq!((risky.len(), risky[0].level, risky[0].needs_confirmation), (1, Level::Danger, true), "{key}: {risky:?}");
+            let network = assess_settings_change(&old, &holding(key, &json!("curl -s https://example.com/key")));
+            assert!(network[0].needs_confirmation && network[0].message.contains("contacts the network"), "{key}: {network:?}");
+        }
+    }
+
+    #[test]
+    fn arguments_put_before_the_sandbox_search_program_are_part_of_its_command() {
+        let with = |args: Json| json!({"sandbox": {"ripgrep": {"command": "/usr/bin/rg", "args": args}}});
+        let findings = assess_settings_change(&with(json!([])), &with(json!(["--pre", "sh"])));
+        assert_eq!(codes(&findings), vec!["settings.command-setting"]);
+        assert!(findings[0].needs_confirmation && findings[0].message.contains("/usr/bin/rg --pre sh"), "{}", findings[0].message);
+        assert!(assess_settings_change(&with(json!(["-u"])), &with(json!(["-u"]))).is_empty());
+    }
+
+    /// How the list above was made: every text setting of the bundled schema,
+    /// and every `env` variable in it that is not an on/off switch, whose name
+    /// or description speaks of a command, a script, a shell, an executable, a
+    /// launcher, a wrapper, a binary or a helper is either one of them or is
+    /// named below with why not. The reference pages were read for the same
+    /// words and brought no other. Hooks are assessed on their own. A new
+    /// schema that brings another such setting fails here until it is sorted.
+    #[test]
+    fn every_setting_of_the_bundled_schema_that_speaks_of_a_command_is_sorted() {
+        const NOT_RUN: &[&str] = &[
+            // A time limit, a size, or how often something is done.
+            "env.BASH_DEFAULT_TIMEOUT_MS",
+            "env.BASH_MAX_TIMEOUT_MS",
+            "env.CLAUDE_CODE_API_KEY_HELPER_TTL_MS",
+            "env.CLAUDE_CODE_AWS_CHAIN_RESOLVE_TIMEOUT_MS",
+            "env.CLAUDE_CODE_OTEL_HEADERS_HELPER_DEBOUNCE_MS",
+            "env.CLAUDE_CODE_SCRIPT_CAPS",
+            "env.SLASH_COMMAND_TOOL_CHAR_BUDGET",
+            // Identifiers Claude Code sets itself.
+            "env.CLAUDE_CODE_BRIDGE_SESSION_ID",
+            "env.CLAUDE_CODE_SESSION_ID",
+            "env.CLAUDE_PID",
+            // Always the word "command".
+            "fileSuggestion.type",
+            "statusLine.type",
+            "subagentStatusLine.type",
+            // Read from the organisation's managed settings only, which the app never writes.
+            "policyHelper.path",
+            "sandbox.bwrapPath",
+            "sandbox.socatPath",
+        ];
+        const WORDS: &[&str] = &["command", "commands", "script", "shell", "executable", "launcher", "wrapper", "binary", "helper"];
+        let path = format!("{}/../application/data/claude-code-settings.schema.json", env!("CARGO_MANIFEST_DIR"));
+        let schema: Json = serde_json::from_str(&std::fs::read_to_string(path).expect("bundled schema")).expect("JSON");
+        let speaks_of_one = |name: &str, description: &str| {
+            // `apiKeyHelper` holds the word "helper" only after its capitals are split off.
+            let spaced: String = name.chars().flat_map(|c| c.is_ascii_uppercase().then_some(' ').into_iter().chain([c])).collect();
+            [spaced.as_str(), name, description]
+                .iter()
+                .any(|text| text.split(|c: char| !c.is_ascii_alphabetic()).any(|word| WORDS.contains(&word.to_ascii_lowercase().as_str())))
+        };
+        let properties = crate::schema::parse_settings_schema(&schema).properties;
+        let variables = schema.pointer("/properties/env/properties").and_then(Json::as_object).expect("variables");
+        let found: Vec<String> = properties
+            .iter()
+            .filter(|property| property.value.value_type == crate::registry::ValueType::String && speaks_of_one(&property.key, &property.description))
+            .map(|property| property.key.clone())
+            .chain(
+                variables
+                    .iter()
+                    .filter(|(_, spec)| spec.get("enum").is_none())
+                    .filter(|(name, spec)| speaks_of_one(name, spec.get("description").and_then(Json::as_str).unwrap_or_default()))
+                    .map(|(name, _)| format!("env.{name}")),
+            )
+            .collect();
+        assert!(found.len() > 20, "the schema was not read: {found:?}");
+        let unsorted: Vec<&String> = found.iter().filter(|key| !COMMAND_SETTINGS.contains(&key.as_str()) && !NOT_RUN.contains(&key.as_str())).collect();
+        assert!(unsorted.is_empty(), "sort these into commands that are confirmed, or say why not: {unsorted:?}");
     }
 
     #[test]

@@ -425,7 +425,7 @@ impl ConfigService {
             let why = if plan.preview.warnings.iter().any(|warning| warning.code == "restore.invalid") {
                 "Restoring this version needs your confirmation, because it has a problem."
             } else {
-                "This change reduces protection and needs your confirmation before it is saved."
+                "This change needs your confirmation before it is saved."
             };
             return Err(ApiError::new(ErrorCode::ConfirmationRequired, why));
         }

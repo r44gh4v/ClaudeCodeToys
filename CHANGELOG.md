@@ -105,6 +105,7 @@ Nothing has been released. Version 1.0.0, the first release, is in development.
 
 ### Security
 
+- Saving a new or changed setting that names a command Claude Code runs by itself (a status line, a credential helper, a program put around other programs and the like) is confirmed first, as a new hook is. This holds for the pages, the JSON view, profiles, imports and History.
 - New settings files, temporary files written during a save and the app's database can be read only by their owner on macOS, Linux and WSL.
 - The command line copied for Command Prompt or PowerShell can no longer run a second command or lose quotes when an argument holds special characters.
 - If changing an MCP server fails or gets no answer, the server is added back as it was; when even that fails, you are shown what it was, with credentials masked.

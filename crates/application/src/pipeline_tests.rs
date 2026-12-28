@@ -231,6 +231,85 @@ async fn loosening_security_needs_confirmation() {
     assert!(h.fs.text(&h.env, USER_SETTINGS).expect("file").contains("bypassPermissions"));
 }
 
+/// Whatever writes a settings file (a page, the JSON view, a profile, an
+/// import, History), a command that would then run by itself is confirmed.
+#[tokio::test]
+async fn a_command_that_runs_by_itself_is_confirmed_however_it_is_written() {
+    async fn refused_then_saved(h: &Harness, request: ChangeRequest) -> String {
+        let before = h.fs.text(&h.env, USER_SETTINGS);
+        let preview = h.api.config_preview(request.clone()).await.expect("preview");
+        assert!(preview.requires_confirmation, "{:?}", preview.warnings);
+        let mut commit = CommitRequest { request, confirmed: false, feature: "test".into(), summary: None };
+        let refused = h.api.config_commit(commit.clone()).await;
+        assert_eq!(refused.map_err(|e| e.code), Err(ErrorCode::ConfirmationRequired));
+        assert_eq!(h.fs.text(&h.env, USER_SETTINGS), before);
+        commit.confirmed = true;
+        h.api.config_commit(commit).await.expect("confirmed").history_id.expect("recorded")
+    }
+    async fn apply(h: &Harness, id: String) -> ChangeRequest {
+        let target = ProfileTarget { id, environment: EnvironmentId::host(), project_root: None, scope: ConfigScope::User };
+        h.api.profiles_plan(target).await.expect("plan")
+    }
+    fn status_line(command: &str) -> serde_json::Value {
+        json!({ "statusLine": { "type": "command", "command": command } })
+    }
+
+    let h = harness();
+    h.fs.put(&h.env, USER_SETTINGS, "{}\n");
+
+    // A page: a structured edit.
+    let request = ChangeRequest {
+        file: file(USER_SETTINGS),
+        base_revision: revision(&h, USER_SETTINGS).await,
+        change: FileChange::JsonEdits { edits: vec![set(&["statusLine"], status_line("~/page.sh")["statusLine"].clone())] },
+    };
+    refused_then_saved(&h, request).await;
+
+    // The same value again, and taking it away, ask nothing.
+    let text = h.fs.text(&h.env, USER_SETTINGS).expect("file");
+    edit(&h, USER_SETTINGS, vec![set(&["statusLine", "command"], json!("~/page.sh")), set(&["model"], json!("opus"))], false).await.expect("same command");
+    let removed = edit(&h, USER_SETTINGS, vec![JsonEdit::Remove { path: key_path(&["statusLine"]) }], false).await.expect("removal");
+
+    // History: undoing the removal brings the command back.
+    let id = removed.history_id.expect("recorded");
+    let detail = h.api.history_detail(IdArgs { id: id.clone() }).await.expect("detail");
+    assert!(detail.restore_preview.requires_confirmation);
+    let mut restore = RestoreArgs { id, base_revision: detail.current_revision, confirmed: false };
+    let refused = h.api.history_restore(restore.clone()).await;
+    assert_eq!(refused.map_err(|e| e.code), Err(ErrorCode::ConfirmationRequired));
+    restore.confirmed = true;
+    h.api.history_restore(restore).await.expect("restore");
+
+    // The JSON view: the whole text.
+    let request = ChangeRequest {
+        file: file(USER_SETTINGS),
+        base_revision: revision(&h, USER_SETTINGS).await,
+        change: FileChange::ReplaceText { text: text.replace("page.sh", "raw.sh") },
+    };
+    refused_then_saved(&h, request).await;
+
+    // A profile saved here.
+    let saved = h
+        .api
+        .profiles_save(SaveProfileArgs { id: None, name: "Mine".into(), description: String::new(), settings: status_line("~/profile.sh") })
+        .await
+        .expect("save");
+    let request = apply(&h, saved.id).await;
+    refused_then_saved(&h, request).await;
+
+    // A profile read from someone's file.
+    let text = json!({ "kind": "claudecodetoys.profile", "formatVersion": 1, "name": "Theirs", "settings": status_line("~/import.sh") }).to_string();
+    let imported = h.api.profiles_import(ImportProfileArgs { text }).await.expect("import").profile;
+    let saved = h
+        .api
+        .profiles_save(SaveProfileArgs { id: None, name: imported.name, description: imported.description, settings: imported.settings })
+        .await
+        .expect("save");
+    let request = apply(&h, saved.id).await;
+    refused_then_saved(&h, request).await;
+    assert!(h.fs.text(&h.env, USER_SETTINGS).expect("file").contains("import.sh"));
+}
+
 #[tokio::test]
 async fn nothing_is_written_when_the_backup_cannot_be_recorded() {
     let h = harness();
