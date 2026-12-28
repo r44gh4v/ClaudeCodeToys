@@ -2128,6 +2128,9 @@ export interface Commands {
   plugins_catalog: { args: SettingsQuery; result: PluginCatalog };
   /** Runs every check and reports what needs attention. */
   diagnostics_run: { args: SettingsQuery; result: DiagnosticsReport };
+  /** Why a sandbox that is turned on cannot run, if that can be told. */
+  /** Programs are looked for, never run. */
+  sandbox_check: { args: SettingsQuery; result: Array<Finding> };
   /** Token usage from local session transcripts. */
   usage_summary: { args: UsageQuery; result: UsageSummary };
   /** Recent conversations with the folder, model, size and the command that */
@@ -2253,6 +2256,7 @@ export const COMMAND_NAMES = [
   "plugins_list",
   "plugins_catalog",
   "diagnostics_run",
+  "sandbox_check",
   "usage_summary",
   "conversations_list",
   "profiles_list",

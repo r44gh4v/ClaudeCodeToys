@@ -278,6 +278,9 @@ define_api! {
     // ---- Diagnostics --------------------------------------------------------
     /// Runs every check and reports what needs attention.
     diagnostics_run => DiagnosticsRun(SettingsQuery) -> DiagnosticsReport;
+    /// Why a sandbox that is turned on cannot run, if that can be told.
+    /// Programs are looked for, never run.
+    sandbox_check => SandboxCheck(SettingsQuery) -> Vec<Finding>;
 
     // ---- Usage ----------------------------------------------------------------
     /// Token usage from local session transcripts.
