@@ -6,7 +6,7 @@
  * the other test.
  */
 import type { Page } from "@playwright/test";
-import { expect, openPage, test } from "./fixtures";
+import { expect, filterSettings, openPage, test } from "./fixtures";
 
 type Part = "dialog" | "alertdialog" | "menu" | "listbox" | "main";
 
@@ -145,7 +145,7 @@ test("dialogs, menus and forms that open later pass the accessibility rules in e
 
   // The menu on a setting.
   await openPage(app, "Settings");
-  await app.getByRole("searchbox", { name: "Filter settings" }).fill("model");
+  await filterSettings(app, "model");
   await app.getByRole("button", { name: "More actions for Default model", exact: true }).click();
   await expect(app.getByRole("menu")).toBeVisible();
   await check("setting menu", "menu");
