@@ -679,7 +679,7 @@ test("a credential in the settings never appears on screen", async ({ app }) => 
 test("a credential typed into the JSON view stays on screen once it is saved", async ({ app, backend }) => {
   const before = await backend.file(USER_SETTINGS);
   await writeOutside(backend, USER_SETTINGS, "{}\n");
-  await openPage(app, "Settings");
+  await openPage(app, "Claude settings");
   await app.getByRole("radio", { name: "JSON", exact: true }).click();
   const editor = app.getByRole("textbox", { name: /^Contents of / });
   const typed = JSON.stringify({ env: { GITHUB_TOKEN: SAMPLE_SECRET } }, null, 2);
