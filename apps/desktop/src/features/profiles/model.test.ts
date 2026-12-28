@@ -37,6 +37,15 @@ const known = catalogue([
   { ...setting("DISABLE_TELEMETRY", "string"), kind: "env-var", description: "Stops usage reports" },
 ]);
 
+const plain = catalogue([setting("model", "string", { title: "Default model", summary: "The model used.", description: "A long explanation." })]);
+
+describe("the words of a profile's rows", () => {
+  it("shows the plain title and sentence, with the long description at hand", () => {
+    expect(profileRows({ model: "opus" }, plain)[0]).toMatchObject({ title: "Default model", description: "The model used.", longDescription: "A long explanation." });
+    expect(findSettings(plain, {}, "default model").map((item) => item.key)).toEqual(["model"]);
+  });
+});
+
 const keys = (settings: Parameters<typeof profileRows>[0]) => profileRows(settings, known).map((row) => row.key);
 
 describe("the rows of a profile", () => {

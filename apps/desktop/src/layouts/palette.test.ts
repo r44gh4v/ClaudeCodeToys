@@ -22,6 +22,14 @@ describe("searchPalette", () => {
     expect(ids("nothing here")).toEqual([]);
   });
 
+  it("counts a match in the plain title like one in the name", () => {
+    const settings = [
+      { id: "mentions", group: "Settings", label: "fastModePerSessionOptIn", detail: "Starts with fast mode off" },
+      { id: "titled", group: "Settings", label: "speedy", title: "Fast mode", detail: "Quicker answers" },
+    ];
+    expect(searchPalette(settings, "fast mode").flatMap((group) => group.entries.map((entry) => entry.id))).toEqual(["titled", "mentions"]);
+  });
+
   it("puts the group with the closest match first", () => {
     expect(ids("review-pr")).toEqual(["skill"]);
     expect(searchPalette(entries, "review")[0]!.group).toBe("Skills and commands");

@@ -3,7 +3,7 @@
  * setting starts as, and how one is changed. Pure functions, so that the form
  * and the JSON view are two ways of looking at one value.
  */
-import { type SettingItem, buildItems, matchesSearch } from "@/components/settings/model";
+import { type SettingItem, buildItems, matchesSearch, rowWords } from "@/components/settings/model";
 import { type EditorKind, editorKind, isPlainObject, valueAt } from "@/components/value/describe";
 import { titleFromKey } from "@/lib/format";
 import type { CapabilityEntry, JsonValue, ProfileFinding, SettingsOverview } from "@/lib/ipc";
@@ -70,6 +70,8 @@ export interface ProfileRow {
   entry: CapabilityEntry | null;
   title: string;
   description: string;
+  /** The long description, where the row shows the sentence in its place. */
+  longDescription: string | null;
   value: JsonValue;
 }
 
@@ -101,7 +103,8 @@ export function profileRows(settings: Settings, known: Catalogue): ProfileRow[] 
         path,
         entry,
         title: item?.title ?? entry?.title ?? titleFromKey(key),
-        description: item?.description ?? (entry?.description || UNKNOWN),
+        description: item?.description ?? ((entry && rowWords(entry).description) || UNKNOWN),
+        longDescription: item?.longDescription ?? (entry ? rowWords(entry).longDescription : null),
         value: child,
       });
     }

@@ -5,6 +5,7 @@
 <script lang="ts">
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import HiddenCredential from "@/components/HiddenCredential.svelte";
+  import LongDescription from "@/components/settings/LongDescription.svelte";
   import ComplexValue from "@/components/value/ComplexValue.svelte";
   import InlineValue from "@/components/value/InlineValue.svelte";
   import { editorKind, isInline } from "@/components/value/describe";
@@ -66,6 +67,7 @@
 
 {#snippet below()}
   <div class="flex flex-col gap-2">
+    {#if row.longDescription}<LongDescription text={row.longDescription} title={row.title} />{/if}
     {#if !inline}
       <div class="bg-sunken rounded-control p-3">
         {#if concealEditor}
@@ -110,7 +112,7 @@
     class="break-words"
     title={row.title}
     description={row.description}
-    below={!inline || holdsList(row.value) || unfilled || findings.length > 0 ? below : undefined}
+    below={row.longDescription || !inline || holdsList(row.value) || unfilled || findings.length > 0 ? below : undefined}
   >
     {#snippet meta()}
       <code class="text-fg-subtle text-xs">{row.key}</code>
