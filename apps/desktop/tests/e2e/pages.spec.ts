@@ -183,6 +183,17 @@ test("a rule that holds a credential is moved without ever being filled in maske
   await writeOutside(backend, USER_SETTINGS, before);
 });
 
+test("a sandbox that is on without its programs is said not to run, on the page and in Diagnostics", async ({ app }) => {
+  // The sample's WSL distribution has the sandbox on and neither program.
+  await app.getByRole("button", { name: /^Environment:/ }).click();
+  await app.getByRole("menuitem", { name: /Ubuntu/ }).click();
+  await openPage(app, "Permissions");
+  await expect(main(app)).toContainText("The sandbox is turned on, but cannot run");
+  await expect(main(app)).toContainText("bubblewrap and socat");
+  await openPage(app, "Diagnostics");
+  await expect(main(app)).toContainText("The sandbox is turned on, but cannot run");
+});
+
 test("the Run hooks switch turns every hook off and back on", async ({ app, backend }) => {
   const before = await backend.file(USER_SETTINGS);
   await openPage(app, "Hooks");

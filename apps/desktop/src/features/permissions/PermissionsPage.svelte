@@ -29,6 +29,12 @@
     () => ({ environment: session.environment, projectRoot: project?.path ?? null }),
     { enabled: () => !projects.isPending },
   );
+  // Whether a sandbox that is on can run at all. Programs are looked for, never run.
+  const sandboxProblems = useCommand(
+    "sandbox_check",
+    () => ({ environment: session.environment, projectRoot: project?.path ?? null }),
+    { enabled: () => !projects.isPending },
+  );
   const registry = useCommand("registry_get", () => ({ environment: session.environment, kinds: ["setting"] }), { staleTime: 5 * 60_000 });
 
   const scope = $derived(scopeFromQuery(router.location.query.scope, project !== undefined, ["user", "project", "local", "managed", "effective"]));
@@ -281,6 +287,16 @@
             Claude Code's sandbox works on macOS, Linux and WSL 2. On Windows itself these settings have no effect. To use it, run Claude Code inside WSL and switch to
             that environment at the top of the window.
           </Notice>
+        </div>
+      {/if}
+      {#each sandboxProblems.data ?? [] as problem (problem.id)}
+        <div class="p-4">
+          <Notice tone="warning" title={problem.title}>{problem.detail}</Notice>
+        </div>
+      {/each}
+      {#if sandboxProblems.error}
+        <div class="p-4">
+          <Notice tone="warning" failed title="The sandbox was not checked">Whether it can run here could not be found out. {sandboxProblems.error.message}</Notice>
         </div>
       {/if}
       {#if sandboxItems.length === 0}

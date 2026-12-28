@@ -64,6 +64,7 @@ impl Report {
             "Hooks" => Some("hooks"),
             "MCP servers" => Some("mcp"),
             "Plugins" => Some("plugins"),
+            "Permissions" => Some("permissions"),
             "Missing programs" => Some("environments"),
             _ => None,
         };
@@ -143,6 +144,7 @@ impl DiagnosticsService {
         let mut report = Report { findings: Vec::new(), checks: Vec::new() };
         self.installation(query, &mut report).await?;
         self.settings_checks(query, &mut report).await?;
+        self.sandbox_checks(query, &mut report).await;
         self.document_checks(query, &mut report).await;
         self.plugin_checks(query, &mut report).await;
         self.program_checks(query, &mut report).await;
@@ -633,6 +635,7 @@ impl DiagnosticsService {
 
 mod checks;
 mod programs;
+mod sandbox;
 
 #[cfg(test)]
 mod redaction_tests {
