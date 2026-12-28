@@ -222,7 +222,8 @@ export function findingsAt(findings: readonly ProfileFinding[], path: readonly s
 
 /** The findings with each thing said once: two credentials in one setting read the same. */
 export function onceEach(findings: readonly ProfileFinding[]): ProfileFinding[] {
-  return [...new Map(findings.map((finding) => [`${finding.code} ${finding.message}`, finding])).values()];
+  const said = (finding: ProfileFinding) => `${finding.code} ${finding.message}`;
+  return findings.filter((finding, index) => findings.findIndex((other) => said(other) === said(finding)) === index);
 }
 
 /** Where a row holds credentials, as the editors want it: "" for the value itself. */
