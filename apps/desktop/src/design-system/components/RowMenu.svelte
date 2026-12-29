@@ -56,6 +56,18 @@
   let open = $state(false);
   let chosen: (() => void) | undefined;
 
+  // The menu hangs on its button. A list that arrives above the row can push both out of the
+  // window, where the menu cannot be used: the button is brought back into view.
+  $effect(() => {
+    if (!open || !trigger || typeof IntersectionObserver === "undefined") return;
+    const button = trigger;
+    const seen = new IntersectionObserver(([entry]) => {
+      if (entry && !entry.isIntersecting) button.scrollIntoView({ block: "nearest" });
+    });
+    seen.observe(button);
+    return () => seen.disconnect();
+  });
+
   // Tab leaves a menu. The primitive stays open when its button is the last stop on the page.
   function leaving(event: KeyboardEvent) {
     if (event.key === "Tab") setTimeout(() => (open = false));
