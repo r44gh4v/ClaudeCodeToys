@@ -58,6 +58,23 @@ function clash(a: JsonEdit, b: JsonEdit): boolean {
   return one.slice(0, length).every((part, index) => part === other[index]);
 }
 
+/** How long the message about a change waits for the page to show it. */
+const CATCH_UP_MS = 2000;
+
+/**
+ * Reads every view again and says what was done once they show it, so that no
+ * control contradicts the message. A slow read, as in WSL, does not hold the
+ * message back for long.
+ */
+async function announce(say: () => void): Promise<void> {
+  const caughtUp = refreshAll();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([caughtUp, new Promise<void>((resolve) => (timer = setTimeout(resolve, CATCH_UP_MS)))]);
+  clearTimeout(timer);
+  say();
+  await caughtUp;
+}
+
 interface PendingReview {
   preview: ChangePreview;
   /** A line under the dialog's title, or nothing. */
@@ -173,14 +190,14 @@ class ChangeFlow {
         this.written.set(file, [...earlier, { from: request.baseRevision ?? null, to: result.revision ?? null, edits: request.change.edits }]);
       }
       const historyId = result.historyId;
-      // Said as soon as it is written; the views catch up right after.
-      toast.success(options.summary ?? "Saved", {
-        id: notice,
-        description: preview.createsFile ? "The file was created." : undefined,
-        action: historyId ? { label: "Undo", onClick: () => void this.undo(historyId) } : undefined,
+      await announce(() => {
+        toast.success(options.summary ?? "Saved", {
+          id: notice,
+          description: preview.createsFile ? "The file was created." : undefined,
+          action: historyId ? { label: "Undo", onClick: () => void this.undo(historyId) } : undefined,
+        });
+        notice = undefined;
       });
-      notice = undefined;
-      await refreshAll();
       return true;
     } catch (error) {
       this.report(error);
@@ -217,12 +234,11 @@ class ChangeFlow {
       const notice = this.saving("Restoring…");
       try {
         await backend.call("history_restore", { id: historyId, baseRevision: detail.currentRevision ?? null, confirmed: true });
-        toast.success("Restored the earlier version", { id: notice });
       } catch (error) {
         toast.dismiss(notice);
         throw error;
       }
-      await refreshAll();
+      await announce(() => toast.success("Restored the earlier version", { id: notice }));
       restored = true;
       return true;
     } catch (error) {
@@ -277,17 +293,20 @@ class ChangeFlow {
         return false;
       }
       const notice = this.saving("Restoring…");
+      let result;
       try {
-        const result = await backend.call("history_restore_batch", { batch, state: shownState ?? detail.state, confirmed: false });
-        toast.success(result.restored === 1 ? "Undid the change" : `Undid all ${result.restored} steps of the change`, {
-          id: notice,
-          description: "Every file is back as it was. History keeps the undo too.",
-        });
+        result = await backend.call("history_restore_batch", { batch, state: shownState ?? detail.state, confirmed: false });
       } catch (error) {
         toast.dismiss(notice);
         throw error;
       }
-      await refreshAll();
+      const { restored: steps } = result;
+      await announce(() =>
+        toast.success(steps === 1 ? "Undid the change" : `Undid all ${steps} steps of the change`, {
+          id: notice,
+          description: "Every file is back as it was. History keeps the undo too.",
+        }),
+      );
       restored = true;
       return true;
     } catch (error) {
