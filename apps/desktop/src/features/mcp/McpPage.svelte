@@ -77,8 +77,8 @@
     (
       [
         ["user", "Yours, in every project"],
-        ["local", project ? `Yours, in ${project.name} only` : "Yours, in this project only"],
-        ["project", project ? `From the project ${project.name}` : "From the project"],
+        ["local", project ? `Yours, in "${project.name}" only` : "Yours, in this project only"],
+        ["project", project ? `From the project "${project.name}"` : "From the project"],
         ["managed", "From your organisation"],
       ] as const
     )
