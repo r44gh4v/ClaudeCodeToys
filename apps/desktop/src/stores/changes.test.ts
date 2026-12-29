@@ -175,8 +175,12 @@ describe("saving changes", () => {
       throw Object.assign(new (BackendError as unknown as new () => Error)(), { code: "CONFLICT" });
     });
     expect(await changes.apply(request("r1", set("a")), { feature: "t" })).toBe(false);
-    expect(toast.warning).toHaveBeenCalledWith("The file changed on disk", expect.anything());
+    expect(toast.warning).toHaveBeenCalledWith("The file changed on disk", { description: "It was reloaded. Check the current values and make your change again." });
     expect(refreshAll).toHaveBeenCalled();
+
+    // Where what was typed stays on the page, the page says what to do with it.
+    expect(await changes.apply(request("r1", set("a")), { feature: "t", keepsText: true })).toBe(false);
+    expect(toast.warning).toHaveBeenLastCalledWith("The file changed on disk", { description: "It was reloaded. Your text is kept." });
   });
 
   it.each([

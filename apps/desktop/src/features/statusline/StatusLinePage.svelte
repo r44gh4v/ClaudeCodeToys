@@ -195,6 +195,7 @@
         summary: command ? "Changed the status line" : "Set up a status line",
         review: true,
         confirmLabel: "Save status line",
+        keepsText: true,
       },
     );
     if (saved) dialogOpen = false;

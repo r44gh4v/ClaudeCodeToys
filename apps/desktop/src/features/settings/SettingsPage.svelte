@@ -9,6 +9,7 @@
   import { useAnswerStyles } from "@/components/settings/answerStyles.svelte";
   import ReadError from "@/components/settings/ReadError.svelte";
   import { ownWords } from "@/components/levels";
+  import { editorKind } from "@/components/value/describe";
   import { Button, Card, Chip, EmptyState, Input, LoadingRows, Notice, Page, Row, RowMenu, type RowMenuItem, Section, Switch } from "@/design-system";
   import type { JsonEdit, JsonValue } from "@/lib/ipc";
   import { useCommand } from "@/lib/query";
@@ -227,6 +228,8 @@
       {
         feature: "settings",
         summary: value === undefined ? `Removed "${item.title}" from ${ownWords(layer.scope, project?.name ?? null)}` : `Changed "${item.title}"`,
+        // A value typed as JSON stays in its box.
+        keepsText: editorKind(item.entry?.value, item.entry?.understood ?? false) === "json",
       },
     );
   }

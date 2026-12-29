@@ -35,6 +35,11 @@ export interface ApplyOptions {
    * would be invalid, or that rewrites the file, is still shown.
    */
   confirmedAlready?: boolean;
+  /**
+   * What was typed stays on the page, which says itself what to do with it
+   * when the file has changed: the message then adds no instruction of its own.
+   */
+  keepsText?: boolean;
 }
 
 interface Written {
@@ -200,7 +205,7 @@ class ChangeFlow {
       });
       return true;
     } catch (error) {
-      this.report(error);
+      this.report(error, options.keepsText);
       return false;
     } finally {
       if (notice !== undefined) toast.dismiss(notice);
@@ -334,12 +339,12 @@ class ChangeFlow {
     if (changed && this.running === 0) keepFocus(focused);
   }
 
-  private report(error: unknown): void {
+  private report(error: unknown, keepsText = false): void {
     const failure = error instanceof BackendError ? error : null;
     if (failure?.code === "CONFLICT") {
       void refreshAll();
       toast.warning("The file changed on disk", {
-        description: "It was reloaded. Check the current values and make your change again. Text you typed in an editor is kept.",
+        description: keepsText ? "It was reloaded. Your text is kept." : "It was reloaded. Check the current values and make your change again.",
       });
       return;
     }

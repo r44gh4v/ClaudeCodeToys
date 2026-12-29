@@ -176,7 +176,7 @@
         change: { kind: "jsonEdits", edits: [next.length === 0 ? { op: "remove", path: ["hooks", event] } : { op: "set", path: ["hooks", event], value: next }] },
       },
       // Adding or changing a hook is shown first. Removing one saves at once, with Undo.
-      { feature: "hooks", summary: what, confirmLabel, review: confirmLabel !== undefined, question: confirmLabel === undefined ? undefined : questions[newType], under: what },
+      { feature: "hooks", summary: what, confirmLabel, review: confirmLabel !== undefined, question: confirmLabel === undefined ? undefined : questions[newType], under: what, keepsText: confirmLabel !== undefined },
     );
   }
 

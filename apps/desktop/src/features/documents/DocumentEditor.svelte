@@ -256,7 +256,7 @@
     const saved = await changes.apply(
       { file, baseRevision: isNew ? null : (loaded.data?.revision ?? null), change: { kind: "replaceText", text: sent } },
       // A file from elsewhere is shown as the change it makes, like other imports.
-      { feature: "documents", summary: isNew ? `Created the ${noun} "${displayName}"` : `Edited the ${noun} "${displayName}"`, review: isNew && imported },
+      { feature: "documents", summary: isNew ? `Created the ${noun} "${displayName}"` : `Edited the ${noun} "${displayName}"`, review: isNew && imported, keepsText: true },
     );
     if (saved) {
       drafts.saved(target, sent);
