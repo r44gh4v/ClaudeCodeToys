@@ -35,6 +35,16 @@ vi.mock("@/lib/query", () => ({
 }));
 vi.mock("@/stores/changes.svelte", () => ({ changes: { apply: applied, busy: false } }));
 
+// jsdom has no layout, and no way to watch it: the file's path is measured to fit its line.
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+);
+
 const { default: DocumentEditor } = await import("./DocumentEditor.svelte");
 
 const props = {
