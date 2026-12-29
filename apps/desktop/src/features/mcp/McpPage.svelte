@@ -672,7 +672,7 @@
               {/snippet}
             </DetailList>
           {/snippet}
-          <div data-testid={`mcp-server-${server.scope}-${server.name}`}>
+          <div data-testid={`mcp-server-${server.scope}-${server.name}`} class="*:rounded-[inherit]">
             <!-- A server another one replaces is shown quieter, in a colour that stays readable. -->
             <!-- The state has a column of its own, which a narrow window moves under the command. -->
             <Row
@@ -725,7 +725,7 @@
               <dd>A plugin or another place this page does not show</dd>
             </DetailList>
           {/snippet}
-          <div data-testid={`mcp-other-${other.name}`}>
+          <div data-testid={`mcp-other-${other.name}`} class="*:rounded-[inherit]">
             <Row
               title={other.name}
               status={!isOpen ? states : undefined}
