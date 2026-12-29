@@ -5,8 +5,10 @@
 import { USER_SETTINGS, chooseLevel, expect, openCategory, openPage, openRowMenu, reviewDialog, test, writeOutside } from "./fixtures";
 
 test("Diagnostics checks again when it is opened, whatever the Overview found before", async ({ app, backend }) => {
+  // Loaded anew, so that the answer waited for is not one of the first load.
+  await app.goto("about:blank");
   const checked = app.waitForResponse((response) => (response.request().postDataJSON() as { cmd?: string } | null)?.cmd === "diagnostics_run");
-  await openPage(app, "Overview");
+  await app.goto("/");
   await checked;
   const original = await backend.file(USER_SETTINGS);
   try {

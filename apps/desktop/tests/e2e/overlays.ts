@@ -175,8 +175,10 @@ export const overlays: Overlay[] = [
     part: "dialog",
     title: "Search",
     opener: async (app) => app.getByRole("banner").getByRole("button", { name: /^Search/ }),
-    // What it offers arrives after it opens: the settings last.
-    then: async (app) => expect(app.getByRole("dialog").getByText("advisorModel", { exact: true })).toBeAttached(),
+    // What it offers arrives after it opens, in no fixed order: the settings and the profiles.
+    then: async (app) => {
+      for (const offered of ["advisorModel", "Plan first"]) await expect(app.getByRole("dialog").getByText(offered, { exact: true })).toBeAttached();
+    },
   },
   {
     name: "the environment menu",

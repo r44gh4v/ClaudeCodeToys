@@ -146,7 +146,7 @@ test("a look with its own value for every token leaves nothing of the standard t
   await expect(app.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
 
   const pages = await app.evaluate(async () => {
-    const url = "/src/navigation/pages.ts";
+    const url = "/for-tests/pages.js";
     const registry = (await import(/* @vite-ignore */ url)) as { pages: { path: string }[] };
     return registry.pages.map((page) => page.path);
   });

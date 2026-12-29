@@ -29,11 +29,6 @@ async function openEditor(page: Page, button: "Change keyboard shortcuts" | "Cho
   await page.getByRole("button", { name: button }).click();
 }
 
-// One backend serves the whole run: leave nothing arranged for the tests after these.
-test.afterEach(async ({ backend }) => {
-  for (const key of ARRANGED) await backend.call("prefs_set", { key, value: null });
-});
-
 test("change a keyboard shortcut: refused while taken, works at once and after a restart, then reset", async ({ app, backend }) => {
   await openEditor(app, "Change keyboard shortcuts");
   await app.getByRole("button", { name: "Change the shortcut for Go to Claude settings" }).click();
@@ -73,6 +68,8 @@ test("change a keyboard shortcut: refused while taken, works at once and after a
 
   // After a restart it still works, also while typing in a box.
   await app.reload();
+  // The keys are read from the backend as the app starts.
+  await app.waitForLoadState("networkidle");
   await heading(app, "Overview");
   await app.keyboard.press("Control+Shift+P");
   await heading(app, "Claude settings");

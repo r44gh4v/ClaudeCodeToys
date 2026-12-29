@@ -85,3 +85,20 @@ test("turning a plugin off for this project writes the project's settings only",
   await expect(app.getByRole("dialog")).toHaveCount(0);
   await expect(toggle).toBeChecked();
 });
+
+test("a menu that is open when the list above it arrives stays in reach", async ({ app }) => {
+  let arrive = () => {};
+  const arrived = new Promise<void>((resolve) => (arrive = resolve));
+  await app.route("**/__cct/call", async (route) => {
+    if ((route.request().postDataJSON() as { cmd: string }).cmd === "plugins_catalog") await arrived;
+    await route.fallback();
+  });
+  await openPage(app, "Plugins");
+  const menu = await openRowMenu(app, "More for the marketplace claude-plugins-official");
+  arrive();
+  await expect(app.getByRole("button", { name: "Install release-helper", includeHidden: true })).toBeAttached();
+  const remove = menu.getByRole("menuitem", { name: "Remove" });
+  await expect(remove).toBeInViewport({ ratio: 1 });
+  await remove.click();
+  await expect(app.getByRole("dialog", { name: /^Remove the marketplace/ })).toBeVisible();
+});

@@ -18,23 +18,6 @@ async function change(backend: Backend, key: string, value: unknown) {
   });
 }
 
-// One sample backend serves the whole run, so what these journeys change is put
-// back: the settings file, the registered projects and the recorded history.
-let settings = "";
-let registered = new Set<string>();
-const projects = (backend: Backend) => backend.call<{ id: string }[]>("projects_list", { environment: "host" });
-test.beforeEach(async ({ backend }) => {
-  settings = await backend.file(USER_SETTINGS);
-  registered = new Set((await projects(backend)).map((project) => project.id));
-});
-test.afterEach(async ({ backend }) => {
-  if ((await backend.file(USER_SETTINGS)) !== settings) await writeOutside(backend, USER_SETTINGS, settings);
-  for (const project of await projects(backend)) {
-    if (!registered.has(project.id)) await backend.call("projects_remove", { id: project.id });
-  }
-  await backend.call("history_purge", { olderThanDays: null, dryRun: false });
-});
-
 test("changes older than the first 300 can be reached and searched", async ({ app, backend }) => {
   await change(backend, "language", "french");
   for (let number = 0; number < 305; number += 1) await change(backend, "model", `model-${number}`);

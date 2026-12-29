@@ -106,7 +106,7 @@ test("button labels keep 4.5:1 contrast under the pointer in every theme and mod
   // Probes on each background level, built from the design system's own variants.
   const themes = await app.evaluate(
     async ({ variants, backdrops }) => {
-      const url = "/src/design-system/index.ts";
+      const url = "/for-tests/design-system.js";
       const system = (await import(/* @vite-ignore */ url)) as { buttonVariants: (options: { variant: string }) => string };
       const host = document.createElement("div");
       host.id = "hover-probes";
@@ -205,7 +205,7 @@ test("button labels keep 4.5:1 contrast under the pointer in every theme and mod
 test("the filled button steps to its own hover colour, and a link button stays a link", async ({ app }) => {
   await app.addStyleTag({ content: "*, *::before, *::after { transition: none !important; animation: none !important; }" });
   await app.evaluate(async () => {
-    const url = "/src/design-system/index.ts";
+    const url = "/for-tests/design-system.js";
     const system = (await import(/* @vite-ignore */ url)) as { buttonVariants: (options: { variant: string }) => string };
     for (const variant of ["default", "link"]) {
       const button = document.createElement("button");

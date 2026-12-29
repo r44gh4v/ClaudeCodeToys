@@ -47,15 +47,13 @@ test("a folder is suggested with its drive letter and added once, however it is 
   await openPage(app, "Projects");
   await expect(app.getByRole("main")).toContainText("C:\\work\\app");
   await app.locator("button:enabled").filter({ hasText: /^Add$/ }).click();
-  await expect.poll(async () => (await projects(backend)).map((item) => item.path)).toEqual(["C:\\work\\app", "C:\\work\\website"]);
+  // The one opened last is listed first, so the order is not looked at.
+  await expect.poll(async () => (await projects(backend)).map((item) => item.path).sort()).toEqual(["C:\\work\\app", "C:\\work\\website"]);
 
   // Windows does not tell names apart by case or by the slash used.
   const again = await backend.call<{ path: string }>("projects_add", { environment: "host", path: "c:/WORK/Website/", name: null });
   expect(again.path).toBe("C:\\work\\website");
   expect(await projects(backend)).toHaveLength(2);
-
-  const added = (await projects(backend))[1]!;
-  await backend.call("projects_remove", { id: added.id });
 });
 
 test("the sandbox is said not to work on Windows, where it is set and in Diagnostics", async ({ app }) => {

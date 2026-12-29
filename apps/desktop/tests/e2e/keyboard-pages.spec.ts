@@ -13,7 +13,7 @@ import { declared, goTo, settled } from "./pages";
 
 test("every page of the registry is walked through here", async ({ app }) => {
   const offered = await app.evaluate(async () => {
-    const module = (await import(/* @vite-ignore */ `${location.origin}/src/navigation/pages.ts`)) as { pages: { path: string; title: string }[] };
+    const module = (await import(/* @vite-ignore */ `${location.origin}/for-tests/pages.js`)) as { pages: { path: string; title: string }[] };
     return module.pages.map(({ path, title }) => ({ path, title }));
   });
   expect(declared).toEqual(offered);

@@ -68,7 +68,7 @@ Run from the repository root.
 | Frontend type-check | `pnpm check` |
 | Frontend tests | `pnpm test` |
 | Frontend lint | `pnpm lint` |
-| Browser journeys and the accessibility audit (starts its own sample backend, about a quarter of an hour; the first time, run `pnpm --filter @cct/desktop exec playwright install chromium`) | `pnpm e2e` |
+| Browser journeys and the accessibility audit (starts its own sample backend, a few minutes; the first time, run `pnpm --filter @cct/desktop exec playwright install chromium`) | `pnpm e2e` |
 | Architecture rules (layers, no network crate, theme contract) | `pnpm layers:check` |
 | Dependency licenses and advisories | `pnpm deps:check` (needs `cargo install cargo-deny`) |
 | Formatting, lint, types, tests, architecture rules and release script tests in one go (CI also runs `pnpm e2e`, the dependency checks, a secret scan and CodeQL code scanning) | `pnpm verify` |

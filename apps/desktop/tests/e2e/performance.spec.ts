@@ -155,6 +155,7 @@ test("every advanced setting and 400 variables", async ({ app, backend }) => {
   });
   await backend.call("prefs_set", { key: "session", value: { environment: "host", projects: {}, advanced: false } });
   await app.reload();
+  await expect(app.locator("[data-setting]").first()).toBeVisible();
   await expect(app.locator('[data-setting="perfSetting199"]')).toHaveCount(0);
   await app.evaluate(() => {
     (window as unknown as { blocked: number }).blocked = 0;

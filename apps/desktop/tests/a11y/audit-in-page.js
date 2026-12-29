@@ -2,7 +2,8 @@
 // with a project selected so that project-level views are covered. It starts the audit and
 // returns at once; progress and the result are left on `window.__axeReport`.
 //
-// The dev server must be serving the app (it also serves axe from node_modules).
+// Whatever serves the app must serve axe from node_modules too, as the dev server and the browser
+// tests do.
 // A page is checked only once it is ready. One that is not ready in time is listed in
 // `notReady` and left unchecked, so that a half-drawn page never passes for a clean one.
 // See docs/testing/accessibility.md for how to run it and read the result.

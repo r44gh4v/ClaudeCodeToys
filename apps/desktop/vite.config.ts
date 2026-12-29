@@ -6,7 +6,7 @@ import { devBridge } from "./dev-bridge";
 
 const host = process.env.TAURI_DEV_HOST;
 
-// Automated tests run their own bridge and dev server on other ports, with
+// Automated tests run their own bridge and web server on other ports, with
 // `CCT_BRIDGE_HANDOFF` and `CCT_WEB_PORT`, so they cannot reach a bridge
 // that is connected to the real machine.
 // A file name in this folder, never a path to somewhere else.
@@ -18,8 +18,8 @@ export default defineConfig({
     alias: { "@": path.resolve(import.meta.dirname, "src") },
     conditions: process.env.VITEST ? ["browser"] : undefined,
   },
-  // Vite allows one dev server per cache folder. Test servers get their own, so that the browser
-  // tests can run while `pnpm dev` is open, or in several groups at once.
+  // Vite allows one dev server per cache folder. One started on a port of its own gets
+  // its own, so that it can run while `pnpm dev` is open.
   cacheDir: process.env.CCT_WEB_PORT ? `node_modules/.vite-${process.env.CCT_WEB_PORT}` : "node_modules/.vite",
   clearScreen: false,
   server: {

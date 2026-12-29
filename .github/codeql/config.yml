@@ -25,6 +25,7 @@ paths-ignore:
   - "**/testing.rs"
   # Starts the servers the browser tests use.
   - apps/desktop/playwright.config.ts
+  - apps/desktop/vite.e2e.config.ts
   # Writes the design-system index on a developer's machine.
   - "apps/desktop/scripts/**"
   # Rebuilds the bundled facts from pages on a developer's machine.
@@ -38,9 +39,6 @@ paths-ignore:
   - scripts/check-no-reference-text.mjs
   - scripts/check-npm-licenses.mjs
   - scripts/lib/npm-licenses.mjs
-  # Divides the browser tests into parts.
-  - scripts/journey-part.mjs
-  - scripts/lib/journey-parts.mjs
   # Trials of an installer in Windows Sandbox, started by hand.
   - scripts/try-installer-in-sandbox.mjs
   - scripts/try-msix-in-sandbox.mjs

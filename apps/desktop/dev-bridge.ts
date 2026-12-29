@@ -14,6 +14,12 @@ function fromThisApp(request: IncomingMessage): boolean {
   return request.method === "POST" && type === "application/json" && (origin === undefined || origin === `http://${request.headers.host}`);
 }
 
+/** Which copy of the sample data a browser test works on. A bridge to a real machine ignores these. */
+function sample(request: IncomingMessage): Record<string, string> {
+  const named = ["x-cct-session", "x-cct-sample"].map((name) => [name, request.headers[name]]);
+  return Object.fromEntries(named.filter((entry): entry is [string, string] => typeof entry[1] === "string"));
+}
+
 export async function forward(handoff: string, request: IncomingMessage, response: ServerResponse): Promise<void> {
   if (!fromThisApp(request)) {
     response.statusCode = 403;
@@ -34,7 +40,7 @@ export async function forward(handoff: string, request: IncomingMessage, respons
     // The bridge listens on this computer only, so the file gives no more than a port.
     const upstream = await fetch(`http://127.0.0.1:${Number(new URL(url).port)}${route}`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-cct-token": token },
+      headers: { "content-type": "application/json", "x-cct-token": token, ...sample(request) },
       body: Buffer.concat(chunks),
     });
     response.statusCode = upstream.status;
@@ -53,14 +59,19 @@ export async function forward(handoff: string, request: IncomingMessage, respons
 /**
  * Forwards `/__cct/*` to the development bridge (see crates/devbridge),
  * adding its token. The bridge writes the handoff file when it starts.
- * Only the dev server does this; production builds talk to Tauri directly.
+ * Only Vite's own servers do this; the shipped app talks to Tauri directly.
  */
 export function devBridge(handoff: string): Plugin {
+  const answer = (request: IncomingMessage, response: ServerResponse) => void forward(handoff, request, response);
   return {
     name: "cct-dev-bridge",
     apply: "serve",
     configureServer(server) {
-      server.middlewares.use("/__cct", (request, response) => void forward(handoff, request, response));
+      server.middlewares.use("/__cct", answer);
+    },
+    // The browser tests use the built interface (vite.e2e.config.ts).
+    configurePreviewServer(server) {
+      server.middlewares.use("/__cct", answer);
     },
   };
 }

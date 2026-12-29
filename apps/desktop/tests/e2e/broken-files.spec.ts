@@ -98,7 +98,9 @@ test("a broken shared server file is named and opened as text on MCP servers", a
   await chooseProject(app, backend);
   await answering(app, {
     mcp_list: (ok) => {
-      Object.assign(ok.projectFile as object, { parseProblem: problem });
+      // The page may ask once before it knows the project.
+      if (!ok.projectFile) return;
+      Object.assign(ok.projectFile, { parseProblem: problem });
       (ok.notes as string[]).push("The project's .mcp.json is not valid JSON, so its servers are not loaded: expected a comma");
       ok.servers = [];
     },
