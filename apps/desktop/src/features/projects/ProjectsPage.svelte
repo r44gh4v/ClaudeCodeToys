@@ -228,7 +228,7 @@
           void add(path);
         }}
       >
-        <Input bind:value={path} aria-label="Project folder path" placeholder={env?.pathStyle === "windows" ? "C:\\Users\\you\\code\\app" : "/home/you/code/app"} class="min-w-48 flex-1 font-mono text-xs" spellcheck={false} />
+        <Input bind:value={path} aria-label="Project folder path" placeholder={env?.pathStyle === "windows" ? "C:\\code\\app" : "/home/you/code/app"} class="min-w-48 flex-1 font-mono text-xs" spellcheck={false} />
         {#if inDesktopApp()}
           <Button type="button" variant="outline" onclick={browse} disabled={adding || browsing}><FolderOpen /> Browse…</Button>
         {/if}

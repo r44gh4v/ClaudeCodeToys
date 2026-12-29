@@ -5,7 +5,7 @@ describe("shortPath", () => {
   it("writes the home folder as ~ and a project's own files from the project", () => {
     expect(shortPath("/home/me/.claude/settings.json", { home: "/home/me" })).toBe("~/.claude/settings.json");
     expect(shortPath("/work/app/.claude/settings.json", { home: "/home/me", project: "/work/app" })).toBe(".claude/settings.json");
-    expect(shortPath("C:\\Users\\Me\\.claude\\settings.json", { home: "c:\\users\\me\\" })).toBe("~\\.claude\\settings.json");
+    expect(shortPath("C:\\Homes\\Me\\.claude\\settings.json", { home: "c:\\homes\\me\\" })).toBe("~\\.claude\\settings.json");
   });
 
   it("leaves a path alone that is only spelt like one inside", () => {
@@ -24,7 +24,7 @@ describe("middle", () => {
   it("keeps where a long path starts and what it ends in", () => {
     const short = middle("/home/me/code/clients/2026/the-big-one/services/billing/web-frontend", 40);
     expect(short).toBe("/home/me/…/services/billing/web-frontend");
-    expect(middle("C:\\Users\\me\\Documents\\clients\\2026\\the-big-one\\billing", 32)).toBe("C:\\Users\\…\\the-big-one\\billing");
+    expect(middle("C:\\Homes\\me\\Documents\\clients\\2026\\the-big-one\\billing", 32)).toBe("C:\\Homes\\…\\the-big-one\\billing");
   });
 
   it("cuts through a single name that is too long by itself", () => {
