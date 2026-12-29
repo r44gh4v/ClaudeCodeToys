@@ -13,7 +13,8 @@ trial("a settings file changed outside shows once the window is used again", asy
   const app = await launch(t, box);
   await app.ui.open("Claude settings");
   await app.ui.fill("model", ["searchbox", "Filter settings"]);
-  await until(async () => (await app.ui.value(["textbox", "Default model"])) === "opus", "the model");
+  const model = async () => (await app.ui.text(["combobox", "Default model"]))?.trim().toLowerCase();
+  await until(async () => (await model()) === "opus", "the model");
 
   await app.driver.evaluate(() => window.addEventListener("focus", () => (window.__focused = true)));
   const { id } = await app.mainWindow();
@@ -29,7 +30,7 @@ trial("a settings file changed outside shows once the window is used again", asy
     if (process.platform === "win32") return t.skip("this desktop gives no window the focus");
     assert.fail("the window never got the focus back");
   }
-  await until(async () => (await app.ui.value(["textbox", "Default model"])) === "haiku", "the new model to show");
+  await until(async () => (await model()) === "haiku", "the new model to show");
 });
 
 trial("an MCP server is copied to the project without its credential", async (t) => {

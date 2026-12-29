@@ -119,9 +119,11 @@ trial("what the app keeps for itself is still there after a restart", async (t) 
   await app.ui.click(["button", "New profile"]);
   await app.ui.fill("Trial profile", ["main"], ["textbox", "Name"]);
   await app.ui.click(["button", "Save profile"]);
-  await app.ui.see(["navigation", "Profiles"], ["link", /Trial profile/]);
+  // Saved, it opens under its own name. A narrow window shows it in place of the list.
+  await app.ui.see(["heading", "Trial profile"]);
 
   await app.ui.open("Launch options");
+  await app.ui.click(["button", "Save these choices"]);
   await app.ui.fill("Trial command", ["textbox", "Name for these choices"]);
   await app.ui.click(["main"], ["button", "Save"]);
   await app.ui.see(["button", "Use Trial command"]);

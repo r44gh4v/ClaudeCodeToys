@@ -19,6 +19,7 @@ export function install() {
     searchbox: "input[type=search], [role=searchbox]",
     spinbutton: "input[type=number]",
     switch: "[role=switch]",
+    combobox: "[role=combobox]",
     radio: "[role=radio], input[type=radio]",
     checkbox: "[role=checkbox], input[type=checkbox]",
     heading: "h1, h2, h3, h4",
@@ -76,6 +77,9 @@ export function install() {
     value: (steps) => find(steps)[0]?.value ?? null,
     attribute: (steps, attribute) => find(steps)[0]?.getAttribute(attribute) ?? null,
     names: (steps) => find(steps).map(nameOf),
-    focused: () => (document.activeElement ? { name: nameOf(document.activeElement), tag: document.activeElement.tagName } : null),
+    focused: () =>
+      document.activeElement
+        ? { name: nameOf(document.activeElement), tag: document.activeElement.tagName, role: document.activeElement.getAttribute("role") }
+        : null,
   };
 }
