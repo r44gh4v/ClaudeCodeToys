@@ -6,9 +6,9 @@ What has been measured, against what target, and how to measure it again.
 
 | Target | Result |
 |---|---|
-| Window visible in under 1.5 s | Met on Linux: the window was there after 0.3 s (below). Windows and macOS: see the Desktop workflow's job summary |
-| First Overview data in under 3 s, with what discovery found already stored | Met: the backend's part is about 0.3 s for the large setup below, and the real window on Linux showed the Overview 2.2 s after the start with a small setup, the driving script's own attaching included |
-| Idle processor use near zero, no polling | Met: a browser journey runs ten minutes of the page's clock and counts no request, and the real app on Linux used 0.1 % of one core over 30 s |
+| Window visible in under 1.5 s | Met on Linux: the window was there after 0.1 s (below). Windows and macOS: see the Desktop workflow's job summary |
+| First Overview data in under 3 s, with what discovery found already stored | Met on Linux: the backend's part is about 0.3 s for the large setup below, and on a second start the real window named Claude Code's version on the Overview 1.3 s after the program was started, with a small setup, the driving script's own attaching included. Windows: not measured yet. macOS: not measured, since no driver reaches its web view |
+| Idle processor use near zero, no polling | Met: a browser journey runs ten minutes of the page's clock and counts no request, and the real app on Linux used less than 0.1 % of one core over 30 s |
 | Installer under 15 MB | Met: the built bundles were 6.8 MB (Windows), 10 MB (macOS) and 11 MB (Linux, `.deb` and `.rpm` together), as the compressed sizes GitHub reports for the build's artifacts |
 | Nothing blocks the interface | Backend commands run off the window's thread. Drawing was measured only in a browser, below |
 | Lists of more than 200 rows stay smooth | See the pages below. No list is virtualised |
@@ -73,16 +73,16 @@ Each return reads again what other programs write (settings, documents, History,
 
 ## The real window
 
-`apps/desktop/tests/desktop/trials/performance.test.mjs` starts the built app as the other [desktop trials](desktop.md) do, prints the figures for the Desktop workflow to copy into its job summary (also when a trial fails), and fails only far above what is expected (30 s to a window, 2 GB, half a core while idle, 60 s to the Overview).
+`apps/desktop/tests/desktop/trials/performance.test.mjs` starts the built app as the other [desktop trials](desktop.md) do, prints the figures for the Desktop workflow to copy into its job summary (also when a trial fails), and fails only far above what is expected (30 s to a window, 2 GB, half a core while idle, 60 s to the Overview). The first figure is from the second start, on Windows and Linux: from starting the program until the Overview names Claude Code's version.
 
 One run on Linux (the machine above, a virtual screen without graphics acceleration, a debug build, a stand-in for `claude`, a small setup, a data folder used once before):
 
 | Figure | Value |
 |---|---:|
-| Window there after | 330 ms |
-| Overview loaded after, the script's attaching included | 2.2 s |
-| Resident memory of the app and its web view (3 processes, shared pages counted in each) | 430 MB |
-| Processor use while idle, over 30 s | 0.1 % of one core |
+| Claude Code's version on the Overview after, second start, the script's attaching included | 1.3 s |
+| Window there after | 130 ms |
+| Resident memory of the app and its web view (3 processes, shared pages counted in each) | 424 MB |
+| Processor use while idle, over 30 s | 0.0 % of one core |
 
 "Window there" is when the system lists it, which can be a moment before its first paint.
 

@@ -1,4 +1,4 @@
-// How long the real app takes to appear and to show its first page, what it
+// How long the real app takes to show its first page and to appear, what it
 // holds in memory and how much processor time it takes while nobody touches it.
 // The figures are printed, one "[performance]" line each, and the Desktop workflow
 // copies those lines into the job summary. The limits are far above what is
@@ -67,8 +67,23 @@ trial("start time, memory and processor use while idle are recorded", async (t) 
   await sleep(5000);
   await first.stop();
 
+  // The second start, with what the first one stored: from starting the program
+  // until the Overview names the version the stand-in gives. No driver reaches
+  // the web view on macOS.
+  if (!mac) {
+    const began = Date.now();
+    const paged = await launch(t, box);
+    await until(
+      () => paged.driver.evaluate(() => document.querySelector("main")?.innerText.includes("Claude Code 2.1.0") ?? false),
+      "Claude Code's version on the Overview",
+      60_000,
+    );
+    report("Claude Code's version on the Overview after, second start, the script's own attaching included", `${Date.now() - began} ms`);
+    await paged.stop();
+  }
+
   const earlier = new Set((await system.processes()).map((each) => each.pid));
-  let started = Date.now();
+  const started = Date.now();
   const app = await launch(t, box, { page: false });
   await app.mainWindow();
   const visible = Date.now() - started;
@@ -97,15 +112,4 @@ trial("start time, memory and processor use while idle are recorded", async (t) 
   assert.ok(after.megabytes < 2000, `${Math.round(after.megabytes)} MB`);
   assert.ok(busy < 50, `${busy.toFixed(1)} % of a core while idle`);
 
-  if (mac) return;
-  started = Date.now();
-  const paged = await launch(t, box);
-  await until(
-    () => paged.driver.evaluate(() => document.querySelector("main h1") !== null && !document.querySelector('main [role="status"][aria-label^="Loading"]')),
-    "the Overview",
-    60_000,
-  );
-  const overview = Date.now() - started;
-  report("Overview loaded after, the script's own attaching included", `${overview} ms`);
-  assert.ok(overview < 60_000, `the Overview took ${overview} ms`);
 });
