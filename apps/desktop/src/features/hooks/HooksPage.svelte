@@ -160,6 +160,13 @@
     return Array.isArray(groups) ? groups : [];
   }
 
+  /** What saying yes to the review of a new or changed hook lets happen. */
+  const questions: Record<HandlerKind, string> = {
+    command: "Let a hook run this command by itself?",
+    prompt: "Let a hook send this prompt by itself?",
+    http: "Let a hook call this address by itself?",
+  };
+
   async function saveEvent(event: string, next: JsonValue[], what: string, confirmLabel?: string): Promise<boolean> {
     if (!layer) return false;
     return changes.apply(
@@ -169,7 +176,7 @@
         change: { kind: "jsonEdits", edits: [next.length === 0 ? { op: "remove", path: ["hooks", event] } : { op: "set", path: ["hooks", event], value: next }] },
       },
       // Adding or changing a hook is shown first. Removing one saves at once, with Undo.
-      { feature: "hooks", summary: what, confirmLabel, review: confirmLabel !== undefined },
+      { feature: "hooks", summary: what, confirmLabel, review: confirmLabel !== undefined, question: confirmLabel === undefined ? undefined : questions[newType], under: what },
     );
   }
 

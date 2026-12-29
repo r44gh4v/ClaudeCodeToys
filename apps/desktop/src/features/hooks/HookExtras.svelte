@@ -30,11 +30,11 @@
   const message = (error: unknown, fallback: string) => (error instanceof BackendError ? error.message : fallback);
 
   /** Adds hooks to the file being edited, after they have been reviewed. */
-  async function add(hooks: JsonValue, summary: string): Promise<boolean> {
+  async function add(hooks: JsonValue, summary: string, question: string): Promise<boolean> {
     if (!target) return false;
     try {
       const request = await backend.call("hooks_plan_add", { file: target.file, hooks });
-      return await changes.apply(request, { feature: "hooks", summary, review: true, confirmLabel: "Add hook" });
+      return await changes.apply(request, { feature: "hooks", summary, review: true, confirmLabel: "Add hook", question, under: summary });
     } catch (error) {
       toast.error(message(error, "The hooks could not be added."));
       return false;
@@ -46,7 +46,7 @@
   const LONG = 80;
   let whole = $state<Record<string, boolean>>({});
   async function useTemplate(template: HookTemplate) {
-    if (await add(hooksFor(template), `Added the ready-made hook "${template.name}"`)) choosing = false;
+    if (await add(hooksFor(template), `Added the ready-made hook "${template.name}"`, "Let this hook run by itself?")) choosing = false;
   }
 
   async function exportHooks() {
@@ -77,7 +77,7 @@
     }
   }
   async function addImported() {
-    if (imported && (await add(imported.hooks, "Added hooks from a file"))) imported = null;
+    if (imported && (await add(imported.hooks, "Added hooks from a file", "Let the imported hooks run by themselves?"))) imported = null;
   }
 
   const items = $derived<RowMenuItem[]>([
