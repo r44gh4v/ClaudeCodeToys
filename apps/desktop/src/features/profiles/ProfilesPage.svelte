@@ -1,6 +1,8 @@
 <script lang="ts">
+  import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import Copy from "@lucide/svelte/icons/copy";
   import Download from "@lucide/svelte/icons/download";
+  import Plus from "@lucide/svelte/icons/plus";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import Upload from "@lucide/svelte/icons/upload";
   import { onMount } from "svelte";
@@ -246,12 +248,15 @@
               href={router.href("profiles", { id: profile.id })}
               aria-current={profile.id === selectedId && !draft ? "true" : undefined}
               class={cn(
-                "px-row-x py-row-y text-fg block rounded-[inherit] no-underline -outline-offset-2 transition-colors",
+                "px-row-x py-row-y text-fg flex items-center gap-x-3 rounded-[inherit] no-underline -outline-offset-2 transition-colors",
                 profile.id === selectedId && !draft ? "bg-selected" : "hover:bg-hover",
               )}
             >
-              <span class="block truncate font-medium">{profile.name}</span>
-              <span class="text-fg-muted mt-0.75 line-clamp-2 text-xs">{profile.description}</span>
+              <span class="block min-w-0 flex-1">
+                <span class="block truncate font-medium">{profile.name}</span>
+                <span class="text-fg-muted mt-0.75 line-clamp-2 text-xs">{profile.description}</span>
+              </span>
+              {#if !side}<ChevronRight class="text-fg-icon size-icon shrink-0" aria-hidden="true" />{/if}
             </a>
           </li>
         {/each}
@@ -266,7 +271,7 @@
   split
 >
   {#snippet actions()}
-    {#if !none}<Button variant={headVariant} onclick={newProfile}>New profile</Button>{/if}
+    {#if !none}<Button variant={headVariant} onclick={newProfile}><Plus /> New profile</Button>{/if}
     <Button variant="outline" onclick={capture} title={`Start a profile from ${targetWords.charAt(0).toLowerCase()}${targetWords.slice(1)}, with credentials left out`}>
       From current settings
     </Button>
@@ -289,7 +294,7 @@
   {:else if none}
     <Card class="flex flex-col items-center gap-4 py-12 text-center">
       <p class="text-fg-muted max-w-[48ch]">No profiles yet: a profile keeps settings you use together.</p>
-      <Button variant="outline" onclick={newProfile}>New profile</Button>
+      <Button variant="outline" onclick={newProfile}><Plus /> New profile</Button>
     </Card>
   {:else}
     <ListDetail chosen={draft !== null || selected !== null} backLabel="All profiles" onback={close}>

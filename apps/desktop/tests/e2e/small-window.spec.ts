@@ -6,7 +6,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { faults, offered } from "./fits";
 import { forms } from "./forms";
@@ -119,7 +119,13 @@ for (const overlay of overlays) {
         await expect(app.getByRole("heading", { level: 1 })).toBeVisible();
       }
       try {
-        await open(app, backend, overlay, "mouse", size ? () => resize(app, size) : undefined);
+        // What was open beside the list stays on screen when the window narrows, so a control of
+        // the list is one press away.
+        const narrow = async (opener: Locator) => {
+          await resize(app, size!);
+          if (!(await opener.isVisible()) && (await listAway(app))) await stacked(app).getByRole("button", { name: /^All / }).click();
+        };
+        await open(app, backend, overlay, "mouse", size ? narrow : undefined);
         await resize(app, size ?? full);
         if (size) problems.push(...(await wrong(app, scope, size, before!)));
         else before = await usual(app, scope);

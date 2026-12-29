@@ -50,11 +50,11 @@ describe("an installation", () => {
   it("shows where a link leads, that the install method is a guess, and when it was looked at", async () => {
     const closed = page([copy("/home/me/.local/bin/claude", { resolvedPath: "/home/me/.local/share/claude/2.1.0", method: "native", active: true })], { recordedInstallMethod: "native" });
     expect(closed).toContain("checked just now");
-    expect(closed).not.toContain("Native installer");
+    expect(closed).not.toContain("native installer");
     const said = await details();
     expect(said).toMatch(/Points to ?\/home\/me\/\.local\/share\/claude\/2\.1\.0/);
-    expect(said).toContain("Native installer (guess)");
-    expect(said).toContain('Claude Code records its install method as "native".');
+    expect(said).toContain("Probably the native installer");
+    expect(said).toMatch(/Claude Code says ?Its install method is "native"\./);
     expect(said).not.toContain("More than one installation");
   });
 

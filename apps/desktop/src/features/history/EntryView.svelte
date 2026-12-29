@@ -91,8 +91,9 @@
       <Card class="flex flex-wrap items-center gap-x-8 gap-y-3">
         <div class="min-w-0 flex-1 basis-60">
           <h2 class="text-fg text-lg wrap-anywhere">{group ? stepLabel(entry.summary, group.title) : entry.summary}</h2>
-          <div class="text-fg-muted mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+          <div class="text-fg-muted mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs">
             <Chip>{kindMeta[entry.kind].label}</Chip>
+            <span class="text-fg-subtle" aria-hidden="true">·</span>
             <span title={`Made by the ${entry.feature} part of the app`}>{dateTime(entry.at)}</span>
           </div>
           <code class="text-fg-subtle mt-0.75 block text-xs wrap-anywhere">{entry.file.path}</code>

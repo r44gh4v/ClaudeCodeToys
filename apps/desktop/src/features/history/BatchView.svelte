@@ -87,7 +87,6 @@
               {#snippet control()}
                 {#if step.changedSince}<Chip tone="warning">Changed since</Chip>{/if}
                 {#if kindNamed(step.entry.kind)}<span class="text-fg-muted text-xs">{kindNamed(step.entry.kind)}</span>{/if}
-                <span class="text-fg-muted text-xs tabular-nums">+{step.entry.linesAdded} −{step.entry.linesRemoved}</span>
               {/snippet}
             </Row>
           </li>

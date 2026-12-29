@@ -55,7 +55,7 @@
 </script>
 
 {#snippet startButton()}
-  <Button bind:ref={start} variant="outline" size="sm" aria-label="Save these choices" onclick={() => void ask()}>Save</Button>
+  <Button bind:ref={start} variant="outline" aria-label="Save these choices" onclick={() => void ask()}>Save</Button>
 {/snippet}
 {#snippet form()}
   <div class="flex flex-col gap-2">

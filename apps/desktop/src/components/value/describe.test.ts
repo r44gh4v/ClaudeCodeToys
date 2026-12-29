@@ -119,6 +119,15 @@ describe("valueWords", () => {
     expect(valueWords("powershell")).toBe("PowerShell");
     for (const raw of ["claude-opus-5-5", "5m", "custom:<slug>", "%H:%M", "my model", ""]) expect(valueWords(raw)).toBe(raw);
   });
+
+  it("keeps every name of a list of names as it is written", () => {
+    expect(valueWords("my-style", [{ value: "Proactive" }, { value: "my-style" }])).toBe("my-style");
+  });
+
+  it("reads the one value of a block as blocked, and keeps the word where there are others", () => {
+    expect(valueWords("disable", [{ value: "disable" }])).toBe("Blocked");
+    expect(valueWords("disable", [{ value: "disable" }, { value: "allow" }])).toBe("Disable");
+  });
 });
 
 describe("memberNoun", () => {

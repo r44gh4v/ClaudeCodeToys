@@ -33,7 +33,8 @@
   <!-- An open category's name stands on a band, so that it cannot be taken for one of its rows. -->
   <div class={cn(open ? "bg-sunken rounded-t-[inherit] font-semibold" : "hover:bg-hover rounded-[inherit] font-medium")}>
     <div class="pr-row-x flex items-center gap-2">
-      <h3 class="min-w-0 flex-1 text-base">
+      <!-- The weight of a row's title, where the band does not make it heavier. -->
+      <h3 class="min-w-0 flex-1 text-base [font-weight:inherit]">
         <button
           type="button"
           class="pl-row-x flex min-h-[calc(var(--spacing)*7.5+var(--row-y)*1.5)] w-full flex-wrap items-center gap-x-2 py-2 text-left focus-visible:-outline-offset-2"

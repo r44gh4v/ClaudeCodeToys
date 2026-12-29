@@ -194,15 +194,6 @@ export function holdsList(value: JsonValue): boolean {
   return Array.isArray(value) || (isPlainObject(value) && Object.values(value).some(holdsList));
 }
 
-/** A value of a closed list in words: "acceptEdits" reads "Accept edits". */
-export function choiceWord(value: string): string {
-  const words = value
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/[-_]+/g, " ")
-    .toLowerCase()
-    .replace(/\bdont\b/g, "don't");
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
 
 /** A settings file by whose it is, in the words of the level sentence. */
 export function settingsOfWords(scope: ConfigScope, project: string | null): string {

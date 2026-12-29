@@ -1,7 +1,7 @@
 <!-- What each settings file says about the same setting, side by side. -->
 <script lang="ts">
   import { compareRows, valueText } from "@/components/settings/model";
-  import { columnWords } from "@/components/settings/words";
+  import { columnWords } from "@/components/levels";
   import { Card, EmptyState, Section, Switch, scopeOrder } from "@/design-system";
   import { titleFromKey } from "@/lib/format";
   import type { CapabilityEntry, SettingsOverview } from "@/lib/ipc";

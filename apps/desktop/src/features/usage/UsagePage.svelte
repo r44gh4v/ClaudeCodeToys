@@ -111,7 +111,7 @@
           <div><dt class="text-fg-muted text-xs">Days active</dt><dd class="text-fg text-lg tabular-nums">{activeDays} of {usage.data.days.length}</dd></div>
           {#if usage.data.largestContext !== null && usage.data.largestContext !== undefined}
             <div>
-              <dt class="text-fg-muted text-xs">Fullest context <span class="text-fg-subtle" title="The most input one response was sent, worked out from the token counts."><span aria-hidden="true">·</span> <span>Derived</span></span></dt>
+              <dt class="text-fg-muted text-xs">Largest conversation size <span class="text-fg-subtle" title="The most input one response was sent, worked out from the token counts."><span aria-hidden="true">·</span> <span>Derived</span></span></dt>
               <dd class="text-fg text-lg tabular-nums" title={`${count(usage.data.largestContext)} tokens`}>{compact(usage.data.largestContext)}</dd>
             </div>
           {/if}

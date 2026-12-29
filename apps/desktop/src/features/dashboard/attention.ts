@@ -40,6 +40,19 @@ export function attentionCard<F, P>(failed: F[], notInstalled: boolean, problems
   return { failed: listedFailed, install, problems: listedProblems, total, more: total > listedFailed.length + (install ? 1 : 0) + listedProblems.length };
 }
 
+/**
+ * The most serious first, and among equals the order of the Diagnostics page.
+ * What it has not said yet keeps its place after the rest.
+ */
+export function inDiagnosticsOrder<T extends { mark: "danger" | "warning" | "info"; finding?: Finding }>(items: readonly T[], findings: readonly Finding[]): T[] {
+  const rank = { danger: 0, warning: 1, info: 2 };
+  const place = (item: T) => {
+    const at = item.finding ? findings.indexOf(item.finding) : -1;
+    return at === -1 ? findings.length : at;
+  };
+  return items.toSorted((a, b) => rank[a.mark] - rank[b.mark] || place(a) - place(b));
+}
+
 /** The words of the Diagnostics page for a file that does not parse, for before it has looked. */
 export function invalidFileTitle(scope: ConfigScope, line: number): string {
   const file: Record<ConfigScope, string> = {

@@ -23,4 +23,10 @@ describe("a line shortened in the middle", () => {
     expect(shortened("/home/me/projects/storefront/packages", 24).split("…")[1]).toBe("/packages");
     expect(shortened("abcdefghijklmnopqrstuvwxyz", 11)).toBe("abcdef…wxyz");
   });
+
+  it("does not end on a stub that says nothing", () => {
+    const cut = shortened("npx -y @modelcontextprotocol/server-filesystem .", 40);
+    expect(cut).toHaveLength(40);
+    expect(cut.split("…")[1]).toBe("filesystem .");
+  });
 });

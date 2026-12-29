@@ -18,6 +18,7 @@
 </script>
 
 <script lang="ts">
+  import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import Plus from "@lucide/svelte/icons/plus";
   import Search from "@lucide/svelte/icons/search";
   import Upload from "@lucide/svelte/icons/upload";
@@ -44,6 +45,7 @@
     DialogTitle,
     ErrorState,
     Input,
+    isSideBySide,
     Label,
     ListDetail,
     Page,
@@ -118,6 +120,8 @@
       (lastListed && lastListed.file.path === selectedPath && drafts.get(`${lastListed.file.environment}:${lastListed.file.path}`) ? lastListed : null),
   );
 
+  const side = $derived(isSideBySide());
+
   // A document being created: planned by the backend, not yet on disk.
   let creating = $state<{ kind: DocKind; file: FileRef; template: string; imported?: boolean } | null>(null);
   const showingNew = $derived(creating !== null && (selectedPath === null || selectedPath === creating.file.path) && selected === null);
@@ -131,6 +135,19 @@
   $effect(() => {
     void plannedFor;
     creating = null;
+  });
+
+  // Where the list stands beside the editor, the first entry opens with the
+  // page, and with the list of another project. It is chosen once: a search or
+  // a file that appears later does not change what is open.
+  let openedFor: string | null = null;
+  $effect(() => {
+    if (!side || !docs.data || openedFor === plannedFor) return;
+    const another = openedFor !== null;
+    openedFor = plannedFor;
+    if (creating || (selectedPath !== null && (!another || listed))) return;
+    const first = kinds.flatMap((kind) => items.filter((item) => item.kind === kind))[0];
+    if (first) router.replaceQuery({ file: first.file.path }, { keepDrafts: true });
   });
 
   async function select(item: DocItem) {
@@ -376,9 +393,6 @@
 
 <Page {title} {description} split>
   {#snippet actions()}
-    {#if only && !none}
-      <Button onclick={() => openDialog(only)}>New {labels[only]?.noun}</Button>
-    {/if}
     <!-- A page of one kind has its menu on the group, once there is something to list. -->
     {#if none}
       <RowMenu label={`More for ${only ? labels[only]?.plural.toLowerCase() : title.toLowerCase()}`} items={headActions} boxed />
@@ -393,7 +407,7 @@
     <div class="flex flex-col gap-3">
       <Card class="flex flex-col items-center gap-4 py-12 text-center">
         <p class="text-fg-muted max-w-[48ch]">No {title.toLowerCase()} yet: each one is a plain Markdown file you can also edit by hand.</p>
-        <Button variant="outline" onclick={() => openDialog(kinds[0]!)}>New {labels[kinds[0]!]?.noun}</Button>
+        <Button variant="outline" onclick={() => openDialog(kinds[0]!)}><Plus /> New {labels[kinds[0]!]?.noun}</Button>
       </Card>
       {#if (docs.data?.notes.length ?? 0) > 0}
         <div class="px-row-x flex flex-col gap-2">{@render notes()}</div>
@@ -420,13 +434,13 @@
             {const label = $derived(labels[kind])}
             {const members = $derived(shown.filter((item) => item.kind === kind))}
             {#snippet add()}
-              <Button variant="outline" size="sm" aria-label={`New ${label?.noun}`} onclick={() => openDialog(kind)}>New</Button>
+              <Button variant="outline" size="sm" aria-label={`New ${label?.noun}`} onclick={() => openDialog(kind)}><Plus /> New</Button>
               {@render more()}
             {/snippet}
             {#snippet more()}
               <RowMenu label={`More for ${label?.plural.toLowerCase()}`} items={importing(kind)} />
             {/snippet}
-            <Section title={only ? `All ${label?.plural.toLowerCase()}` : label?.plural} count={members.length} aside={only ? more : add}>
+            <Section title={only ? `All ${label?.plural.toLowerCase()}` : label?.plural} count={members.length} aside={add}>
               {#if members.length === 0}
                 <p class="text-fg-muted px-row-x py-row-y text-xs">{wanted ? "Nothing matches." : label?.hint}</p>
               {/if}
@@ -443,7 +457,11 @@
                     type="button"
                     aria-current={current ? "true" : undefined}
                     onclick={() => select(item)}
-                    class={cn("px-row-x py-row-y grid w-full grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 rounded-[inherit] text-left -outline-offset-2", item.shadowedBy && "pb-2")}
+                    class={cn(
+                      "px-row-x py-row-y grid w-full items-baseline gap-x-3 rounded-[inherit] text-left -outline-offset-2",
+                      side ? "grid-cols-[minmax(0,1fr)_auto]" : "grid-cols-[minmax(0,1fr)_auto_auto]",
+                      item.shadowedBy && "pb-2",
+                    )}
                   >
                     <span class="text-fg col-start-1 row-start-1 min-w-0 truncate font-medium">{item.name}</span>
                     {#if about}<span class="text-fg-muted col-span-2 row-start-2 mt-0.75 min-w-0 truncate text-xs">{about}</span>{/if}
@@ -455,6 +473,7 @@
                     {#if errors > 0}
                       <span class="col-span-2 row-start-3 mt-1.5"><Chip tone="danger">{errors} {errors === 1 ? "problem" : "problems"}</Chip></span>
                     {/if}
+                    {#if !side}<ChevronRight class="text-fg-icon size-icon col-start-3 row-span-3 row-start-1 self-center" aria-hidden="true" />{/if}
                   </button>
                   {#if item.shadowedBy}
                     {const winner = $derived(item.shadowedBy)}

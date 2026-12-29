@@ -6,7 +6,7 @@
   import HiddenCredential from "@/components/HiddenCredential.svelte";
   import LevelSentence, { scopeFromQuery } from "@/components/LevelSentence.svelte";
   import MiddleEllipsis from "@/components/MiddleEllipsis.svelte";
-  import { levelMark, levelName } from "@/components/levels";
+  import { fromWords, levelName } from "@/components/levels";
   import {
     Button,
     Chip,
@@ -193,7 +193,7 @@
   /** The quiet words beside a row's title: the time limit, and the level where several are shown. */
   function asideOf(hook: ShownHook): string {
     const limit = limitOf(hook.handler);
-    return [limit === null ? null : `${limit} s limit`, scope === "effective" ? levelMark(hook.scope, project?.name ?? null) : null].filter(Boolean).join(" · ");
+    return [limit === null ? null : `${limit} s limit`, scope === "effective" ? fromWords(hook.scope, project?.name ?? null) : null].filter(Boolean).join(" · ");
   }
   const bodyWord = (handler: Handler) => (handler.type === "http" ? "Address" : handler.type === "prompt" ? "Prompt" : "Command");
   // Which rows show their details.
@@ -303,7 +303,7 @@
   {#snippet found()}
     {#each lines as line, index (index)}<span class="text-fg-muted block basis-full text-xs wrap-anywhere">{line}</span>{/each}
   {/snippet}
-  {#snippet again()}<Button variant="outline" size="sm" onclick={retry}>{word}</Button>{/snippet}
+  {#snippet again()}<Button variant="outline" onclick={retry}>{word}</Button>{/snippet}
   <div role="alert">
     <Row {title} {description} meta={lines.length > 0 ? found : undefined} mark="warning" control={again} />
   </div>

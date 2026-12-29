@@ -20,7 +20,7 @@ Show the commands and options the installed Claude Code accepts, let the user ch
 
 1. The page reads registry entries of kind `cli-command`, `cli-option` and `cli-argument` for the active environment. The registry builds them from the installed version's help output, read by the parser in `domain/src/cli_help.rs`, together with documented facts.
 2. A list of commands, opened from the "Command" button and filterable by name, selects the command shown. The command line and Copy stay in view while the options scroll. The choice is kept in the address (`?command=`, the command path joined by spaces; empty for `claude` itself). Each command shows how many options it has. `--help` is not listed as an option.
-3. Each option row shows its name with the aliases beside it, the default and the equivalent environment variable, and marks deprecated (a warning), safety-relevant (a warning), experimental and "from documentation only" (no help source; both as quiet words). An empty box says "Not set" (a list, "Add a value"); the word the help uses for the value is its hover text.
+3. Each option row shows its name with the aliases beside it, the default and the equivalent environment variable, and marks deprecated (a warning), safety-relevant (a warning), experimental and "Found in the documentation only" (no help source; both as quiet words). An empty box says "Not set" (a list, "Add a value"); the word the help uses for the value is its hover text.
 4. The control for an option follows its value type:
 
    | Value type | Control | Sent to the backend |
@@ -82,7 +82,7 @@ Environments (which installation's help is read) and the capability registry. Bu
 
 ## Edge cases
 
-- Claude Code is not installed: the registry still holds documented options, each marked "from documentation only".
+- Claude Code is not installed: the registry still holds documented options, each marked "Found in the documentation only".
 - A command in the address that the registry does not have shows "That command was not found".
 - A command without options shows an empty state and the bare command.
 - An empty list, a switched-off flag or an emptied value removes the option from the choices.

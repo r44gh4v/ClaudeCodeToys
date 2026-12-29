@@ -1,3 +1,5 @@
+const SHORTEST = 4;
+
 /**
  * A line cut in the middle to at most `fits` characters, with "…" where the
  * middle was. The end keeps about a third, and begins at a space, a slash or
@@ -10,7 +12,8 @@ export function shortened(line: string, fits: number): string {
   const most = Math.max(Math.min(Math.round(room * 0.4), 24), 1);
   const from = line.length - most;
   // A space in the end that is wanted, else another break. A space or a slash stays with the end.
-  const inside = line.slice(from, -1);
+  // Not one so near the last character that the end says nothing, as a lone " ." would.
+  const inside = line.slice(from, -SHORTEST);
   const space = inside.search(/\s/);
   const found = space === -1 ? inside.search(/[/\\?&#]|(?<=[-_.=:,])./) : space;
   const tail = line.slice(found === -1 ? from : from + found);

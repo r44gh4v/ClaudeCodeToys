@@ -158,6 +158,8 @@ const forDeleting = changedSettings();
 const forCopying = changedSettings();
 const forMenu = changedSettings();
 let comparedProfile: string | null = null;
+const AGENT_FILE = "/home/me/.claude/agents/test-writer.md";
+let setAsideAgent = "";
 
 export const overlays: Overlay[] = [
   {
@@ -337,10 +339,17 @@ export const overlays: Overlay[] = [
     },
   },
   {
-    name: "the menu of the agents page",
+    // With something listed the menu stands on the group; with nothing, in the page's head.
+    name: "the menu of the agents page with nothing listed",
     source: "features/documents/DocumentsView.svelte RowMenu 1",
     part: "menu",
-    opener: async (app) => (await openPage(app, "Agents"), button(app, "More for agents")),
+    opener: async (app, backend) => {
+      setAsideAgent = await backend.file(AGENT_FILE);
+      await removeFile(backend, AGENT_FILE);
+      await openPage(app, "Agents");
+      return button(app, "More for agents");
+    },
+    restore: async (_app, backend) => createFile(backend, AGENT_FILE, setAsideAgent),
   },
   {
     name: "the menu of a group of documents",
@@ -605,18 +614,6 @@ export const overlays: Overlay[] = [
     source: "features/hooks/HooksPage.svelte Select 1",
     part: "listbox",
     opener: async (app) => (await within(app, "Hooks", "Add hook")).getByLabel("When"),
-  },
-  {
-    name: "the menu of a setting on the permissions page",
-    source: "features/permissions/PermissionSettingRow.svelte RowMenu 1",
-    part: "menu",
-    opener: async (app) => (await openPage(app, "Permissions"), button(app, "More actions for Default mode")),
-  },
-  {
-    name: "the list of permission modes",
-    source: "features/permissions/PermissionSettingRow.svelte Select 1",
-    part: "listbox",
-    opener: async (app) => (await openPage(app, "Permissions"), app.getByRole("main").getByLabel("Default mode", { exact: true })),
   },
   {
     name: "the menu of a permission rule",
@@ -932,10 +929,10 @@ export const overlays: Overlay[] = [
  * user without a mouse would. `ready` runs once the opener is on screen, just
  * before it is used.
  */
-export async function open(app: Page, backend: Backend, overlay: Overlay, how: "mouse" | "keyboard", ready?: () => Promise<void>): Promise<{ opener: Locator; opened: Locator }> {
+export async function open(app: Page, backend: Backend, overlay: Overlay, how: "mouse" | "keyboard", ready?: (opener: Locator) => Promise<void>): Promise<{ opener: Locator; opened: Locator }> {
   const opener = await overlay.opener(app, backend);
   await expect(opener).toBeEnabled();
-  await ready?.();
+  await ready?.(opener);
   const chooser = overlay.file ? app.waitForEvent("filechooser") : null;
   const use = async (control: Locator) => {
     if (how === "mouse") return control.click();

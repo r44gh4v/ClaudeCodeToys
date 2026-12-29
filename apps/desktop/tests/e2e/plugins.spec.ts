@@ -49,7 +49,7 @@ test("browse, install for this project, then uninstall it there", async ({ app, 
   await expect(box).toHaveValue("");
   // Who the copy is for is in the installed row's details, which stand first on the page.
   await app.getByRole("button", { name: "release-helper", exact: true }).first().click();
-  await expect(app.getByText("Installed for everyone on this project (/work/app)")).toBeVisible();
+  await expect(app.getByRole("term").filter({ hasText: "Installed for" }).locator("+ dd")).toContainText("everyone on this project (/work/app)");
 
   await (await openRowMenu(app, "More for release-helper")).getByRole("menuitem", { name: "Uninstall" }).click();
   await app.getByRole("dialog").getByRole("button", { name: "Uninstall" }).click();

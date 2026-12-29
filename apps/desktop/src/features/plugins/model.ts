@@ -41,10 +41,6 @@ export function copyTarget(install: PluginInstall): string {
   return folder ? `${levelLabels[install.scope]} (${folder})` : levelLabels[install.scope];
 }
 
-export function installLabel(install: PluginInstall): string {
-  return `Installed for ${copyTarget(install)}`;
-}
-
 /** The highest settings level above `level` that also turns the plugin on or off. */
 export function decidedAbove(plugin: PluginInfo, level: Level) {
   const above = plugin.enablement.filter((entry) => scopeOrder.indexOf(entry.scope) > scopeOrder.indexOf(level));

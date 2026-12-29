@@ -9,13 +9,15 @@
     description?: string;
     /** Shown on the right of the title, such as a count or a button. */
     aside?: Snippet;
+    /** Between the title and the card, such as a search box for its rows. */
+    toolbar?: Snippet;
     /** Lay children out freely instead of as divided rows on a surface. */
     plain?: boolean;
     class?: string;
     children: Snippet;
   }
 
-  let { title, count, description, aside, plain = false, class: className, children }: Props = $props();
+  let { title, count, description, aside, toolbar, plain = false, class: className, children }: Props = $props();
 </script>
 
 <section class={cn("flex flex-col gap-3", className)}>
@@ -32,6 +34,7 @@
       {#if aside}<div class="flex shrink-0 items-center gap-2">{@render aside()}</div>{/if}
     </div>
   {/if}
+  {@render toolbar?.()}
   {#if plain}
     {@render children()}
   {:else}

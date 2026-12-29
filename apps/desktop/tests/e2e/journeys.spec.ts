@@ -41,9 +41,18 @@ test("understand a setting: search, see its value, and find its documentation", 
   await expect(row.getByRole("paragraph")).toHaveCount(paragraphs + 1);
 });
 
+test("an answer style of your own is offered beside the built-in ones", async ({ app }) => {
+  await openPage(app, "Claude settings");
+  await filterSettings(app, "answer style");
+  await app.locator('[data-setting="outputStyle"]').getByRole("combobox", { name: "Answer style", exact: true }).click();
+  await expect(app.getByRole("option", { name: "Explanatory", exact: true })).toBeVisible();
+  // The sample has this one as a file of its own, and it is written as its file names it.
+  await expect(app.getByRole("option", { name: "Terse", exact: true })).toBeVisible();
+});
+
 test("a model of your own can be typed, and another level says whose value it shows", async ({ app, backend }) => {
   const before = await backend.file(USER_SETTINGS);
-  // "From App" needs the sample project to be the chosen one.
+  // "From everyone on App" needs the sample project to be the chosen one.
   const projects = await backend.call<{ id: string }[]>("projects_list", { environment: "host" });
   await backend.call("prefs_set", { key: "session", value: { environment: "host", projects: { host: projects[0]?.id }, advanced: false } });
   await app.reload();
@@ -71,7 +80,7 @@ test("a model of your own can be typed, and another level says whose value it sh
   await expect(row).not.toContainText("claude-opus-5-5");
   // A level that does not set the value says whose it shows.
   await chooseLevel(app, "local");
-  await expect(row).toContainText("From App");
+  await expect(row).toContainText("From everyone on App");
   await writeOutside(backend, USER_SETTINGS, before);
 });
 

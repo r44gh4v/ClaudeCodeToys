@@ -7,11 +7,11 @@
   import HiddenCredential from "@/components/HiddenCredential.svelte";
   import ComplexValue from "@/components/value/ComplexValue.svelte";
   import InlineValue from "@/components/value/InlineValue.svelte";
-  import { editorKind, isInline } from "@/components/value/describe";
+  import { editorKind, isInline, valueWords } from "@/components/value/describe";
   import { Button, Chip, CodeText, Row, RowMenu, scopeMeta } from "@/design-system";
   import { cn } from "@/lib/cn";
   import type { JsonValue, ProfileFinding, Severity } from "@/lib/ipc";
-  import { type ProfileRow, choiceWord, credentialsAt, editorFor, holdsList, isEmptyGroup, onceEach, organisationOnly } from "./model";
+  import { type ProfileRow, credentialsAt, editorFor, holdsList, isEmptyGroup, onceEach, organisationOnly } from "./model";
 
   interface Props {
     row: ProfileRow;
@@ -53,7 +53,7 @@
 
   /** A value that cannot be changed here, in words. */
   const plainValue = $derived(
-    typeof row.value === "boolean" ? (row.value ? "On" : "Off") : kind === "choice" && typeof row.value === "string" ? choiceWord(row.value) : String(row.value),
+    typeof row.value === "boolean" ? (row.value ? "On" : "Off") : kind === "choice" && typeof row.value === "string" ? valueWords(row.value, entry?.value?.accepted) : String(row.value),
   );
 
   // What the check says of an empty box adds nothing to "Type a value".
@@ -143,9 +143,10 @@
 {#snippet control()}
   {#if inline && concealed}
     <span class="text-fg-muted">{MASK}</span>
-    <Button variant="outline" size="sm" aria-label={`Show ${row.title}, including the credential`} onclick={() => (revealed = true)}>Show</Button>
+    <Button variant="outline" aria-label={`Show ${row.title}, including the credential`} onclick={() => (revealed = true)}>Show</Button>
   {:else if inline && editable}
-    <InlineValue {kind} spec={entry?.value} value={row.value} label={row.title} onchange={commit} />
+    <!-- The same words as on the settings pages. A text with usual values stays a box here. -->
+    <InlineValue {kind} spec={entry?.value} value={row.value} label={row.title} words={kind === "choice"} onchange={commit} />
   {:else if inline}
     <span class="text-fg min-w-0 wrap-anywhere">{plainValue}</span>
   {/if}

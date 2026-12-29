@@ -6,7 +6,7 @@
   import LevelSentence, { scopeFromQuery } from "@/components/LevelSentence.svelte";
   import { layerFor } from "@/components/settings/model";
   import ReadError from "@/components/settings/ReadError.svelte";
-  import { fromWords, ownWords, winsWords } from "@/components/settings/words";
+  import { fromWords, ownWords, winsWords } from "@/components/levels";
   import {
     Button,
     Chip,
@@ -274,7 +274,7 @@
           {/snippet}
           {#snippet control()}
             {#if editable}<!-- Not `disabled`: it keeps the focus while the page reads or saves. -->
-              <Button variant="outline" size="sm" class="aria-disabled:pointer-events-none aria-disabled:opacity-50" aria-disabled={changes.busy || !formReady} onclick={openForm}>Change</Button>{/if}
+              <Button variant="outline" class="aria-disabled:pointer-events-none aria-disabled:opacity-50" aria-disabled={changes.busy || !formReady} onclick={openForm}>Change</Button>{/if}
           {/snippet}
           {#snippet menu()}
             {#if editable}

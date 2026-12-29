@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Search from "@lucide/svelte/icons/search";
   import { tick } from "svelte";
   import LevelSentence from "@/components/LevelSentence.svelte";
   import NoteLine from "@/components/NoteLine.svelte";
@@ -38,7 +39,6 @@
     contentsSummary,
     copyTarget,
     decidedAbove,
-    installLabel,
     installQuestion,
     isInstalledAt,
     levelLabels,
@@ -172,7 +172,7 @@
 
 <Page title="Plugins" description="Add-on packs with skills, agents, hooks and servers.">
   {#snippet level()}
-    <LevelSentence value={chosen} scopes={["user", "project", "local"]} lead="Install, and turn on or off, for" note={levelNote} onchange={(next) => (chosenLevel = next as Level)} />
+    <LevelSentence value={chosen} scopes={["user", "project", "local"]} lead="Install and switch plugins for" note={levelNote} onchange={(next) => (chosenLevel = next as Level)} />
   {/snippet}
 
   {#if plugins.isPending}
@@ -195,7 +195,7 @@
         {/snippet}
         {#snippet install()}
           {#if scope !== "managed"}
-            <Button variant="outline" size="sm" disabled={runner.busy} onclick={() => ask(missing.id, scope)}>Install it</Button>
+            <Button variant="outline" disabled={runner.busy} onclick={() => ask(missing.id, scope)}>Install it</Button>
           {/if}
         {/snippet}
         <div role="alert">
@@ -274,17 +274,17 @@
               <dt>Expected at</dt>
               <dd><code class="break-all">{plugin.installPath}</code></dd>
             {/if}
-            <dt>{only ? "Copy" : "Copies"}</dt>
+            <dt>Installed for</dt>
             <dd>
               {#if only}
-                <span class="wrap-anywhere">{installLabel(only)}</span>
+                <span class="wrap-anywhere">{copyTarget(only)}</span>
                 {#if lockedReason(only)}<p class="text-fg-muted basis-full text-xs wrap-anywhere">{lockedReason(only)}</p>{/if}
               {:else}
                 <ul class="flex flex-col gap-1" aria-label={`Installed copies of ${plugin.name}`}>
                   {#each plugin.installs as copy (`${copy.scope} ${copy.projectPath ?? ""}`)}
                     <li class="flex items-center justify-between gap-2">
                       <span class="min-w-0 wrap-anywhere">
-                        {installLabel(copy)}{copy.version ? `, version ${copy.version}` : ""}{copy.automatic ? ", added because another plugin needs it" : ""}
+                        {copyTarget(copy)}{copy.version ? `, version ${copy.version}` : ""}{copy.automatic ? ", added because another plugin needs it" : ""}
                         {#if lockedReason(copy)}<span class="text-fg-muted block text-xs">{lockedReason(copy)}</span>{/if}
                       </span>
                       {#if !lockedReason(copy)}{@render actions(plugin, copy, `More for ${plugin.name}${where(copy)}`)}{/if}
@@ -310,17 +310,21 @@
       {/each}
     </Section>
 
-    <Section title="Browse marketplaces" count={catalog.data && catalog.data.plugins.length > 0 ? catalog.data.plugins.length : undefined} description="What the marketplaces you added offer.">
+    {#snippet finder()}
+      {#if catalog.data && catalog.data.plugins.length > 0}
+        <!-- Above the card, as the other search boxes are. -->
+        <div class="relative">
+          <Search class="text-fg-icon size-icon-sm pointer-events-none absolute top-1/2 left-3 -translate-y-1/2" aria-hidden="true" />
+          <Input bind:value={search} type="search" placeholder="Search by name, purpose or content" aria-label="Search marketplace plugins" autocomplete="off" class="bg-surface w-full pl-9" />
+        </div>
+      {/if}
+    {/snippet}
+    <Section title="Browse marketplaces" count={catalog.data && catalog.data.plugins.length > 0 ? catalog.data.plugins.length : undefined} description="What the marketplaces you added offer." toolbar={finder}>
       {#if catalog.isPending}
         <LoadingRows rows={2} label="Loading the marketplaces" />
       {:else if catalog.error}
         <ErrorState message={catalog.error.message} detail={catalog.error.detail} onretry={() => catalog.refetch()} />
       {:else if catalog.data}
-        {#if catalog.data.plugins.length > 0}
-          <div class="px-row-x py-row-y">
-            <Input bind:value={search} type="search" placeholder="Search by name, purpose or content" aria-label="Search marketplace plugins" autocomplete="off" />
-          </div>
-        {/if}
         {#each catalog.data.notes as note (note)}<p class="text-fg-muted px-row-x py-row-y text-xs">{note}</p>{/each}
         {#if matches.length === 0}
           <p class="text-fg-muted min-h-row px-row-x py-row-y flex items-center text-xs">
@@ -422,7 +426,7 @@
           }}
         >
           <Input bind:value={marketplaceSource} placeholder="owner/repository, a URL or a folder" aria-label="Marketplace to add" spellcheck={false} autocomplete="off" class="min-w-52 flex-1 font-mono text-xs" />
-          <Button type="submit" variant="outline" disabled={!marketplaceSource.trim() || runner.busy}>Add marketplace</Button>
+          <Button type="submit" disabled={!marketplaceSource.trim() || runner.busy}>Add marketplace</Button>
         </form>
         <p class="text-fg-muted mt-2.5 text-xs">Whoever publishes a marketplace decides what its plugins contain, now and in later versions. Add only one you trust.</p>
       </div>

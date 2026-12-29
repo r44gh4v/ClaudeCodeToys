@@ -8,6 +8,7 @@
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import { tick, untrack } from "svelte";
   import HiddenCredential from "@/components/HiddenCredential.svelte";
+  import { fileWords, fromWords, levelName, winsWords } from "@/components/levels";
   import ComplexValue from "@/components/value/ComplexValue.svelte";
   import InlineValue from "@/components/value/InlineValue.svelte";
   import { editorKind, isInline, memberNoun } from "@/components/value/describe";
@@ -20,7 +21,6 @@
   import KeyFact from "./KeyFact.svelte";
   import { type LevelValue, type ScopeView, type SettingItem, isOrganisationOnly, isUnknown, valueText } from "./model";
   import Prose from "./Prose.svelte";
-  import { fileWords, fromWords, levelWords, winsWords } from "./words";
 
   interface Props {
     item: SettingItem;
@@ -35,7 +35,7 @@
     project?: string | null;
     /** The group already says that only an organisation can set its settings. */
     organisationSaid?: boolean;
-    /** Known names, for a map such as environment variables. */
+    /** Names found on this computer: the variables of a map, or more values for a setting that takes any text. */
     suggestions?: readonly { name: string; description: string }[];
     /** May return a promise that settles when the save attempt is over. */
     onchange: (item: SettingItem, value: JsonValue | undefined) => unknown;
@@ -72,7 +72,12 @@
   const concealed = $derived(revealed !== place && shownValue !== undefined && credentials.length > 0);
   // What applies from elsewhere is only ever a hint here, so it is never revealed in place.
   const fallbackHidden = $derived(item.credentials.effective.length > 0);
-  const fallbackText = $derived(fallbackHidden && typeof fallback === "string" ? MASK : valueText(fallback, entry, item.key));
+  // Where nothing is set and nothing is known to apply, one word in every view.
+  // The organisation's view speaks of its own file only, so there it is "Not set".
+  const unsetWords = $derived(inline && scope !== "managed" ? ((kind === "text" && entry?.value?.placeholder) || "Default") : null);
+  const fallbackText = $derived(
+    fallbackHidden && typeof fallback === "string" ? MASK : fallback === undefined && unsetWords ? unsetWords : valueText(fallback, entry, item.key),
+  );
   // A map masks its own entries, each with a button to show it.
   const concealEditor = $derived(concealed && (kind !== "string-map" || credentials.includes("")));
 
@@ -112,6 +117,26 @@
       !!entry?.deprecated ||
       entry?.status === "experimental",
   );
+
+  // "manual" is another name for asking first: offered only where a file has it already.
+  const spec = $derived.by(() => {
+    const value = entry?.value;
+    if (value && kind === "text" && suggestions) {
+      // The names found on this computer follow the built-in ones, each once.
+      const builtIn = value.accepted.map((option) => option.value);
+      const found = suggestions
+        .filter((one, at) => !builtIn.includes(one.name) && suggestions.findIndex((other) => other.name === one.name) === at)
+        .map((one) => ({ value: one.name, description: one.description }));
+      return { ...value, accepted: [...value.accepted, ...found] };
+    }
+    if (!value || item.key !== "permissions.defaultMode" || item.here === "manual" || item.effective === "manual") return value;
+    return { ...value, accepted: value.accepted.filter((option) => option.value !== "manual") };
+  });
+  // A value shown in plain words is also said as it is written in the file.
+  const writtenAs = $derived(
+    kind === "choice" && !concealed && typeof shownValue === "string" && valueText(shownValue, entry, item.key) !== shownValue ? shownValue : null,
+  );
+  const folders = $derived(item.key === "permissions.additionalDirectories");
 
   // What the members of a list are called: "Add a rule", "Folders in other files apply too."
   const [noun, nouns] = $derived(memberNoun(item.key));
@@ -194,11 +219,11 @@
 {#snippet valueControl()}
   {#if inline && concealed}
     <span class="text-fg-muted">{MASK}</span>
-    <Button variant="outline" size="sm" aria-label={`Show ${name}, including the credential`} onclick={() => (revealed = place)}>Show</Button>
+    <Button variant="outline" aria-label={`Show ${name}, including the credential`} onclick={() => (revealed = place)}>Show</Button>
   {:else if inline && editable && allowedHere}
     <InlineValue
       {kind}
-      spec={entry?.value}
+      {spec}
       value={item.here}
       fallback={fallbackHidden && typeof fallback === "string" ? MASK : fallback}
       label={name}
@@ -209,8 +234,8 @@
   {:else if inline}
     {@render plain(shownValue === undefined ? fallbackText : valueText(shownValue, entry, item.key))}
   {:else if editable && allowedHere}
-    <Button variant="outline" size="sm" aria-expanded={open} onclick={() => (open = !open)}>
-      {shownValue === undefined ? "Add" : concealed && typeof shownValue === "string" ? MASK : valueText(shownValue, entry, item.key)}
+    <Button variant="outline" aria-expanded={open} onclick={() => (open = !open)}>
+      {shownValue === undefined ? (folders ? "Add folder" : "Add") : concealed && typeof shownValue === "string" ? MASK : valueText(shownValue, entry, item.key)}
     </Button>
   {:else}
     <!-- Nothing to press: a box round the words would say otherwise. -->
@@ -261,8 +286,12 @@
       </div>
     {/if}
     {#if item.longDescription}<Prose text={item.longDescription} />{/if}
-    <DetailList compact>
+    <DetailList>
       <KeyFact name={item.key} />
+      {#if writtenAs !== null}
+        <dt>Written as</dt>
+        <dd><code class="wrap-anywhere">{writtenAs}</code></dd>
+      {/if}
       <dt>Set in</dt>
       <dd>
         {#if item.levels.length === 0}
@@ -277,7 +306,7 @@
               {#each item.levels as level (level.scope)}
                 {const used = $derived(role(level))}
                 <li class="flex flex-wrap gap-x-2">
-                  <span class="text-fg-muted">{levelWords(level.scope, project)}:</span>
+                  <span class="text-fg-muted">{levelName(level.scope, project)}:</span>
                   <!-- How many there are is no secret, so a map or a list is counted even when it holds one. -->
                   <span class="wrap-anywhere">
                     {level.hidden && typeof level.value !== "object" ? MASK : valueText(level.value, entry, item.key)}
@@ -343,7 +372,7 @@
   </div>
 {/snippet}
 
-<div bind:this={element} class={cn("transition-colors duration-700", highlighted && !faded && "bg-brand-subtle")} data-setting={item.key}>
+<div bind:this={element} class={cn("transition-colors duration-700", highlighted && !faded && "bg-selected")} data-setting={item.key}>
   <Row
     title={name}
     mono={unknown}

@@ -98,7 +98,7 @@ test("a rule is removed on its own, and the combined view names where each comes
   await chooseLevel(app, "effective");
   const rule = main(app).getByText("Bash(npm run *)", { exact: true });
   await expect(rule).toHaveCount(1);
-  await expect(rule.locator("..")).toContainText("yours");
+  await expect(rule.locator("..")).toContainText("From you, in every project");
   // The combined view is for reading: a rule is changed in the file that holds it.
   await expect(app.getByRole("button", { name: /^Change, move or remove / })).toHaveCount(0);
 });

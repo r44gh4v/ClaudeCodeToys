@@ -211,7 +211,7 @@
   </div>
 {/snippet}
 
-<Page title="Launch options" description="The flags your installed Claude Code accepts; choose what you need and copy the command.">
+<Page title="Launch options" description="The options your installed Claude Code can start with; choose what you need and copy the command.">
   {#snippet toolbar()}
     {#if registry.data}
       <Popover bind:open={choosing}>
@@ -383,7 +383,7 @@
                   {#if entry.value?.default !== undefined && entry.value.default !== null}<Chip>Default: {String(entry.value.default)}</Chip>{/if}
                   {#if !helpSource(entry)}
                     <Chip title="Described in Anthropic's documentation but not listed by your installed version's --help. It may be hidden, or belong to a newer version.">
-                      From documentation only
+                      Found in the documentation only
                     </Chip>
                   {/if}
                   {#if entry.deprecated}<Chip tone="warning" title={entry.deprecated}>Deprecated</Chip>{/if}

@@ -80,12 +80,13 @@
     }
   });
 
+  // How it was installed is judged from the folder it is in, so it is said as a likelihood.
   const methodLabel: Record<InstallMethod, string> = {
-    native: "Native installer",
-    npm: "npm",
-    homebrew: "Homebrew",
-    winget: "WinGet",
-    system: "System package",
+    native: "Probably the native installer",
+    npm: "Probably npm",
+    homebrew: "Probably Homebrew",
+    winget: "Probably WinGet",
+    system: "Probably a system package",
     unknown: "Unknown source",
   };
 </script>
@@ -187,7 +188,7 @@
                 installation.problem ? "problem" : installation === typed ? "typed" : installation.active ? "used" : installation.onPath ? null : "off-path",
               )}
               {#snippet facts()}
-                <DetailList compact>
+                <DetailList>
                   <dt>Path</dt>
                   <dd class="flex items-center gap-2">
                     <code class="min-w-0 wrap-anywhere">{installation.path}</code>
@@ -211,15 +212,15 @@
                   {/if}
                   <dt>Installed with</dt>
                   <dd title={installation.method === "unknown" ? undefined : "A guess from the folder it is in"}>
-                    {methodLabel[installation.method]}{installation.method === "unknown" ? "" : " (guess)"}
+                    {methodLabel[installation.method]}
                   </dd>
                   {#if installation.resolvedPath && installation.resolvedPath !== installation.path}
                     <dt>Points to</dt>
                     <dd><code class="wrap-anywhere">{installation.resolvedPath}</code></dd>
                   {/if}
                   {#if status.recordedInstallMethod}
-                    <dt>Its own record</dt>
-                    <dd>Claude Code records its install method as "{status.recordedInstallMethod}".</dd>
+                    <dt>Claude Code says</dt>
+                    <dd>Its install method is "{status.recordedInstallMethod}".</dd>
                   {/if}
                   <dt>Checked</dt>
                   <dd><time datetime={status.checkedAt}>{dateTime(status.checkedAt)}</time></dd>

@@ -153,11 +153,9 @@
                       {relativeTime(entry.at)}{kindNamed(entry.kind) ? ` · ${kindNamed(entry.kind)}` : ""} · <code class="text-fg-subtle">{fileName(entry.file.path)}</code>
                     </span>
                   {/snippet}
-                  {#snippet control()}{@render lines(entry.linesAdded, entry.linesRemoved)}{/snippet}
                 </Row>
               {:else}
                 <Row title={item.title} description={`${relativeTime(item.at)} · ${stepCount(item.steps.length)}`} href={router.href("history", { batch: item.batch })}>
-                  {#snippet control()}{@render lines(item.linesAdded, item.linesRemoved)}{/snippet}
                 </Row>
               {/if}
             </li>
@@ -200,10 +198,6 @@
     <Search class="text-fg-subtle pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
     <Input type="search" bind:value={typed} aria-label="Search history by file or description" placeholder="Search by file or description" class="w-full pl-9" />
   </span>
-{/snippet}
-
-{#snippet lines(added: number, removed: number)}
-  <span class="text-fg-muted text-xs tabular-nums">+{added} −{removed}</span>
 {/snippet}
 
 <DeleteHistoryDialog bind:open={deleting} />

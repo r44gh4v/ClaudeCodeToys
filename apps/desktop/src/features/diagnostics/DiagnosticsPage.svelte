@@ -57,11 +57,11 @@
 
 <Page title="Diagnostics" description="Looks for common problems. Nothing is changed.">
   {#snippet actions()}
-    {#if report.data}<CopyButton text={asText} label="Copy report" variant="outline" size="default" />{/if}
     <!-- Never disabled: a check also starts on returning to the window, and that would take the keyboard off it. -->
     <Button onclick={() => report.refetch()}>
       <RefreshCw class={report.isFetching ? "animate-spin" : ""} /> Check again
     </Button>
+    {#if report.data}<CopyButton text={asText} label="Copy report" variant="outline" size="default" />{/if}
   {/snippet}
 
   {#if report.isPending}

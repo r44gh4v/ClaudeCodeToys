@@ -6,7 +6,7 @@
   import LevelSentence from "@/components/LevelSentence.svelte";
   import RawFileEditor from "@/components/RawFileEditor.svelte";
   import ReadError from "@/components/settings/ReadError.svelte";
-  import { ownWords } from "@/components/settings/words";
+  import { ownWords } from "@/components/levels";
   import { Button, Card, Chip, EmptyState, Input, LoadingRows, Notice, Page, Row, RowMenu, type RowMenuItem, Section, Switch } from "@/design-system";
   import type { JsonEdit, JsonValue } from "@/lib/ipc";
   import { useCommand } from "@/lib/query";
@@ -59,6 +59,13 @@
   });
   const known = $derived(registry.data ?? bundled.data);
   const variables = $derived((known?.entries ?? []).filter((entry) => entry.kind === "env-var").map((entry) => ({ name: entry.name, description: entry.description })));
+  // The answer styles of this person and this project are offered beside the built-in ones.
+  const documents = useCommand(
+    "docs_list",
+    () => ({ environment: session.environment, projectRoot: project?.path ?? null, kinds: ["output-style"] }),
+    { enabled: () => !projects.isPending },
+  );
+  const styles = $derived((documents.data?.items ?? []).map((style) => ({ name: style.name, description: style.description })));
 
   // The view is kept in the address so links and the palette can target it.
   const query = $derived(router.location.query);
@@ -332,7 +339,7 @@
       {editable}
       project={project?.name ?? null}
       organisationSaid={said}
-      suggestions={item.key === "env" ? variables : undefined}
+      suggestions={item.key === "env" ? variables : item.key === "outputStyle" ? styles : undefined}
       highlighted={item.key === focusKey}
       onchange={change}
     />
@@ -486,7 +493,7 @@
           <Section>
             <Row title={outdated.length === 1 ? "A setting in this file is outdated" : "Some settings in this file are outdated"} description={`${outdated.map((item) => item.why).join(". ")}.`}>
               {#snippet control()}
-                <Button variant="outline" size="sm" onclick={() =>
+                <Button variant="outline" onclick={() =>
                     batch(
                       outdated.flatMap((item) => item.edits),
                       "Updated outdated settings",

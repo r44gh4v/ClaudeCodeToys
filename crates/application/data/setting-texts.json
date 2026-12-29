@@ -150,7 +150,7 @@
   "permissions.deny": {"title": "Blocked actions", "summary": "Rules for what Claude may never do."},
   "permissions.denyInsteadOfPrompting": {"title": "Refuse instead of asking", "summary": "Anything that would need your approval is refused, so unattended work carries on."},
   "permissions.disableAutoMode": {"title": "Remove auto permission mode", "summary": "Set to \"disable\" to take auto mode out of the permission choices."},
-  "permissions.disableBypassPermissionsMode": {"title": "Block skipping all permissions", "summary": "Set to \"disable\" so no session can run without permission checks."},
+  "permissions.disableBypassPermissionsMode": {"title": "Block \"Skip all questions\"", "summary": "No session can run without permission checks."},
   "plansDirectory": {"title": "Folder for plans", "summary": "A folder inside your project where Claude saves its plans."},
   "pluginConfigs": {"title": "Plugin options", "summary": "The choices you made for individual plugins."},
   "pluginSuggestionMarketplaces": {"title": "Marketplaces that may suggest plugins", "summary": "A list of marketplaces whose plugins may be suggested to you as tips."},

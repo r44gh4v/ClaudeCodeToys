@@ -287,7 +287,7 @@
         {const held = $derived(holds(project))}
         {const short = $derived(middle(project.path))}
         {#snippet about()}
-          <DetailList compact>
+          <DetailList>
             <dt>Folder</dt>
             <dd><code class="wrap-anywhere">{project.path}</code></dd>
             {#if held}
@@ -307,7 +307,7 @@
             {#snippet control()}
               {#if !project.exists}<Chip tone="danger" title="The folder was moved or deleted">Folder not found</Chip>{/if}
               {#if active}<Chip tone="success">Active</Chip>{:else if project.exists}
-                <Button variant="outline" onclick={() => select(project)}>Use</Button>
+                <Button variant="outline" size="sm" onclick={() => select(project)}>Use</Button>
               {/if}
             {/snippet}
             {#snippet menu()}<RowMenu label={`More for ${project.name}`} items={actionsFor(project)} />{/snippet}
@@ -334,7 +334,7 @@
         <div title={candidate.path} class="*:rounded-[inherit]">
           <Row title={fileName(candidate.path) || candidate.path} code={middle(candidate.path)}>
             {#snippet control()}
-              <Button variant="outline" disabled={adding} onclick={() => add(candidate.path)}>Add</Button>
+              <Button variant="outline" size="sm" disabled={adding} onclick={() => add(candidate.path)}>Add</Button>
             {/snippet}
           </Row>
         </div>

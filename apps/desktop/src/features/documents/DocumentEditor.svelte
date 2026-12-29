@@ -324,13 +324,16 @@
           {#if item}
             <!-- One phrase says whose it is. A note on somebody else's thing says that and more. -->
             {const own = $derived(item.owner === "user" || item.owner === "project")}
-            {#if own}
-              <Chip title={scopeMeta[item.scope].affects}>{placeWord[item.scope]}</Chip>
-            {:else}
-              <Chip title={ownerMeta[item.owner].why} class="whitespace-normal">{item.note ?? ownerMeta[item.owner].label}</Chip>
-            {/if}
-            <span class="text-fg-muted text-xs tabular-nums" title="About four characters per token. An estimate.">
-              about {count(inspection.data?.approxTokens ?? item.approxTokens)} tokens
+            <span class="flex min-w-0 flex-wrap items-center gap-x-1.5">
+              {#if own}
+                <Chip title={scopeMeta[item.scope].affects}>{placeWord[item.scope]}</Chip>
+              {:else}
+                <Chip title={ownerMeta[item.owner].why} class="whitespace-normal">{item.note ?? ownerMeta[item.owner].label}</Chip>
+              {/if}
+              <span class="text-fg-subtle text-xs" aria-hidden="true">·</span>
+              <span class="text-fg-muted text-xs tabular-nums" title="About four characters per token. An estimate.">
+                about {count(inspection.data?.approxTokens ?? item.approxTokens)} tokens
+              </span>
             </span>
             {#if own && item.note}<Chip class="whitespace-normal">{item.note}</Chip>{/if}
           {:else}

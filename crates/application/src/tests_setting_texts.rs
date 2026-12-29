@@ -58,7 +58,9 @@ fn titles_and_summaries_keep_to_their_rules() {
         }
         let capital = |word: &&str| word.trim_start_matches(|c: char| !c.is_alphanumeric()).starts_with(char::is_uppercase);
         let named = |word: &str| PROPER_NOUNS.contains(&word.split(['\'', '-', ':']).next().unwrap_or(word));
-        if !words.first().is_some_and(capital) || words.iter().skip(1).any(|word| capital(word) && !named(word)) {
+        // A name in quotation marks, such as a choice as it is shown, keeps its own capital.
+        let outside: String = text.title.split('"').step_by(2).collect();
+        if !words.first().is_some_and(capital) || outside.split_whitespace().skip(1).any(|word| capital(&word) && !named(word)) {
             problems.push(format!("{key}: the title is not in sentence case"));
         }
         if let Some(other) = titles.insert(text.title.to_lowercase(), key) {

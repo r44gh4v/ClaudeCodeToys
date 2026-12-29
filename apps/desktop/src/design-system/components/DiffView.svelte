@@ -16,6 +16,9 @@
   const described = { added: "added", removed: "removed", context: "unchanged" } as const;
 
   const hunks = $derived(diff.hunks.map((hunk) => quietCommas(hunk.lines)));
+  // A short change is read at a glance: only a long one gets a count of its lines.
+  const COUNTED_FROM = 12;
+  const long = $derived(hunks.reduce((sum, hunk) => sum + hunk.lines.length, 0) > COUNTED_FROM);
   // The count is of the lines shown as changed.
   const hidden = $derived(hunks.reduce((sum, hunk) => sum + hunk.hidden, 0));
 </script>
@@ -25,11 +28,13 @@
 {:else}
   <!-- Not squeezed where a dialog has little room, which would cut off its heading: what holds it scrolls. -->
   <div class="bg-sunken rounded-control shrink-0 overflow-hidden border-[length:var(--border-w)]">
-    <div class="text-fg-muted flex items-center gap-3 border-b-[length:var(--border-w)] px-3 py-1.5 text-xs tabular-nums">
-      <span class="text-success-fg font-medium">+{diff.added - hidden}</span>
-      <span class="text-danger-fg font-medium">−{diff.removed - hidden}</span>
-      <span>lines</span>
-    </div>
+    {#if long}
+      <div class="text-fg-muted flex items-center gap-3 border-b-[length:var(--border-w)] px-3 py-1.5 text-xs tabular-nums">
+        <span class="text-success-fg font-medium">+{diff.added - hidden}</span>
+        <span class="text-danger-fg font-medium">−{diff.removed - hidden}</span>
+        <span>lines</span>
+      </div>
+    {/if}
     <!-- Focusable so that a long change can be scrolled with the keyboard. The ring sits inside the frame, which would cut it off. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div class="overflow-auto py-2 font-mono text-xs leading-(--type-sm-line) focus-visible:-outline-offset-2" style:max-height={maxHeight} role="table" aria-label="Changes" tabindex="0">

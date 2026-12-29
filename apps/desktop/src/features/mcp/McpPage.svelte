@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { MediaQuery } from "svelte/reactivity";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import Plus from "@lucide/svelte/icons/plus";
   import MiddleEllipsis from "@/components/MiddleEllipsis.svelte";
@@ -70,9 +69,6 @@
     local: "Replaced by your own here",
     managed: "Replaced by your organisation's",
   };
-
-  // Below this width the state has no column of its own and stands under the name.
-  const narrow = new MediaQuery("(max-width: 939.98px)");
 
   // Servers stand under whom they belong to.
   const groups = $derived(
@@ -481,7 +477,7 @@
       <Section>
         <div role="status">
           <Row title="Checking connections" description="Claude Code is starting and contacting each server. This can take up to a minute.">
-            {#snippet control()}<Button variant="outline" size="sm" onclick={() => void connectionChecks.cancel()}>Cancel check</Button>{/snippet}
+            {#snippet control()}<Button variant="outline" onclick={() => void connectionChecks.cancel()}>Cancel check</Button>{/snippet}
           </Row>
         </div>
       </Section>
@@ -489,7 +485,7 @@
       <Section>
         <div role="alert">
           <Row title="The check could not be run" description={checkError} mark="danger">
-            {#snippet control()}<Button variant="outline" size="sm" onclick={() => (confirmCheck = true)}>Try again</Button>{/snippet}
+            {#snippet control()}<Button variant="outline" onclick={() => (confirmCheck = true)}>Try again</Button>{/snippet}
           </Row>
         </div>
       </Section>
@@ -552,9 +548,9 @@
             {#if mayDecide && server.approval === "rejected"}
               <Button variant="outline" size="sm" disabled={changes.busy || blocked !== null} onclick={() => decide(server, true)}>Turn on</Button>
             {:else if mayDecide && server.approval !== "approved"}
-              <!-- The answer that lets it run stands last, where each row has its button. -->
-              <Button variant="ghost" size="sm" disabled={changes.busy} onclick={() => decide(server, false)}>Turn off</Button>
+              <!-- What has never run is refused, not turned off. -->
               <Button variant="outline" size="sm" disabled={changes.busy || blocked !== null} onclick={() => decide(server, true)}>Approve</Button>
+              <Button variant="ghost" size="sm" disabled={changes.busy} onclick={() => decide(server, false)}>Refuse</Button>
             {:else if needsSignIn}
               <!-- Once the command shows there is nothing more for this button to do. -->
               <Button
@@ -572,7 +568,8 @@
           {/snippet}
           {#snippet closed()}
             <span class="-mt-0.75 block min-w-0 basis-full"><MiddleEllipsis text={endpoint(server)} class="text-fg-subtle" /></span>
-            {#if narrow.current && state && !isOpen}<span class="basis-full">{@render states()}</span>{/if}
+            <!-- Under the command and not in a column of its own, which would cut the command short. -->
+            {#if state && !isOpen}<span class="basis-full">{@render states()}</span>{/if}
             {#if blocked}<span class="text-fg-muted basis-full text-xs">{blocked}</span>{/if}
             {#if turnedOffInside}
               <span class="text-fg-muted basis-full text-xs">Turned off from inside Claude Code. To turn it on again, type /mcp in a session in this project.</span>
@@ -650,7 +647,6 @@
             <Row
               title={server.name}
               muted={inactive}
-              status={state && !isOpen && !narrow.current ? states : undefined}
               control={(mayDecide && server.approval !== "approved") || needsSignIn ? waiting : undefined}
               meta={closed}
               details={more}
@@ -669,7 +665,7 @@
           {const isOpen = $derived(opened[key] ?? false)}
           {const needsSignIn = $derived(other.health === "needsAuth")}
           {#snippet states()}{@render result(other.health)}{/snippet}
-          {#snippet narrowState()}<span class="basis-full">{@render states()}</span>{/snippet}
+          {#snippet closed()}<span class="basis-full">{@render states()}</span>{/snippet}
           {#snippet signIn()}
             <Button
               variant="outline"
@@ -701,9 +697,8 @@
           <div data-testid={`mcp-other-${other.name}`}>
             <Row
               title={other.name}
-              status={!isOpen && !narrow.current ? states : undefined}
+              meta={!isOpen ? closed : undefined}
               control={needsSignIn ? signIn : undefined}
-              meta={!isOpen && narrow.current ? narrowState : undefined}
               details={full}
               open={isOpen}
               onopenchange={(open) => (opened[key] = open)}
@@ -717,7 +712,7 @@
       {const file = $derived(projectFile.file)}
       {#snippet fileName()}<code>.mcp.json</code>{/snippet}
       {#snippet fileNote()}<span class="text-fg-muted -mt-0.75 block max-w-[68ch] basis-full text-xs">Shared with everyone on the project. Keep credentials out of it: write <code>{variable}</code> and set the value in your environment.</span>{/snippet}
-      {#snippet editAsText()}<Button variant="outline" size="sm" onclick={() => (showRaw = true)}>Edit as text</Button>{/snippet}
+      {#snippet editAsText()}<Button variant="outline" onclick={() => (showRaw = true)}>Edit as text</Button>{/snippet}
       {#snippet text()}<RawFileEditor {file} feature="mcp" summary="Edited .mcp.json as text" template={'{\n  "mcpServers": {}\n}\n'} rows={14} />{/snippet}
       <Section>
         <Row title="Shared server file" titleAside={fileName} meta={fileNote} control={showRaw ? undefined : editAsText} below={showRaw ? text : undefined} />

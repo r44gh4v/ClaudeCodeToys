@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Finding, HistoryEntry } from "@/lib/ipc";
-import { attentionCard, furtherFindings, invalidFileTitle, wasUndone } from "./attention";
+import { attentionCard, furtherFindings, inDiagnosticsOrder, invalidFileTitle, wasUndone } from "./attention";
 
 const finding = (id: string, route: string | null = null, severity = "warning") => ({ id, route, severity }) as Finding;
 const entry = (summary: string, at: string, path = "/a") => ({ summary, at, file: { environment: "host", path } }) as HistoryEntry;
@@ -50,6 +50,21 @@ describe("the rows of Needs a look", () => {
 
 it("names a settings file that does not parse as the Diagnostics page does", () => {
   expect(invalidFileTitle("user", 3)).toBe("Your settings file has a mistake on line 3");
+});
+
+describe("the order of Needs a look", () => {
+  const finding = (id: string) => ({ id }) as unknown as Finding;
+  const found = [finding("first"), finding("second"), finding("third")];
+
+  it("puts the most serious first and keeps the order of Diagnostics among equals", () => {
+    const items = [
+      { name: "unsaid", mark: "warning" as const },
+      { name: "third", mark: "warning" as const, finding: found[2] },
+      { name: "first", mark: "warning" as const, finding: found[0] },
+      { name: "broken", mark: "danger" as const, finding: found[1] },
+    ];
+    expect(inDiagnosticsOrder(items, found).map((item) => item.name)).toEqual(["broken", "first", "third", "unsaid"]);
+  });
 });
 
 describe("whether the last profile applied was undone", () => {

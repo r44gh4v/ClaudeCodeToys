@@ -5,8 +5,9 @@
   import { toast } from "svelte-sonner";
   import FailedRow from "@/components/FailedRow.svelte";
   import InstallSteps from "@/components/InstallSteps.svelte";
-  import { Button, Chip, EmptyState, LoadingRows, Page, Row, RowMenu, type RowMenuItem, Section, scopeSentence } from "@/design-system";
-  import { type CapabilityKind, type ConfigScope, backend, toBackendError } from "@/lib/ipc";
+  import { levelName } from "@/components/levels";
+  import { Button, Chip, EmptyState, LoadingRows, Page, Row, RowMenu, type RowMenuItem, Section } from "@/design-system";
+  import { type CapabilityKind, type ConfigScope, type Finding, backend, toBackendError } from "@/lib/ipc";
   import { relativeTime } from "@/lib/format";
   import { groupHistory, stepCount } from "@/lib/history";
   import { mergeOrder } from "@/lib/ordering";
@@ -21,7 +22,7 @@
   import { signIns } from "@/stores/sign-in.svelte";
   import ChangesDialog from "./ChangesDialog.svelte";
   import { changeCounts, changeTitle } from "./changes";
-  import { attentionCard, furtherFindings, invalidFileTitle, wasUndone } from "./attention";
+  import { attentionCard, furtherFindings, inDiagnosticsOrder, invalidFileTitle, wasUndone } from "./attention";
 
   // The sections in the order chosen on the Preferences page, without the
   // hidden ones. Nothing is drawn until the saved layout is known.
@@ -124,6 +125,8 @@
   }
 
   interface Attention {
+    /** The same thing as Diagnostics has it, which gives the row its place. */
+    finding?: Finding;
     id: string;
     mark: "danger" | "warning" | "info";
     title: string;
@@ -149,6 +152,7 @@
         // In the words of the Diagnostics page, once it has looked.
         const said = saidBy("settings.invalid-json", "scope", layer.scope);
         items.push({
+          finding: said,
           id: `invalid ${layer.file.path}`,
           mark: "danger",
           title: said?.title ?? invalidFileTitle(layer.scope, layer.parseProblem.line),
@@ -157,11 +161,14 @@
         });
       }
     }
-    const ignored = (settings.data?.effective.resolutions ?? []).filter((resolution) => resolution.ignored.length > 0);
+    // Where these stand among the rest is for Diagnostics to say, so they are listed once it has:
+    // shown sooner, one could move off the card while somebody reaches for its button.
+    const ignored = diagnostics.isPending ? [] : (settings.data?.effective.resolutions ?? []).filter((resolution) => resolution.ignored.length > 0);
     for (const resolution of ignored) {
       // In the words of the Diagnostics page, which also knows the setting's plain name.
       const said = saidBy("settings.ignored-here", "key", resolution.key);
       items.push({
+        finding: said,
         id: `ignored ${resolution.key}`,
         mark: "warning",
         title: said?.title ?? "A setting has no effect",
@@ -181,6 +188,7 @@
     for (const [place, finding] of findings.filter((finding) => finding.area !== "Settings").entries()) {
       const [path = "", search = ""] = (finding.route ?? "diagnostics").split("?");
       items.push({
+        finding,
         id: `finding ${place} ${finding.id}`,
         mark: finding.severity === "danger" ? "danger" : "warning",
         title: finding.title,
@@ -189,9 +197,8 @@
         action: { label: finding.actionLabel ?? "Show", run: () => router.navigate(path, Object.fromEntries(new URLSearchParams(search))) },
       });
     }
-    const rank = { danger: 0, warning: 1, info: 2 };
     return {
-      items: items.toSorted((a, b) => rank[a.mark] - rank[b.mark]),
+      items: inDiagnosticsOrder(items, diagnostics.data?.findings ?? []),
       counted: findings.filter((finding) => finding.area === "Settings").length,
     };
   });
@@ -236,12 +243,6 @@
 
   function layerKeys(scope: ConfigScope): number {
     return (settings.data?.layers ?? []).filter((layer) => layer.scope === scope).reduce((count, layer) => count + Object.keys(layer.value as object).length, 0);
-  }
-
-  /** The level in the words of the level sentence, as the title of its row. */
-  function levelTitle(scope: ConfigScope): string {
-    const words = scopeSentence(scope, project?.name ?? null);
-    return words.charAt(0).toUpperCase() + words.slice(1);
   }
 
   const notes = $derived(registry.data?.notes ?? []);
@@ -449,7 +450,7 @@
         {:else}
           <div title={present.map((layer) => layer.file.path).join("\n") || undefined} class="*:rounded-[inherit]">
             <Row
-              title={levelTitle(scope)}
+              title={levelName(scope, project?.name ?? null)}
               description={present.length > 0
                 ? scope === "managed"
                   ? "Always wins"
@@ -474,28 +475,21 @@
   </Section>
 {/snippet}
 
-{#snippet figure(value: number | undefined, label: string, note: string, state: { isPending: boolean; error: unknown })}
-  <span class="text-fg block text-xl font-medium tabular-nums">
-    <!-- What went wrong, and the way to try again, is a row under the figures. -->
-    {#if state.error}<span aria-hidden="true">–</span><span class="sr-only">Unknown</span>{:else if state.isPending}<span aria-busy="true">…</span>{:else}{value ?? 0}{/if}
-  </span>
-  <span class="text-fg-muted block text-xs">{label}</span>
-  {#if !state.error && note}
-    <span class="text-warning-fg block text-caption">{note}</span>
-  {/if}
-{/snippet}
-
 {#snippet extensionsSection()}
   <Section title="What Claude Code has to work with">
-    <ul class="grid grid-cols-2 p-1.5 sm:grid-cols-5" aria-label="Added to Claude Code">
-      {#each tiles as tile (tile.page)}
-        <li class="min-w-0">
-          <a class="hover:bg-hover active:bg-active rounded-control block h-full py-2.5 pr-2 pl-4.5" href={tile.href}>
-            {@render figure(tile.count, tile.label, tile.note, tile.query)}
-          </a>
-        </li>
-      {/each}
-    </ul>
+    {#each tiles as tile (tile.page)}
+      <!-- Wrapped, so that each row keeps its own address and count whatever stands beside it. -->
+      <div class="*:rounded-[inherit]">
+        <Row title={tile.label} description={!tile.query.error && tile.note ? tile.note : undefined} mark={!tile.query.error && tile.note ? "warning" : undefined} href={tile.href}>
+          {#snippet control()}
+            <span class="text-fg-muted text-xs tabular-nums">
+              <!-- What went wrong, and the way to try again, is a row under the counts. -->
+              {#if tile.query.error}<span aria-hidden="true">–</span><span class="sr-only">Unknown</span>{:else if tile.query.isPending}<span aria-busy="true">…</span>{:else}{tile.count ?? 0}{/if}
+            </span>
+          {/snippet}
+        </Row>
+      </div>
+    {/each}
     {#each unreadable as source (source.what)}
       <FailedRow
         title={`${source.what} could not be read`}
@@ -509,7 +503,7 @@
         ? "Could not be read from History."
         : applied.data?.[0]
           ? `${applied.data[0].summary}, ${relativeTime(applied.data[0].at)}${undone ? ". Undone since" : ""}`
-          : "None is recorded in History."}
+          : "No profile applied yet."}
       href={router.href("profiles")}
     />
   </Section>
@@ -564,7 +558,7 @@
   </div>
 {/snippet}
 
-{#snippet partly()}<Chip tone="warning">Partly read</Chip>{/snippet}
+{#snippet partly()}<Chip tone="warning">Some sources not read</Chip>{/snippet}
 
 {#snippet registrySection()}
   <Section title="What ClaudeCodeToys knows about your version" description="Read from your Claude Code and Anthropic's documentation." plain={registry.isPending}>

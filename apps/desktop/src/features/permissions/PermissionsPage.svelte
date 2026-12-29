@@ -10,10 +10,10 @@
   import { drafts } from "@/stores/drafts.svelte";
   import { useEnvironments, useProjects } from "@/stores/context.svelte";
   import { session } from "@/stores/session.svelte";
-  import { levelMark } from "@/components/levels";
+  import { fromWords } from "@/components/levels";
   import { type SettingItem, buildItems, layerFor } from "@/components/settings/model";
+  import SettingRow from "@/components/settings/SettingRow.svelte";
   import ChangeRuleDialog from "./ChangeRuleDialog.svelte";
-  import PermissionSettingRow from "./PermissionSettingRow.svelte";
   import { type RuleTarget, aRule, changeSummary, lists, loosening, removeEdit, ruleEdits, rulesByPlace, rulesIn, theRule } from "./rules";
 
   const projects = useProjects();
@@ -86,6 +86,8 @@
     const report = reports.data?.[index];
     return report && report.analysis.rule === entry.rule.trim() ? report : undefined;
   }
+
+  let ruleBox = $state<HTMLInputElement | null>(null);
 
   // Adding a rule: explained as it is typed.
   // What is typed belongs to the file it was typed for.
@@ -161,7 +163,8 @@
     // The row went with its menu: the focus goes to the menu of the row that took its place.
     await tick();
     const menus = document.querySelectorAll<HTMLElement>(`[data-rules="${entry.list}"] [data-row-menu]`);
-    menus[Math.min(at, menus.length - 1)]?.focus();
+    // With no row left in that list, the box for a new rule takes it.
+    (menus[Math.min(at, menus.length - 1)] ?? ruleBox)?.focus();
   }
 
   function menuItems(entry: ShownRule, masked: boolean): RowMenuItem[] {
@@ -242,7 +245,7 @@
     {#if modeItems.length > 0}
       <Section title="How sessions start">
         {#each modeItems as item (`${layer?.file.path ?? scope}:${item.key}`)}
-          <PermissionSettingRow {item} {scope} file={layer?.file} {editable} project={project?.name ?? null} onchange={change} />
+          <SettingRow {item} {scope} file={layer?.file} {editable} project={project?.name ?? null} onchange={change} />
         {/each}
       </Section>
     {/if}
@@ -258,7 +261,7 @@
             }}
           >
             <Segmented label="What the rule does" value={draftList} options={listOptions} onchange={(list) => (draftList = list)} />
-            <Input bind:value={() => draftRule, setRule} placeholder="Bash(npm run test *)" aria-label="Rule" spellcheck={false} autocomplete="off" class="min-w-52 flex-1 font-mono text-xs" />
+            <Input bind:ref={ruleBox} bind:value={() => draftRule, setRule} placeholder="Bash(npm run test *)" aria-label="Rule" spellcheck={false} autocomplete="off" class="min-w-52 flex-1 font-mono text-xs" />
             <Button type="submit" disabled={!draftRule.trim() || changes.busy || preview?.analysis.valid === false}>Add rule</Button>
           </form>
           <!-- What the typed rule would do, said as it is typed. -->
@@ -300,7 +303,7 @@
               {#if exception}<span class="text-fg-muted basis-full text-xs"><CodeText text={report?.explanation ?? ""} /></span>{/if}
               {#each report?.analysis.notes ?? [] as note (note)}<span class="text-fg-muted basis-full text-xs"><CodeText text={note} /></span>{/each}
             {/snippet}
-            {#snippet from()}{entry.scopes.map((level) => levelMark(level, project?.name ?? null)).join(", ")}{/snippet}
+            {#snippet from()}{fromWords(entry.scopes, project?.name ?? null)}{/snippet}
             {#snippet show()}
               <Button variant="outline" size="sm" aria-label="Show the rule, including the credential" onclick={() => (revealedRules = [...revealedRules, id])}>Show</Button>
             {/snippet}
@@ -314,7 +317,7 @@
               meta={invalid || broad || exception || report?.analysis.notes.length ? facts : undefined}
               control={hidden ? show : undefined}
               menu={editable ? more : undefined}
-              class="[&_[data-row-title]]:line-clamp-1"
+              class={report ? "[&_[data-row-title]]:line-clamp-1" : ""}
             />
           {/each}
         </Section>
@@ -346,7 +349,7 @@
         <p class="text-fg-muted min-h-row px-row-x py-row-y flex items-center text-xs">Your version of Claude Code reports no sandbox settings.</p>
       {/if}
       {#each sandboxItems as item (`${layer?.file.path ?? scope}:${item.key}`)}
-        <PermissionSettingRow {item} {scope} file={layer?.file} {editable} project={project?.name ?? null} onchange={change} />
+        <SettingRow {item} {scope} file={layer?.file} {editable} project={project?.name ?? null} onchange={change} />
       {/each}
     </Section>
     {/if}

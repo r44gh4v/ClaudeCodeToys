@@ -93,7 +93,11 @@ const WORDS: Record<string, string> = {
  */
 export function valueWords(value: string, among: readonly AcceptedValue[] = []): string {
   if (among.some((other) => other.value === "bypassPermissions") && Object.hasOwn(MODE_WORDS, value)) return MODE_WORDS[value]!;
+  // A setting whose one value is "disable" blocks something. "Disable" beside "Block ..." would read as the block turned off.
+  if (value === "disable" && among.length === 1) return "Blocked";
   if (Object.hasOwn(WORDS, value)) return WORDS[value]!;
+  // A list that holds a proper name is a list of names: each is shown as written.
+  if (among.some((other) => /^[A-Z]/.test(other.value))) return value;
   if (!/^[a-z]+([A-Z][a-z]+)*([-_][a-z]+)*$/.test(value)) return value;
   const words = value.replace(/([A-Z])/g, " $1").replace(/[-_]/g, " ").toLowerCase();
   return words.charAt(0).toUpperCase() + words.slice(1);

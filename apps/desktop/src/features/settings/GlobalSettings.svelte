@@ -26,8 +26,8 @@
     node.scrollIntoView({ block: "center" });
     untrack(() => node.querySelector<HTMLElement>("[data-row-title]")?.focus({ preventScroll: true }));
     // The tint points the row out and then goes; the focus ring stays.
-    node.classList.add("bg-brand-subtle");
-    const timer = setTimeout(() => node.classList.remove("bg-brand-subtle"), 2000);
+    node.classList.add("bg-selected");
+    const timer = setTimeout(() => node.classList.remove("bg-selected"), 2000);
     return () => clearTimeout(timer);
   };
 </script>
@@ -43,7 +43,7 @@
       {#snippet details()}
         <div class="flex flex-col gap-3">
           {#if words.longDescription}<Prose text={words.longDescription} />{/if}
-          <DetailList compact>
+          <DetailList>
             <KeyFact name={entry.name} />
             <dt>File</dt>
             <dd><code>~/.claude.json</code></dd>
