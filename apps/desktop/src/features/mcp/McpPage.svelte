@@ -2,11 +2,13 @@
   import { onMount } from "svelte";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import Plus from "@lucide/svelte/icons/plus";
+  import BrokenFile from "@/components/BrokenFile.svelte";
   import MiddleEllipsis from "@/components/MiddleEllipsis.svelte";
   import NoteLine from "@/components/NoteLine.svelte";
   import QuietState from "@/components/QuietState.svelte";
   import RawFileEditor from "@/components/RawFileEditor.svelte";
   import { levelName } from "@/components/levels";
+  import { brokenFiles } from "@/components/settings/model";
   import {
     Button,
     Chip,
@@ -401,6 +403,18 @@
   }
 
   let showRaw = $state(false);
+  // Rises when the person asks to be taken to the shared file's text.
+  let toText = $state(0);
+  function fixAsText() {
+    showRaw = true;
+    toText += 1;
+  }
+  // A settings file decides which project servers are approved.
+  const unreadSettings = $derived(settings.data ? brokenFiles(settings.data, "effective") : []);
+  // With a file left out, an empty list does not mean that there are no servers.
+  const incomplete = $derived(
+    Boolean(mcp.data?.projectFile?.parseProblem) || (mcp.data?.notes.some((note) => note.includes("could not be read") || note.includes("not valid JSON")) ?? false),
+  );
   const approvesAllNote = 'The setting "enableAllProjectMcpServers" is on, so every server a project defines starts automatically, including in projects you clone from others.';
   const variable = "${NAME}";
   // One argument per line; the line breaks cannot be written in an attribute.
@@ -461,8 +475,20 @@
   {:else if mcp.error}
     <ErrorState message={mcp.error.message} detail={mcp.error.detail} onretry={() => mcp.refetch()} />
   {:else if mcp.data}
+    <BrokenFile files={unreadSettings} />
+    {#if projectFile?.parseProblem}
+      <Notice tone="danger" title="The project's server file is not valid JSON">
+        <code class="wrap-anywhere">{projectFile.file.path}</code>, line {projectFile.parseProblem.line}: {projectFile.parseProblem.message}. Its servers are
+        not loaded until it is fixed.
+        {#snippet actions()}
+          <Button variant="outline" size="sm" onclick={fixAsText}>Fix it as text</Button>
+        {/snippet}
+      </Notice>
+    {/if}
     {#each mcp.data.notes as note (note)}
-      {#if note.includes("not valid JSON")}
+      {#if projectFile?.parseProblem && note.startsWith("The project's .mcp.json")}
+        <!-- Said above, with the way to the file. -->
+      {:else if note.includes("not valid JSON")}
         <Notice tone="danger">{note}</Notice>
       {:else}
         <NoteLine text={note} warning={note.includes("could not be read")} />
@@ -521,7 +547,7 @@
 
     {#if mcp.data.servers.length === 0}
       <Section>
-        <p class="text-fg-muted min-h-row px-row-x py-row-y flex items-center text-xs">No servers yet.</p>
+        <p class="text-fg-muted min-h-row px-row-x py-row-y flex items-center text-xs">{incomplete ? "No servers in the files that can be read." : "No servers yet."}</p>
       </Section>
     {/if}
     {#each groups as group (group.scope)}
@@ -715,7 +741,7 @@
       {#snippet fileName()}<code>.mcp.json</code>{/snippet}
       {#snippet fileNote()}<span class="text-fg-muted -mt-0.75 block max-w-[68ch] basis-full text-xs">Shared with everyone on the project. Keep credentials out of it: write <code>{variable}</code> and set the value in your environment.</span>{/snippet}
       {#snippet editAsText()}<Button variant="outline" onclick={() => (showRaw = true)}>Edit as text</Button>{/snippet}
-      {#snippet text()}<RawFileEditor {file} feature="mcp" summary="Edited .mcp.json as text" template={'{\n  "mcpServers": {}\n}\n'} rows={14} />{/snippet}
+      {#snippet text()}<RawFileEditor {file} goTo={toText} feature="mcp" summary="Edited .mcp.json as text" template={'{\n  "mcpServers": {}\n}\n'} rows={14} />{/snippet}
       <Section>
         <Row title="Shared server file" titleAside={fileName} meta={fileNote} control={showRaw ? undefined : editAsText} below={showRaw ? text : undefined} />
       </Section>

@@ -837,8 +837,8 @@ test("a settings file that does not parse still asks before the text view shows 
   await app.reload();
   await expect(app.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
   await openPage(app, "Claude settings");
-  await expect(app.getByRole("alert").filter({ hasText: "This file is not valid JSON" })).toBeVisible();
-  await app.getByRole("button", { name: "Fix it as text" }).click();
+  await expect(app.getByRole("alert").filter({ hasText: "This settings file is not valid JSON" })).toBeVisible();
+  await app.getByRole("link", { name: "Fix it as text" }).click();
 
   // The app cannot find credentials in text it cannot read, so it asks as if there were some.
   await expect(app.getByRole("alert").filter({ hasText: "This file may hold credentials" })).toBeVisible();

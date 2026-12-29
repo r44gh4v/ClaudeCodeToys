@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
+  import BrokenFile from "@/components/BrokenFile.svelte";
   import ChangedOnDisk from "@/components/ChangedOnDisk.svelte";
   import HiddenCredential from "@/components/HiddenCredential.svelte";
   import LevelSentence, { scopeFromQuery } from "@/components/LevelSentence.svelte";
-  import { layerFor } from "@/components/settings/model";
+  import { brokenFiles, layerFor, organisationHasFile } from "@/components/settings/model";
   import ReadError from "@/components/settings/ReadError.svelte";
   import { fromWords, ownWords, winsWords } from "@/components/levels";
   import {
@@ -92,7 +93,8 @@
     organisationLine ? (hooksOffByOrganisation ? "Off" : null) : hooksOff ? "Off" : managedOnly ? "Not used" : null,
   );
   // A file that cannot be read says nothing about a status line, so the page does not either.
-  const unreadable = $derived(scope !== "effective" && scope !== "managed" && !!layer?.parseProblem);
+  const unread = $derived(overview.data ? brokenFiles(overview.data, scope) : []);
+  const unreadable = $derived(scope !== "effective" && unread.length > 0);
 
   let setUp = $state<HTMLElement | null>(null);
 
@@ -184,14 +186,16 @@
 
   const levelNote = $derived.by((): string | false | undefined => {
     if (scope === "effective") return undefined;
-    if (scope === "managed") return layer?.exists ? undefined : "Read only. Your organisation has set nothing on this computer.";
+    if (scope === "managed") return overview.data && organisationHasFile(overview.data) ? undefined : "Read only. Your organisation has set nothing on this computer.";
     if (layer && !layer.writable && !layer.parseProblem) return `Read only. ${layer.readOnlyReason ?? "This file cannot be changed here."}`;
     return false;
   });
 
   const nothing = $derived(
     scope === "effective"
-      ? { title: "No custom status line", text: "Claude Code shows its own information under the prompt." }
+      ? unread.length > 0
+        ? { title: "No custom status line in the files that can be read", text: undefined }
+        : { title: "No custom status line", text: "Claude Code shows its own information under the prompt." }
       : scope === "managed"
         ? { title: "Your organisation sets no status line", text: "Claude Code uses what your own settings say." }
         : {
@@ -236,14 +240,7 @@
     {:else if managedOnly}
       <Notice tone="info" title="Only your organisation's status line is shown">Your organisation allows only its own hooks, so Claude Code ignores a status line set anywhere else.</Notice>
     {/if}
-    {#if unreadable}
-      <Notice tone="danger" title="This settings file is not valid JSON">
-        Fix it on the Claude settings page (Edit as text) before changing the status line here.
-        {#snippet actions()}
-          <Button variant="outline" size="sm" href={`#/settings?${new URLSearchParams(scope === "user" ? { view: "raw" } : { scope, view: "raw" })}`}>Fix it as text</Button>
-        {/snippet}
-      </Notice>
-    {/if}
+    <BrokenFile files={unread} unknown={unreadable} />
 
     {#if assessed.error}
       <Notice tone="warning" title="The command could not be shown">
@@ -253,7 +250,7 @@
     {/if}
 
     {#if unreadable}
-      <!-- The notice above stands in for the line. -->
+      <!-- What is said above stands in for the line. -->
     {:else if command}
       <Section>
         <Row title="Command">

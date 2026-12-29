@@ -320,6 +320,18 @@ async fn settings_kept_in_the_global_file_are_shown_masked_and_nothing_else_of_i
     assert!(!text.contains("ghp_") && !text.contains("example.com"), "{text}");
 }
 
+/// Nothing can be said of the settings in a file that cannot be read, so the
+/// answer is not the one for a file that sets none of them.
+#[tokio::test]
+async fn a_global_file_that_cannot_be_read_is_not_taken_to_set_nothing() {
+    let h = harness().await;
+    let missing = h.api.settings_overview(query()).await.expect("settings");
+    assert_eq!(missing.global_values, serde_json::json!({}));
+    h.fs.put(&h.env, "/home/me/.claude.json", r#"{"autoConnectIde":tru"#);
+    let broken = h.api.settings_overview(query()).await.expect("settings");
+    assert_eq!(broken.global_values, serde_json::Value::Null);
+}
+
 #[tokio::test]
 async fn update_is_refused_while_the_database_cannot_be_used() {
     let h = harness().await;

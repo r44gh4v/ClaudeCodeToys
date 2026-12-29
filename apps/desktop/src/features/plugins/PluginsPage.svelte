@@ -1,10 +1,12 @@
 <script lang="ts">
   import Search from "@lucide/svelte/icons/search";
   import { tick } from "svelte";
+  import BrokenFile from "@/components/BrokenFile.svelte";
   import LevelSentence from "@/components/LevelSentence.svelte";
   import NoteLine from "@/components/NoteLine.svelte";
   import QuietState from "@/components/QuietState.svelte";
   import { shortProject } from "@/components/levels";
+  import { brokenFiles } from "@/components/settings/model";
   import {
     Button,
     Chip,
@@ -60,6 +62,13 @@
   const levelLayer = $derived(settings.data?.layers.find((layer) => layer.scope === chosen));
   // Said under the sentence when the chosen file cannot be written.
   const levelNote = $derived(levelLayer && !levelLayer.writable ? `Plugins cannot be turned on or off here. ${levelLayer.readOnlyReason ?? "That settings file cannot be changed here."}` : false);
+  // Which plugins are on is read from the settings files, so one left out is named.
+  const unreadSettings = $derived(settings.data ? brokenFiles(settings.data, "effective") : []);
+  // A list that cannot be read is not an empty one.
+  const unread = (notes: readonly string[] | undefined, list: string) => notes?.some((note) => note.includes(`list of ${list} could not be read`)) ?? false;
+  const installedUnknown = $derived(unread(plugins.data?.notes, "installed plugins"));
+  const marketplacesUnknown = $derived(unread(catalog.data?.notes, "marketplaces"));
+  const UNKNOWN = "Not known until the file is fixed.";
   const where = (copy: PluginInstall) => ` for ${levelLabels[copy.scope]}${copy.projectRoot ? ` in ${copy.projectRoot}` : ""}`;
 
   const shown = 50;
@@ -180,9 +189,10 @@
   {:else if plugins.error}
     <ErrorState message={plugins.error.message} detail={plugins.error.detail} onretry={() => plugins.refetch()} />
   {:else if plugins.data}
+    <BrokenFile files={unreadSettings} />
     {#each plugins.data.notes as note (note)}<NoteLine text={note} warning={note.includes("could not be read")} />{/each}
 
-    <Section title="Installed" count={plugins.data.plugins.length + plugins.data.missing.length}>
+    <Section title="Installed" count={installedUnknown ? undefined : plugins.data.plugins.length + plugins.data.missing.length}>
       {#each plugins.data.missing as missing (missing.id)}
         {const scope = $derived(missing.scope)}
         {const name = $derived(missing.id.slice(0, missing.id.lastIndexOf("@")) || missing.id)}
@@ -212,7 +222,7 @@
         </div>
       {/each}
       {#if plugins.data.plugins.length === 0}
-        <p class="text-fg-muted min-h-row px-row-x py-row-y flex items-center text-xs">No plugins installed yet.</p>
+        <p class="text-fg-muted min-h-row px-row-x py-row-y flex items-center text-xs">{installedUnknown ? UNKNOWN : "No plugins installed yet."}</p>
       {/if}
       {#each plugins.data.plugins as plugin (plugin.id)}
         {const above = $derived(decidedAbove(plugin, chosen))}
@@ -238,7 +248,7 @@
           <Switch
             aria-label={`Turn ${plugin.name} on or off`}
             bind:checked={() => plugin.enabled !== false, (checked) => void setEnabled(plugin, checked)}
-            disabled={!levelLayer?.writable || changes.busy}
+            disabled={!levelLayer?.writable || Boolean(levelLayer.parseProblem) || changes.busy}
           />
         {/snippet}
         {#snippet more()}
@@ -328,7 +338,11 @@
         {#each catalog.data.notes as note (note)}<p class="text-fg-muted px-row-x py-row-y text-xs">{note}</p>{/each}
         {#if matches.length === 0}
           <p class="text-fg-muted min-h-row px-row-x py-row-y flex items-center text-xs">
-            {catalog.data.plugins.length === 0 ? "No marketplace lists a plugin yet. Add one below, or refresh it." : "Nothing matches that search."}
+            {#if marketplacesUnknown}
+              {UNKNOWN}
+            {:else}
+              {catalog.data.plugins.length === 0 ? "No marketplace lists a plugin yet. Add one below, or refresh it." : "Nothing matches that search."}
+            {/if}
           </p>
         {/if}
         {#each matches.slice(0, shown) as entry (entry.id)}
@@ -395,9 +409,9 @@
       <Row title="Install by name" description="For a plugin whose name you know. Claude Code downloads it from a marketplace you added." details={installForm} bind:open={byName} />
     </Section>
 
-    <Section title="Marketplaces" count={plugins.data.marketplaces.length} description="Catalogues that plugins are installed from.">
+    <Section title="Marketplaces" count={marketplacesUnknown ? undefined : plugins.data.marketplaces.length} description="Catalogues that plugins are installed from.">
       {#if plugins.data.marketplaces.length === 0}
-        <p class="text-fg-muted min-h-row px-row-x py-row-y flex items-center text-xs">No marketplaces are known yet.</p>
+        <p class="text-fg-muted min-h-row px-row-x py-row-y flex items-center text-xs">{marketplacesUnknown ? UNKNOWN : "No marketplaces are known yet."}</p>
       {/if}
       {#each plugins.data.marketplaces as marketplace (marketplace.name)}
         {#snippet facts()}

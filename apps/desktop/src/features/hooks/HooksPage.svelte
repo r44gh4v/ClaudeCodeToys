@@ -44,7 +44,7 @@
   import { drafts } from "@/stores/drafts.svelte";
   import { useProjects } from "@/stores/context.svelte";
   import { session } from "@/stores/session.svelte";
-  import { layerFor } from "@/components/settings/model";
+  import { layerFor, brokenFiles, organisationHasFile } from "@/components/settings/model";
   import HookExtras from "./HookExtras.svelte";
   import ProvidedHooks from "./ProvidedHooks.svelte";
   import { type Handler, type HandlerKind, type HookDraft, appendHook, draftOf, hookTitle, isEditable, eventHint, isRecord, kindWord, locateHook, removeHook, replaceHook, typeLabels } from "./model";
@@ -66,7 +66,8 @@
   const scope = $derived(scopeFromQuery(router.location.query.scope, project !== undefined, ["user", "project", "local", "managed", "effective"]));
   const layer = $derived(overview.data ? layerFor(overview.data, scope) : undefined);
   // A file that does not parse says nothing about its hooks.
-  const broken = $derived(scope !== "effective" && (overview.data?.layers.some((each) => each.scope === scope && each.parseProblem) ?? false));
+  const unread = $derived(overview.data ? brokenFiles(overview.data, scope) : []);
+  const broken = $derived(scope !== "effective" && unread.length > 0);
   const editable = $derived(scope !== "effective" && scope !== "managed" && (layer?.writable ?? false) && !broken);
 
   interface ShownHook {
@@ -256,7 +257,7 @@
   // What a level that cannot be changed says under the sentence.
   const levelNote = $derived.by((): string | false | undefined => {
     if (scope === "effective") return "All your files together. Choose a level above to change a hook.";
-    if (scope === "managed") return layer?.exists ? undefined : "Read only. Your organisation has set nothing on this computer.";
+    if (scope === "managed") return overview.data && organisationHasFile(overview.data) ? undefined : "Read only. Your organisation has set nothing on this computer.";
     if (layer && !layer.parseProblem && !layer.writable) return layer.readOnlyReason ?? "This file cannot be changed here.";
     return false;
   });
@@ -323,9 +324,8 @@
   {:else if overview.error}
     <ErrorState message={overview.error.message} detail={overview.error.detail} onretry={() => overview.refetch()} />
   {:else}
-    {#if broken}
-      <BrokenFile managed={scope === "managed"} />
-    {:else if editable || allDisabled}
+    <BrokenFile files={unread} unknown={broken} />
+    {#if !broken && (editable || allDisabled)}
       <Section>
         {#if editable}
           <Row title="Run hooks" description={runHooks}>
@@ -363,7 +363,7 @@
     {#if shown.length === 0 && !broken}
       <Section>
         <p class="text-fg-muted min-h-row px-row-x py-row-y flex items-center text-xs">
-          {scope === "managed" ? "Your organisation sets no hooks." : "No hooks yet."}
+          {scope === "managed" ? "Your organisation sets no hooks." : unread.length > 0 ? "No hooks in the files that can be read." : "No hooks yet."}
         </p>
       </Section>
     {/if}

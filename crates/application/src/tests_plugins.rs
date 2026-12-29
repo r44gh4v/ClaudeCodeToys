@@ -234,6 +234,20 @@ async fn a_file_that_is_not_valid_json_is_named_with_its_line_and_what_to_do() {
     plain(&overview.notes[0], &format!("{PLUGINS}/installed_plugins.json"), "move the file aside");
 }
 
+/// A list too large to be read is not an empty one.
+#[tokio::test]
+async fn a_list_that_is_not_read_is_said_to_be_unread() {
+    let h = harness().await;
+    let large = " ".repeat(5 * 1024 * 1024);
+    for name in ["known_marketplaces.json", "installed_plugins.json"] {
+        put(&h, &format!("{PLUGINS}/{name}"), &large);
+    }
+    let overview = h.api.plugins_list(view(None)).await.expect("plugins");
+    assert!(overview.notes.iter().any(|note| note.contains("list of installed plugins could not be read")), "{:?}", overview.notes);
+    let catalog = h.api.plugins_catalog(view(None)).await.expect("catalogue");
+    assert!(catalog.notes.iter().any(|note| note.contains("list of marketplaces could not be read")), "{:?}", catalog.notes);
+}
+
 const USER: &str = "/home/me/.claude/settings.json";
 
 /// The settings schema allows a plugin to be turned on with a list of

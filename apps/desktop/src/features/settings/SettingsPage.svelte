@@ -3,6 +3,7 @@
   import Search from "@lucide/svelte/icons/search";
   import X from "@lucide/svelte/icons/x";
   import { tick } from "svelte";
+  import BrokenFile from "@/components/BrokenFile.svelte";
   import LevelSentence from "@/components/LevelSentence.svelte";
   import RawFileEditor from "@/components/RawFileEditor.svelte";
   import { useAnswerStyles } from "@/components/settings/answerStyles.svelte";
@@ -19,6 +20,7 @@
   import {
     type ScopeView,
     type SettingItem,
+    brokenFiles,
     buildItems,
     categorySlug,
     categoryTitle,
@@ -72,6 +74,10 @@
   });
   const comparing = $derived(query.view === "compare");
   const view = $derived(query.view === "raw" && scope !== "effective" ? "raw" : "form");
+  // The comparison shows every file, so it names every one it cannot read.
+  const unread = $derived(overview.data ? brokenFiles(overview.data, comparing ? "effective" : scope) : []);
+  // A level whose file cannot be read has no list: nothing is known to be set or not.
+  const unknown = $derived(!comparing && view === "form" && scope !== "effective" && unread.length > 0);
   const listing = $derived(view === "form" && !comparing);
   const focusKey = $derived(query.key ?? null);
 
@@ -429,18 +435,10 @@
         >
       </div>
     {/if}
+    <BrokenFile files={unread} {unknown} link={view !== "raw"} />
     {#if comparing && overview.data}
       <CompareScopes overview={overview.data} entries={known?.entries ?? []} project={project?.name ?? null} />
     {:else}
-      {#if scope !== "effective" && scope !== "managed" && layer?.parseProblem}
-        <Notice tone="danger" title="This file is not valid JSON, so the form is read-only">
-          Line {layer.parseProblem.line}: {layer.parseProblem.message}. Claude Code ignores the file until it is fixed.
-          {#snippet actions()}
-            {#if view === "form"}<Button variant="outline" size="sm" onclick={() => router.replaceQuery({ view: "raw" })}>Fix it as text</Button>{/if}
-          {/snippet}
-        </Notice>
-      {/if}
-
       {#if view === "raw" && layer}
         <Section title="Edit as text" plain>
           {#if !showRaw}
@@ -472,10 +470,12 @@
             {/each}
           {/if}
         </Section>
+      {:else if unknown}
+        <!-- What is said above stands in for the list. -->
       {:else if groups.length === 0 && globals.length === 0}
         <Card>
           <EmptyState
-            title={search ? "No settings match" : "Nothing is set here"}
+            title={search ? "No settings match" : unread.length > 0 ? "Nothing is set in the files that can be read" : "Nothing is set here"}
             description={search ? "Try another word, or the name of the setting." : "Turn off \"Only what is set\" to see every available setting."}
           >
             {#snippet actions()}

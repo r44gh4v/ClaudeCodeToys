@@ -27,9 +27,11 @@
     revealed?: boolean;
     /** The user is about to save their text: whoever decides whether this editor is shown keeps it. */
     onsave?: () => void;
+    /** Rises each time the user asks to be taken to the text. */
+    goTo?: number;
   }
 
-  let { file, feature, summary, template = "", rows = 22, readOnlySaid = false, revealed = false, onsave }: Props = $props();
+  let { file, feature, summary, template = "", rows = 22, readOnlySaid = false, revealed = false, onsave, goTo = 0 }: Props = $props();
 
   const loaded = useCommand("config_read", () => file);
 
@@ -54,6 +56,11 @@
   const concealed = $derived(!revealed && asked !== key && !ownText && loaded.data?.holdsCredentials === true);
 
   let textBox = $state<HTMLTextAreaElement | null>(null);
+  // The text box may arrive after the request: the file is read first.
+  $effect(() => {
+    if (goTo > 0) textBox?.focus();
+  });
+
   async function reveal() {
     asked = key;
     // The button is gone, so the focus moves to what it brought up.

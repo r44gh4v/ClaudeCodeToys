@@ -1,6 +1,6 @@
 <!-- What each settings file says about the same setting, side by side. -->
 <script lang="ts">
-  import { compareRows, valueText } from "@/components/settings/model";
+  import { brokenFiles, compareRows, valueText } from "@/components/settings/model";
   import { columnWords } from "@/components/levels";
   import { Card, EmptyState, Section, Switch, scopeOrder } from "@/design-system";
   import { titleFromKey } from "@/lib/format";
@@ -18,6 +18,8 @@
   const scopes = $derived(scopeOrder.filter((scope) => overview.layers.some((layer) => layer.scope === scope && layer.exists)));
   const all = $derived(compareRows(entries, overview));
   const rows = $derived(all.filter((row) => !onlyDifferent || row.differs));
+  // Levels with a file that cannot be read: an empty cell of theirs does not mean "not set".
+  const unread = $derived(new Set(brokenFiles(overview, "effective").map((layer) => layer.scope)));
   const settings = $derived(new Map(entries.filter((entry) => entry.kind === "setting").map((entry) => [entry.name, entry])));
   /** The plain title, where something describes the key; its own name is the only other. */
   const title = (entry: CapabilityEntry | undefined) => (entry ? (entry.title ?? (entry.status === "undocumented" ? null : titleFromKey(entry.name))) : null);
@@ -32,7 +34,12 @@
     </label>
   {/if}
   {#if rows.length === 0}
-    <Card><EmptyState title="Nothing to compare" description={onlyDifferent ? "No setting has different values in different files." : "No settings file holds anything yet."} /></Card>
+    <Card>
+      <EmptyState
+        title="Nothing to compare"
+        description={onlyDifferent ? "No setting has different values in different files." : unread.size > 0 ? "No settings file that can be read holds anything." : "No settings file holds anything yet."}
+      />
+    </Card>
   {:else}
     <div class="bg-surface rounded-surface shadow-control overflow-x-auto border-[length:var(--border-w)]">
       <table class="w-full text-left text-xs">
@@ -54,7 +61,7 @@
               {#each scopes as scope (scope)}
                 {const cell = $derived(row.cells[scope])}
                 <td class="text-fg-muted last:pr-row-x max-w-56 min-w-24 py-3 pr-4 wrap-anywhere">
-                  {cell === undefined ? "–" : cell.hidden ? "••••••••" : valueText(cell.value, entry, row.key)}
+                  {cell === undefined ? (unread.has(scope) ? "Not known" : "–") : cell.hidden ? "••••••••" : valueText(cell.value, entry, row.key)}
                 </td>
               {/each}
             </tr>
