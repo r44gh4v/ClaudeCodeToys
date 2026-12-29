@@ -30,6 +30,12 @@ export interface Run {
   cancelling: boolean;
 }
 
+/** The titles of a run that is over. */
+export interface Ended {
+  succeeded: string;
+  failed: string;
+}
+
 /** How often output that has arrived is added to the dialog. */
 const FLUSH_EVERY_MS = 50;
 
@@ -45,12 +51,13 @@ class Runner {
 
   /**
    * Runs `claude <args>` in the active environment. Resolves true when the
-   * command exits successfully. Every view is refreshed afterwards.
+   * command exits successfully. Every view is refreshed afterwards. `ended`
+   * is as for `start`.
    */
-  run(title: string, args: string[], options: { cwd?: string | null; confirmed?: boolean } = {}): Promise<boolean> {
+  run(title: string, args: string[], options: { cwd?: string | null; confirmed?: boolean; ended?: Ended } = {}): Promise<boolean> {
     // An argument can carry a credential, so only the command's name is shown
     // until the backend reports the whole line, masked.
-    return this.start(title, `claude ${args.slice(0, 2).join(" ")} …`, { cmd: "claude_manage", args: { environment: session.environment, args, cwd: options.cwd ?? null, confirmed: options.confirmed ?? false } });
+    return this.start(title, `claude ${args.slice(0, 2).join(" ")} …`, { cmd: "claude_manage", args: { environment: session.environment, args, cwd: options.cwd ?? null, confirmed: options.confirmed ?? false } }, options.ended);
   }
 
   /**
@@ -59,7 +66,7 @@ class Runner {
    * gives the title to show once the command is over, where the running one
    * ("Updating ...") would then read as unfinished.
    */
-  async start(title: string, commandLine: string, request: StreamRequest, ended?: { succeeded: string; failed: string }): Promise<boolean> {
+  async start(title: string, commandLine: string, request: StreamRequest, ended?: Ended): Promise<boolean> {
     if (this.busy) return false;
     // Stopping an MCP change between removing and adding would lose the server,
     // and stopping an update can leave claude unable to start: neither has a

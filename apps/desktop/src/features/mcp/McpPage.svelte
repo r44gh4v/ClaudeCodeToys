@@ -146,7 +146,8 @@
         { feature: "mcp", summary: `Removed the MCP server "${server.name}"`, review: true, confirmLabel: "Remove server" },
       );
     } else {
-      await runner.run(`Removing ${server.name}`, ["mcp", "remove", server.name, "-s", server.scope], { cwd: project?.path });
+      const ended = { succeeded: `Removed ${server.name}`, failed: `Could not remove ${server.name}` };
+      await runner.run(`Removing ${server.name}`, ["mcp", "remove", server.name, "-s", server.scope], { cwd: project?.path, ended });
     }
   }
 
@@ -221,7 +222,8 @@
       );
     } else {
       dialogOpen = false;
-      added = await runner.run(`Adding ${serverName}`, ["mcp", "add-json", serverName, JSON.stringify(config), "-s", scope], { cwd: project?.path });
+      const ended = { succeeded: `Added ${serverName}`, failed: `Could not add ${serverName}` };
+      added = await runner.run(`Adding ${serverName}`, ["mcp", "add-json", serverName, JSON.stringify(config), "-s", scope], { cwd: project?.path, ended });
     }
     return { problems: [], added };
   }
@@ -326,7 +328,8 @@
         if (saved) editing = null;
       } else {
         editing = null;
-        const changed = await runner.start(`Changing ${server.name}`, `claude mcp remove ${server.name} -s ${server.scope}`, { cmd: "mcp_edit", args: request });
+        const ended = { succeeded: `Changed ${server.name}`, failed: `Could not change ${server.name}` };
+        const changed = await runner.start(`Changing ${server.name}`, `claude mcp remove ${server.name} -s ${server.scope}`, { cmd: "mcp_edit", args: request }, ended);
         // Opened again with what was typed, not from the stored server.
         if (!changed) reopen = () => (editing = server);
       }
