@@ -1,11 +1,12 @@
 <!--
   A command, a path or an address on one line, shortened in the middle where it
   has no room, so that its start and its end both stay in view. The whole text
-  is in the page, for a screen reader and for search; show it in full where the
-  row opens.
+  stays in the page, for a screen reader and for search; show it in full where
+  the row opens.
 -->
 <script lang="ts">
   import { cn } from "@/lib/cn";
+  import { shortened } from "./shorten";
 
   interface Props {
     text: string;
@@ -14,10 +15,15 @@
 
   let { text, class: className }: Props = $props();
 
-  // Enough of the end to tell two long texts apart.
-  const END = 16;
   const line = $derived(text.replace(/\s*\n\s*/g, " "));
-  const cut = $derived(line.length > END * 2 ? line.length - END : line.length);
+  // The text is set in mono, so what fits is a number of characters.
+  const SAMPLE = "0".repeat(40);
+  let width = $state(0);
+  let sample = $state(0);
+  const fits = $derived(sample > 0 ? Math.floor((width * SAMPLE.length) / sample) : 0);
+  const cut = $derived(shortened(line, fits));
 </script>
 
-<code class={cn("flex min-w-0 text-xs", className)} title={line}><span class="overflow-hidden text-ellipsis whitespace-pre">{line.slice(0, cut)}</span><span class="shrink-0 whitespace-pre">{line.slice(cut)}</span></code>
+<code class={cn("relative block min-w-0 overflow-hidden text-xs whitespace-pre", className)} title={line} bind:clientWidth={width}
+  ><span class="invisible absolute" aria-hidden="true" bind:offsetWidth={sample}>{SAMPLE}</span>{#if cut === line}{line}{:else}<span class="sr-only">{line}</span><span aria-hidden="true">{cut}</span>{/if}</code
+>

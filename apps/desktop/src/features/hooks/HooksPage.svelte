@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { createQuery, keepPreviousData } from "@tanstack/svelte-query";
   import Plus from "@lucide/svelte/icons/plus";
+  import BrokenFile from "@/components/BrokenFile.svelte";
   import HiddenCredential from "@/components/HiddenCredential.svelte";
   import LevelSentence, { scopeFromQuery } from "@/components/LevelSentence.svelte";
   import MiddleEllipsis from "@/components/MiddleEllipsis.svelte";
@@ -46,7 +47,7 @@
   import { layerFor } from "@/components/settings/model";
   import HookExtras from "./HookExtras.svelte";
   import ProvidedHooks from "./ProvidedHooks.svelte";
-  import { type Handler, type HandlerKind, type HookDraft, appendHook, draftOf, hookTitle, isEditable, isRecord, locateHook, removeHook, replaceHook, typeLabels } from "./model";
+  import { type Handler, type HandlerKind, type HookDraft, appendHook, draftOf, hookTitle, isEditable, eventHint, isRecord, kindWord, locateHook, removeHook, replaceHook, typeLabels } from "./model";
   import { assessInBatches } from "./assess";
 
   const projects = useProjects();
@@ -64,7 +65,9 @@
 
   const scope = $derived(scopeFromQuery(router.location.query.scope, project !== undefined, ["user", "project", "local", "managed", "effective"]));
   const layer = $derived(overview.data ? layerFor(overview.data, scope) : undefined);
-  const editable = $derived(scope !== "effective" && scope !== "managed" && (layer?.writable ?? false) && !layer?.parseProblem);
+  // A file that does not parse says nothing about its hooks.
+  const broken = $derived(scope !== "effective" && (overview.data?.layers.some((each) => each.scope === scope && each.parseProblem) ?? false));
+  const editable = $derived(scope !== "effective" && scope !== "managed" && (layer?.writable ?? false) && !broken);
 
   interface ShownHook {
     event: string;
@@ -132,7 +135,7 @@
 
   function summary(handler: Handler): string {
     const body = bodyOf(handler);
-    if (body === null) return "This hook is of a kind the app cannot describe. The JSON view on the Claude settings page shows it.";
+    if (body === null) return 'This hook is of a kind the app cannot describe. "Edit as text" on the Claude settings page shows it.';
     return assessmentFor(body)?.shown ?? "…";
   }
 
@@ -184,8 +187,7 @@
   // A number field hands back a number once something is typed, and text before that.
   let newTimeout = $state<string | number | null>("");
   const selectedEvent = $derived(events.find((event) => event.name === newEvent));
-
-  const kindOf = (handler: Handler) => (typeof handler.type === "string" ? (typeLabels[handler.type as keyof typeof typeLabels] ?? handler.type) : "Unknown type");
+  const hint = $derived(eventHint(selectedEvent?.description, Boolean(selectedEvent?.title)));
 
   const limitOf = (handler: Handler) => (typeof handler.timeout === "number" ? handler.timeout : null);
   /** The quiet words beside a row's title: the time limit, and the level where several are shown. */
@@ -248,6 +250,8 @@
   }
 
   const turnedOff = 'The setting "disableAllHooks" is on, so none of these run. Managed hooks may still run.';
+  // While they are off, the row below says what may still run.
+  const runHooks = $derived("Off stops all hooks and the status line. Nothing is deleted." + (allDisabled ? "" : " Your organisation's hooks may still run."));
 
   // What a level that cannot be changed says under the sentence.
   const levelNote = $derived.by((): string | false | undefined => {
@@ -298,11 +302,11 @@
 {#snippet attention()}<span class="rounded-pill bg-warning mt-1.5 size-[calc(var(--spacing)*1.75)]" aria-hidden="true"></span>{/snippet}
 
 <!-- Something about the hooks could not be read, with a way to read it again. -->
-{#snippet problem(title: string, description: string | undefined, retry: () => void, lines: readonly string[] = [])}
+{#snippet problem(title: string, description: string | undefined, retry: () => void, lines: readonly string[] = [], word = "Try again")}
   {#snippet found()}
     {#each lines as line, index (index)}<span class="text-fg-muted block basis-full text-xs wrap-anywhere">{line}</span>{/each}
   {/snippet}
-  {#snippet again()}<Button variant="outline" size="sm" onclick={retry}>Try again</Button>{/snippet}
+  {#snippet again()}<Button variant="outline" size="sm" onclick={retry}>{word}</Button>{/snippet}
   <div role="alert">
     <Row {title} {description} meta={lines.length > 0 ? found : undefined} leading={attention} control={again} />
   </div>
@@ -318,17 +322,16 @@
   {/snippet}
 
   {#if overview.isPending || registry.isPending}
-    <LoadingRows rows={4} label="Loading hooks" />
+    <LoadingRows rows={4} label="Loading hooks" titled />
   {:else if overview.error}
     <ErrorState message={overview.error.message} detail={overview.error.detail} onretry={() => overview.refetch()} />
   {:else}
-    {#if scope !== "effective" && scope !== "managed" && layer?.parseProblem}
-      <Notice tone="danger" title="This settings file is not valid JSON">Fix it on the Claude settings page (JSON view) before changing hooks here.</Notice>
-    {/if}
-    {#if editable || allDisabled}
+    {#if broken}
+      <BrokenFile managed={scope === "managed"} />
+    {:else if editable || allDisabled}
       <Section>
         {#if editable}
-          <Row title="Run hooks" description="Off stops every hook and the custom status line, and deletes nothing. Your organisation's hooks may still run.">
+          <Row title="Run hooks" description={runHooks}>
             {#snippet control()}
               <span class="text-fg-muted text-xs" aria-hidden="true">{disabledHere ? "Off" : "On"}</span>
               <Switch aria-label="Run hooks" bind:checked={() => !disabledHere, (on) => void setDisabled(!on)} disabled={changes.busy} />
@@ -355,15 +358,15 @@
           {@render problem("Hooks from plugins, skills and agents could not be listed", listed.error.message, () => listed.refetch())}
         {/if}
         {#if listed.data && listed.data.problems.length > 0}
-          {@render problem("Some hooks are not written in a way Claude Code can use", undefined, () => listed.refetch(), listed.data.problems)}
+          {@render problem("Some hooks are not written in a way Claude Code can use", undefined, () => listed.refetch(), listed.data.problems, "Check again")}
         {/if}
       </Section>
     {/if}
 
-    {#if shown.length === 0}
+    {#if shown.length === 0 && !broken}
       <Section>
         <p class="text-fg-muted min-h-row px-row-x py-row-y flex items-center text-xs">
-          {scope === "managed" ? "Your organisation sets no hooks." : "No hooks yet. A hook runs a command at a set moment."}
+          {scope === "managed" ? "Your organisation sets no hooks." : "No hooks yet."}
         </p>
       </Section>
     {/if}
@@ -371,15 +374,15 @@
     {#each eventNames as event (event)}
       {const entry = $derived(entryOf(event))}
       {const hooks = $derived(shown.filter((hook) => hook.event === event))}
-      <!-- A heading of its own: the event's name stands right after the title and the count. -->
+      <!-- A heading of its own: the event's name stands under the title and the count. -->
       <div class="flex flex-col gap-3">
         <div class="px-row-x">
           <h2 class="text-fg flex flex-wrap items-baseline gap-x-2 text-lg">
             {eventTitle(event)}
             <span class="text-fg-subtle text-base font-normal tracking-normal tabular-nums">{hooks.length}</span>
-            {#if entry?.title}<code class="text-fg-subtle text-xs font-normal wrap-anywhere">{event}</code>{/if}
-            {#if !entry && !registry.error && !registry.isPending}<Chip tone="warning" title="Claude Code skips hooks for events it does not know. Check the spelling." class="self-center">Unknown event</Chip>{/if}
+            {#if !entry && !registry.error && !registry.isPending}<Chip tone="warning" title="Claude Code skips hooks for events it does not know. Check the spelling." class="self-center font-normal">Unknown event</Chip>{/if}
           </h2>
+          {#if entry?.title}<p class="text-fg-subtle text-caption mt-0.5 wrap-anywhere"><code>{event}</code></p>{/if}
           <!-- A moment without a plain title is explained by what is known about it. -->
           {#if !entry?.title && entry?.description}<p class="text-fg-muted mt-0.5 max-w-[68ch] text-xs">{entry.description}</p>{/if}
         </div>
@@ -394,7 +397,7 @@
               {#if warning}<span class="basis-full"><Chip tone="danger" class="whitespace-normal"><span><CodeText text={warning} /></span></Chip></span>{/if}
             {/snippet}
             {#snippet full()}
-              <DetailList compact>
+              <DetailList>
                 <dt>{bodyWord(hook.handler)}</dt>
                 <dd><code class="break-all whitespace-pre-wrap">{summary(hook.handler)}</code></dd>
                 <dt>Only for</dt>
@@ -409,7 +412,7 @@
               <RowMenu label={`Change, duplicate or remove this ${event} hook`} items={menuItems(hook)} disabled={changes.busy} />
             {/snippet}
             <Row
-              title={hookTitle(kindOf(hook.handler), hook.matcher)}
+              title={hookTitle(kindWord(hook.handler.type), hook.matcher)}
               titleAside={aside ? quiet : undefined}
               meta={facts}
               menu={editable ? more : undefined}
@@ -460,8 +463,8 @@
         </Select>
         {#if editing}
           <p class="text-fg-muted text-xs">To use this hook at another point, duplicate it and choose the point there.</p>
-        {:else if selectedEvent?.description}
-          <p class="text-fg-muted text-xs">{selectedEvent.description}</p>
+        {:else if hint}
+          <p class="text-fg-muted text-xs">{hint}</p>
         {/if}
       </div>
 

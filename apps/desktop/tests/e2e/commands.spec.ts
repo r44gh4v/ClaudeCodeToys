@@ -53,7 +53,7 @@ test("copying a server that holds a key says who could read it before anything r
   await app.getByRole("button", { name: "issues", exact: true }).click();
   await app.getByRole("button", { name: "Copy or move issues" }).click();
   const dialog = app.getByRole("dialog", { name: 'Copy the server "issues"' });
-  await dialog.getByRole("radio", { name: "You, in one project" }).click();
+  await dialog.getByRole("radio", { name: /^You, in / }).click();
   await dialog.getByRole("button", { name: "Copy server" }).click();
   await expect(dialog).toContainText("Other accounts on this computer can read");
   await dialog.getByRole("button", { name: "Continue anyway" }).click();

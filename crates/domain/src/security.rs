@@ -414,6 +414,12 @@ fn broad_allow_warning(analysis: &RuleAnalysis, covers: &str) -> String {
 
 const DELETE_OR_SEND: &str = "It could delete files or send data away.";
 
+/// What a rule of a list is called where the person reads it: the page says
+/// "block" where the file says `deny`.
+fn rule_word(list: RuleList) -> &'static str {
+    if list == RuleList::Deny { "block" } else { list.key() }
+}
+
 /// Reports how `after` is less protective than `before`, in the settings file
 /// of the level `scope`.
 pub fn assess_settings_change(before: &Json, after: &Json, scope: ConfigScope) -> Vec<Assessment> {
@@ -466,10 +472,10 @@ pub fn assess_settings_change(before: &Json, after: &Json, scope: ConfigScope) -
             let analysis = analyse_rule(rule, list);
             let shown = redact_text(rule);
             if !analysis.valid {
-                let message = format!("The {} rule `{shown}` is not valid and Claude Code will skip it: {}", list.key(), analysis.notes.join(" "));
+                let message = format!("The {} rule `{shown}` is not valid and Claude Code will skip it: {}", rule_word(list), analysis.notes.join(" "));
                 findings.push(finding(Level::Warning, "permissions.invalid-rule", message, false));
             } else if let Some(version) = needs_version(&analysis) {
-                let message = format!("The {} rule `{shown}` needs Claude Code {version} or later. An older version skips it.", list.key());
+                let message = format!("The {} rule `{shown}` needs Claude Code {version} or later. An older version skips it.", rule_word(list));
                 findings.push(finding(Level::Info, "permissions.rule-needs-version", message, false));
             }
         }
@@ -491,7 +497,7 @@ pub fn assess_settings_change(before: &Json, after: &Json, scope: ConfigScope) -
             let covers = redact_text(&analyse_rule(rule, list).covers);
             let shown = redact_text(rule);
             let message = match list {
-                RuleList::Deny => format!("Removing the deny rule `{shown}` lifts the block on {covers}."),
+                RuleList::Deny => format!("Removing the block rule `{shown}` lifts the block on {covers}."),
                 _ => format!("Removing the ask rule `{shown}` means Claude may {} without asking.", bare_verb(&covers)),
             };
             findings.push(finding(Level::Warning, "permissions.protection-removed", message, true));
@@ -767,7 +773,7 @@ mod tests {
         let after = json!({"permissions": {"deny": ["rm", "Read(./.env)", "curl"], "ask": ["Bash()"]}});
         let findings = assess(&before, &after);
         assert_eq!(codes(&findings), vec!["permissions.invalid-rule", "permissions.invalid-rule"]);
-        assert!(findings[0].message.starts_with("The deny rule `curl` is not valid"), "{}", findings[0].message);
+        assert!(findings[0].message.starts_with("The block rule `curl` is not valid"), "{}", findings[0].message);
         assert!(findings.iter().all(|finding| !finding.needs_confirmation));
     }
 

@@ -250,7 +250,8 @@ fn ignored_paths(layer: &SettingsLayer, rules: &ScopeRules) -> Vec<(JsonPath, St
         if let Some(mode) = get_path(&layer.value, &path).and_then(Json::as_str)
             && USER_ONLY_MODES.contains(&mode)
         {
-            found.push((path, format!("\"{mode}\" only takes effect from user or managed settings, so Claude Code ignores it here.")));
+            let words = if mode == "auto" { "Auto mode" } else { "Skip all questions" };
+            found.push((path, format!("\"{words}\" works only when you or your organisation set it, so it is ignored here.")));
         }
     }
     for (key, allowed) in &rules.allowed {
@@ -358,7 +359,7 @@ mod tests {
         assert_eq!(mode.winner, Some(ConfigScope::User));
         assert_eq!(mode.ignored.len(), 1);
         assert_eq!(mode.ignored[0].scope, ConfigScope::Project);
-        assert!(mode.ignored[0].reason.contains("bypassPermissions"));
+        assert!(mode.ignored[0].reason.starts_with("\"Skip all questions\""));
 
         // The same value from user settings is honoured.
         let effective = resolve_settings(&[layer(ConfigScope::User, json!({"permissions": {"defaultMode": "auto"}}))], &ScopeRules::default());

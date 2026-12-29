@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
+  import BrokenFile from "@/components/BrokenFile.svelte";
   import LevelSentence, { scopeFromQuery } from "@/components/LevelSentence.svelte";
-  import { Button, Card, Chip, CodeText, ErrorState, Input, LoadingRows, Notice, Page, Row, RowMenu, type RowMenuItem, Section, Segmented } from "@/design-system";
+  import { Button, Card, Chip, CodeText, ErrorState, Input, LoadingRows, Page, Row, RowMenu, type RowMenuItem, Section, Segmented } from "@/design-system";
   import type { ConfigScope, JsonValue, RuleList, RuleReport } from "@/lib/ipc";
   import { useCommand } from "@/lib/query";
   import { router } from "@/navigation/router.svelte";
@@ -35,7 +36,9 @@
 
   const scope = $derived(scopeFromQuery(router.location.query.scope, project !== undefined, ["user", "project", "local", "managed", "effective"]));
   const layer = $derived(overview.data ? layerFor(overview.data, scope) : undefined);
-  const editable = $derived(scope !== "effective" && scope !== "managed" && (layer?.writable ?? false) && !layer?.parseProblem);
+  // A file that does not parse says nothing: no list or value of its level is shown as if it did.
+  const broken = $derived(scope !== "effective" && (overview.data?.layers.some((each) => each.scope === scope && each.parseProblem) ?? false));
+  const editable = $derived(scope !== "effective" && scope !== "managed" && (layer?.writable ?? false) && !broken);
 
   interface ShownRule {
     rule: string;
@@ -192,6 +195,7 @@
       .toSorted((a, b) => Number(b.key === "sandbox.enabled") - Number(a.key === "sandbox.enabled")),
   );
   const sandboxUnsupported = $derived(env?.os === "windows");
+  const INSTALL = /sudo apt-get install [a-z0-9 -]+/;
 
   async function change(item: SettingItem, value: JsonValue | undefined) {
     if (!layer) return false;
@@ -229,16 +233,15 @@
   {/snippet}
 
   {#if overview.isPending || registry.isPending}
-    <LoadingRows rows={5} label="Loading permissions" />
+    <LoadingRows rows={5} label="Loading permissions" titled />
   {:else if overview.error}
     <ErrorState message={overview.error.message} detail={overview.error.detail} onretry={() => overview.refetch()} />
   {:else if registry.error}
     <ErrorState message={registry.error.message} detail={registry.error.detail} onretry={() => registry.refetch()} />
   {:else}
-    {#if scope !== "effective" && scope !== "managed" && layer?.parseProblem}
-      <Notice tone="danger" title="This settings file is not valid JSON">Fix it on the Claude settings page (JSON view) before changing permissions here.</Notice>
-    {/if}
-
+    {#if broken}
+      <BrokenFile managed={scope === "managed"} />
+    {:else}
     {#if modeItems.length > 0}
       <Section title="How sessions start">
         {#each modeItems as item (`${layer?.file.path ?? scope}:${item.key}`)}
@@ -314,13 +317,14 @@
               meta={invalid || broad || exception || report?.analysis.notes.length ? facts : undefined}
               control={hidden ? show : undefined}
               menu={editable ? more : undefined}
+              class="[&_[data-row-title]]:line-clamp-1"
             />
           {/each}
         </Section>
       </div>
     {/each}
 
-    <Section title="Sandbox" description="A fence around Claude's commands. It limits writing, not reading, and a command can still run outside it: on a second try, or if it cannot start.">
+    <Section title="Sandbox" description="It limits writing, not reading, and a command can still run outside it: on a second try, or if it cannot start.">
       {#if sandboxUnsupported}
         <div role="alert">
           <Row
@@ -331,8 +335,12 @@
         </div>
       {/if}
       {#each sandboxProblems.data ?? [] as problem (problem.id)}
+        <!-- The command it names is set as one. -->
+        {#snippet said()}
+          <span class="text-fg-muted -mt-0.75 block max-w-[68ch] basis-full text-xs text-pretty"><CodeText text={problem.detail.replace(INSTALL, "`$&`")} /></span>
+        {/snippet}
         <div role="alert">
-          <Row title={problem.title} description={problem.detail} leading={attention} />
+          <Row title={problem.title} meta={said} leading={attention} />
         </div>
       {/each}
       {#if sandboxProblems.error}
@@ -347,6 +355,7 @@
         <PermissionSettingRow {item} {scope} file={layer?.file} {editable} project={project?.name ?? null} onchange={change} />
       {/each}
     </Section>
+    {/if}
   {/if}
 </Page>
 

@@ -7,7 +7,7 @@
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import { toast } from "svelte-sonner";
   import HiddenCredential from "@/components/HiddenCredential.svelte";
-  import { levelName } from "@/components/levels";
+  import { inheritedFrom, levelName } from "@/components/levels";
   import type { ScopeView, SettingItem } from "@/components/settings/model";
   import ComplexValue from "@/components/value/ComplexValue.svelte";
   import InlineValue from "@/components/value/InlineValue.svelte";
@@ -62,10 +62,30 @@
     if (isMode && typeof value === "string") return modeWord(value);
     return summarise(value);
   }
+  // At one level a value from somewhere else is never shown as this level's own.
   const readText = $derived.by(() => {
+    if (scope !== "effective" && item.here === undefined) return "Not set here";
     const value = shownValue ?? fallback;
     const hidden = typeof value === "string" && (shownValue === undefined ? fallbackHidden : concealed);
     return hidden ? MASK : words(value);
+  });
+  // A control that shows what another file sets says whose it is.
+  const inherited = $derived(changeable && inline && item.here === undefined && item.resolution?.winner ? inheritedFrom(item.resolution.winner) : null);
+  // A list is joined from every file, which the entries here do not show.
+  const joined = $derived(scope !== "effective" && item.resolution?.merge === "concat" && item.resolution.contributions.some((each) => each.scope !== scope));
+
+  // Another name for "manual", offered only where a file has it already.
+  const modes = $derived(
+    (entry?.value?.accepted ?? []).filter((option) => option.value !== "manual" || item.here === "manual" || item.effective === "manual"),
+  );
+
+  // Folders are counted as folders; other lists and maps as entries.
+  const folders = $derived(item.key === "permissions.additionalDirectories");
+  const listText = $derived.by(() => {
+    if (shownValue === undefined) return folders ? "Add folder" : "Add";
+    if (concealed && typeof shownValue === "string") return MASK;
+    if (folders && Array.isArray(shownValue)) return `${shownValue.length} ${shownValue.length === 1 ? "folder" : "folders"}`;
+    return summarise(shownValue);
   });
 
   // The list, map or raw value under the row.
@@ -79,6 +99,10 @@
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
     return typeof raw.details === "string" && raw.details !== (item.longDescription ?? item.description) ? raw.details : null;
   });
+  // An address in running text is offered as a button instead.
+  const LINK = /\s*See\s+(https:\/\/\S+?)\.?(?=\s|$)/g;
+  const longer = $derived([item.longDescription, details].filter((text): text is string => Boolean(text)));
+  const documentation = $derived(entry?.docUrl ?? longer.flatMap((text) => [...text.matchAll(LINK)].map((match) => match[1]))[0]);
   const contributions = $derived(item.resolution?.contributions ?? []);
   const masked = $derived(item.credentials.effective.length > 0 || item.credentials.here.length > 0);
 
@@ -93,9 +117,7 @@
     { label: about ? "Hide details" : "Show details", onselect: () => (about = !about) },
     ...(!inline && !changeable && shownValue !== undefined ? [{ label: entries ? "Hide the entries" : "Show the entries", onselect: () => (entries = !entries) }] : []),
     { label: "Copy the key", onselect: () => void navigator.clipboard.writeText(item.key).catch(() => toast.error("The key could not be copied.")) },
-    ...(entry?.docUrl
-      ? [{ label: "Open the documentation", onselect: () => openDocumentation(entry.docUrl ?? "") }]
-      : []),
+    ...(documentation ? [{ label: "Open the documentation", onselect: () => openDocumentation(documentation) }] : []),
     ...(editable && item.here !== undefined && scope !== "effective"
       ? [{ label: `Remove from "${levelName(scope as ConfigScope, project)}"`, danger: true, onselect: () => void onchange(item, undefined) }]
       : []),
@@ -135,15 +157,15 @@
       </SelectTrigger>
       <SelectContent class="max-w-96">
         <SelectItem value={UNSET} label="Not set"><span class="text-fg-muted">Not set</span></SelectItem>
-        {#each entry?.value?.accepted ?? [] as option (option.value)}
+        {#each modes as option (option.value)}
           <SelectItem value={option.value} label={modeWord(option.value)}>
             <div class="min-w-0">
               <div>{modeWord(option.value)}</div>
-              <div class="text-fg-muted text-caption whitespace-normal"><code>{option.value}</code>{option.description ? ` ${option.description}` : ""}</div>
+              {#if option.description}<div class="text-fg-muted text-caption whitespace-normal">{option.description}</div>{/if}
             </div>
           </SelectItem>
         {/each}
-        {#if current !== UNSET && !entry?.value?.accepted.some((option) => option.value === current)}
+        {#if current !== UNSET && !modes.some((option) => option.value === current)}
           <SelectItem value={current} label={current}>{current} <span class="text-fg-muted text-xs">(not a listed value)</span></SelectItem>
         {/if}
       </SelectContent>
@@ -154,9 +176,15 @@
   {:else if inline}
     <InlineValue {kind} spec={entry?.value} value={item.here} fallback={fallbackHidden && typeof fallback === "string" ? MASK : fallback} label={item.title} onchange={(value) => onchange(item, value)} />
   {:else}
-    <Button variant="outline" size="sm" aria-expanded={entries} aria-label={`${shownValue === undefined ? "Add to" : "Show"} ${item.title}`} onclick={() => (entries = !entries)}>
-      {shownValue === undefined ? "Add" : concealed && typeof shownValue === "string" ? MASK : summarise(shownValue)}
-      <ChevronDown class={cn("transition-transform", entries && "rotate-180")} />
+    <!-- The size of a select, so that the controls of one card are alike. -->
+    <Button
+      variant="outline"
+      aria-expanded={entries}
+      aria-label={shownValue === undefined ? (folders ? `Add folder: ${item.title}` : `Add to ${item.title}`) : `Show ${item.title}: ${listText}`}
+      onclick={() => (entries = !entries)}
+    >
+      {listText}
+      {#if shownValue !== undefined}<ChevronDown class={cn("transition-transform", entries && "rotate-180")} />{/if}
     </Button>
   {/if}
 {/snippet}
@@ -167,30 +195,39 @@
 
 {#snippet below()}
   {#if about}
-    <div class="flex flex-col gap-2" data-setting-details>
-      {#if item.longDescription}<p class="text-fg-muted max-w-[68ch] text-xs break-words">{item.longDescription}</p>{/if}
-      {#if details}<p class="text-fg-muted max-w-[68ch] text-xs break-words">{details}</p>{/if}
-      <DetailList compact>
+    <div class="flex flex-col gap-3" data-setting-details>
+      <DetailList>
         <dt>Key</dt>
         <dd><code class="break-all">{item.key}</code></dd>
+        {#if isMode && typeof shownValue === "string"}
+          <dt>Written as</dt>
+          <dd><code class="break-all">{shownValue}</code></dd>
+        {/if}
         {#if defaultValue !== undefined}
           <dt>Default</dt>
           <dd>{words(defaultValue)}</dd>
         {/if}
         <dt>Set in</dt>
         <dd>
-          {#each contributions as contribution, index (index)}
-            <div class="wrap-anywhere">{levelName(contribution.scope, project)}: {masked && typeof contribution.value === "string" ? MASK : words(contribution.value)}</div>
-          {:else}
-            No file sets it.
-          {/each}
-          {#if contributions.length > 1 && item.resolution?.merge === "concat"}<p class="text-fg-muted text-xs">The entries of every file apply together.</p>{/if}
+          <div class="min-w-0">
+            {#each contributions as contribution, index (index)}
+              <div>{levelName(contribution.scope, project)}: {masked && typeof contribution.value === "string" ? MASK : words(contribution.value)}</div>
+            {:else}
+              No file sets it.
+            {/each}
+            {#if contributions.length > 1 && item.resolution?.merge === "concat"}<p class="text-fg-muted">The entries of every file apply together.</p>{/if}
+          </div>
         </dd>
         {#if entry?.envVar}
           <dt>Variable</dt>
-          <dd><code class="break-all">{entry.envVar}</code> <span class="text-fg-muted text-xs">takes precedence when set</span></dd>
+          <dd><code class="break-all">{entry.envVar}</code> <span class="text-fg-muted">takes precedence when set</span></dd>
         {/if}
       </DetailList>
+      <!-- The reference's own words, which name values as they are written. -->
+      {#each longer as text (text)}<p class="text-fg-muted max-w-[68ch] text-xs break-words">{documentation ? text.replace(LINK, "") : text}</p>{/each}
+      {#if documentation}
+        <div><Button variant="outline" size="sm" aria-label={`Read the documentation for ${item.title}`} onclick={() => openDocumentation(documentation)}>Read the documentation</Button></div>
+      {/if}
     </div>
   {/if}
   {#if !inline && entries}
@@ -201,14 +238,18 @@
         <ComplexValue {kind} value={shownValue} label={item.title} draftKey={place} disabled={!changeable} secretKeys={revealed === place ? [] : credentials} onchange={(value) => onchange(item, value)} />
       {/if}
     </div>
+    {#if joined}<p class="text-fg-muted mt-2 text-xs">Entries in other files apply as well.</p>{/if}
   {/if}
 {/snippet}
+
+{#snippet source()}{inherited}{/snippet}
 
 <div data-setting={item.key}>
   <Row
     title={item.title}
     description={item.description}
     muted={item.state === "overridden" || item.state === "ignored"}
+    titleAside={inherited ? source : undefined}
     meta={flagged ? states : undefined}
     {control}
     menu={more}

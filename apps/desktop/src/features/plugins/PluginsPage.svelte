@@ -1,6 +1,8 @@
 <script lang="ts">
   import { tick } from "svelte";
   import LevelSentence from "@/components/LevelSentence.svelte";
+  import NoteLine from "@/components/NoteLine.svelte";
+  import QuietState from "@/components/QuietState.svelte";
   import { shortProject } from "@/components/levels";
   import {
     Button,
@@ -15,7 +17,6 @@
     ErrorState,
     Input,
     LoadingRows,
-    Notice,
     Page,
     Row,
     RowMenu,
@@ -124,6 +125,20 @@
   /** A level in the words of the level sentence, with the chosen project's name. */
   const sentence = (scope: PluginInstall["scope"]) => scopeSentence(scope, shortProject(project?.name) ?? "this project");
 
+  // A copy whose menu has nothing to offer keeps the menu's place, so that the switches stand under each other.
+  const anyMenu = $derived(plugins.data?.plugins.some((plugin) => plugin.installs.length === 1 && !lockedReason(plugin.installs[0]!)) ?? false);
+
+  // Which descriptions do not fit their one line, and so are repeated in full in the details.
+  let cut = $state<Record<string, boolean>>({});
+  const watchCut = (key: string) => (line: HTMLElement) => {
+    const check = () => (cut[key] = line.scrollWidth > line.clientWidth);
+    check();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(check);
+    observer.observe(line);
+    return () => observer.disconnect();
+  };
+
   // Which rows show their details, and the box for installing by name.
   let opened = $state<Record<string, boolean>>({});
   let byName = $state(false);
@@ -132,10 +147,13 @@
   let removingMarketplace = $state<MarketplaceInfo | null>(null);
 </script>
 
-<!-- A description on one line; it stands in full in the row's details. -->
-{#snippet oneLine(text: string, muted: boolean)}
-  <span class={["-mt-0.75 block max-w-[68ch] min-w-0 basis-full truncate text-xs", muted ? "text-fg-subtle" : "text-fg-muted"]}>{text}</span>
+<!-- A description on one line; one that does not fit stands in full in the row's details. -->
+{#snippet oneLine(key: string, text: string, muted: boolean)}
+  <span class={["-mt-0.75 block max-w-[68ch] min-w-0 basis-full truncate text-xs", muted ? "text-fg-subtle" : "text-fg-muted"]} {@attach watchCut(key)}>{text}</span>
 {/snippet}
+
+<!-- The place of a menu that has nothing to offer. -->
+{#snippet noMenu()}<span class="size-control-sm" aria-hidden="true"></span>{/snippet}
 
 <!-- What "Install by name" opens. -->
 {#snippet installForm()}
@@ -158,15 +176,23 @@
   {/snippet}
 
   {#if plugins.isPending}
-    <LoadingRows rows={4} label="Loading plugins" />
+    <LoadingRows rows={4} label="Loading plugins" titled />
   {:else if plugins.error}
     <ErrorState message={plugins.error.message} detail={plugins.error.detail} onretry={() => plugins.refetch()} />
   {:else if plugins.data}
-    {#each plugins.data.notes as note (note)}<Notice tone="info">{note}</Notice>{/each}
+    {#each plugins.data.notes as note (note)}<NoteLine text={note} warning={note.includes("could not be read")} />{/each}
 
-    <Section title="Installed" count={plugins.data.plugins.length}>
+    <Section title="Installed" count={plugins.data.plugins.length + plugins.data.missing.length}>
       {#each plugins.data.missing as missing (missing.id)}
         {const scope = $derived(missing.scope)}
+        {const name = $derived(missing.id.slice(0, missing.id.lastIndexOf("@")) || missing.id)}
+        {const key = $derived(`missing:${missing.id}`)}
+        {#snippet full()}
+          <DetailList>
+            <dt>Full name</dt>
+            <dd><code class="break-all">{missing.id}</code></dd>
+          </DetailList>
+        {/snippet}
         {#snippet install()}
           {#if scope !== "managed"}
             <Button variant="outline" size="sm" disabled={runner.busy} onclick={() => ask(missing.id, scope)}>Install it</Button>
@@ -174,9 +200,13 @@
         {/snippet}
         <div role="alert">
           <Row
-            title={`"${missing.id}" is turned on but not installed`}
-            description={scope === "managed" ? "Your organisation turns it on, but it is not installed here." : `It is turned on for ${sentence(scope)}, but not installed here.`}
+            title={`${name} is not installed`}
+            description={scope === "managed" ? "Your organisation turns it on." : `Turned on for ${sentence(scope)}.`}
             control={scope !== "managed" ? install : undefined}
+            menu={anyMenu ? noMenu : undefined}
+            details={full}
+            open={opened[key] ?? false}
+            onopenchange={(open) => (opened[key] = open)}
           >
             {#snippet leading()}<span class="rounded-pill bg-warning mt-1.5 size-[calc(var(--spacing)*1.75)]" aria-hidden="true"></span>{/snippet}
           </Row>
@@ -191,18 +221,18 @@
         {const key = $derived(`installed:${plugin.id}`)}
         {const flagged = $derived(plugin.elsewhere || !plugin.present || above !== undefined || Boolean(plugin.versions))}
         {#snippet facts()}
-          {#if plugin.description}{@render oneLine(plugin.description, plugin.enabled === false)}{/if}
+          {#if plugin.description}{@render oneLine(key, plugin.description, plugin.enabled === false)}{/if}
           {#if plugin.elsewhere}
-            <Chip tone="warning" title={`${plugin.installPath} names another computer. Looking would sign you in there, so ClaudeCodeToys does not.`}>On another computer, not checked</Chip>
+            <QuietState title={`${plugin.installPath} names another computer. Looking would sign you in there, so ClaudeCodeToys does not.`}>On another computer, not checked</QuietState>
           {:else if !plugin.present}
             <Chip tone="danger" title={`Expected at ${plugin.installPath}`}>Files missing</Chip>
           {/if}
           {#if above}
-            <Chip tone="warning" class="whitespace-normal" title="A higher-priority settings file decides this, so the switch here may not change the result">
+            <QuietState class="whitespace-normal" title="A higher-priority settings file decides this, so the switch here may not change the result">
               {above.enabled ? "On" : "Off"} for {sentence(above.scope)}
-            </Chip>
+            </QuietState>
           {/if}
-          {#if plugin.versions}<Chip tone="warning">Only some versions</Chip>{/if}
+          {#if plugin.versions}<QuietState>Needs a certain version</QuietState>{/if}
         {/snippet}
         {#snippet toggle()}
           <span class="text-fg-muted text-xs" aria-hidden="true">{plugin.enabled !== false ? "On" : "Off"}</span>
@@ -216,8 +246,8 @@
           {#if only}{@render actions(plugin, only, `More for ${plugin.name}`)}{/if}
         {/snippet}
         {#snippet about()}
-          <DetailList compact>
-            {#if plugin.description}
+          <DetailList>
+            {#if plugin.description && cut[key]}
               <dt>What it does</dt>
               <dd class="wrap-anywhere">{plugin.description}</dd>
             {/if}
@@ -249,7 +279,7 @@
             <dd>
               {#if only}
                 <span class="wrap-anywhere">{installLabel(only)}</span>
-                {#if lockedReason(only)}<p class="text-fg-muted text-xs wrap-anywhere">{lockedReason(only)}</p>{/if}
+                {#if lockedReason(only)}<p class="text-fg-muted basis-full text-xs wrap-anywhere">{lockedReason(only)}</p>{/if}
               {:else}
                 <ul class="flex flex-col gap-1" aria-label={`Installed copies of ${plugin.name}`}>
                   {#each plugin.installs as copy (`${copy.scope} ${copy.projectPath ?? ""}`)}
@@ -273,7 +303,7 @@
           muted={plugin.enabled === false}
           meta={plugin.description || flagged ? facts : undefined}
           control={toggle}
-          menu={only && !lockedReason(only) ? more : undefined}
+          menu={only && !lockedReason(only) ? more : anyMenu ? noMenu : undefined}
           details={about}
           open={opened[key] ?? false}
           onopenchange={(open) => (opened[key] = open)}
@@ -302,7 +332,7 @@
           {const installed = $derived(isInstalledAt(plugins.data?.plugins ?? [], entry.id, chosen))}
           {const key = $derived(`offered:${entry.id}`)}
           {#snippet facts()}
-            {@render oneLine(entry.description ?? "", false)}
+            {@render oneLine(key, entry.description ?? "", false)}
           {/snippet}
           {#snippet offer()}
             {#if installed}
@@ -312,8 +342,8 @@
             {/if}
           {/snippet}
           {#snippet about()}
-            <DetailList compact>
-              {#if entry.description}
+            <DetailList>
+              {#if entry.description && cut[key]}
                 <dt>What it does</dt>
                 <dd class="wrap-anywhere">{entry.description}</dd>
               {/if}
@@ -368,8 +398,9 @@
       {/if}
       {#each plugins.data.marketplaces as marketplace (marketplace.name)}
         {#snippet facts()}
-          <span class="text-fg-subtle text-xs">{marketplace.installedPlugins} installed</span>
-          {#if marketplace.lastUpdated}<span class="text-fg-subtle text-xs">refreshed {relativeTime(marketplace.lastUpdated)}</span>{/if}
+          <span class="text-fg-subtle -mt-0.75 block min-w-0 basis-full text-xs wrap-anywhere">
+            <code>{marketplace.source}</code> · {marketplace.installedPlugins} installed{marketplace.lastUpdated ? ` · refreshed ${relativeTime(marketplace.lastUpdated)}` : ""}
+          </span>
         {/snippet}
         {#snippet more()}
           <RowMenu
@@ -381,7 +412,7 @@
             ]}
           />
         {/snippet}
-        <Row title={marketplace.name} code={marketplace.source} meta={facts} menu={more} />
+        <Row title={marketplace.name} meta={facts} menu={more} />
       {/each}
       <div class="px-row-x py-row-y">
         <form
@@ -451,7 +482,8 @@
 <Dialog open={removingMarketplace !== null} onOpenChange={(open) => !open && (removingMarketplace = null)}>
   <DialogContent class="sm:max-w-md">
     <DialogHeader>
-      <DialogTitle>Remove the marketplace "{removingMarketplace?.name}"?</DialogTitle>
+      <!-- A long name breaks as a whole, not at one of its hyphens. -->
+      <DialogTitle>Remove the marketplace <span class="inline-block max-w-full wrap-anywhere">"{removingMarketplace?.name}"?</span></DialogTitle>
       <DialogDescription>
         {#if removingMarketplace && removingMarketplace.installedPlugins > 0}
           {removingMarketplace.installedPlugins} installed {removingMarketplace.installedPlugins === 1 ? "plugin comes" : "plugins come"} from it and will no longer update.

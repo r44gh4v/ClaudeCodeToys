@@ -140,6 +140,25 @@ export function replaceHook(groups: readonly JsonValue[], at: HookPosition, draf
 /** The kinds of hook the app can describe, in words. */
 export const typeLabels: Record<HandlerKind, string> = { command: "Shell command", prompt: "Prompt for Claude", http: "Web request" };
 
+/** A handler's `type` in words; one the app cannot describe keeps its own name. */
+export function kindWord(type: unknown): string {
+  return typeof type === "string" && type !== "" ? (typeLabels[type as HandlerKind] ?? type) : "Unknown type";
+}
+
+/**
+ * What to say under the chosen moment. A sentence that only repeats its plain
+ * title ("Hooks that run before tool calls") is left out, with any bare
+ * address; what else there is to know stays.
+ */
+export function eventHint(description: string | undefined, titled: boolean): string {
+  if (!description) return "";
+  if (!titled) return description;
+  return description
+    .replace(/^(UNDOCUMENTED\.\s*)?Hooks that .*?(\.\s+(?=[A-Z])|\.?$)/s, "")
+    .replace(/\s*See https?:\/\/\S+/g, "")
+    .trim();
+}
+
 /**
  * What a matcher names, in words: `Edit|Write` reads as "Edit or Write". Null
  * when it names everything. A pattern that is more than a list of names is

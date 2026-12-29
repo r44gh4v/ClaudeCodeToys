@@ -138,21 +138,24 @@
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
-    <span>on</span>
-    <DropdownMenu>
-      <DropdownMenuTrigger>
-        {#snippet child({ props })}
-          <Button {...props} variant="outline" class={cn(trigger)}>
-            <span class="sr-only">On computer:</span>
-            <span class="truncate">{environment}</span>
-            <ChevronDown class="text-fg-subtle size-icon" />
-          </Button>
-        {/snippet}
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" class="w-72">
-        <EnvironmentItems />
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <!-- "on" goes to the next line together with the computer it names. -->
+    <span class="inline-flex max-w-full min-w-0 items-center gap-2">
+      <span>on</span>
+      <DropdownMenu>
+        <DropdownMenuTrigger>
+          {#snippet child({ props })}
+            <Button {...props} variant="outline" class={cn(trigger)}>
+              <span class="sr-only">On computer:</span>
+              <span class="truncate">{environment}</span>
+              <ChevronDown class="text-fg-subtle size-icon" />
+            </Button>
+          {/snippet}
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" class="w-72">
+          <EnvironmentItems />
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </span>
   </div>
   <!-- There before it has words, so that a screen reader hears them arrive. -->
   <p class={readOnly ? "text-fg-muted mt-3 flex items-start gap-2 text-xs" : "sr-only"} role="status">

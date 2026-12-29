@@ -590,16 +590,17 @@ test("check MCP connections: the servers are named first, then each shows its re
   await app.getByRole("button", { name: "Check connections" }).click();
   const confirm = app.getByRole("dialog", { name: "Check connections?" });
   await expect(confirm).toContainText("issues");
-  await expect(confirm).toContainText("starts a program on this computer");
-  await expect(confirm).toContainText("contacts an address");
-  await expect(confirm).toContainText("github: waiting for your approval, so Claude Code does not start it.");
+  await expect(confirm).toContainText("Starts a program on this computer");
+  await expect(confirm).toContainText("Contacts an address");
+  await expect(confirm).toContainText("github");
+  await expect(confirm).toContainText("Waiting for your approval, so Claude Code does not start it.");
   await confirm.getByRole("button", { name: "Check now" }).click();
   await expect(confirm).toBeHidden();
 
   // A result on each server, with the time of the check.
   const check = main.getByRole("region", { name: "Connection check" });
   await expect(check).toContainText("Connections checked just now");
-  await expect(check).toContainText("1 connected, 1 could not connect, 1 needs sign-in, 2 not checked.");
+  await expect(check).toContainText("1 connected, 1 could not connect, 1 needs sign-in, 2 waiting for approval.");
   const card = (scope: string, name: string) => app.getByTestId(`mcp-server-${scope}-${name}`);
   await expect(card("user", "issues")).toContainText("Connected");
   await expect(card("user", "search")).toContainText("Could not connect");

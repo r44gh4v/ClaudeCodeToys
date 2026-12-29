@@ -32,8 +32,11 @@ test("approving a server turned off in your own settings turns it back on", asyn
     await openPage(app, "MCP servers");
     const server = app.getByTestId("mcp-server-project-github");
     await expect(server).toContainText("Turned off");
-    await server.getByRole("button", { name: "Approve" }).click();
+    await server.getByRole("button", { name: "Turn on" }).click();
     await review(app).getByRole("button", { name: "Turn back on" }).click();
+    // The row says nothing about an approved server; its details do.
+    await expect(server).not.toContainText("Turned off");
+    await server.getByRole("button", { name: "github", exact: true }).click();
     await expect(server).toContainText("Approved");
     expect(await backend.file(USER_SETTINGS)).not.toContain('"github"');
   } finally {

@@ -17,3 +17,29 @@ export function levelMark(scope: ScopeChoice, project: string | null = null): st
 
 /** A project's name in a narrow choice; a very long one is left as "this project". */
 export const shortProject = (name: string | null | undefined): string | null => (name && name.length <= 24 ? name : null);
+
+/**
+ * A level as one of the choices of a form, short enough for one line: the
+ * dialogs that add, copy, import and export say it the same way.
+ */
+export function choiceWords(scope: "user" | "project" | "local", project: string | null = null): string {
+  if (scope === "user") return "You, everywhere";
+  const name = project ?? "a project";
+  return scope === "project" ? `Everyone on ${name}` : `You, in ${name}`;
+}
+
+/** Where a value comes from that the level on screen does not set itself. */
+export function inheritedFrom(scope: ScopeChoice): string {
+  switch (scope) {
+    case "user":
+      return "from your settings";
+    case "project":
+      return "from this project";
+    case "local":
+      return "from your settings for this project";
+    case "managed":
+      return "from your organisation";
+    case "effective":
+      return "from another file";
+  }
+}

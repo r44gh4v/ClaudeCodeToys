@@ -18,7 +18,7 @@ An MCP server is a program or web service that offers Claude extra tools, such a
 
 Some web services want you to sign in. After a check, the server's row says so: press **Sign in** to see a command, copy it, run it in a terminal, and finish in the browser. **Sign out**, in the server's details, removes that sign-in again after asking you.
 
-A server that a project brings along waits for your say: **Approve** it, or leave it off. Open a server's row to see its details, with **Change**, **Copy or move** and **Remove**. **Import** and **Export** are in the three-dot menu at the top of the page.
+A server that a project brings along waits for your say: **Approve** it, or leave it off. One you turned off shows **Turn on**. Open a server's row to see its details, with **Change**, **Copy or move** and **Remove**. **Import** and **Export** are in the three-dot menu at the top of the page.
 
 A server that is only yours, in every project or in one, is kept by Claude Code itself. Adding, changing or removing one is not recorded in **History**, so a removal cannot be undone. Before you remove one, note its address or command and any key it needs. A server shared with everyone on a project is in a file in the project, and changes to that file made here are recorded.
 

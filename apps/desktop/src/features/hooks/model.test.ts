@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "@/lib/ipc";
-import { type HookDraft, appendHook, draftOf, handlerFrom, hookTitle, isEditable, matcherWords, removeHook, replaceHook, locateHook } from "./model";
+import { type HookDraft, appendHook, draftOf, handlerFrom, hookTitle, isEditable, matcherWords, removeHook, replaceHook, locateHook, eventHint, kindWord } from "./model";
 
 const format: JsonValue = { type: "command", command: "prettier --write .", timeout: 30, futureKey: { keep: true } };
 const lint: JsonValue = { type: "command", command: "eslint ." };
@@ -117,5 +117,21 @@ describe("the words of a hook's row", () => {
   it("leaves a pattern that is more than a list of names as it is written", () => {
     expect(matcherWords("mcp__(a|b)__.*")).toBe("mcp__(a|b)__.*");
     expect(matcherWords("^Bash$")).toBe("^Bash$");
+  });
+});
+
+describe("what is said under the chosen moment", () => {
+  it("leaves out a sentence that only repeats the title, and a bare address", () => {
+    expect(eventHint("Hooks that run before tool calls", true)).toBe("");
+    expect(eventHint("Hooks that run before tool calls. They can stop the call. See https://example.com/hooks", true)).toBe("They can stop the call.");
+    expect(eventHint("Runs when a session is compacted.", true)).toBe("Runs when a session is compacted.");
+    expect(eventHint("Hooks that run before tool calls", false)).toBe("Hooks that run before tool calls");
+    expect(eventHint(undefined, true)).toBe("");
+  });
+
+  it("names a kind the app cannot describe by its own word", () => {
+    expect(kindWord("command")).toBe("Shell command");
+    expect(kindWord("mcp_tool")).toBe("mcp_tool");
+    expect(kindWord(undefined)).toBe("Unknown type");
   });
 });

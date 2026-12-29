@@ -107,7 +107,11 @@
     <ul class="flex min-h-0 flex-col gap-4 overflow-y-auto pr-1">
       {#each templates as template (template.id)}
         <li class="flex flex-col gap-1.5">
-          <span class="text-fg text-sm font-medium">{template.name}</span>
+          <!-- "Add" stands beside the name, as in the other lists of things to add. -->
+          <div class="flex items-center gap-3">
+            <span class="text-fg min-w-0 flex-1 text-sm font-medium">{template.name}</span>
+            <Button variant="outline" size="sm" disabled={changes.busy} aria-label={`Add: ${template.name}`} onclick={() => useTemplate(template)}>Add</Button>
+          </div>
           <p class="text-fg-muted text-xs">{template.description} {template.needs}</p>
           {const long = $derived(template.command.length > LONG)}
           <div class="bg-sunken rounded-control px-3 py-2">
@@ -115,12 +119,11 @@
           </div>
           {#if long}
             <div>
-              <Button variant="ghost" size="sm" class="-ml-2.5" aria-expanded={whole[template.id] ?? false} aria-label={`${whole[template.id] ? "Show less of" : "Show the whole command of"} ${template.name}`} onclick={() => (whole[template.id] = !whole[template.id])}>
+              <Button variant="ghost" size="sm" class="-ml-3" aria-expanded={whole[template.id] ?? false} aria-label={`${whole[template.id] ? "Show less of" : "Show the whole command of"} ${template.name}`} onclick={() => (whole[template.id] = !whole[template.id])}>
                 {whole[template.id] ? "Show less" : "Show the whole command"}
               </Button>
             </div>
           {/if}
-          <div><Button variant="outline" size="sm" disabled={changes.busy} aria-label={`Add: ${template.name}`} onclick={() => useTemplate(template)}>Add</Button></div>
         </li>
       {/each}
     </ul>

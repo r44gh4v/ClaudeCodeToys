@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Label, Notice, Segmented, Select, SelectContent, SelectItem, SelectTrigger, Switch } from "@/design-system";
+  import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Label, Notice, Select, SelectContent, SelectItem, SelectTrigger, Switch } from "@/design-system";
   import { BackendError, type McpCopyPlan, type McpScope, type McpServer, backend } from "@/lib/ipc";
   import { changes } from "@/stores/changes.svelte";
   import { useProjects } from "@/stores/context.svelte";
   import { runner } from "@/stores/runner.svelte";
   import { session } from "@/stores/session.svelte";
+  import WhoFor from "./WhoFor.svelte";
 
   interface Props {
     server: McpServer | null;
@@ -43,15 +44,8 @@
     cautions = [];
   };
 
-  const targets = $derived(
-    (["user", "project", "local"] as const).map((scope) => ({
-      value: scope,
-      // The project is chosen in the box below.
-      label: scope === "user" ? "You, in every project" : scope === "project" ? "Everyone on a project" : "You, in one project",
-      disabled: scope !== "user" && (projects.data?.length ?? 0) === 0,
-    })),
-  );
-  const toName = $derived(projects.data?.find((item) => item.path === toProject)?.name ?? "Choose a project");
+  // The project is chosen in the box below, and the choices name it.
+  const chosen = $derived(projects.data?.find((item) => item.path === toProject)?.name ?? null);
 
   async function submit() {
     const source = server;
@@ -105,15 +99,18 @@
         <DialogDescription>Its values are copied for you and are never shown here.</DialogDescription>
       </DialogHeader>
       <div class="flex min-h-0 flex-col gap-4 overflow-y-auto pr-1">
-        <div class="flex flex-col gap-1.5">
-          <Label>Who is the copy for</Label>
-          <Segmented label="Who is the copy for" value={toScope} options={targets} onchange={(next) => choose(() => (toScope = next))} class="flex-wrap" />
-        </div>
+        <WhoFor
+          label="Who is the copy for"
+          value={toScope === "managed" ? "user" : toScope}
+          project={chosen}
+          withoutProject={(projects.data?.length ?? 0) === 0}
+          onchange={(level) => choose(() => (toScope = level))}
+        />
         {#if toScope !== "user"}
           <div class="flex flex-col gap-1.5">
             <Label for="mcp-copy-project">Project</Label>
             <Select type="single" value={toProject} onValueChange={(next) => choose(() => (toProject = next))}>
-              <SelectTrigger id="mcp-copy-project" class="w-full">{toName}</SelectTrigger>
+              <SelectTrigger id="mcp-copy-project" class="w-full">{chosen ?? "Choose a project"}</SelectTrigger>
               <SelectContent class="max-h-72">
                 {#each projects.data ?? [] as item (item.id)}<SelectItem value={item.path} label={item.name}>{item.name}</SelectItem>{/each}
               </SelectContent>

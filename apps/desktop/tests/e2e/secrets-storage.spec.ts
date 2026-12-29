@@ -19,7 +19,7 @@ test("adding a server never shows its credentials in the run dialog", async ({ a
   await app.getByRole("main").getByRole("button", { name: "Add server" }).first().click();
   const form = app.getByRole("dialog");
   await form.getByRole("textbox", { name: "Name", exact: true }).fill("private");
-  await form.getByRole("radio", { name: /every project/ }).click();
+  await form.getByRole("radio", { name: "You, everywhere" }).click();
   await form.getByRole("textbox", { name: "Program" }).fill("npx");
   await form.getByRole("textbox", { name: "Arguments, one per line" }).fill("server\n--api-key\n9f8a7b6c5d");
   await form.getByRole("button", { name: "Add server" }).click();
