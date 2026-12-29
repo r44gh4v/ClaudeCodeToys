@@ -18,6 +18,7 @@ function item(key: string, here: JsonValue | undefined, entry: Partial<Capabilit
     credentials: { here: [], effective: [] },
     ignoredReason: null,
     needs: null,
+    levels: [],
   };
 }
 

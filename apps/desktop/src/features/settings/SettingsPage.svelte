@@ -1,11 +1,14 @@
 <script lang="ts">
+  import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import Search from "@lucide/svelte/icons/search";
+  import X from "@lucide/svelte/icons/x";
+  import { tick } from "svelte";
   import LevelSentence from "@/components/LevelSentence.svelte";
   import RawFileEditor from "@/components/RawFileEditor.svelte";
-  import { Button, EmptyState, ErrorState, Input, LoadingRows, Notice, Page, Section, Segmented, Switch, scopeMeta } from "@/design-system";
-  import { cn } from "@/lib/cn";
+  import ReadError from "@/components/settings/ReadError.svelte";
+  import { ownWords } from "@/components/settings/words";
+  import { Button, Card, Chip, EmptyState, Input, LoadingRows, Notice, Page, Row, RowMenu, type RowMenuItem, Section, Switch } from "@/design-system";
   import type { JsonEdit, JsonValue } from "@/lib/ipc";
-  import { lessMotion } from "@/lib/motion";
   import { useCommand } from "@/lib/query";
   import { router } from "@/navigation/router.svelte";
   import { changes } from "@/stores/changes.svelte";
@@ -16,16 +19,25 @@
     type ScopeView,
     type SettingItem,
     buildItems,
+    categorySlug,
+    categoryTitle,
     compareCategories,
     credentialSummary,
     globalRows,
+    isOrganisationOnly,
     layerFor,
     matchesSearch,
     outdatedSettings,
     resetEdits,
+    sortSettings,
+    splitCategories,
   } from "@/components/settings/model";
+  import CategoryFold from "./CategoryFold.svelte";
   import CompareScopes from "./CompareScopes.svelte";
   import GlobalSettings from "./GlobalSettings.svelte";
+
+  const GLOBAL_TITLE = "Kept by Claude Code itself";
+  const GLOBAL_ABOUT = "These live in ~/.claude.json. Change them with /config inside Claude Code.";
 
   const projects = useProjects();
   const status = useEnvironmentStatus();
@@ -37,6 +49,9 @@
     { enabled: () => !projects.isPending },
   );
   const registry = useCommand("registry_get", () => ({ environment: session.environment, kinds: ["setting", "env-var"] }), { staleTime: 5 * 60_000 });
+  // A query tells a page about changes only in what the page has already read. The failure is read
+  // from the start, or one that comes before the rows are drawn is never shown.
+  $effect.pre(() => void registry.error);
   // The first look at an installation can take most of a minute in WSL, and
   // adds no setting, so the page does not wait for it.
   const bundled = useCommand("registry_bundled", () => ({ environment: session.environment, kinds: ["setting", "env-var"] }), {
@@ -55,6 +70,7 @@
   });
   const comparing = $derived(query.view === "compare");
   const view = $derived(query.view === "raw" && scope !== "effective" ? "raw" : "form");
+  const listing = $derived(view === "form" && !comparing);
   const focusKey = $derived(query.key ?? null);
 
   // Each new filter can draw hundreds of rows, so it waits for a pause in the typing.
@@ -66,13 +82,17 @@
     return () => clearTimeout(timer);
   });
   let onlySet = $state(false);
+  const filtering = $derived(search.trim() !== "" || onlySet);
+  // The linked setting once the link has been let go of. It stays in the list,
+  // so that choosing another level does not take it away.
+  let pinned = $state<string | null>(null);
 
   // Organisation settings can be several files, merged in order.
   const managedFiles = $derived(overview.data?.layers.filter((item) => item.scope === "managed" && item.exists) ?? []);
   const layer = $derived(overview.data ? layerFor(overview.data, scope) : undefined);
   const editable = $derived(scope !== "effective" && scope !== "managed" && (layer?.writable ?? false) && !layer?.parseProblem);
 
-  // The JSON view shows the file as written and cannot mask it, so a file
+  // The text view shows the file as written and cannot mask it, so a file
   // holding credentials is shown only after the user asks, or stays shown when
   // they save into it from here (the editor then judges what the file holds).
   // Either holds only while that file stays on screen in this view.
@@ -102,14 +122,15 @@
       : [],
   );
 
+  const isSet = (item: SettingItem) => (scope === "effective" ? item.effective !== undefined : item.here !== undefined);
+
   const visible = $derived(
     items.filter((item) => {
-      if (item.key === focusKey) return true;
+      if (item.key === focusKey || (item.key === pinned && !filtering)) return true;
       if (!matchesSearch(item, search)) return false;
-      const isSet = scope === "effective" ? item.effective !== undefined : item.here !== undefined;
-      if (onlySet) return isSet;
+      if (onlySet) return isSet(item);
       // Advanced settings stay out of the way unless asked for, searched for or already set.
-      return session.advanced || search.trim() !== "" || isSet || !(item.entry?.advanced ?? true);
+      return session.advanced || search.trim() !== "" || isSet(item) || !(item.entry?.advanced ?? true);
     }),
   );
 
@@ -123,8 +144,12 @@
       list.push(item);
       byCategory.set(item.category, list);
     }
-    return [...byCategory.entries()].sort(([a], [b]) => compareCategories(a, b));
+    return [...byCategory.entries()]
+      .map(([category, members]) => [category, sortSettings(members, search)] as const)
+      .sort(([a], [b]) => compareCategories(a, b));
   });
+  // A search or "Only what is set" shows everything it matches, unfolded.
+  const shown = $derived(filtering ? { open: groups, folded: [] } : splitCategories(groups));
 
   const globals = $derived(
     (scope === "user" || scope === "effective") && overview.data
@@ -132,7 +157,59 @@
       : [],
   );
 
-  const hiddenAdvanced = $derived(session.advanced ? 0 : items.length - visible.length);
+  /** Said once for a group that only an organisation can set, instead of on every row. */
+  const organisationNote = (members: readonly SettingItem[]) =>
+    scope !== "managed" && scope !== "effective" && members.every((item) => isOrganisationOnly(item.entry)) ? "Only your organisation can set these." : undefined;
+
+  const hiddenAdvanced = $derived(session.advanced || filtering ? 0 : items.length - visible.length);
+
+  // Which folded categories are open is part of the address. A linked setting
+  // opens the one it is in.
+  const openSlugs = $derived(new Set((query.open ?? "").split(",").filter(Boolean)));
+  const linkedSlug = $derived.by(() => {
+    if (focusKey === null) return null;
+    const item = items.find((candidate) => candidate.key === focusKey);
+    if (item) return categorySlug(item.category);
+    return globals.some((entry) => entry.name === focusKey) ? categorySlug(GLOBAL_TITLE) : null;
+  });
+  const isOpen = (category: string) => openSlugs.has(categorySlug(category)) || linkedSlug === categorySlug(category);
+  const listed = (slugs: readonly string[]) => [...new Set(slugs)].join(",") || undefined;
+
+  function toggle(category: string) {
+    const slug = categorySlug(category);
+    if (!isOpen(category)) return router.replaceQuery({ open: listed([...openSlugs, slug]) });
+    // Closing the fold that holds the linked setting lets go of the link.
+    router.replaceQuery({ open: listed([...openSlugs].filter((other) => other !== slug)), ...(linkedSlug === slug ? { key: undefined } : {}) });
+  }
+
+  /**
+   * What to write in the address once the person does something on the page: the
+   * linked setting has been arrived at, so it stops pulling the page to itself,
+   * and its category stays open.
+   */
+  function arrived(): Record<string, string | undefined> {
+    // Before the settings are read, the linked one has no category yet: keep the link.
+    if (focusKey === null || items.length === 0) return {};
+    pinned = focusKey;
+    return { key: undefined, open: listed(linkedSlug ? [...openSlugs, linkedSlug] : [...openSlugs]) };
+  }
+  const letGo = () => {
+    if (focusKey !== null) router.replaceQuery(arrived());
+  };
+
+  let searchBox = $state<HTMLInputElement | null>(null);
+  function clearSearch() {
+    typed = "";
+    search = "";
+    letGo();
+    searchBox?.focus();
+  }
+
+  function showAll() {
+    typed = "";
+    search = "";
+    onlySet = false;
+  }
 
   async function change(item: SettingItem, value: JsonValue | undefined) {
     if (!layer) return false;
@@ -141,201 +218,332 @@
       { file: layer.file, baseRevision: layer.revision ?? null, change: { kind: "jsonEdits", edits: [edit] } },
       {
         feature: "settings",
-        summary: value === undefined ? `Removed "${item.title}" from ${scopeMeta[layer.scope].label.toLowerCase()} settings` : `Changed "${item.title}"`,
+        summary: value === undefined ? `Removed "${item.title}" from ${ownWords(layer.scope, project?.name ?? null)}` : `Changed "${item.title}"`,
       },
     );
   }
 
   const outdated = $derived(editable && overview.data ? outdatedSettings(items, overview.data, scope, status.data?.activeVersion ?? null) : []);
 
-  /** Several removals or moves in one file, shown together and saved as one change. */
-  function batch(edits: JsonEdit[], summary: string, confirmLabel: string) {
+  /**
+   * Several removals or moves in one file, shown together and saved as one
+   * change. A reset names what it does, also when it lowers protection.
+   */
+  function batch(edits: JsonEdit[], summary: string, confirmLabel: string, question?: string, under?: string) {
     if (!layer || edits.length === 0) return;
     void changes.apply(
       { file: layer.file, baseRevision: layer.revision ?? null, change: { kind: "jsonEdits", edits } },
-      { feature: "settings", summary, review: true, confirmLabel },
+      { feature: "settings", summary, review: true, confirmLabel, question, under },
     );
   }
 
-  function categoryId(category: string): string {
-    return `category-${category.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
-  }
+  /** Why nothing can be reset now. */
+  const noReset = $derived(
+    scope === "effective"
+      ? "Choose one file first. This view is all of them together."
+      : !editable
+        ? "This file cannot be changed here."
+        : resetEdits(items).length === 0
+          ? "Nothing in this file can be reset."
+          : undefined,
+  );
 
-  function jump(category: string) {
-    document.getElementById(categoryId(category))?.scrollIntoView({ block: "start", behavior: lessMotion() ? "auto" : "smooth" });
-  }
+  const fileMenu = $derived.by(() => {
+    const menu: RowMenuItem[] = [];
+    if (view !== "raw") {
+      menu.push({
+        label: "Edit as text",
+        unavailable: scope === "effective" ? "Choose one file first. This view is all of them together." : undefined,
+        onselect: () => router.replaceQuery({ ...arrived(), view: "raw" }),
+      });
+    }
+    if (!comparing) menu.push({ label: "Compare files", onselect: () => router.replaceQuery({ ...arrived(), view: "compare" }) });
+    if (listing) {
+      menu.push({
+        label: "Reset this file…",
+        danger: true,
+        unavailable: noReset,
+        onselect: () => {
+          const file = ownWords(scope as "user", project?.name ?? null);
+          batch(resetEdits(items), `Reset ${file}`, "Reset file", "Reset this file and lower protection?", `Removes every recognised setting from ${file}.`);
+        },
+      });
+    }
+    return menu;
+  });
+
+  // "Back to the list" goes when it is used: the focus goes to the menu beside it.
+  let tools = $state<HTMLElement>();
+  let wasListing = true;
+  $effect(() => {
+    const now = listing;
+    if (now && !wasListing) {
+      void tick().then(() => {
+        if (!document.activeElement || document.activeElement === document.body) tools?.querySelector<HTMLElement>("[data-row-menu]")?.focus();
+      });
+    }
+    wasListing = now;
+  });
+
+  const levelNote = $derived.by(() => {
+    // The order in which files win is in each row's details.
+    if (scope === "effective") return "All your files together. Choose a level above to change a value.";
+    if (scope === "managed") {
+      return managedFiles.length > 0
+        ? "Read only. These override your own settings."
+        : "Read only. No managed settings are installed on this computer.";
+    }
+    // The text view says it beside the text.
+    if (view === "form" && layer && !layer.writable && !layer.parseProblem) return `Read only. ${layer.readOnlyReason ?? "This file cannot be changed here."}`;
+    return false;
+  });
+  const notThereYet = $derived(listing && editable && layer && !layer.exists ? layer.file.path : null);
 </script>
 
-<Page title="Claude settings" description="Every setting Claude Code reads, with the file each value comes from. Changes are saved straight away and can be undone." wide>
-  {#snippet level()}
-    <LevelSentence
-      value={scope}
-      note={false}
-      onchange={(next) => router.replaceQuery({ scope: next === "user" ? undefined : next, view: next === "effective" || comparing ? undefined : query.view })}
+{#snippet categoryMenu(category: string)}
+  <!-- The whole group, whatever the filters show of it. -->
+  {const all = $derived(items.filter((item) => item.category === category))}
+  {#if editable && category !== "Unrecognised keys" && resetEdits(all).length > 0}
+    {const title = $derived(categoryTitle(category))}
+    <RowMenu
+      label={`More for ${title}`}
+      items={[
+        {
+          label: `Reset ${title}…`,
+          danger: true,
+          onselect: () =>
+            batch(
+              resetEdits(all),
+              `Reset "${title}" settings`,
+              "Reset",
+              `Reset ${title} and lower protection?`,
+              `Removes every setting under ${title} from ${ownWords(scope as "user", project?.name ?? null)}.`,
+            ),
+        },
+      ]}
     />
-  {/snippet}
-  {#snippet toolbar()}
-    <Button variant="outline" size="sm" aria-pressed={comparing} onclick={() => router.replaceQuery({ view: comparing ? undefined : "compare" })}>Compare files</Button>
-    {#if editable && view === "form" && !comparing && resetEdits(items).length > 0}
-      <Button
-        variant="outline"
-        size="sm"
-        onclick={() => batch(resetEdits(items), `Reset the ${scopeMeta[scope as "user"].label.toLowerCase()} settings`, "Reset file")}>Reset this file…</Button
-      >
-    {/if}
-    {#if scope !== "effective" && !comparing}
-      <Segmented
-        label="Editor"
-        value={view}
-        options={[
-          { value: "form", label: "Form" },
-          { value: "raw", label: "JSON" },
-        ]}
-        onchange={(next) => router.replaceQuery({ view: next === "raw" ? "raw" : undefined })}
+  {/if}
+{/snippet}
+
+{#snippet rows(members: readonly SettingItem[])}
+  {const said = $derived(organisationNote(members) !== undefined)}
+  {#each members as item (`${layer?.file.path ?? scope}:${item.key}`)}
+    <SettingRow
+      {item}
+      {scope}
+      file={layer?.file}
+      {editable}
+      project={project?.name ?? null}
+      organisationSaid={said}
+      suggestions={item.key === "env" ? variables : undefined}
+      highlighted={item.key === focusKey}
+      onchange={change}
+    />
+  {/each}
+{/snippet}
+
+<Page title="Claude settings">
+  {#snippet level()}
+    {#if comparing}
+      <!-- Every file is on screen, so there is no level to choose. The computer is in the title bar. -->
+      <p class="text-fg-muted">All your settings files side by side.</p>
+    {:else}
+      <LevelSentence
+        value={scope}
+        note={levelNote}
+        onchange={(next) => router.replaceQuery({ ...arrived(), scope: next === "user" ? undefined : next, view: next === "effective" ? undefined : query.view })}
       />
     {/if}
-    <div class="flex-1"></div>
-    {#if view === "form" && !comparing}
-      <label class="text-fg-muted flex items-center gap-2">
-        <Switch size="sm" checked={onlySet} onCheckedChange={(checked) => (onlySet = checked)} />
-        Only what is set
-      </label>
-      <div class="relative">
-        <Search class="text-fg-subtle pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2" />
-        <!-- `data-applied` is the filter the list shows now, which follows the typing after a pause. -->
-        <Input type="search" bind:value={typed} placeholder="Filter settings" aria-label="Filter settings" class="w-56 pl-8" data-applied={search} />
+    {#if !comparing && scope === "managed" && managedFiles.length > 1}
+      <div class="text-fg-muted mt-2 text-xs">
+        Read in this order, later files winning:
+        {#each managedFiles as item (item.file.path)}<code class="block wrap-anywhere">{item.file.path}</code>{/each}
       </div>
     {/if}
+    {#if notThereYet}
+      <p class="text-fg-muted mt-3 text-xs"><code class="wrap-anywhere">{notThereYet}</code> does not exist yet. It is created the first time you change a setting here.</p>
+    {/if}
+  {/snippet}
+  {#snippet toolbar()}
+    <div class="flex w-full flex-wrap items-center gap-3" bind:this={tools}>
+      {#if listing}
+        <div class="relative min-w-48 flex-1">
+          <Search class="text-fg-subtle size-icon pointer-events-none absolute top-1/2 left-3 -translate-y-1/2" aria-hidden="true" />
+          <!-- `data-applied` is the filter the list shows now, which follows the typing after a pause. -->
+          <!-- The browser's own clearing cross is in a colour of its own, so it gives way to a button. -->
+          <Input
+            bind:ref={searchBox}
+            type="search"
+            bind:value={typed}
+            oninput={letGo}
+            placeholder="Search settings"
+            aria-label="Filter settings"
+            class="w-full pr-9 pl-9.5 [&::-webkit-search-cancel-button]:appearance-none"
+            data-applied={search}
+          />
+          {#if typed}
+            <Button variant="ghost" size="icon-sm" class="text-fg-muted absolute top-1/2 right-1 -translate-y-1/2" aria-label="Clear the search" onclick={clearSearch}><X /></Button>
+          {/if}
+        </div>
+        <label class="text-fg-muted flex items-center gap-2 pl-2 whitespace-nowrap">
+          Only what is set
+          <Switch
+            checked={onlySet}
+            onCheckedChange={(checked) => {
+              onlySet = checked;
+              letGo();
+            }}
+          />
+        </label>
+      {:else}
+        <Button variant="outline" onclick={() => router.replaceQuery({ view: undefined })}><ArrowLeft aria-hidden="true" /> Back to the list</Button>
+        <div class="flex-1"></div>
+      {/if}
+      <RowMenu label="More for this file" items={fileMenu} boxed />
+    </div>
   {/snippet}
 
   {#if overview.isPending || (!known && registry.isPending)}
-    <LoadingRows rows={6} label="Loading settings" />
+    <!-- The room of a section's title, so that the card does not move when the rows arrive. -->
+    <div class="flex flex-col gap-3">
+      <div class="px-row-x text-lg" aria-hidden="true"><span class="bg-hover inline-block w-44 animate-pulse rounded-xs">&nbsp;</span></div>
+      <LoadingRows rows={6} label="Loading settings" />
+    </div>
   {:else if overview.error}
-    <ErrorState message={overview.error.message} detail={overview.error.detail} onretry={() => overview.refetch()} />
+    <ReadError title="The settings could not be read" error={overview.error} onretry={() => overview.refetch()} />
   {:else if !known && registry.error}
-    <ErrorState message={registry.error.message} detail={registry.error.detail} onretry={() => registry.refetch()} />
+    <ReadError title="The settings could not be read" error={registry.error} onretry={() => registry.refetch()} />
   {:else}
     {#if registry.error}
-      <Notice tone="warning" title="The installed version could not be read">
-        <p>{registry.error.message} What is shown comes from the list this app ships with and from your files.</p>
-        <Button variant="outline" size="sm" class="mt-2" disabled={registry.isFetching} onclick={() => registry.refetch()}>Try again</Button>
-      </Notice>
+      <!-- Nothing is blocked: the list the app ships with and the files are shown. -->
+      <div class="px-row-x flex flex-wrap items-start gap-3">
+        <div class="min-w-0 flex-1 basis-80">
+          <Chip tone="warning">The installed version could not be read</Chip>
+          <p class="text-fg-muted pl-3.75 text-xs wrap-anywhere">{registry.error.message} What is shown comes from the list this app ships with and from your files.</p>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          class="aria-disabled:pointer-events-none aria-disabled:opacity-50 ml-auto"
+          aria-disabled={registry.isFetching}
+          onclick={() => !registry.isFetching && registry.refetch()}>Try again</Button
+        >
+      </div>
     {/if}
     {#if comparing && overview.data}
-      <CompareScopes overview={overview.data} entries={known?.entries ?? []} />
+      <CompareScopes overview={overview.data} entries={known?.entries ?? []} project={project?.name ?? null} />
     {:else}
-    {#if scope === "effective"}
-      <Notice tone="info" title="This is the combined result">
-        Claude Code merges every file: managed wins over local, local over project, project over user. Lists are joined. Choose a file above to change a value.
-      </Notice>
-    {:else if scope === "managed"}
-      <Notice tone="info" title="Managed settings are read-only">
-        {managedFiles.length > 0 ? "These are set by your organisation and override everything else." : "No managed settings are installed on this computer."}
-        {#if managedFiles.length > 1}
-          Read in this order, later files winning:
-          {#each managedFiles as item (item.file.path)}<code class="block text-xs break-all">{item.file.path}</code>{/each}
-        {/if}
-      </Notice>
-    {:else if layer?.parseProblem}
-      <Notice tone="danger" title="This file is not valid JSON, so the form is read-only">
-        Line {layer.parseProblem.line}: {layer.parseProblem.message}. Claude Code ignores the file until it is fixed.
-        {#snippet actions()}
-          <button type="button" class="text-fg font-medium underline underline-offset-2" onclick={() => router.replaceQuery({ view: "raw" })}>Fix it as JSON</button>
-        {/snippet}
-      </Notice>
-    {:else if layer && !layer.writable && view === "form"}
-      <Notice tone="info" title="Read-only">{layer.readOnlyReason ?? "This file cannot be changed here."}</Notice>
-    {:else if layer && !layer.exists}
-      <Notice tone="info">
-        <code class="text-xs break-all">{layer.file.path}</code> does not exist yet. It is created the first time you change a setting here.
-      </Notice>
-    {/if}
-
-    {#if view === "raw" && layer && !showRaw}
-      <Notice tone="warning" title={unreadable ? "This file may hold credentials" : "This file holds credentials"}>
-        {#if unreadable}
-          The file is not valid JSON, so the app cannot tell whether it holds credentials.
-        {:else}
-          {credentialSummary(secretKeys)}
-        {/if}
-        The JSON view shows the file exactly as it is written, so {unreadable ? "any" : "they"} would be on screen. Check that no one else can see your screen first{unreadable
-          ? "."
-          : ", or use the form, which keeps them hidden."}
-        {#snippet actions()}
-          <Button variant="outline" size="sm" onclick={() => (revealed = layerKey)}>Show the file, including credentials</Button>
-        {/snippet}
-      </Notice>
-    {:else if view === "raw" && layer}
-      {#each files as item (item.file.path)}
-        {#if files.length > 1}<h2 class="text-fg text-sm break-all">{item.file.path}</h2>{/if}
-        <RawFileEditor file={item.file} revealed={layerKey !== null && revealed === layerKey} feature="settings" summary={`Edited ${scopeMeta[item.scope].label.toLowerCase()} settings as JSON`} template={"{\n  \n}\n"} onsave={() => (savedHere = layerKey)} />
-      {/each}
-    {:else if groups.length === 0 && globals.length === 0}
-      <EmptyState
-        title={search ? "No settings match" : "Nothing is set here"}
-        description={search ? "Try the key name, such as defaultMode, or part of the description." : "Turn off \"Only what is set\" to see every available setting."}
-      />
-    {:else}
-      {#if outdated.length > 0}
-        <Notice tone="warning" title={outdated.length === 1 ? "A setting in this file is outdated" : "Some settings in this file are outdated"}>
-          {outdated.map((item) => item.why).join(". ")}.
+      {#if scope !== "effective" && scope !== "managed" && layer?.parseProblem}
+        <Notice tone="danger" title="This file is not valid JSON, so the form is read-only">
+          Line {layer.parseProblem.line}: {layer.parseProblem.message}. Claude Code ignores the file until it is fixed.
           {#snippet actions()}
-            <Button variant="outline" size="sm" onclick={() =>
-                batch(
-                  outdated.flatMap((item) => item.edits),
-                  "Updated outdated settings",
-                  "Update file",
-                )}>Review the update…</Button
-            >
+            {#if view === "form"}<Button variant="outline" size="sm" onclick={() => router.replaceQuery({ view: "raw" })}>Fix it as text</Button>{/if}
           {/snippet}
         </Notice>
       {/if}
-      <!-- In a narrow window the categories sit above the settings, side by side. -->
-      <div class="flex flex-col gap-8 md:flex-row md:items-start">
-        <nav
-          aria-label="Setting categories"
-          class="flex w-full shrink-0 flex-wrap gap-px md:sticky md:top-0 md:max-h-[calc(100dvh-20rem)] md:w-48 md:flex-col md:flex-nowrap md:overflow-y-auto"
-        >
-          {#each groups as [category, members] (category)}
-            <button
-              type="button"
-              onclick={() => jump(category)}
-              class="text-fg-muted hover:bg-hover hover:text-fg rounded-control flex items-center gap-2 px-2.5 py-1.5 text-left transition-colors"
-            >
-              <span class="min-w-0 flex-1 truncate">{category}</span>
-              <span class="text-fg-subtle text-xs tabular-nums">{members.length}</span>
-            </button>
-          {/each}
-        </nav>
-        <div class="flex w-full min-w-0 flex-col gap-8 md:flex-1">
-          {#each groups as [category, members] (category)}
-            <div id={categoryId(category)} class="scroll-mt-4">
-              <Section title={category}>
-                {#snippet aside()}
-                  <!-- The whole group, whatever the filters show of it. -->
-                  {const all = $derived(items.filter((item) => item.category === category))}
-                  {#if editable && resetEdits(all).length > 0 && category !== "Unrecognised keys"}
-                    <Button variant="ghost" size="sm" aria-label={`Reset ${category}`} onclick={() => batch(resetEdits(all), `Reset "${category}" settings`, "Reset")}>Reset…</Button>
-                  {/if}
-                {/snippet}
-                {#each members as item (`${layer?.file.path ?? scope}:${item.key}`)}
-                  <SettingRow {item} {scope} file={layer?.file} {editable} suggestions={item.key === "env" ? variables : undefined} highlighted={item.key === focusKey} onchange={change} />
-                {/each}
-              </Section>
-            </div>
-          {/each}
-          {#if globals.length > 0 && overview.data}
+
+      {#if view === "raw" && layer}
+        <Section title="Edit as text" plain>
+          {#if !showRaw}
+            <Notice tone="warning" title={unreadable ? "This file may hold credentials" : "This file holds credentials"}>
+              {#if unreadable}
+                The file is not valid JSON, so the app cannot tell whether it holds credentials.
+              {:else}
+                {credentialSummary(secretKeys)}
+              {/if}
+              This view shows the file exactly as it is written, so {unreadable ? "any" : "they"} would be on screen. Check that no one else can see your screen first{unreadable
+                ? "."
+                : ", or use the list, which keeps them hidden."}
+              {#snippet actions()}
+                <Button variant="outline" size="sm" onclick={() => (revealed = layerKey)}>Show the file, including credentials</Button>
+              {/snippet}
+            </Notice>
+          {:else}
+            {#each files as item (item.file.path)}
+              {#if files.length > 1}<h3 class="text-fg px-row-x text-sm wrap-anywhere">{item.file.path}</h3>{/if}
+              <RawFileEditor
+                file={item.file}
+                readOnlySaid={scope === "managed"}
+                revealed={layerKey !== null && revealed === layerKey}
+                feature="settings"
+                summary={`Edited ${ownWords(item.scope, project?.name ?? null)} as text`}
+                template={"{\n  \n}\n"}
+                onsave={() => (savedHere = layerKey)}
+              />
+            {/each}
+          {/if}
+        </Section>
+      {:else if groups.length === 0 && globals.length === 0}
+        <Card>
+          <EmptyState
+            title={search ? "No settings match" : "Nothing is set here"}
+            description={search ? "Try another word, or the name of the setting." : "Turn off \"Only what is set\" to see every available setting."}
+          >
+            {#snippet actions()}
+              {#if filtering}<Button variant="outline" onclick={showAll}>Show all settings</Button>{/if}
+            {/snippet}
+          </EmptyState>
+        </Card>
+      {:else}
+        {#if outdated.length > 0}
+          <Section>
+            <Row title={outdated.length === 1 ? "A setting in this file is outdated" : "Some settings in this file are outdated"} description={`${outdated.map((item) => item.why).join(". ")}.`}>
+              {#snippet control()}
+                <Button variant="outline" size="sm" onclick={() =>
+                    batch(
+                      outdated.flatMap((item) => item.edits),
+                      "Updated outdated settings",
+                      "Update file",
+                    )}>Review the update…</Button
+                >
+              {/snippet}
+            </Row>
+          </Section>
+        {/if}
+        {#each shown.open as [category, members] (category)}
+          <Section title={categoryTitle(category)} count={filtering ? members.length : undefined} description={organisationNote(members)} class="group/category">
+            {#snippet aside()}
+              <!-- Seldom used: it shows while the group is pointed at or holds the focus. -->
+              <div class="-my-1 opacity-0 group-focus-within/category:opacity-100 group-hover/category:opacity-100 has-data-[state=open]:opacity-100">{@render categoryMenu(category)}</div>
+            {/snippet}
+            {@render rows(members)}
+          </Section>
+        {/each}
+        {#if filtering && globals.length > 0 && overview.data}
+          <Section title={GLOBAL_TITLE} count={globals.length} description={GLOBAL_ABOUT}>
             <GlobalSettings rows={globals} values={overview.data.globalValues} {focusKey} />
-          {/if}
-          {#if hiddenAdvanced > 0 && !onlySet}
-            <p class={cn("text-fg-muted text-center")}>
-              {hiddenAdvanced} advanced {hiddenAdvanced === 1 ? "setting is" : "settings are"} hidden.
-              <button type="button" class="text-brand-fg font-medium hover:underline" onclick={() => session.setAdvanced(true)}>Show them</button>
-            </p>
-          {/if}
-        </div>
-      </div>
-    {/if}
+          </Section>
+        {/if}
+        {#if !filtering && (shown.folded.length > 0 || globals.length > 0)}
+          <Section title="More categories">
+            {#each shown.folded as [category, members] (category)}
+              <CategoryFold
+                title={categoryTitle(category)}
+                note={organisationNote(members)}
+                count={members.length}
+                changed={scope === "effective" ? undefined : members.filter(isSet).length}
+                open={isOpen(category)}
+                ontoggle={() => toggle(category)}
+              >
+                {#snippet menu()}{@render categoryMenu(category)}{/snippet}
+                {@render rows(members)}
+              </CategoryFold>
+            {/each}
+            {#if globals.length > 0 && overview.data}
+              {const values = $derived(overview.data.globalValues)}
+              <CategoryFold title={GLOBAL_TITLE} note={GLOBAL_ABOUT} count={globals.length} open={isOpen(GLOBAL_TITLE)} ontoggle={() => toggle(GLOBAL_TITLE)}>
+                <GlobalSettings rows={globals} {values} {focusKey} />
+              </CategoryFold>
+            {/if}
+          </Section>
+        {/if}
+        {#if hiddenAdvanced > 0}
+          <p class="text-fg-muted px-row-x">
+            {hiddenAdvanced} advanced {hiddenAdvanced === 1 ? "setting is" : "settings are"} hidden.
+            <button type="button" class="text-fg min-h-6 font-medium underline underline-offset-2" onclick={() => session.setAdvanced(true)}>Show them</button>
+          </p>
+        {/if}
+      {/if}
     {/if}
   {/if}
 </Page>

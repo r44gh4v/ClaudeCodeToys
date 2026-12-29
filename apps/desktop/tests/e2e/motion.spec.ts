@@ -131,16 +131,21 @@ for (const way of ways) {
       }
     });
 
-    test("choosing a settings category goes there at once", async ({ app }) => {
+    test("following a link to a folded setting goes there at once", async ({ app }) => {
       await openPage(app, "Claude settings");
-      const categories = app.getByRole("navigation", { name: "Setting categories" }).getByRole("button");
-      await expect(categories.nth(3)).toBeVisible();
-      // Read in the same turn as the click: a smooth scroll would not have started yet.
-      const moved = await categories.nth(3).evaluate((button: HTMLButtonElement) => {
-        button.click();
-        return document.querySelector("[data-page-body]")!.scrollTop;
+      await expect(app.locator('[data-setting="model"]')).toBeVisible();
+      await expect(app.locator('[data-setting="diffTool"]')).toHaveCount(0);
+      // Read in the frame the row first appears: a smooth scroll would hardly have started.
+      const moved = await app.evaluate(async () => {
+        window.location.hash = "#/settings?key=diffTool";
+        const frame = () => new Promise((done) => requestAnimationFrame(done));
+        let row: Element | null;
+        while (!(row = document.querySelector('[data-setting="diffTool"]'))) await frame();
+        const [box, body] = [row.getBoundingClientRect(), document.querySelector("[data-page-body]")!.getBoundingClientRect()];
+        return { top: box.top - body.top, bottom: body.bottom - box.bottom };
       });
-      expect(moved).toBeGreaterThan(0);
+      expect(moved.top).toBeGreaterThanOrEqual(0);
+      expect(moved.bottom).toBeGreaterThanOrEqual(0);
     });
   });
 }

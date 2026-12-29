@@ -4,7 +4,7 @@
  * sample backend answers at once, so answers are held back here.
  */
 import type { Page, Route } from "@playwright/test";
-import { expect, openPage, test } from "./fixtures";
+import { expect, modelControl, openPage, test } from "./fixtures";
 
 const command = (route: Route) => (route.request().postDataJSON() as { cmd: string }).cmd;
 
@@ -38,7 +38,7 @@ test("a save says it is running, and says it is done before the views are read a
 test("settings are shown while the installed version is still being read", async ({ app }) => {
   const release = await hold(app, "registry_get");
   await openPage(app, "Claude settings");
-  await expect(app.getByRole("textbox", { name: "Default model", exact: true })).toBeVisible();
+  await expect(modelControl(app)).toBeVisible();
   release();
 });
 
@@ -85,13 +85,16 @@ test("save can be pressed while the cursor is still in a field", async ({ app })
 test("settings say when the installed version could not be read, and try again", async ({ app }) => {
   let failing = true;
   await app.route("**/__cct/call", async (route) => {
+    // The files answer last, so the failure is there before the page first draws its rows.
+    if (command(route) === "settings_overview" && failing) await new Promise((resolve) => setTimeout(resolve, 3000));
     if (command(route) !== "registry_get" || !failing) return route.fallback();
-    await route.fulfill({ status: 400, json: { err: { code: "ENV_UNAVAILABLE", retryable: true, message: "Ubuntu could not be reached." } } });
+    await route.fulfill({ json: { error: { code: "ENV_UNAVAILABLE", retryable: true, message: "Ubuntu could not be reached." } } });
   });
   await app.reload();
   await openPage(app, "Claude settings");
   await expect(app.getByText("The installed version could not be read")).toBeVisible();
-  await expect(app.getByRole("textbox", { name: "Default model", exact: true })).toBeVisible();
+  await expect(app.getByText("Ubuntu could not be reached. What is shown comes from the list this app ships with and from your files.")).toBeVisible();
+  await expect(modelControl(app)).toBeVisible();
   failing = false;
   await app.getByRole("button", { name: "Try again" }).click();
   await expect(app.getByText("The installed version could not be read")).toBeHidden();

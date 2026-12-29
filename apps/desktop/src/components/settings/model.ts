@@ -2,7 +2,7 @@
  * Turns the registry and the settings layers into the rows the settings
  * page shows. Pure functions: everything here is derived from backend data.
  */
-import { isPlainObject, valueAt } from "@/components/value/describe";
+import { isPlainObject, summarise, valueAt, valueWords } from "@/components/value/describe";
 import { titleFromKey } from "@/lib/format";
 import { type CapabilityEntry, type ConfigScope, type JsonEdit, type JsonValue, REMOVED_NOTE, type Resolution, type SettingsLayerInfo, type SettingsOverview } from "@/lib/ipc";
 
@@ -14,7 +14,10 @@ export type RowState = "default" | "set-here" | "inherited" | "overridden" | "ig
  * Shown for a setting no source the app may quote describes. Anthropic's
  * documentation does describe it; the row's menu opens that page.
  */
-export const UNDESCRIBED = "Explained in Claude Code's documentation. Open it from the menu on this row.";
+export const UNDESCRIBED = "Explained in Claude Code's documentation. The link is in this row's details.";
+
+/** The sentence for a key that nothing describes. */
+export const UNKNOWN_KEY = "Claude Code does not describe this setting. It is kept as it is.";
 
 export interface SettingItem {
   key: string;
@@ -44,6 +47,15 @@ export interface SettingItem {
   alsoFoundBy?: readonly string[];
   /** The other setting that, as things stand, leaves this one without effect. */
   needs: UnmetNeed | null;
+  /** What each file that sets it says, the one that takes precedence first. */
+  levels: LevelValue[];
+}
+
+export interface LevelValue {
+  scope: ConfigScope;
+  value: JsonValue;
+  /** The value holds a credential, so it is only marked. */
+  hidden: boolean;
 }
 
 export interface UnmetNeed {
@@ -55,6 +67,12 @@ export interface UnmetNeed {
 
 const OTHER = "Other";
 const UNRECOGNISED = "Unrecognised keys";
+
+/** Highest precedence first. */
+const LEVELS: readonly ConfigScope[] = ["managed", "local", "project", "user"];
+
+/** The topics shown open. The rest wait, folded, under "More categories". */
+const EVERYDAY = ["Model and responses", "Sandbox settings", UNRECOGNISED];
 
 /** Topics in a deliberate order: everyday first, administrative last. */
 const CATEGORY_ORDER = [
@@ -74,6 +92,50 @@ const CATEGORY_ORDER = [
   "Updates and versioning",
 ];
 
+/** Category names as the sources write them, where plainer words exist. The address keeps the source's. */
+const CATEGORY_TITLES: Record<string, string> = {
+  "Sandbox settings": "Sandbox",
+  "Permission settings": "Permissions",
+  MCP: "MCP servers",
+  "Git and attribution": "Git and credit",
+  "Updates and versioning": "Updates",
+};
+
+export function categoryTitle(category: string): string {
+  return CATEGORY_TITLES[category] ?? category;
+}
+
+/** The settings a person is likeliest to look for, first in their group. */
+const FIRST_SETTINGS = ["model", "effortLevel", "alwaysThinkingEnabled", "fastMode", "language", "outputStyle"];
+
+/**
+ * The order of the rows in a group: the everyday ones first, the rest as they
+ * came, deprecated ones last. While searching, a match in the title comes
+ * before a match anywhere else.
+ */
+export function sortSettings(items: readonly SettingItem[], search: string): SettingItem[] {
+  const needle = search.trim().toLowerCase();
+  const rank = (item: SettingItem) => {
+    const first = FIRST_SETTINGS.indexOf(item.key);
+    return [item.entry?.deprecated ? 1 : 0, needle && !item.title.toLowerCase().includes(needle) ? 1 : 0, first === -1 ? FIRST_SETTINGS.length : first];
+  };
+  return items
+    .map((item) => ({ item, at: rank(item) }))
+    .sort((a, b) => a.at[0]! - b.at[0]! || a.at[1]! - b.at[1]! || a.at[2]! - b.at[2]!)
+    .map((ranked) => ranked.item);
+}
+
+/** A value as a person reads it: a listed one in plain words, a list or a map by its count. */
+export function valueText(value: JsonValue | undefined, entry: CapabilityEntry | null | undefined, key: string): string {
+  if (typeof value === "string" && entry?.value?.accepted.some((accepted) => accepted.value === value)) return valueWords(value);
+  return summarise(value, key);
+}
+
+/** Only an organisation's file can set it. */
+export function isOrganisationOnly(entry: CapabilityEntry | null): boolean {
+  return entry?.scopes.length === 1 && entry.scopes[0] === "managed";
+}
+
 export function compareCategories(a: string, b: string): number {
   const rank = (name: string) => {
     if (name === UNRECOGNISED) return 1000;
@@ -82,6 +144,27 @@ export function compareCategories(a: string, b: string): number {
     return index === -1 ? 500 : index;
   };
   return rank(a) - rank(b) || a.localeCompare(b);
+}
+
+/** A category as a word of the address and as a part of an element's id. */
+export function categorySlug(category: string): string {
+  return category.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+}
+
+/** A setting the app knows nothing about: its key is its only name. */
+export function isUnknown(item: SettingItem): boolean {
+  return item.entry === null || (item.entry.status === "undocumented" && !item.entry.title);
+}
+
+/**
+ * Splits the categories on screen into the ones shown open and the folded
+ * ones, both in their order. A key of the user's own that the app does not know
+ * is never folded away. Where nothing is to be shown open, the first one is.
+ */
+export function splitCategories<T extends readonly SettingItem[]>(groups: readonly (readonly [string, T])[]) {
+  const everyday = groups.filter(([category, items]) => EVERYDAY.includes(category) || items.some((item) => isUnknown(item) && item.levels.length > 0));
+  const open = everyday.length > 0 ? everyday : groups.slice(0, 1);
+  return { open, folded: groups.filter((group) => !open.includes(group)) };
 }
 
 /** The layer edited in a scope view. Managed has no editable layer. */
@@ -112,6 +195,13 @@ function credentialsOf(overview: SettingsOverview, scope: ScopeView, key: string
   // Managed settings can be several files.
   const here = overview.layers.filter((layer) => layer.scope === scope).flatMap((layer) => layer.secretKeys);
   return { here: below(here, key), effective: below(overview.effectiveSecretKeys, key) };
+}
+
+function levelsOf(overview: SettingsOverview, path: string[], key: string, resolution: Resolution | undefined): LevelValue[] {
+  return LEVELS.flatMap((scope) => {
+    const value = valueInScope(overview, scope, path, resolution);
+    return value === undefined ? [] : [{ scope, value, hidden: credentialsOf(overview, scope, key).here.length > 0 }];
+  });
 }
 
 function stateOf(scope: ScopeView, here: JsonValue | undefined, effective: JsonValue | undefined, resolution: Resolution | undefined): RowState {
@@ -180,12 +270,14 @@ export function buildItems(entries: readonly CapabilityEntry[], overview: Settin
     const resolution = resolutions.get(entry.name);
     const here = valueInScope(overview, scope, path, resolution);
     const effective = valueAt(overview.effective.merged, path);
+    const words = rowWords(entry);
     items.push({
       key: entry.name,
       path,
       entry,
       title: entry.title ?? titleFromKey(entry.name),
-      ...rowWords(entry),
+      ...words,
+      description: words.description || (entry.status === "undocumented" && !entry.title ? UNKNOWN_KEY : ""),
       category: entry.category ?? OTHER,
       resolution,
       here,
@@ -194,6 +286,7 @@ export function buildItems(entries: readonly CapabilityEntry[], overview: Settin
       credentials: credentialsOf(overview, scope, entry.name),
       ignoredReason: resolution?.ignored.find((ignored) => scope === "effective" || ignored.scope === scope)?.reason ?? null,
       needs: unmetNeed(entry, entries, overview, scope, here),
+      levels: levelsOf(overview, path, entry.name, resolution),
     });
   }
 
@@ -214,7 +307,7 @@ export function buildItems(entries: readonly CapabilityEntry[], overview: Settin
         path: [key],
         entry: null,
         title: titleFromKey(key),
-        description: "This key is in your file but is not described by Claude Code's help, documentation or schema. It is kept exactly as it is.",
+        description: UNKNOWN_KEY,
         longDescription: null,
         category: UNRECOGNISED,
         resolution,
@@ -224,6 +317,7 @@ export function buildItems(entries: readonly CapabilityEntry[], overview: Settin
         credentials: credentialsOf(overview, scope, key),
         ignoredReason: null,
         needs: null,
+        levels: levelsOf(overview, [key], key, resolution),
       });
     }
   }
@@ -323,7 +417,7 @@ function coAuthorUpdate(item: SettingItem, others: readonly SettingsLayerInfo[])
   if (here) return { key: item.key, why: `${item.key} only repeats the default, and "attribution" has replaced it`, edits: [remove] };
   return {
     key: item.key,
-    why: `${item.key} has been replaced by "attribution", which can say the same`,
+    why: `${item.key} has been replaced by "attribution", which does the same job`,
     edits: [{ op: "set", path: ["attribution", "commit"], value: "" }, { op: "set", path: ["attribution", "pr"], value: "" }, remove],
   };
 }

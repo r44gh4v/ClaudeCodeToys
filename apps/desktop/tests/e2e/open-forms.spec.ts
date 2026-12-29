@@ -153,11 +153,10 @@ test("a key, a link and a notice that do not work say so", async ({ app }) => {
 
   await app.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("no")) } }));
   await openPage(app, "Claude settings");
-  const more = app.getByRole("button", { name: "More actions for Default model", exact: true });
-  await more.click();
-  await app.getByRole("menuitem", { name: "Copy the key" }).click();
+  const row = app.locator('[data-setting="model"]');
+  await row.getByRole("button", { name: "Default model", exact: true }).click();
+  await row.getByRole("button", { name: "Copy the key" }).click();
   await expect(app.getByText("The key could not be copied.")).toBeVisible();
-  await more.click();
-  await app.getByRole("menuitem", { name: /documentation|reference|docs/i }).click();
+  await row.getByRole("button", { name: "Documentation" }).click();
   await expect(app.getByText("The browser could not be opened.")).toBeVisible();
 });

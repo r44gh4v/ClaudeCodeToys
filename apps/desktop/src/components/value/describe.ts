@@ -48,16 +48,59 @@ export function isInline(kind: EditorKind): boolean {
   return kind === "switch" || kind === "choice" || kind === "text" || kind === "number";
 }
 
-/** A short, human description of a value for read-only display. */
-export function summarise(value: JsonValue | undefined): string {
+/**
+ * Values whose words cannot be made from the way they are written. Claude
+ * Code's own spelling is still what is written to the file.
+ */
+const WORDS: Record<string, string> = {
+  default: "Standard",
+  xhigh: "Extra high",
+  dontAsk: "Don't ask",
+  powershell: "PowerShell",
+  iterm2: "iTerm2",
+  iterm2_with_bell: "iTerm2 with bell",
+  tmux: "tmux",
+  claudeai: "Claude account",
+  "dark-ansi": "Dark, terminal colours",
+  "light-ansi": "Light, terminal colours",
+  "dark-daltonized": "Dark, colour-blind friendly",
+  "light-daltonized": "Light, colour-blind friendly",
+  "12-hour": "12-hour",
+  "24-hour": "24-hour",
+  "24-hour-utc": "24-hour, UTC",
+};
+
+/** A listed value in plain words: "acceptEdits" reads "Accept edits". Anything that is not a word stays as written. */
+export function valueWords(value: string): string {
+  if (Object.hasOwn(WORDS, value)) return WORDS[value]!;
+  if (!/^[a-z]+([A-Z][a-z]+)*([-_][a-z]+)*$/.test(value)) return value;
+  const words = value.replace(/([A-Z])/g, " $1").replace(/[-_]/g, " ").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** What one member of a list or a map is called, judged from the setting's name. */
+export function memberNoun(key: string): readonly [string, string] {
+  if (/^permissions\.(allow|ask|deny)$|^autoMode\./.test(key)) return ["rule", "rules"];
+  if (/(^|\.)env$/.test(key)) return ["variable", "variables"];
+  if (/Plugins$/i.test(key)) return ["plugin", "plugins"];
+  if (/(Servers|McpServers)$/i.test(key)) return ["server", "servers"];
+  if (/Models$/i.test(key)) return ["model", "models"];
+  if (/(Directories|Folders)$/i.test(key)) return ["folder", "folders"];
+  if (key === "hooks") return ["event", "events"];
+  return ["item", "items"];
+}
+
+/** A short, human description of a value for read-only display. `key` names what its members are. */
+export function summarise(value: JsonValue | undefined, key = ""): string {
   if (value === undefined) return "Not set";
   if (value === null) return "null";
   if (typeof value === "boolean") return value ? "On" : "Off";
   if (typeof value === "string") return value === "" ? "(empty)" : value;
   if (typeof value === "number") return String(value);
-  if (Array.isArray(value)) return value.length === 1 ? "1 entry" : `${value.length} entries`;
-  const keys = Object.keys(value).length;
-  return keys === 1 ? "1 entry" : `${keys} entries`;
+  const count = Array.isArray(value) ? value.length : Object.keys(value).length;
+  if (count === 0) return "None";
+  const [one, many] = memberNoun(key);
+  return `${count} ${count === 1 ? one : many}`;
 }
 
 export function isPlainObject(value: unknown): value is Record<string, JsonValue> {

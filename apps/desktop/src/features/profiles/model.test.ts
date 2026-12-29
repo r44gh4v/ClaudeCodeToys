@@ -111,6 +111,7 @@ describe("adding a setting", () => {
     expect(first("permissions.defaultMode")).toBe("default");
     expect(first("cleanupPeriodDays")).toBe(1);
     expect(first("model")).toBe("");
+    expect(firstValue(setting("model", "string", {}, { accepted: [{ value: "opus" }] }))).toBe("");
     expect(firstValue(null)).toEqual({});
   });
 });
