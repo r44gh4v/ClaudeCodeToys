@@ -28,6 +28,8 @@ trial("every page that writes Claude Code's files saves, and History undoes it",
     savesAndUndoes(app, SETTINGS, async () => {
       await ui.open("Claude settings");
       await ui.fill("fast mode", ["searchbox", "Filter settings"]);
+      // The list follows a moment after the last key. A click before that lands on a row that moves away.
+      await until(async () => (await ui.attribute("data-applied", ["searchbox", "Filter settings"])) === "fast mode", "the filtered settings");
       await ui.click(["switch", "Fast mode"]);
     }, '"fastMode": true'));
 
