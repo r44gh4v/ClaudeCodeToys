@@ -45,7 +45,7 @@ The first release. ClaudeCodeToys shows how Claude Code is set up on your comput
 
 - Token use and estimated cost per day, model and project, and a list of recent conversations, read from the records on your computer. What was said is not shown.
 - Diagnostics checks your installation and configuration, says what is wrong in plain words and leads you to the place to fix it.
-- When a configuration file cannot be read, the pages that need it name the file and lead to it. They do not say that nothing is set.
+- When a configuration file cannot be read, the pages that need it say so instead of saying that nothing is set or counting nothing, and lead to the file where it can be opened as text.
 
 ### Making it yours
 

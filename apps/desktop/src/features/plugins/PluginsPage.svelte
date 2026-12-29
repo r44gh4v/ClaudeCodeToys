@@ -3,6 +3,7 @@
   import { tick } from "svelte";
   import BrokenFile from "@/components/BrokenFile.svelte";
   import LevelSentence from "@/components/LevelSentence.svelte";
+  import { pluginListUnread } from "@/components/incomplete";
   import NoteLine from "@/components/NoteLine.svelte";
   import QuietState from "@/components/QuietState.svelte";
   import { shortProject } from "@/components/levels";
@@ -65,9 +66,8 @@
   // Which plugins are on is read from the settings files, so one left out is named.
   const unreadSettings = $derived(settings.data ? brokenFiles(settings.data, "effective") : []);
   // A list that cannot be read is not an empty one.
-  const unread = (notes: readonly string[] | undefined, list: string) => notes?.some((note) => note.includes(`list of ${list} could not be read`)) ?? false;
-  const installedUnknown = $derived(unread(plugins.data?.notes, "installed plugins"));
-  const marketplacesUnknown = $derived(unread(catalog.data?.notes, "marketplaces"));
+  const installedUnknown = $derived(pluginListUnread(plugins.data?.notes, "installed plugins"));
+  const marketplacesUnknown = $derived(pluginListUnread(catalog.data?.notes, "marketplaces"));
   const UNKNOWN = "Not known until the file is fixed.";
   const where = (copy: PluginInstall) => ` for ${levelLabels[copy.scope]}${copy.projectRoot ? ` in ${copy.projectRoot}` : ""}`;
 

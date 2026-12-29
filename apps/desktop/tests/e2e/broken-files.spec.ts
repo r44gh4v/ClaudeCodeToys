@@ -132,5 +132,45 @@ test("settings Claude Code keeps in its own file are not said to be unset when i
   await answering(app, { settings_overview: (ok) => Object.assign(ok, { globalValues: null }) });
   await app.goto("/#/settings?key=autoConnectIde");
   await app.reload();
-  await expect(app.getByRole("main").locator('[data-setting="autoConnectIde"]')).toContainText("Not known");
+  const main = app.getByRole("main");
+  await expect(main.locator('[data-setting="autoConnectIde"]')).toContainText("Not known");
+  await expect(main.getByRole("alert").filter({ hasText: "~/.claude.json" })).toContainText("could not be read");
+});
+
+test("Claude settings does not say that nothing is set while its own file cannot be read", async ({ app }) => {
+  await answering(app, {
+    settings_overview: (ok) => {
+      Object.assign(ok, { globalValues: null });
+      for (const layer of ok.layers as Layer[]) Object.assign(layer, { value: {}, secretKeys: [] });
+      Object.assign(ok.effective as object, { merged: {}, resolutions: [] });
+    },
+  });
+  await app.goto("/#/settings");
+  await app.reload();
+  const main = app.getByRole("main");
+  await main.getByRole("switch", { name: "Only what is set" }).click();
+  await expect(main.getByText("Nothing is set in the files that can be read")).toBeVisible();
+  await expect(main.getByText("Nothing is set here")).toHaveCount(0);
+});
+
+test("the Overview gives no count for what it could not read", async ({ app }) => {
+  await answering(app, {
+    settings_overview: broken(USER_SETTINGS),
+    hooks_list: (ok) => {
+      Object.assign(ok, { hooks: [], problems: [`${USER_SETTINGS} is not valid JSON, so its hooks are not listed.`] });
+    },
+    mcp_list: (ok) => Object.assign(ok, { servers: [], notes: ["/home/me/.claude.json could not be read, so the servers in it are not listed: it does not parse"] }),
+    plugins_list: (ok) =>
+      Object.assign(ok, { plugins: [], notes: ["Claude Code's list of installed plugins could not be read: /p/installed_plugins.json is not valid JSON."] }),
+  });
+  await app.goto("/#/");
+  await app.reload();
+  const main = app.getByRole("main");
+  const own = main.getByRole("link", { name: /You, in every project/ });
+  await expect(own).toContainText("Not known");
+  await expect(own).not.toContainText("0 settings");
+  for (const label of ["MCP servers", "Hooks", "Plugins"]) {
+    const row = main.getByRole("link", { name: new RegExp(`${label}.*A file could not be read`) });
+    await expect(row, label).toContainText("Unknown");
+  }
 });

@@ -63,6 +63,7 @@ The pages it links to, History, Diagnostics, the capability registry and Setting
 | Claude Code's settings, History or the registry cannot be read | The error in its section |
 | A check behind "Needs a look" fails | Said there: a check that could not run is not a check that passed |
 | A number (MCP servers, skills and agents, hooks, plugins) cannot be read | A dash in its place and a row "... could not be read" with "Try again" below the numbers |
+| A file left out of the list of MCP servers, hooks or plugins cannot be read | A dash in its place and "A file could not be read" in the row, which leads to the page that names the file. A level with such a settings file says "Not known" instead of a number of settings |
 | The profile applied last cannot be read | Said in its row |
 | "Mark as read" fails | A message; the notice stays |
 
@@ -91,7 +92,7 @@ The pages it links to, History, Diagnostics, the capability registry and Setting
 | 2 | Journey "a hidden section asks for nothing" (`overview.spec.ts`) |
 | 3 | Journey "an installation that reports no version is not called missing" |
 | 4 | `features/dashboard/attention.test.ts` |
-| 5 | Journey "the Overview says when its history and checks cannot be read" |
+| 5 | Journey "the Overview says when its history and checks cannot be read"; journey "the Overview gives no count for what it could not read" (`broken-files.spec.ts`) |
 | 6 | Journey "the Overview shows a broken server and the profile applied last" |
 | 7 | `attention.test.ts` |
 | 8 | Journeys "allow downloading, update, and see what changed" and, for the failure, the one in `open-forms.spec.ts`; `features/dashboard/changes.test.ts` |
