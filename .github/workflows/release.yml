@@ -106,6 +106,8 @@ jobs:
           subject-path: |
             release/${{ needs.installers.outputs.version }}/ClaudeCodeToys_*
             release/${{ needs.installers.outputs.version }}/PKGBUILD
+            release/${{ needs.installers.outputs.version }}/THIRD_PARTY_NOTICES.txt
+            release/${{ needs.installers.outputs.version }}/SHA256SUMS
 
       # A draft is visible only to the repository's maintainers. Publishing it, which also
       # creates the tag when the run was started by hand, is a person's decision.

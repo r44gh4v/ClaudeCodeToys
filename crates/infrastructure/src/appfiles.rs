@@ -1,5 +1,5 @@
-//! The app's own files in its data folder: document templates and downloaded
-//! reference information.
+//! The app's own files in its data folder: document templates, downloaded
+//! reference information, and MCP servers kept while they are changed.
 //!
 //! Every path is relative to the data folder and checked by
 //! `cct_domain::appdata::relative_parts` before anything is touched, and no

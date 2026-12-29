@@ -28,6 +28,8 @@ import {
   stampNsisBundleType,
   tomlString,
   uuidV5,
+  UNRELEASED_TEXTS,
+  unreleasedProblems,
   versionProblems,
   versionsFrom,
 } from "./release.mjs";
@@ -55,6 +57,15 @@ test("refuses versions that differ, are missing, are not versions, or do not mat
   assert.match(versionProblems({ a: "1.0.0" }, "v0.1.1").join(" "), /tag v0\.1\.1 does not match/);
   assert.deepEqual(versionProblems({ a: "1.0.0", b: "1.0.0" }, "v1.0.0"), []);
   assert.deepEqual(versionProblems({ a: "1.2.3-beta.1" }, "1.2.3-beta.1"), []);
+});
+
+test("a release is refused while the documents say there is none", () => {
+  const today = Object.fromEntries(Object.keys(UNRELEASED_TEXTS).map((file) => [file, readFileSync(join(root, file), "utf8")]));
+  // Before the first release every sentence is there, so none can be reworded unnoticed.
+  const said = unreleasedProblems(today).length;
+  assert.ok(said === 0 || said === Object.values(UNRELEASED_TEXTS).flat().length, `${said} of the sentences are there`);
+  assert.deepEqual(unreleasedProblems({ "README.md": "Download it.", "SECURITY.md": "The latest version gets fixes." }), []);
+  assert.match(unreleasedProblems({ "README.md": "x, not released.", "SECURITY.md": "" }).join(" "), /README\.md still says "not released"/);
 });
 
 test("release notes come from the version's section, or from Unreleased", () => {

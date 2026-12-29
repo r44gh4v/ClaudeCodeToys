@@ -236,4 +236,5 @@ Failures are shown as a toast; the dialog stays open.
 - Comparing two levels of the same name. The extensibility spec lists it as planned.
 - Switching anything other than a skill on or off: Claude Code has no per-item switch for the others that the app knows of.
 - Exporting or importing a skill's whole folder.
+- Installing or updating a skill from a web address: the app knows of no Claude Code command for it. Skills that are kept up to date come with plugins.
 - Duplicating a plugin's document directly: export it and import the file.

@@ -194,7 +194,7 @@
     <AlertDialogHeader>
       <AlertDialogTitle>Remove all of ClaudeCodeToys's data?</AlertDialogTitle>
       <AlertDialogDescription>
-        History, backups, preferences, profiles and your own templates are deleted for good, and the app closes. Claude Code's settings and files stay as they are.
+        History, backups, preferences, profiles, your own templates and copies of MCP servers whose change did not finish are deleted for good, and the app closes. Claude Code's settings and files stay as they are.
       </AlertDialogDescription>
     </AlertDialogHeader>
     <ul aria-label="What is deleted" class="text-fg-muted flex flex-col gap-1 text-xs">

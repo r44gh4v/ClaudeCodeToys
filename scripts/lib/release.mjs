@@ -64,6 +64,19 @@ export function versionProblems(found, tag) {
   return problems;
 }
 
+/** Files that say the project has no release yet, and how they say it. */
+export const UNRELEASED_TEXTS = {
+  "README.md": ["not released", "No release has been published", "No file has been published"],
+  "SECURITY.md": ["There is no release yet"],
+};
+
+/** The sentences in those files that a published release would make untrue. */
+export function unreleasedProblems(texts) {
+  return Object.entries(UNRELEASED_TEXTS).flatMap(([file, sentences]) =>
+    sentences.filter((sentence) => texts[file].includes(sentence)).map((sentence) => `${file} still says "${sentence}". Write what is true for this release.`),
+  );
+}
+
 /**
  * A version's notes from a changelog kept in the "Keep a Changelog" layout: the section headed
  * with that version when there is one, otherwise the "Unreleased" section. Null when neither

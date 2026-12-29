@@ -144,3 +144,4 @@ The Add and Change dialogs are in the dialog accessibility audit.
 - Form editing of handler kinds other than command, prompt and web request, and of fields beyond text and timeout.
 - Moving a hook to another event in place: duplicate it, then remove the original.
 - Trying a hook out.
+- A log of what hooks did: Claude Code keeps none in a file the app knows of. Its debug output shows it.

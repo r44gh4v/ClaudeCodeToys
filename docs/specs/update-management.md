@@ -10,7 +10,7 @@ The app must never fight the thing that installed it. A copy installed by a pack
 
 | Kind | Who performs it | The app's role |
 |---|---|---|
-| ClaudeCodeToys itself | The package manager, or the built-in updater for direct downloads | Described in this document |
+| ClaudeCodeToys itself | The package manager, or the user by hand. A built-in updater for direct downloads is planned | Described in this document |
 | Claude Code (the CLI) | Claude Code's own updater or the user's package manager | Shows the installed version per environment and what changed in its options. Runs `claude update` only when the user presses Update Claude Code and confirms, and shows its output |
 | Plugins and marketplaces | The `claude plugin` command | Runs it when the user asks, output shown |
 | App database | The app, at start | Automatic, after a copy of the database is taken (`claudecodetoys.db.pre-migration`; an earlier copy is never written over). If the upgrade fails, or the file was written by a newer version or is damaged, the app says so in a notice, holds its data in memory, saves no configuration file and runs no Claude Code command that changes something. A damaged, newer or not upgradable database can be set aside (kept as `claudecodetoys.db.set-aside`) and a fresh one started; nothing is restored automatically |
@@ -70,6 +70,8 @@ The resolution is a pure function in the domain layer (`marker`, `signals`, `bui
 
 ## Update check
 
+Not built.
+
 Checking for a new version is a network request, so it is the user's choice.
 
 | Setting `updates.check` | Behaviour |
@@ -84,6 +86,8 @@ On channels that never self-update the choices are `off` and `notify`, the defau
 The request carries nothing about the user or the machine beyond what any HTTPS request reveals: no identifier, no installed-settings data. The current version and platform appear only as needed to pick the right artifact. This is stated in the privacy document, and the request's destination is shown next to the setting.
 
 ## Installing an update (the direct channel)
+
+Not built.
 
 - The artifact's signature is verified against a public key compiled into the app before anything is replaced. An unsigned or wrongly signed artifact is refused and reported.
 - The private key lives only in the release pipeline's secrets. Losing it means users must reinstall by hand; rotating it needs a release signed by the old key that carries the new one.

@@ -24,6 +24,7 @@ use crate::mcp::McpService;
 use crate::plugins::PluginService;
 use crate::ports::Clock;
 use crate::ports::{EnvFs, Store};
+use crate::recovered::RecoveredServers;
 use crate::registry::RegistryService;
 use crate::settings::SettingsService;
 
@@ -43,6 +44,7 @@ pub struct DiagnosticsService {
     fs: Arc<dyn EnvFs>,
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
+    recovered: Arc<RecoveredServers>,
 }
 
 struct Report {
@@ -212,8 +214,9 @@ impl DiagnosticsService {
         fs: Arc<dyn EnvFs>,
         store: Arc<dyn Store>,
         clock: Arc<dyn Clock>,
+        recovered: Arc<RecoveredServers>,
     ) -> Self {
-        Self { environments, settings, registry, documents, mcp, plugins, hooks, knowledge, fs, store, clock }
+        Self { environments, settings, registry, documents, mcp, plugins, hooks, knowledge, fs, store, clock, recovered }
     }
 
     pub async fn run(&self, query: &SettingsQuery) -> ApiResult<DiagnosticsReport> {
@@ -226,6 +229,7 @@ impl DiagnosticsService {
         self.program_checks(query, &mut report).await;
         // After the programs, which it may have to take back.
         self.mcp_checks(query, &mut report).await;
+        self.unfinished_changes(&mut report).await;
         self.skill_references(query, &mut report).await;
         self.broken_hooks(query, &mut report).await;
         self.database_check(&mut report);
@@ -680,6 +684,34 @@ impl DiagnosticsService {
                     Some("Open MCP servers"),
                 );
             }
+        }
+    }
+
+    /// Servers a change took out of Claude Code's records without being able
+    /// to say that they are back.
+    async fn unfinished_changes(&self, report: &mut Report) {
+        const CHECK: &str = "Changes to MCP servers were finished";
+        report.check(CHECK);
+        let left = match self.recovered.left().await {
+            Ok(left) => left,
+            Err(error) => return report.could_not_run("MCP servers", &[CHECK], &error.into()),
+        };
+        for server in left {
+            let (named, place) = (server.name.is_some(), server.project_root.map(|root| format!(" in the project {root}")));
+            let level = place.unwrap_or_else(|| if named { " in all your projects".to_owned() } else { String::new() });
+            let which = server.name.map_or_else(|| "an MCP server".to_owned(), |name| format!("the MCP server \"{name}\""));
+            report.add(
+                "mcp.unfinished-change",
+                Severity::Warning,
+                "MCP servers",
+                format!("A change to {which} did not finish"),
+                format!(
+                    "The app keeps a server's entry while it changes it, and this one is still there. If the server is no longer listed{level}, add it again from {}. Then delete that file: it can hold the server's values.",
+                    server.file
+                ),
+                Some("mcp".to_owned()),
+                Some("Open MCP servers"),
+            );
         }
     }
 

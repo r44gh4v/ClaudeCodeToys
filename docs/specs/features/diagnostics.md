@@ -49,6 +49,7 @@ Run one pass over what the other features already know and turn it into findings
    | Instructions | `instructions.large` | Info | An instruction file is estimated above 8,000 tokens |
    | MCP servers | `mcp.invalid-json` | Danger | The project's `.mcp.json` does not parse |
    | MCP servers | `mcp.server-problem`, `mcp.pending-approval` | Warning, info | A server entry has a problem, or a project server awaits approval |
+   | MCP servers | `mcp.unfinished-change` | Warning | A change to a server was cut off or could not be put back, and its entry is still kept in the app's data folder |
    | Plugins | `plugins.enabled-not-installed`, `plugins.files-missing` | Warning | A plugin is switched on but not installed, or its folder is gone |
 
    Further checks:
