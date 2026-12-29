@@ -11,7 +11,7 @@
   import ComplexValue from "@/components/value/ComplexValue.svelte";
   import InlineValue from "@/components/value/InlineValue.svelte";
   import { editorKind, isInline, memberNoun } from "@/components/value/describe";
-  import { Button, Chip, CodeText, DetailList, Row } from "@/design-system";
+  import { Button, Chip, CodeText, DetailList, Row, ScopeStack } from "@/design-system";
   import { cn } from "@/lib/cn";
   import type { ConfigScope, FileRef, JsonValue } from "@/lib/ipc";
   import { drafts } from "@/stores/drafts.svelte";
@@ -268,6 +268,10 @@
         {#if item.levels.length === 0}
           No settings file
         {:else}
+          <!-- The same at a glance. The list beside it says it, so the mark is not read out. -->
+          <span class="flex h-(--type-xs-line) items-center" aria-hidden="true">
+            <ScopeStack {contributors} winner={item.resolution?.winner ?? null} ignored={ignoredScopes} combined={item.resolution?.merge === "concat"} />
+          </span>
           <ul aria-label={`Where ${name} is set`}>
             {#each item.levels as level (level.scope)}
               {const used = $derived(role(level))}
