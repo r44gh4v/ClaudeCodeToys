@@ -9,12 +9,14 @@ The first release. ClaudeCodeToys shows how Claude Code is set up on your comput
 ### Getting started
 
 - Finds Claude Code on your computer and inside WSL distributions, with its version. If it is not installed, the app walks you through installing it.
-- A welcome on first run says what was found. The Overview shows your setup at a glance, with any problems.
+- A welcome on first run says what was found. The Overview shows your setup at a glance, with what needs a look.
+- Every page is laid out the same way: one column, one thing per row, few words, and the rest behind an arrow or a "..." menu.
 - Search (Ctrl+K, or Cmd+K on macOS) finds pages, settings, launch options and your own skills, servers, hooks and more.
 - A [user guide](https://github.com/r44gh4v/ClaudeCodeToys/blob/main/docs/guide/README.md) explains the app in plain words.
 
 ### Settings and launch options
 
+- A sentence at the top of a page says whose settings you are changing and on which computer.
 - Every setting has a plain title and one sentence saying what it changes. You can see where its value comes from, compare your settings files, reset them, or edit a file as text.
 - The options offered follow the Claude Code you have installed, and the app tells you what an update added, removed or changed. Newer information about Claude Code can be downloaded if you turn that on.
 - Settings that Claude Code no longer uses can be removed after you have seen the change. Settings the app does not know are kept.

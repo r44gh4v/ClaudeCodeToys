@@ -19,6 +19,12 @@ The app ships one theme, `standard`, in light and dark: a calm page on warm pape
 | 5. Product components | `apps/desktop/src/components/*` (`LevelSentence`, `EnvironmentItems`, `RawFileEditor`, value editors) | Layers 3 and 4, the IPC client |
 | 6. Features and layouts | `features/*`, `layouts/*` | Layers 4 and 5 through `@/design-system` |
 
+Lists of things are rows in one card (`Section` with `Row`), so that the pages line up:
+
+- Every row's words start at the same place. A row that needs a look has a dot in the margin (`mark`), read out as a word, and never an icon or a dot that moves the words.
+- A row has at most one visible control; other actions are in its `RowMenu`, the destructive one last.
+- Below 44rem of window width, as at 200% zoom, the state and the control stand under the words, at their edge, and the arrow stays beside the title.
+
 Rules that keep the layers apart:
 
 - Features use semantic utilities only: `bg-surface`, `text-fg-muted`, `border-line`, `rounded-control`, `shadow-raised`. Tailwind's default colour palette is removed (`--color-*: initial`), so `bg-gray-200` does not compile.

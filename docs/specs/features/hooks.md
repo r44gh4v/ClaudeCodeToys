@@ -36,7 +36,7 @@ Show the hooks set up in a settings file, say plainly what each one runs and whe
    | Remove | The handler goes; a group left empty goes too |
 
    Keys the form does not know, on a group or a handler, are kept. Changing the kind drops the other kinds' text keys; a timeout that is empty, zero or negative removes `timeout`.
-9. Change and Duplicate are offered only for handlers the form can represent: type `command`, `prompt` or `http` with its text key present. Other handlers can be removed here and edited in the Settings JSON view.
+9. Change and Duplicate are offered only for handlers the form can represent: type `command`, `prompt` or `http` with its text key present. Other handlers can be removed here and edited as text on Claude settings ("Edit as text").
 10. Saving goes through the change flow. `assess_settings_change` compares each handler whole, with its event and its matcher (none, empty and `*` are the same). A command is judged and shown together with its `args`.
 
     | A handler that was not there before | Warning | Confirmation |
