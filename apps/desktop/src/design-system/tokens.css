@@ -411,15 +411,76 @@
     background: var(--brand-subtle);
   }
 
-  /* Thin scrollbars that follow the theme. */
-  * {
-    scrollbar-width: thin;
-    scrollbar-color: var(--line-strong) transparent;
+  /*
+   * Thin scrollbars that follow the theme. An engine that can draw its own gets a thumb and
+   * nothing else: its standard bar has arrow buttons on Windows, which rounded corners cut.
+   * The standard properties stay unset there, because they switch those rules off.
+   */
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--line-strong) transparent;
+    }
+  }
+
+  /* A contrast theme keeps the system's own bars, in the system's colours. */
+  @media not (forced-colors: active) {
+    @supports selector(::-webkit-scrollbar) {
+      ::-webkit-scrollbar {
+        width: calc(var(--spacing) * 2.5);
+        height: calc(var(--spacing) * 2.5);
+        background: transparent;
+      }
+
+      ::-webkit-scrollbar-button {
+        display: none;
+      }
+
+      ::-webkit-scrollbar-corner {
+        background: transparent;
+      }
+
+      ::-webkit-scrollbar-thumb {
+        min-width: calc(var(--spacing) * 8);
+        min-height: calc(var(--spacing) * 8);
+        border: calc(var(--spacing) / 2) solid transparent;
+        border-radius: var(--shape-pill);
+        background-color: var(--line-strong);
+        background-clip: content-box;
+      }
+
+      /* The track ends before the corners of what it scrolls begin to round. */
+      ::-webkit-scrollbar-track {
+        margin: var(--shape-control);
+      }
+
+      :is([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="select-content"], [data-slot="popover-content"])::-webkit-scrollbar-track {
+        margin: var(--shape-menu);
+      }
+
+      [data-page-body]::-webkit-scrollbar-track {
+        margin: var(--shape-sheet);
+      }
+
+      :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"])::-webkit-scrollbar-track,
+      :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]) > form::-webkit-scrollbar-track {
+        margin: var(--shape-overlay);
+      }
+    }
   }
 
   button,
   [role="button"] {
     cursor: default;
+  }
+}
+
+/* A list that scrolls with no bar of its own. Both spellings: older WebKit knows only the second. */
+@utility no-scrollbar {
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
   }
 }
 

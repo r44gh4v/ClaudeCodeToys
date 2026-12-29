@@ -452,7 +452,7 @@ test("manage hooks: change one, duplicate it, and never show a token typed into 
   await dialog.getByRole("spinbutton", { name: /Stop after/ }).fill("45");
   await dialog.getByRole("button", { name: "Review and save" }).click();
   expect((await settings()).hooks.PostToolUse?.[0]?.matcher).toBe("Edit|Write");
-  await app.getByRole("dialog", { name: "Save this with less protection?" }).getByRole("button", { name: "Save hook" }).click();
+  await app.getByRole("dialog", { name: "Let a hook run this command by itself?" }).getByRole("button", { name: "Save hook" }).click();
   await expect.poll(async () => (await settings()).hooks.PostToolUse?.[0]?.matcher).toBe("Edit|Write|MultiEdit");
   expect((await settings()).hooks.PostToolUse).toEqual([{ matcher: "Edit|Write|MultiEdit", hooks: [{ type: "command", command: 'prettier --write "$CLAUDE_FILE_PATHS"', timeout: 45 }] }]);
   await expect(main).toContainText("for Edit, Write or MultiEdit");
@@ -463,7 +463,7 @@ test("manage hooks: change one, duplicate it, and never show a token typed into 
   await copy.getByRole("textbox", { name: "Command to run" }).fill(`curl -H "Authorization: Bearer ${token}" https://example.com/done`);
   await copy.getByRole("button", { name: "Review and add" }).click();
   // The review opens over the form, so it is found by its own title.
-  const review = app.getByRole("dialog", { name: "Save this with less protection?" });
+  const review = app.getByRole("dialog", { name: "Let a hook run this command by itself?" });
   await expect(review).toContainText("will run automatically");
   await expect(review).not.toContainText(token);
   await review.getByRole("button", { name: "Add hook" }).click();

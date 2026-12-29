@@ -160,6 +160,13 @@
     return Array.isArray(groups) ? groups : [];
   }
 
+  /** What saying yes to the review of a new or changed hook lets happen. */
+  const questions: Record<HandlerKind, string> = {
+    command: "Let a hook run this command by itself?",
+    prompt: "Let a hook send this prompt by itself?",
+    http: "Let a hook call this address by itself?",
+  };
+
   async function saveEvent(event: string, next: JsonValue[], what: string, confirmLabel?: string): Promise<boolean> {
     if (!layer) return false;
     return changes.apply(
@@ -169,7 +176,7 @@
         change: { kind: "jsonEdits", edits: [next.length === 0 ? { op: "remove", path: ["hooks", event] } : { op: "set", path: ["hooks", event], value: next }] },
       },
       // Adding or changing a hook is shown first. Removing one saves at once, with Undo.
-      { feature: "hooks", summary: what, confirmLabel, review: confirmLabel !== undefined },
+      { feature: "hooks", summary: what, confirmLabel, review: confirmLabel !== undefined, question: confirmLabel === undefined ? undefined : questions[newType], under: what, keepsText: confirmLabel !== undefined },
     );
   }
 
@@ -226,7 +233,16 @@
   let revealed = $state(false);
   const source = $derived(editing?.handler ?? copiedFrom);
   const stored = $derived(source ? bodyOf(source) : null);
-  const hidden = $derived(!revealed && stored !== null && newText === stored && assessmentFor(stored)?.shown !== stored);
+  // What was known of that text when the form opened. The page's own answers follow the files,
+  // which another program can change while the form holds the older text.
+  let openedShown = $state<string | null>(null);
+  // Asked for the form itself where the page had no answer yet.
+  const openedAssessed = useCommand("hooks_assess", () => ({ commands: stored ? [stored] : [] }), {
+    enabled: () => dialogOpen && stored !== null && openedShown === null,
+  });
+  // Null until it is known, and masked until then.
+  const storedShown = $derived(openedShown ?? openedAssessed.data?.find((item) => item.command === stored)?.shown ?? null);
+  const hidden = $derived(!revealed && stored !== null && newText === stored && storedShown !== stored);
 
   function openAdd() {
     editing = null;
@@ -274,6 +290,7 @@
     newTimeout = draft.timeout === null ? "" : String(draft.timeout);
     opened = formNow();
     revealed = false;
+    openedShown = assessmentFor(draft.text)?.shown ?? null;
     dialogOpen = true;
   }
 
@@ -488,7 +505,7 @@
       <div class="flex flex-col gap-1.5">
         <Label for="hook-text">{textLabel}</Label>
         {#if hidden}
-          <HiddenCredential shown={assessmentFor(stored)?.shown ?? "…"} onreveal={() => (revealed = true)} />
+          <HiddenCredential shown={storedShown ?? "…"} onreveal={() => (revealed = true)} />
         {:else}
           <Textarea autocomplete="off" id="hook-text" bind:value={newText} rows={3} spellcheck={false} class="font-mono text-xs" placeholder={newType === "command" ? "prettier --write ." : newType === "http" ? "https://example.com/hook" : ""} />
         {/if}

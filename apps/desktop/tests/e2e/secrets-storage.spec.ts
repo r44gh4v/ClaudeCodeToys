@@ -26,7 +26,7 @@ test("adding a server never shows its credentials in the run dialog", async ({ a
   // Said first: the key is an argument of the command that adds it.
   await form.getByRole("button", { name: "Add anyway" }).click();
 
-  const run = app.getByRole("dialog", { name: "Adding private" });
+  const run = app.getByRole("dialog", { name: /private$/ });
   await expect(run).toContainText("claude mcp add-json private");
   await expect(run).toContainText("--api-key");
   await expect(app.locator("body")).not.toContainText("9f8a7b6c5d");

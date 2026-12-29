@@ -10,6 +10,9 @@ import { sleep, until } from "./wait.mjs";
 export async function cdpDriver(port) {
   const browser = await until(() => chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 3000 }), "the web view's debugging port", 30_000);
   const page = await until(() => browser.contexts()[0]?.pages()[0], "the app's page");
+  // Playwright tells a page it attaches to that the computer is light. The trials
+  // are to see the light or dark the web view itself has.
+  await page.emulateMedia({ colorScheme: null });
   const errors = [];
   page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
   page.on("console", (message) => message.type() === "error" && errors.push(`console: ${message.text()}`));

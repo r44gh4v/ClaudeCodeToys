@@ -35,6 +35,11 @@ export interface ApplyOptions {
    * would be invalid, or that rewrites the file, is still shown.
    */
   confirmedAlready?: boolean;
+  /**
+   * What was typed stays on the page, which says itself what to do with it
+   * when the file has changed: the message then adds no instruction of its own.
+   */
+  keepsText?: boolean;
 }
 
 interface Written {
@@ -56,6 +61,23 @@ function clash(a: JsonEdit, b: JsonEdit): boolean {
   const [one, other] = [reach(a), reach(b)];
   const length = Math.min(one.length, other.length);
   return one.slice(0, length).every((part, index) => part === other[index]);
+}
+
+/** How long the message about a change waits for the page to show it. */
+const CATCH_UP_MS = 2000;
+
+/**
+ * Reads every view again and says what was done once they show it, so that no
+ * control contradicts the message. A slow read, as in WSL, does not hold the
+ * message back for long.
+ */
+async function announce(say: () => void): Promise<void> {
+  const caughtUp = refreshAll();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([caughtUp, new Promise<void>((resolve) => (timer = setTimeout(resolve, CATCH_UP_MS)))]);
+  clearTimeout(timer);
+  say();
+  await caughtUp;
 }
 
 interface PendingReview {
@@ -173,17 +195,17 @@ class ChangeFlow {
         this.written.set(file, [...earlier, { from: request.baseRevision ?? null, to: result.revision ?? null, edits: request.change.edits }]);
       }
       const historyId = result.historyId;
-      // Said as soon as it is written; the views catch up right after.
-      toast.success(options.summary ?? "Saved", {
-        id: notice,
-        description: preview.createsFile ? "The file was created." : undefined,
-        action: historyId ? { label: "Undo", onClick: () => void this.undo(historyId) } : undefined,
+      await announce(() => {
+        toast.success(options.summary ?? "Saved", {
+          id: notice,
+          description: preview.createsFile ? "The file was created." : undefined,
+          action: historyId ? { label: "Undo", onClick: () => void this.undo(historyId) } : undefined,
+        });
+        notice = undefined;
       });
-      notice = undefined;
-      await refreshAll();
       return true;
     } catch (error) {
-      this.report(error);
+      this.report(error, options.keepsText);
       return false;
     } finally {
       if (notice !== undefined) toast.dismiss(notice);
@@ -217,12 +239,11 @@ class ChangeFlow {
       const notice = this.saving("Restoring…");
       try {
         await backend.call("history_restore", { id: historyId, baseRevision: detail.currentRevision ?? null, confirmed: true });
-        toast.success("Restored the earlier version", { id: notice });
       } catch (error) {
         toast.dismiss(notice);
         throw error;
       }
-      await refreshAll();
+      await announce(() => toast.success("Restored the earlier version", { id: notice }));
       restored = true;
       return true;
     } catch (error) {
@@ -277,17 +298,20 @@ class ChangeFlow {
         return false;
       }
       const notice = this.saving("Restoring…");
+      let result;
       try {
-        const result = await backend.call("history_restore_batch", { batch, state: shownState ?? detail.state, confirmed: false });
-        toast.success(result.restored === 1 ? "Undid the change" : `Undid all ${result.restored} steps of the change`, {
-          id: notice,
-          description: "Every file is back as it was. History keeps the undo too.",
-        });
+        result = await backend.call("history_restore_batch", { batch, state: shownState ?? detail.state, confirmed: false });
       } catch (error) {
         toast.dismiss(notice);
         throw error;
       }
-      await refreshAll();
+      const { restored: steps } = result;
+      await announce(() =>
+        toast.success(steps === 1 ? "Undid the change" : `Undid all ${steps} steps of the change`, {
+          id: notice,
+          description: "Every file is back as it was. History keeps the undo too.",
+        }),
+      );
       restored = true;
       return true;
     } catch (error) {
@@ -315,12 +339,12 @@ class ChangeFlow {
     if (changed && this.running === 0) keepFocus(focused);
   }
 
-  private report(error: unknown): void {
+  private report(error: unknown, keepsText = false): void {
     const failure = error instanceof BackendError ? error : null;
     if (failure?.code === "CONFLICT") {
       void refreshAll();
       toast.warning("The file changed on disk", {
-        description: "It was reloaded. Check the current values and make your change again. Text you typed in an editor is kept.",
+        description: keepsText ? "It was reloaded. Your text is kept." : "It was reloaded. Check the current values and make your change again.",
       });
       return;
     }

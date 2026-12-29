@@ -132,6 +132,6 @@ These hold for all of them:
 | `open_external` | Opens a link in your browser | `https` only | No | `external_links_and_preferences_are_validated` |
 | `reveal_path` | Shows a file or project folder in the file manager | The list of files the app may open | No | `only_what_the_app_may_read_can_be_shown_in_the_file_manager` |
 | `export_save` | Writes text to a file you choose in the save dialog | The page only suggests a plain name | No, the dialog | `an_export_is_written_only_where_the_dialog_says` |
-| `window_report` | Says whether there is unsaved text, or closes the window | No files | No | `closes_at_once_when_nothing_is_unsaved` |
+| `window_report` | Says whether there is unsaved text, closes the window, or sets its light or dark | No files | No | `closes_at_once_when_nothing_is_unsaved` |
 
 The folder picker (`dialog:allow-open`) is the one thing the window does outside these operations. It returns the folder you chose.

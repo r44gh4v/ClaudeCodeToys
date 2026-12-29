@@ -25,6 +25,7 @@ describe("saving changes", () => {
   beforeEach(() => {
     revision = 1;
     call.mockReset();
+    refreshAll.mockReset();
     toast.info.mockReset();
     toast.success.mockReset();
     toast.warning.mockReset();
@@ -57,16 +58,52 @@ describe("saving changes", () => {
     expect(committed()).toEqual(["r1", "r1"]);
   });
 
-  it("says it is saving, and that it saved before the views are read again", async () => {
+  it("says it is saving, and that it saved once the views show it", async () => {
     let finish = () => {};
     refreshAll.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
     const saved = changes.apply(request("r1", set("a")), { feature: "t" });
     await vi.waitFor(() => expect(toast.loading).toHaveBeenCalledWith("Saving…"));
-    await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith("Saved", expect.objectContaining({ id: "notice" })));
+    await vi.waitFor(() => expect(refreshAll).toHaveBeenCalled());
+    // Not yet: the control beside the message would still show the old value.
+    expect(toast.success).not.toHaveBeenCalled();
     expect(changes.busy).toBe(true);
     finish();
     await saved;
+    expect(toast.success).toHaveBeenCalledWith("Saved", expect.objectContaining({ id: "notice" }));
     expect(changes.busy).toBe(false);
+  });
+
+  it("does not hold the message back for long when the views are slow to read", async () => {
+    vi.useFakeTimers();
+    try {
+      let finish = () => {};
+      refreshAll.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
+      const saved = changes.apply(request("r1", set("a")), { feature: "t" });
+      await vi.advanceTimersByTimeAsync(1900);
+      expect(toast.success).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(toast.success).toHaveBeenCalledWith("Saved", expect.objectContaining({ id: "notice" }));
+      finish();
+      await saved;
+      expect(toast.success).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says that a change was undone once the views show it", async () => {
+    call.mockImplementation(async (cmd: string) =>
+      cmd === "history_detail" ? { restorePreview: preview, changedSince: false, currentRevision: "r2" } : undefined,
+    );
+    let finish = () => {};
+    refreshAll.mockClear();
+    refreshAll.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
+    const undone = changes.undo("h1");
+    await vi.waitFor(() => expect(refreshAll).toHaveBeenCalled());
+    expect(toast.success).not.toHaveBeenCalled();
+    finish();
+    expect(await undone).toBe(true);
+    expect(toast.success).toHaveBeenCalledWith("Restored the earlier version", { id: "notice" });
   });
 
   it("asks once for a change that has to be confirmed, and not again after an earlier step of the same choice", async () => {
@@ -138,8 +175,12 @@ describe("saving changes", () => {
       throw Object.assign(new (BackendError as unknown as new () => Error)(), { code: "CONFLICT" });
     });
     expect(await changes.apply(request("r1", set("a")), { feature: "t" })).toBe(false);
-    expect(toast.warning).toHaveBeenCalledWith("The file changed on disk", expect.anything());
+    expect(toast.warning).toHaveBeenCalledWith("The file changed on disk", { description: "It was reloaded. Check the current values and make your change again." });
     expect(refreshAll).toHaveBeenCalled();
+
+    // Where what was typed stays on the page, the page says what to do with it.
+    expect(await changes.apply(request("r1", set("a")), { feature: "t", keepsText: true })).toBe(false);
+    expect(toast.warning).toHaveBeenLastCalledWith("The file changed on disk", { description: "It was reloaded. Your text is kept." });
   });
 
   it.each([

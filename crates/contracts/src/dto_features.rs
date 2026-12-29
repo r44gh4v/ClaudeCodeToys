@@ -1024,8 +1024,18 @@ pub struct SavedExport {
     pub path: Option<String>,
 }
 
-/// What the page tells the desktop window, which decides whether closing it
-/// needs a question.
+/// The light or dark chosen in the app.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum WindowTheme {
+    /// Whatever the computer is set to.
+    System,
+    Light,
+    Dark,
+}
+
+/// What the page tells the desktop window: what decides whether closing it
+/// needs a question, and the look its title bar is drawn in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum WindowReport {
@@ -1035,6 +1045,8 @@ pub enum WindowReport {
     CloseReceived,
     /// The user chose to discard what was typed: close the window.
     Close,
+    /// The light or dark in use. Sent at the start and whenever it changes.
+    Theme { theme: WindowTheme },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]

@@ -77,7 +77,7 @@
     onsave?.();
     const applied = await changes.apply(
       { file: loaded.data.file, baseRevision: loaded.data.revision ?? null, change: { kind: "replaceText", text: sent } },
-      { feature, summary, review: true },
+      { feature, summary, review: true, keepsText: true },
     );
     if (applied) drafts.saved(target, sent);
   }

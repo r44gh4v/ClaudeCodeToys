@@ -77,9 +77,15 @@
       if (next.change) {
         if (!(await changes.apply(next.change, { feature: "mcp", summary, review: true, confirmLabel: args.removeSource ? "Move server" : "Copy server" }))) return;
         // A move from Claude Code's own records is finished by Claude Code.
-        if (args.removeSource && !next.remove) await runner.run(`Removing ${source.name}`, ["mcp", "remove", source.name, "-s", source.scope], { cwd: args.projectRoot });
+        if (args.removeSource && !next.remove) {
+          const ended = { succeeded: `Removed ${source.name}`, failed: `Could not remove ${source.name}` };
+          await runner.run(`Removing ${source.name}`, ["mcp", "remove", source.name, "-s", source.scope], { cwd: args.projectRoot, ended });
+        }
       } else {
-        const ran = await runner.start(`${args.removeSource ? "Moving" : "Copying"} ${source.name}`, `claude mcp add-json ${source.name} …`, { cmd: "mcp_copy", args });
+        const [doing, ended] = args.removeSource
+          ? ["Moving", { succeeded: `Moved ${source.name}`, failed: `Could not move ${source.name}` }]
+          : ["Copying", { succeeded: `Copied ${source.name}`, failed: `Could not copy ${source.name}` }];
+        const ran = await runner.start(`${doing} ${source.name}`, `claude mcp add-json ${source.name} …`, { cmd: "mcp_copy", args }, ended);
         if (!ran) return;
       }
       if (next.remove) await changes.apply(next.remove, { feature: "mcp", summary, review: true, confirmLabel: "Remove the original" });
