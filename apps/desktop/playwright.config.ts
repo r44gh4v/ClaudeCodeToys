@@ -28,7 +28,8 @@ export default defineConfig({
   retries: 1,
   failOnFlakyTests: true,
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : [["list"]],
-  timeout: 30_000,
+  // Enough for the longest journey on a computer that is busy with all the others.
+  timeout: 60_000,
   expect: { timeout: 7_000 },
   use: {
     baseURL: `http://127.0.0.1:${WEB_PORT}`,

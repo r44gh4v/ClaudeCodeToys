@@ -2,7 +2,7 @@ import type { StreamEvent, StreamRequest } from "./generated/contract";
 import { type Transport, isApiError, toBackendError } from "./transport";
 
 /**
- * Talks to the development bridge through the Vite dev server, which
+ * Talks to the development bridge through Vite's own server, which
  * forwards `/__cct/*` and adds the bridge token. Used in a plain browser
  * during development and in UI tests. Never used by the desktop app.
  */
