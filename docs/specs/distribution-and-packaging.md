@@ -127,7 +127,7 @@ Semantic versioning. **One version number for the whole app and for every channe
 |---|---|---|
 | D0 | This document; install-channel model in the backend; CI workflow | Done |
 | D1 | Unsigned installers built in CI for every platform and architecture, and installed there | `installers.yml`; a person installing on a Mac and a Linux desktop is still to do |
-| D2 | Release workflow producing a draft release with checksums, notices and SBOM | Done: a trial from `main` on 2026-12-28, its draft deleted. The check of the commit and the handing over by id were added after it |
+| D2 | Release workflow producing a draft release with checksums, notices and SBOM | Done: a trial from `main` on 2026-12-29, with the check of the commit and the handing over by id; its draft deleted |
 | D3 | Signed and notarised artifacts; update signing; self-update on `direct` | A decision on signing |
 | D4 | Homebrew tap and AUR | A published release; AUR accounts opening |
 | DS | Microsoft Store | A Store account and identity, both the maintainer's |
