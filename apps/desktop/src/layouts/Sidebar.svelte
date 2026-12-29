@@ -67,7 +67,7 @@
 
 <nav aria-label="Main" class={cn("bg-sidebar pb-frame flex min-h-0 w-sidebar shrink-0 flex-col px-3 pt-0.5", className)}>
   <!-- The last few pixels fade, to say that the list goes on; scrolling keeps the focused entry clear of them. -->
-  <div bind:this={list} class="-mx-3 min-h-0 flex-1 scroll-pb-6 overflow-y-auto mask-b-from-[calc(100%-1.5rem)] px-3 pt-0.5 pb-6 [scrollbar-width:none]">
+  <div bind:this={list} class="-mx-3 min-h-0 flex-1 scroll-pb-6 overflow-y-auto mask-b-from-[calc(100%-1.5rem)] px-3 pt-0.5 pb-6 no-scrollbar">
     <!-- Drawn once the saved layout is known, so the pages do not jump about on start. -->
     {#each preferences.loaded ? groups : [] as group, index (group)}
       {const items = $derived(shown.filter((page) => page.group === group))}
