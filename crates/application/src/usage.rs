@@ -146,8 +146,10 @@ impl UsageService {
         summary.notes.push(format!("Claude Code deletes transcripts after {retention} days, so usage older than that is not available here."));
         summary.notes.push("Token counts are what the API reported for each response. Days are in UTC.".to_owned());
         if summary.recorded_cost_usd.is_some() {
+            // A session that began before the period brings all of its cost along.
             summary.notes.push(
-                "Cost is the estimate Claude Code recorded for each session at list price. It is not a bill, and on a subscription plan it is not a charge."
+                "Cost is the estimate Claude Code recorded for each session at list price. It is not a bill, and on a subscription plan it is not a charge. \
+                 Whole sessions are counted, so this can include spending from before the period."
                     .to_owned(),
             );
             if summary.cost_incomplete {

@@ -5,8 +5,9 @@
  */
 import { type SettingItem, buildItems, matchesSearch, rowWords } from "@/components/settings/model";
 import { type EditorKind, editorKind, isPlainObject, valueAt } from "@/components/value/describe";
+import { scopeSentence } from "@/design-system";
 import { titleFromKey } from "@/lib/format";
-import type { CapabilityEntry, JsonValue, ProfileFinding, SettingsOverview } from "@/lib/ipc";
+import type { CapabilityEntry, ConfigScope, JsonValue, ProfileFinding, SettingsOverview } from "@/lib/ipc";
 
 export type Settings = Record<string, JsonValue>;
 
@@ -179,8 +180,10 @@ export function firstValue(entry: CapabilityEntry | null): JsonValue {
       return Math.min(Math.max(0, spec?.minimum ?? 0), spec?.maximum ?? Number.MAX_SAFE_INTEGER);
     }
     case "choice":
-    case "text":
       return typeof usual === "string" ? usual : (spec?.accepted[0]?.value ?? "");
+    case "text":
+      // The usual values of a box that takes any text are offers, not a choice anyone made.
+      return typeof usual === "string" ? usual : "";
     default:
       return usual ?? {};
   }
@@ -189,6 +192,38 @@ export function firstValue(entry: CapabilityEntry | null): JsonValue {
 /** Applying a profile adds to a list in the file, wherever the list is. */
 export function holdsList(value: JsonValue): boolean {
   return Array.isArray(value) || (isPlainObject(value) && Object.values(value).some(holdsList));
+}
+
+
+/** A settings file by whose it is, in the words of the level sentence. */
+export function settingsOfWords(scope: ConfigScope, project: string | null): string {
+  const who = scopeSentence(scope, project);
+  return who.startsWith("you, ") ? `Your settings, ${who.slice("you, ".length)}` : `Settings for ${who}`;
+}
+
+/** The plain title of a setting named by a comparison, or of the group it is in. */
+export function settingTitle(known: Catalogue, key: string): string {
+  const parts = key.split(".");
+  for (let length = parts.length; length > 0; length--) {
+    const name = parts.slice(0, length).join(".");
+    const title = known.listed.get(name)?.title ?? known.entries.get(name)?.title;
+    if (title) return title;
+  }
+  return titleFromKey(key);
+}
+
+/** A compared value, written as JSON, as lines to read: a list has one line per entry. */
+export function comparedLines(json: string | null | undefined): string[] {
+  if (json === null || json === undefined) return ["not set"];
+  let value: JsonValue;
+  try {
+    value = JSON.parse(json) as JsonValue;
+  } catch {
+    return [json];
+  }
+  const line = (item: JsonValue) => (typeof item === "string" && item !== "" ? item : JSON.stringify(item));
+  if (!Array.isArray(value)) return [line(value)];
+  return value.length === 0 ? ["empty list"] : value.map(line);
 }
 
 /** Nothing in it, so applying the profile changes nothing there. */

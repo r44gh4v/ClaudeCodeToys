@@ -83,11 +83,11 @@ function openingParts(): string[] {
   const found: string[] = [];
   for (const entry of fs.readdirSync(src, { recursive: true, encoding: "utf8" })) {
     const file = entry.replaceAll("\\", "/");
-    // The vendored primitives are what these are made of, not places they are used.
-    if (!file.endsWith(".svelte") || file.startsWith("design-system/vendor/")) continue;
+    // The vendored primitives and the "..." menu are what these are made of, not places they are used.
+    if (!file.endsWith(".svelte") || file.startsWith("design-system/vendor/") || file === "design-system/components/RowMenu.svelte") continue;
     const text = fs.readFileSync(path.join(src, entry), "utf8").replaceAll(/<!--[\s\S]*?-->/g, "");
     const counts = new Map<string, number>();
-    for (const [, component] of text.matchAll(/<(Dialog|AlertDialog|CommandDialog|Sheet|Drawer|DropdownMenu|ContextMenu|Popover|Select|dialog)(?=[\s/>])/g)) {
+    for (const [, component] of text.matchAll(/<(Dialog|AlertDialog|CommandDialog|Sheet|Drawer|DropdownMenu|RowMenu|ContextMenu|Popover|Select|dialog)(?=[\s/>])/g)) {
       const count = (counts.get(component!) ?? 0) + 1;
       counts.set(component!, count);
       found.push(`${file} ${component} ${count}`);

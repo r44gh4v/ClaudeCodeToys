@@ -1,12 +1,14 @@
-<!-- Settings Claude Code keeps in its own file, shown and never changed here. -->
+<!-- The rows of the settings Claude Code keeps in its own file, shown and never changed here. -->
 <script lang="ts">
-  import LongDescription from "@/components/settings/LongDescription.svelte";
-  import { rowWords } from "@/components/settings/model";
-  import { Row, Section } from "@/design-system";
-  import { summarise } from "@/components/value/describe";
-  import { cn } from "@/lib/cn";
+  import { untrack } from "svelte";
+  import DocLink from "@/components/settings/DocLink.svelte";
+  import KeyFact from "@/components/settings/KeyFact.svelte";
+  import { rowWords, valueText } from "@/components/settings/model";
+  import Prose from "@/components/settings/Prose.svelte";
+  import { DetailList, Row } from "@/design-system";
   import { titleFromKey } from "@/lib/format";
   import type { CapabilityEntry, JsonValue } from "@/lib/ipc";
+  import { session } from "@/stores/session.svelte";
 
   interface Props {
     rows: readonly CapabilityEntry[];
@@ -20,24 +22,35 @@
   const stored = $derived((typeof values === "object" && values !== null && !Array.isArray(values) ? values : {}) as Record<string, JsonValue>);
 
   const reveal = (wanted: boolean) => (node: HTMLElement) => {
-    if (wanted) node.scrollIntoView({ block: "center" });
+    if (!wanted) return;
+    node.scrollIntoView({ block: "center" });
+    untrack(() => node.querySelector<HTMLElement>("[data-row-title]")?.focus({ preventScroll: true }));
+    // The tint points the row out and then goes; the focus ring stays.
+    node.classList.add("bg-selected");
+    const timer = setTimeout(() => node.classList.remove("bg-selected"), 2000);
+    return () => clearTimeout(timer);
   };
 </script>
 
-<Section title="Kept by Claude Code itself" description="These live in ~/.claude.json. Change them with /config inside Claude Code.">
-  {#each rows as entry (entry.name)}
-    <div {@attach reveal(entry.name === focusKey)} class={cn("transition-colors duration-700", entry.name === focusKey && "bg-brand-subtle")} data-setting={entry.name}>
-      {const words = $derived(rowWords(entry))}
-      {const title = $derived(entry.title ?? titleFromKey(entry.name))}
-      {#snippet below()}
-        {#if words.longDescription}<LongDescription text={words.longDescription} {title} />{/if}
+{#each rows as entry (entry.name)}
+  {const words = $derived(rowWords(entry))}
+  {const value = $derived(valueText(stored[entry.name], entry, entry.name))}
+  <div {@attach reveal(entry.name === focusKey)} class="transition-colors duration-700" data-setting={entry.name}>
+    <Row title={entry.title ?? titleFromKey(entry.name)} description={words.description || undefined} code={session.advanced ? entry.name : undefined}>
+      {#snippet control()}
+        <span class="text-fg-muted max-w-56 truncate tabular-nums" title={value}>{value}</span>
       {/snippet}
-      <Row {title} description={words.description || undefined} below={words.longDescription ? below : undefined}>
-        {#snippet meta()}<code class="text-fg-muted text-xs">{entry.name}</code>{/snippet}
-        {#snippet control()}
-          <span class="text-fg-muted max-w-56 truncate tabular-nums">{stored[entry.name] === undefined ? "Not set" : summarise(stored[entry.name])}</span>
-        {/snippet}
-      </Row>
-    </div>
-  {/each}
-</Section>
+      {#snippet details()}
+        <div class="flex flex-col gap-3">
+          {#if words.longDescription}<Prose text={words.longDescription} />{/if}
+          <DetailList>
+            <KeyFact name={entry.name} />
+            <dt>File</dt>
+            <dd><code>~/.claude.json</code></dd>
+          </DetailList>
+          {#if entry.docUrl}<div><DocLink url={entry.docUrl} /></div>{/if}
+        </div>
+      {/snippet}
+    </Row>
+  </div>
+{/each}

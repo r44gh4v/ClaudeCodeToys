@@ -2,7 +2,7 @@
  * New documents that start from a template of one's own. Checked against
  * what the sample backend holds afterwards.
  */
-import { expect, openPage, test } from "./fixtures";
+import { expect, openPage, openRowMenu, test } from "./fixtures";
 
 test("start a skill from a template of your own, then delete the template", async ({ app, backend }) => {
   const skills = "/home/me/.claude/skills";
@@ -13,7 +13,7 @@ test("start a skill from a template of your own, then delete the template", asyn
   await app.getByRole("navigation", { name: "Skills and commands" }).getByRole("button", { name: /review-pr/ }).click();
 
   // Keep the open skill as a template.
-  await app.getByRole("button", { name: "Save this skill as a template" }).click();
+  await (await openRowMenu(app, "More for this skill")).getByRole("menuitem", { name: "Save as a template" }).click();
   const saving = app.getByRole("dialog", { name: "Save as a template" });
   await expect(saving.getByRole("textbox", { name: "Template name" })).toHaveValue("review-pr");
   await saving.getByRole("textbox", { name: "Template name" }).fill("careful-review");

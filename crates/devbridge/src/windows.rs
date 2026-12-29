@@ -106,6 +106,7 @@ pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
     let runner = Arc::new(ScriptedRunner::new());
     runner.respond(CLAUDE, &["--version"], "2.1.322 (Claude Code)\n");
     runner.serve_help_from(repo_root.join("tests").join("fixtures").join("cli-help").join("2.1.322"));
+    runner.respond(CLAUDE, &["--help"], crate::fake::SAMPLE_HELP);
 
     // One distribution is left without Claude Code, to show how to install it.
     let mut probe = FixedProbe::new(vec![host, ubuntu, debian], &[CLAUDE]);

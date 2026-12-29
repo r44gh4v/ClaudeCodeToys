@@ -41,7 +41,7 @@ describe("the command that signs in", () => {
     expect(asked[0]).toEqual({ environment: "host", commandPath: ["mcp", "login"], selections: [], positionals: ["notion"], shell: "powershell" });
     expect(screen.getByText("claude mcp login notion")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Copy the sign-in command for notion" })).toBeTruthy();
-    expect(said()).toContain("run this command in a terminal, in this folder:");
+    expect(said()).toContain("Run this in a terminal, in this folder. Your browser opens to finish.");
     expect(screen.getByText("C:\\work\\my app")).toBeTruthy();
   });
 
@@ -53,7 +53,7 @@ describe("the command that signs in", () => {
   it("says that it is typed inside the distribution", () => {
     render(SignIn, { name: "notion", folder: null, environment: ubuntu });
     expect(asked[0]).toMatchObject({ environment: "wsl:Ubuntu", shell: "posix" });
-    expect(said()).toContain("run this command in a terminal inside Ubuntu:");
+    expect(said()).toContain("Run this in a terminal inside Ubuntu");
     expect(said()).not.toContain("folder");
   });
 

@@ -5,6 +5,8 @@
     id: string;
     title: string;
     description?: string;
+    /** A second line in mono, such as a path. */
+    code?: string;
     icon?: Component<{ class?: string }>;
     /** False when the item is hidden. Ignored without `ontoggle`. */
     shown?: boolean;
@@ -34,10 +36,12 @@
     ontoggle?: (id: string, shown: boolean) => void;
     /** Accessible name of an item's switch, such as "Show Usage in the sidebar". */
     toggleLabel?: (item: ArrangeItem) => string;
+    /** The measures of a `Row`, so that a list of rows keeps its shape while it is put in order. */
+    roomy?: boolean;
     class?: string;
   }
 
-  let { items, label, onmove, ontoggle, toggleLabel = (item) => `Show ${item.title}`, class: className }: Props = $props();
+  let { items, label, onmove, ontoggle, toggleLabel = (item) => `Show ${item.title}`, roomy = false, class: className }: Props = $props();
 
   let list = $state<HTMLUListElement | null>(null);
   let announcement = $state("");
@@ -59,11 +63,12 @@
 <ul bind:this={list} aria-label={label} class={className} data-rows>
   {#each items as item, index (item.id)}
     {const hidden = $derived(ontoggle !== undefined && item.shown === false)}
-    <li data-arrange-id={item.id} class="px-row-x flex min-h-14 items-center gap-3 py-2">
+    <li data-arrange-id={item.id} class={cn("px-row-x flex items-center gap-3", roomy ? "min-h-row py-row-y" : "min-h-14 py-2")}>
       {#if item.icon}<item.icon class={cn("size-4 shrink-0", hidden ? "text-fg-subtle" : "text-fg-muted")} />{/if}
       <div class="min-w-0 flex-1">
         <div class={cn("font-medium break-words", hidden ? "text-fg-muted" : "text-fg")}>{item.title}</div>
         {#if item.description}<p class="text-fg-muted text-xs">{item.description}</p>{/if}
+        {#if item.code}<code class="text-fg-subtle mt-0.75 block text-xs wrap-anywhere">{item.code}</code>{/if}
       </div>
       {#if ontoggle}
         {#if item.fixed}

@@ -4,7 +4,16 @@
  * Program Files and two WSL distributions, one of them stopped.
  */
 import { type Page } from "@playwright/test";
-import { type Backend, expect, openPage, test } from "./fixtures";
+import {
+  type Backend,
+  chooseLevel,
+  expect,
+  modelControl,
+  openNewestChange,
+  openPage,
+  openRowMenu,
+  test,
+} from "./fixtures";
 
 const SETTINGS = "C:\\home\\me\\.claude\\settings.json";
 
@@ -29,6 +38,7 @@ test("a Windows file is changed, listed in History by name, and put back", async
   await expect(changes.getByRole("link").first()).toContainText("settings.json");
   // The list names the file, not the whole Windows path.
   await expect(changes.getByRole("link").first()).not.toContainText("C:\\home");
+  await openNewestChange(app);
   await app.getByRole("button", { name: "Restore the version before this" }).click();
   await expect.poll(() => backend.file(SETTINGS)).toBe(before);
 });
@@ -64,21 +74,22 @@ test("hooks from two organisation files are both shown", async ({ app }) => {
   const failures: string[] = [];
   app.on("pageerror", (error) => failures.push(error.message));
   await openPage(app, "Hooks");
-  await app.getByRole("radio", { name: "Managed" }).click();
+  await chooseLevel(app, "managed");
   await expect.poll(() => failures).toEqual([]);
   await expect.poll(() => failures).toEqual([]);
   await expect(app.getByRole("main")).toContainText("team-notes.cmd");
-  await app.getByRole("radio", { name: "In effect" }).click();
+  await chooseLevel(app, "effective");
   await expect(app.getByRole("main")).toContainText("team-notes.cmd");
 });
 
 test("organisation settings list every file they come from, and offer no change", async ({ app }) => {
   await openPage(app, "Claude settings");
-  await app.getByRole("radio", { name: "Managed" }).click();
+  await chooseLevel(app, "managed");
   const main = app.getByRole("main");
   await expect(main).toContainText("C:\\Program Files\\ClaudeCode\\managed-settings.json");
   await expect(main).toContainText("C:\\Program Files\\ClaudeCode\\managed-settings.d\\10-team.json");
-  await expect(app.getByRole("button", { name: /^Reset this file/ })).toHaveCount(0);
+  const menu = await openRowMenu(app, "More for this file");
+  await expect(menu.getByRole("menuitem", { name: /^Reset this file/ })).toHaveAttribute("aria-disabled", "true");
 });
 
 test("each WSL distribution has its own settings, and a stopped one is left alone until asked", async ({ app }) => {
@@ -90,7 +101,7 @@ test("each WSL distribution has its own settings, and a stopped one is left alon
   await switchEnvironment(app, /Ubuntu/);
   await openPage(app, "Claude settings");
   await app.getByRole("searchbox", { name: "Filter settings" }).fill("model");
-  await expect(app.getByRole("textbox", { name: "Default model", exact: true })).toHaveValue("haiku");
+  await expect(modelControl(app)).toHaveText("Haiku");
 });
 
 test("Usage counts what was recorded in a Windows folder", async ({ app }) => {
@@ -103,13 +114,15 @@ test("a distribution without Claude Code is shown how to install it, on both pag
   const debian = app.locator("section").filter({ has: app.getByRole("heading", { name: "Debian (WSL)" }) });
   await debian.getByRole("button", { name: "Check", exact: true }).click();
   await expect(debian).toContainText("Claude Code is not installed here");
+  await debian.getByRole("button", { name: "How to install" }).click();
   await expect(debian).toContainText("type Debian and press Enter");
   await expect(debian).toContainText("curl -fsSL https://claude.ai/install.sh | bash");
 
   await debian.getByRole("button", { name: "Use this" }).click();
   await openPage(app, "Overview");
   const main = app.getByRole("main");
-  await expect(main).toContainText("Claude Code is not installed in this environment");
+  await expect(main.getByText("Not installed", { exact: true })).toBeVisible();
+  await main.getByRole("button", { name: "How to install" }).click();
   await expect(main).toContainText("curl -fsSL https://claude.ai/install.sh | bash");
   await main.getByRole("button", { name: "Check again" }).click();
   await expect(app.getByText("Claude Code was not found yet.")).toBeVisible();
@@ -129,7 +142,7 @@ test("a folder of a distribution typed for Windows is added to that distribution
   await expect(app.getByRole("main").getByText("/home/dev/api", { exact: true })).toBeVisible();
 
   // The sample is shared, so it is put back for what runs next.
-  await app.getByRole("button", { name: "Remove api from the list" }).click();
+  await (await openRowMenu(app, "More for api")).getByRole("menuitem", { name: "Remove from the list" }).click();
   await app.getByRole("button", { name: "Remove from list" }).click();
   await switchEnvironment(app, /^Windows/);
 });

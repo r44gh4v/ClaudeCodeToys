@@ -88,6 +88,7 @@ fn cannot_restore(file: &FileRef, error: ApiError) -> ChangePreview {
         warnings: Vec::new(),
         problems: vec![error.message],
         requires_confirmation: false,
+        loosens_protection: false,
         unchanged: false,
         creates_file: false,
         reformatted: false,

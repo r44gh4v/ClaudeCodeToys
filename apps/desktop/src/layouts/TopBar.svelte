@@ -6,6 +6,8 @@
   import Monitor from "@lucide/svelte/icons/monitor";
   import Search from "@lucide/svelte/icons/search";
   import Terminal from "@lucide/svelte/icons/terminal";
+  import { switchTo } from "@/components/environment";
+  import EnvironmentItems from "@/components/EnvironmentItems.svelte";
   import KeyCombo from "@/components/KeyCombo.svelte";
   import Mark from "@/components/Mark.svelte";
   import {
@@ -19,11 +21,9 @@
     DropdownMenuTrigger,
   } from "@/design-system";
   import { cn } from "@/lib/cn";
-  import type { EnvironmentInfo } from "@/lib/ipc";
   import { sortBySaved } from "@/lib/ordering";
   import { router } from "@/navigation/router.svelte";
   import { openProject, useEnvironmentStatus, useEnvironments, useProjects } from "@/stores/context.svelte";
-  import { drafts } from "@/stores/drafts.svelte";
   import { preferences } from "@/stores/preferences.svelte";
   import { session } from "@/stores/session.svelte";
 
@@ -53,19 +53,6 @@
       session.setEnvironment(list[0]!.id);
     }
   });
-
-  /** Switching re-targets every page, so unsaved text is asked about first. */
-  async function switchTo(current: string | null, next: string | null, change: () => void) {
-    if (current !== next && (await drafts.confirmLeave())) change();
-  }
-
-  function describe(env: EnvironmentInfo): string {
-    if (!env.available) return env.unavailableReason ?? "Not available";
-    const where = env.wsl ? `WSL ${env.wsl.version} · ${env.wsl.state}` : "This computer";
-    // The version is told here and on Overview, not in the title bar.
-    const version = env.id === session.environment ? status.data?.activeVersion : null;
-    return version ? `${where} · Claude Code ${version}` : where;
-  }
 </script>
 
 <header class="bg-titlebar h-titlebar pr-frame flex shrink-0 items-center">
@@ -105,28 +92,14 @@
             {#if status.isPending}
               <span class="text-fg-subtle text-xs">checking…</span>
             {:else if status.data && !status.data.activeVersion}
-              <span class="text-warning-fg text-xs font-medium">Claude Code not found</span>
+              <span class="text-warning-fg text-xs font-medium">{status.data.installations.length === 0 ? "Claude Code not found" : "version unknown"}</span>
             {/if}
             <ChevronDown class="text-fg-subtle size-3.5 opacity-70" />
           </Button>
         {/snippet}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" class="w-72">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>Environment</DropdownMenuLabel>
-          {#each environments.data ?? [] as env (env.id)}
-            <DropdownMenuItem disabled={!env.available} onSelect={() => void switchTo(session.environment, env.id, () => session.setEnvironment(env.id))}>
-              {#if env.wsl}<Terminal />{:else}<Monitor />{/if}
-              <div class="min-w-0 flex-1">
-                <div class="truncate">{env.label}</div>
-                <div class="text-fg-subtle truncate text-caption">{describe(env)}</div>
-              </div>
-              {#if env.id === session.environment}<Check class="text-brand-fg" />{/if}
-            </DropdownMenuItem>
-          {/each}
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => router.navigate("environments")}>Manage environments…</DropdownMenuItem>
+        <EnvironmentItems />
       </DropdownMenuContent>
     </DropdownMenu>
 

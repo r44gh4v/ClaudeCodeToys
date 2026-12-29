@@ -58,7 +58,13 @@ lines.push("");
 for (const file of fs.readdirSync(componentsDir).sort()) {
   if (file.endsWith(".svelte")) lines.push(`export { default as ${file.replace(".svelte", "")} } from "./components/${file}";`);
 }
-lines.push('export { scopeMeta, scopeOrder, type ScopeMeta } from "./scope";', "");
+lines.push(
+  'export type { RowMenuItem } from "./components/RowMenu.svelte";',
+  'export { scopeMeta, scopeOrder, scopeSentence, type ScopeChoice, type ScopeMeta } from "./scope";',
+  'export { isSideBySide } from "./split.svelte";',
+  'export { unavailableEntry } from "./menu";',
+  "",
+);
 
 fs.writeFileSync(path.join(root, "index.ts"), lines.join("\n"));
 console.log(`wrote design-system/index.ts (${lines.length} lines)`);

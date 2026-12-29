@@ -1,6 +1,15 @@
+<!--
+  The frame of a page: one column of the reading width, with its head.
+
+  Head: `title`, at most one sentence (`description`), at most two buttons
+  and a "..." menu (`actions`). `level` takes the level sentence, right under
+  the title; `toolbar` takes a search field and switches. `split` is for a
+  list beside its editor (`ListDetail`), which is wider than the column.
+-->
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { cn } from "@/lib/cn";
+  import { isSideBySide } from "../split.svelte";
 
   interface Props {
     title: string;
@@ -8,14 +17,18 @@
     description?: string;
     /** Controls on the right of the header. */
     actions?: Snippet;
-    /** Controls under the header, such as scope tabs or filters. */
+    /** The level sentence, under the title. */
+    level?: Snippet;
+    /** Controls under the header, such as filters. */
     toolbar?: Snippet;
     /** Use the full width instead of the reading width. */
     wide?: boolean;
+    /** Wide enough for a list beside its editor, where the window is. */
+    split?: boolean;
     children: Snippet;
   }
 
-  let { title, description, actions, toolbar, wide = false, children }: Props = $props();
+  let { title, description, actions, level, toolbar, wide = false, split = false, children }: Props = $props();
 
   let body = $state<HTMLElement>();
   let heading = $state<HTMLElement>();
@@ -59,7 +72,7 @@
   }
 
   // The reading width, centred. A card's rows are inset by the row padding, and the title lines up with them.
-  const column = $derived(cn("mx-auto w-full", !wide && "max-w-column"));
+  const column = $derived(cn("mx-auto w-full", !wide && (split && isSideBySide() ? "max-w-split" : "max-w-column")));
   const inset = $derived(wide ? "" : "px-row-x");
 </script>
 
@@ -94,7 +107,8 @@
   -->
   <div bind:this={body} {onscroll} class="h-full overflow-y-auto px-6 pb-6" data-page-body data-slim={slim || undefined}>
     <div class={cn(column, "gap-section flex flex-col pt-6 pb-12")}>
-      <header class={cn("flex flex-col", inset)}>
+      <!-- What stands under the title belongs to what follows, which comes a step closer. -->
+      <header class={cn("flex flex-col", inset, (level || toolbar) && "-mb-2")}>
         <!-- The sentence takes a line of its own; wrapped actions are ordered after it. -->
         <div bind:this={line} class="flex flex-wrap items-center gap-x-4">
           <h1 bind:this={heading} class="text-fg mr-auto text-2xl tracking-(--tracking-title)">{title}</h1>
@@ -109,6 +123,7 @@
             </div>
           {/if}
         </div>
+        {#if level}<div class="mt-2">{@render level()}</div>{/if}
         {#if toolbar}
           <div class="mt-3 flex flex-wrap items-center gap-3">{@render toolbar()}</div>
         {/if}

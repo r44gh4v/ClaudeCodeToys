@@ -10,6 +10,7 @@
   import Copy from "@lucide/svelte/icons/copy";
   import Download from "@lucide/svelte/icons/download";
   import FolderOpen from "@lucide/svelte/icons/folder-open";
+  import Lock from "@lucide/svelte/icons/lock";
   import Pencil from "@lucide/svelte/icons/pencil";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import { onMount, tick, untrack } from "svelte";
@@ -25,10 +26,14 @@
     AlertDialogTitle,
     Button,
     Chip,
+    CodeText,
     ErrorState,
     Input,
     Label,
-    Notice,
+    Row,
+    RowMenu,
+    type RowMenuItem,
+    Section,
     Select,
     SelectContent,
     SelectItem,
@@ -39,15 +44,18 @@
   } from "@/design-system";
   import ChangedOnDisk from "@/components/ChangedOnDisk.svelte";
   import HiddenCredential from "@/components/HiddenCredential.svelte";
-  import OwnerChip, { ownerMeta } from "@/components/OwnerChip.svelte";
+  import { ownerMeta } from "@/components/OwnerChip.svelte";
   import { cn } from "@/lib/cn";
   import { BackendError, type DocItem, type DocKind, type FieldSpec, type FileRef, type JsonValue, backend } from "@/lib/ipc";
+  import { keepFocus } from "@/lib/focus-return";
   import { count } from "@/lib/format";
   import { saveTextFile } from "@/lib/native";
   import { useCommand } from "@/lib/query";
   import { changes } from "@/stores/changes.svelte";
   import { drafts, sameText } from "@/stores/drafts.svelte";
   import { session } from "@/stores/session.svelte";
+  import MiddlePath from "./MiddlePath.svelte";
+  import { placeWord, replacedBy } from "./model";
   import SkillFiles from "./SkillFiles.svelte";
   import SkillVisibility from "./SkillVisibility.svelte";
 
@@ -98,11 +106,18 @@
   let written = $state<string | null>(null);
   const revealed = $derived(asked === key);
   let textBox = $state<HTMLTextAreaElement | null>(null);
+  let textBlock = $state<HTMLPreElement | null>(null);
   async function reveal() {
     asked = key;
     // The button is gone, so the focus moves to what it brought up.
     await tick();
-    textBox?.focus();
+    (textBox ?? textBlock)?.focus();
+  }
+  // The question about a changed file stands at the top, often far from the save bar.
+  let changedNotice = $state<HTMLDivElement | null>(null);
+  function review() {
+    changedNotice?.scrollIntoView({ block: "center" });
+    changedNotice?.focus({ preventScroll: true });
   }
   function edit(next: string) {
     // A new document is not on disk, so only the user changes what it holds.
@@ -115,13 +130,19 @@
     if (!isNew && loaded.data && draft && sameText(draft.text, savedText)) drafts.delete(key);
   });
   // A document that is not on disk yet is unsaved even before anything is typed in it.
-  onMount(() =>
-    drafts.guard({
-      dirty: () => isNew && text.trim() !== "",
-      label: () => `the new ${noun}`,
-      discard: () => ondeleted(),
-    }),
-  );
+  const newGuard = {
+    dirty: () => isNew && text.trim() !== "",
+    label: () => `the new ${noun}`,
+    discard: () => ondeleted(),
+  };
+  onMount(() => drafts.guard(newGuard));
+  /** Gives up a document that was never saved, asking first. */
+  async function cancel() {
+    const target = key;
+    if (!(await drafts.confirmClose(newGuard))) return;
+    drafts.delete(target);
+    ondeleted();
+  }
 
   // The draft is checked by the backend: at once when the text first
   // arrives, then shortly after typing stops. Nothing is checked before the
@@ -159,10 +180,21 @@
   const onDisk = useCommand("docs_inspect", () => ({ kind, text: savedText }), { enabled: () => changed && unseen });
 
   let showAll = $state(false);
+  // A document that cannot be changed shows what it says, as text: an empty, greyed box says nothing.
+  const readOnly = $derived(!writable && loaded.data !== undefined);
   const primary = $derived(fields.filter((field) => field.primary));
-  const secondary = $derived(fields.filter((field) => !field.primary));
-  const setSecondary = $derived(secondary.filter((field) => values[field.key] !== undefined));
-  const shownFields = $derived(showAll ? fields : [...primary, ...setSecondary]);
+  const setSecondary = $derived(fields.filter((field) => !field.primary && values[field.key] !== undefined));
+  const folded = $derived(readOnly ? fields.filter((field) => values[field.key] !== undefined) : [...primary, ...setSecondary]);
+  const shownFields = $derived(showAll ? fields : folded);
+
+  /** What a field of a document that cannot be changed holds, in words. */
+  function fieldText(field: FieldSpec, value: JsonValue | undefined): string {
+    if (value === undefined || value === null || value === "") return "Not set";
+    if (field.shape === "boolean") return value === true || value === "true" || value === "yes" ? "On" : "Off";
+    if (field.shape === "structured") return "Set. This field holds nested values: read it in the text below.";
+    if (Array.isArray(value)) return value.map(String).join(", ");
+    return String(value);
+  }
 
   // Field changes are applied one after another, each to the text the one
   // before left, so typing fast loses nothing.
@@ -210,6 +242,8 @@
   }
 
   async function save() {
+    // The bar with the button goes once nothing is unsaved.
+    const from = document.activeElement;
     await applying;
     if (changed) return;
     const target = key;
@@ -223,7 +257,14 @@
     if (saved) {
       drafts.saved(target, sent);
       onsaved();
+      keepFocus(from);
     }
+  }
+
+  function discard() {
+    const from = document.activeElement;
+    drafts.delete(key);
+    keepFocus(from);
   }
 
   async function exportFile() {
@@ -256,57 +297,84 @@
 
   const displayName = $derived(item?.name ?? (typeof values.name === "string" && values.name ? values.name : (file.path.split(/[\\/]/).filter(Boolean).at(kind === "skill" ? -2 : -1) ?? "")));
   const UNSET = "\u0000unset";
+  const textTitle = $derived(fields.length > 0 ? "The whole file" : "Contents");
   // Copying and renaming work on the saved file, so they wait for the draft.
-  const finishFirst = $derived(dirty ? "Save or discard your changes first" : undefined);
+  const finishFirst = $derived(dirty ? "Save first" : undefined);
+
+  const showInFolder = () => void backend.call("reveal_path", file).catch(() => toast.error("The file could not be shown."));
+  /** What is done seldom with a saved document. */
+  const actions = $derived.by(() => {
+    const items: RowMenuItem[] = [];
+    if (writable && onrename) items.push({ label: "Rename", icon: Pencil, onselect: onrename, unavailable: finishFirst });
+    if (onduplicate) items.push({ label: "Duplicate", icon: Copy, onselect: onduplicate, unavailable: finishFirst });
+    if (onsaveastemplate && ready) items.push({ label: "Save as a template", icon: BookmarkPlus, onselect: () => onsaveastemplate(text) });
+    if (ready) items.push({ label: "Export to a file", icon: Download, onselect: () => void exportFile(), unavailable: finishFirst });
+    items.push({ label: "Show in the file manager", icon: FolderOpen, onselect: showInFolder });
+    if (writable) items.push({ label: "Delete", icon: Trash2, onselect: () => (confirmingDelete = true), danger: true });
+    return items;
+  });
 </script>
 
-<div class="flex flex-col gap-5">
-  <div class="flex items-start gap-3">
-    <div class="min-w-0 flex-1">
-      <h2 class="text-fg text-lg">{isNew ? `New ${noun}` : displayName}</h2>
-      <div class="mt-1 flex flex-wrap items-center gap-2">
-        {#if item}
-          <Chip class={scopeMeta[item.scope].text}>{scopeMeta[item.scope].label}</Chip>
-          <OwnerChip owner={item.owner} />
-          <span class="text-fg-subtle text-xs tabular-nums" title="About four characters per token. An estimate.">
-            about {count(inspection.data?.approxTokens ?? item.approxTokens)} tokens
-          </span>
-          {#if item.note}<Chip>{item.note}</Chip>{/if}
-        {:else}
-          <Chip tone="info">Not saved yet</Chip>
-        {/if}
+<div class="gap-section flex min-w-0 flex-col">
+  <div class="flex flex-col gap-2">
+    <div class="px-row-x flex items-start gap-3">
+      <div class="min-w-0 flex-1">
+        <h2 class="text-fg text-lg wrap-anywhere">{isNew ? `New ${noun}` : displayName}</h2>
+        <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+          {#if item}
+            <!-- One phrase says whose it is. A note on somebody else's thing says that and more. -->
+            {const own = $derived(item.owner === "user" || item.owner === "project")}
+            <span class="flex min-w-0 flex-wrap items-center gap-x-1.5">
+              {#if own}
+                <Chip title={scopeMeta[item.scope].affects}>{placeWord[item.scope]}</Chip>
+              {:else}
+                <Chip title={ownerMeta[item.owner].why} class="whitespace-normal">{item.note ?? ownerMeta[item.owner].label}</Chip>
+              {/if}
+              <span class="text-fg-subtle text-xs" aria-hidden="true">·</span>
+              <span class="text-fg-muted text-xs tabular-nums" title="About four characters per token. An estimate.">
+                about {count(inspection.data?.approxTokens ?? item.approxTokens)} tokens
+              </span>
+            </span>
+            {#if own && item.note}<Chip class="whitespace-normal">{item.note}</Chip>{/if}
+          {:else}
+            <Chip tone="info">Not saved yet</Chip>
+          {/if}
+        </div>
+        <MiddlePath path={file.path} class="text-fg-subtle mt-1 text-xs" />
       </div>
-      <code class="text-fg-muted mt-1.5 block text-xs break-all">{file.path}</code>
+      {#if !isNew}<RowMenu label={`More for this ${noun}`} items={actions} boxed />{/if}
     </div>
-    {#if !isNew}
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label="Show in the file manager"
-        onclick={() => backend.call("reveal_path", file).catch(() => toast.error("The file could not be shown."))}
-      >
-        <FolderOpen />
-      </Button>
-      {#if ready}
-        <Button variant="ghost" size="icon-sm" aria-label={`Export this ${noun}`} title={finishFirst ?? "Export to a file"} disabled={dirty} onclick={exportFile}><Download /></Button>
-      {/if}
-      {#if onduplicate}
-        <Button variant="ghost" size="icon-sm" aria-label={`Duplicate this ${noun}`} title={finishFirst ?? "Duplicate"} disabled={dirty} onclick={onduplicate}><Copy /></Button>
-      {/if}
-      {#if onsaveastemplate && ready}
-        <Button variant="ghost" size="icon-sm" aria-label={`Save this ${noun} as a template`} title="Save as a template" onclick={() => onsaveastemplate(text)}><BookmarkPlus /></Button>
-      {/if}
-      {#if writable}
-        {#if onrename}
-          <Button variant="ghost" size="icon-sm" aria-label={`Rename this ${noun}`} title={finishFirst ?? "Rename"} disabled={dirty} onclick={onrename}><Pencil /></Button>
-        {/if}
-        <Button variant="ghost" size="icon-sm" aria-label={`Delete this ${noun}`} title="Delete" onclick={() => (confirmingDelete = true)}><Trash2 /></Button>
-      {/if}
+
+    {#if item?.shadowedBy}
+      <p class="px-row-x">
+        <Chip tone="warning" class="items-baseline whitespace-normal">
+          <span class="min-w-0 wrap-anywhere"><span class="font-medium">{replacedBy(item.kind, item.shadowedBy)}.</span> {item.shadowedBy.why}</span>
+        </Chip>
+      </p>
+    {/if}
+    {#if !writable && loaded.data}
+      <p class="text-fg-muted px-row-x flex items-start gap-2 text-xs" role="status">
+        <Lock class="size-icon-sm mt-0.5 shrink-0" />
+        <span class="min-w-0 wrap-anywhere">
+          <span class="text-fg font-medium">Read-only.</span>
+          {loaded.data.readOnlyReason ?? (item ? ownerMeta[item.owner].why : "This file cannot be changed here.")}
+          {#if onduplicate}Duplicate it to make a version of your own.{/if}
+        </span>
+      </p>
+    {/if}
+    {#if ready && !screening}
+      {#each problems as problem (problem.message)}
+        <p class="px-row-x" role={problem.level === "note" ? "status" : "alert"}>
+          <Chip tone={problem.level === "error" ? "danger" : problem.level === "warning" ? "warning" : "info"} class="items-baseline whitespace-normal">
+            <span class="min-w-0 wrap-anywhere"><CodeText text={problem.message} /></span>
+          </Chip>
+        </p>
+      {/each}
     {/if}
   </div>
 
   {#if (!isNew && loaded.isPending) || (screening && !inspection.error)}
-    <p class="text-fg-muted" aria-busy="true">Reading the file…</p>
+    <p class="text-fg-muted px-row-x" aria-busy="true">Reading the file…</p>
   {:else if loaded.error}
     <ErrorState message={loaded.error.message} detail={loaded.error.detail} onretry={() => loaded.refetch()} />
   {:else if screening && inspection.error}
@@ -316,52 +384,58 @@
       onretry={() => inspection.refetch()}
     />
   {:else}
-    {#if !writable}
-      <Notice tone="info" title="Read-only">
-        {loaded.data?.readOnlyReason ?? (item ? ownerMeta[item.owner].why : "This file cannot be changed here.")}
-        {#if onduplicate}Duplicate it to make a version of your own.{/if}
-      </Notice>
-    {/if}
     {#if changed && !concealed}
-      <ChangedOnDisk current={unseen ? (onDisk.data?.masked ?? "…") : savedText} onkeep={() => drafts.rebase(key, savedText)} onreload={() => drafts.delete(key)} />
-    {/if}
-    {#each problems as problem (problem.message)}
-      <Notice tone={problem.level === "error" ? "danger" : problem.level === "warning" ? "warning" : "info"}>{problem.message}</Notice>
-    {/each}
-
-    {#if item && item.imports.length > 0}
-      <div>
-        <h3 class="text-fg mb-1.5 text-base">Imported files</h3>
-        <ul class="divide-line-subtle rounded-control divide-y border">
-          {#each item.imports as imported, index (index)}
-            <li class="flex items-center gap-3 px-3 py-2">
-              <code class="text-fg min-w-0 flex-1 truncate text-xs" title={imported.resolved}>@{imported.raw}</code>
-              <span class="text-fg-subtle text-xs">line {imported.line}</span>
-              {#if imported.openable}
-                <Button variant="outline" size="sm" aria-label={`Open ${imported.raw}`} onclick={() => onopen(imported.resolved)}>Open</Button>
-              {/if}
-              {#if imported.elsewhere}<Chip tone="warning" title="This names another computer. Looking would sign you in there, so ClaudeCodeToys does not.">On another computer, not checked</Chip>{:else if imported.exists}<Chip tone="success">Found</Chip>{:else}<Chip tone="danger" title={`Looked for ${imported.resolved}`}>Not found</Chip>{/if}
-            </li>
-          {/each}
-        </ul>
+      <div bind:this={changedNotice} class="rounded-surface flex flex-col gap-3" role="group" aria-label="Changed on disk" tabindex="-1">
+        <ChangedOnDisk current={unseen ? (onDisk.data?.masked ?? "…") : savedText} onkeep={() => drafts.rebase(key, savedText)} onreload={() => drafts.delete(key)} />
       </div>
     {/if}
 
+    {#if item && item.imports.length > 0}
+      <Section title="Imported files" count={item.imports.length}>
+        {#each item.imports as imported, index (index)}
+          <Row title={`@${imported.raw}`} mono>
+            {#snippet meta()}<span class="text-fg-subtle text-xs" title={imported.resolved}>line {imported.line}</span>{/snippet}
+            {#snippet status()}
+              {#if imported.elsewhere}
+                <Chip tone="warning" class="items-baseline whitespace-normal" title="This names another computer. Looking would sign you in there, so ClaudeCodeToys does not.">On another computer, not checked</Chip>
+              {:else if imported.exists}
+                <Chip tone="success">Found</Chip>
+              {:else}
+                <Chip tone="warning" title={`Looked for ${imported.resolved}`}>Not found</Chip>
+              {/if}
+            {/snippet}
+            {#snippet control()}
+              {#if imported.openable}
+                <Button variant="outline" size="sm" aria-label={`Open ${imported.raw}`} onclick={() => onopen(imported.resolved)}>Open</Button>
+              {/if}
+            {/snippet}
+          </Row>
+        {/each}
+      </Section>
+    {/if}
+
     {#if !concealed && fields.length > 0 && inspection.data && blocking.every((problem) => !problem.message.includes("not valid YAML"))}
-      <div class="bg-surface rounded-surface shadow-raised @container flex flex-col gap-4 border-[length:var(--border-w)] p-4">
+      <div class="bg-surface rounded-surface shadow-control @container border-[length:var(--border-w)]" data-rows>
         {#each shownFields as field (field.key)}
           {const value = $derived(values[field.key])}
           {const id = $derived(`field-${field.key}`)}
-          <div class={cn("grid gap-x-4 gap-y-1", field.shape === "paragraph" || field.shape === "structured" ? "grid-cols-1" : "grid-cols-1 items-start @md:grid-cols-[13rem_minmax(0,1fr)]")}>
-            <div>
-              <Label for={id} class="text-fg font-medium">{field.label}{#if field.required}<span class="text-danger" aria-hidden="true"> *</span>{/if}</Label>
-              <p class="text-fg-muted mt-0.5 text-xs">{field.help}</p>
+          {const wide = $derived(field.shape === "paragraph" || field.shape === "structured")}
+          <div class={cn("px-row-x py-row-y grid gap-x-6 gap-y-2", wide ? "grid-cols-1" : "grid-cols-1 items-center @lg:grid-cols-[minmax(0,1fr)_minmax(0,16rem)]")}>
+            <div class="min-w-0">
+              {#if readOnly}
+                <span class="text-fg font-medium">{field.label}</span>
+              {:else}
+                <Label for={id} class="text-fg font-medium">{field.label}{#if field.required}<span class="text-danger" aria-hidden="true"> *</span>{/if}</Label>
+              {/if}
+              <p class="text-fg-muted mt-0.75 text-xs">{field.help}</p>
             </div>
-            <div class="flex items-center justify-end">
-              {#if field.shape === "boolean"}
-                <Switch {id} checked={value === true || value === "true" || value === "yes"} disabled={!writable} onCheckedChange={(checked) => setField(field, checked)} />
+            <div class={cn("flex min-w-0 items-center", !(readOnly && wide) && "justify-end")} data-row-control={!readOnly && (field.shape === "boolean" || field.shape === "choice") ? "" : undefined}>
+              {#if readOnly}
+                <span data-field-value class={cn("min-w-0 wrap-anywhere", value === undefined ? "text-fg-subtle" : "text-fg", field.shape === "list" && "font-mono text-xs")}>{fieldText(field, value)}</span>
+              {:else if field.shape === "boolean"}
+                <Switch {id} checked={value === true || value === "true" || value === "yes"} onCheckedChange={(checked) => setField(field, checked)} />
               {:else if field.shape === "choice"}
-                <Select type="single" value={typeof value === "string" ? value : UNSET} disabled={!writable} onValueChange={(next) => setField(field, next === UNSET ? undefined : next)}>
+                <Select type="single" value={typeof value === "string" ? value : UNSET} onValueChange={(next) => setField(field, next === UNSET ? undefined : next)}>
                   <SelectTrigger {id} class="w-full">{typeof value === "string" ? value : "Not set"}</SelectTrigger>
                   <SelectContent>
                     <SelectItem value={UNSET} label="Not set"><span class="text-fg-muted">Not set</span></SelectItem>
@@ -374,7 +448,6 @@
                   type="number"
                   class="w-32 text-right tabular-nums"
                   value={shown(field, typeof value === "number" ? String(value) : "")}
-                  disabled={!writable}
                   oninput={(event) => type(field, event, (raw) => void setField(field, raw.trim() === "" ? undefined : Number(raw)))}
                   onblur={done}
                 />
@@ -383,9 +456,8 @@
                   {id}
                   class="w-full font-mono text-xs"
                   spellcheck={false}
-                  placeholder="Separate entries with commas"
+                  placeholder="Comma separated"
                   value={shown(field, listText(value))}
-                  disabled={!writable}
                   oninput={(event) => type(field, event, (raw) => void setList(field, raw))}
                   onblur={done}
                 />
@@ -395,7 +467,6 @@
                   rows={2}
                   class="w-full"
                   value={shown(field, typeof value === "string" ? value : "")}
-                  disabled={!writable}
                   oninput={(event) => type(field, event, (raw) => void setField(field, raw.trim() || undefined))}
                   onblur={done}
                 />
@@ -408,7 +479,6 @@
                   spellcheck={false}
                   list={field.choices.length > 0 ? `${id}-choices` : undefined}
                   value={shown(field, typeof value === "string" || typeof value === "number" ? String(value) : "")}
-                  disabled={!writable}
                   oninput={(event) => type(field, event, (raw) => void setField(field, raw.trim() || undefined))}
                   onblur={done}
                 />
@@ -419,28 +489,43 @@
             </div>
           </div>
         {/each}
-        {#if secondary.length > setSecondary.length || showAll}
-          <button type="button" class="text-brand-fg flex items-center gap-1 self-start font-medium hover:underline" onclick={() => (showAll = !showAll)}>
-            <ChevronDown class={cn("size-4 transition-transform", showAll && "rotate-180")} />
-            {showAll ? "Show fewer fields" : `Show ${secondary.length - setSecondary.length} more fields`}
-          </button>
+        {#if fields.length > folded.length}
+          <div>
+            <button
+              type="button"
+              class="px-row-x text-fg-muted hover:bg-hover hover:text-fg flex w-full items-center gap-2 rounded-b-[inherit] py-3 text-left font-medium -outline-offset-2"
+              aria-expanded={showAll}
+              onclick={() => (showAll = !showAll)}
+            >
+              <ChevronDown class={cn("size-icon-sm transition-transform", showAll && "rotate-180")} />
+              {showAll ? "Show fewer fields" : `Show ${fields.length - folded.length} more ${fields.length - folded.length === 1 ? "field" : "fields"}`}
+            </button>
+          </div>
         {/if}
       </div>
     {/if}
 
-    {#if item && kind === "skill" && item.owner !== "plugin" && item.owner !== "managed"}
+    <!-- Waits for the check: the fields it brings would otherwise push this down, under a pointer or a focus already on it. -->
+    {#if item && kind === "skill" && (inspection.data || inspection.error) && item.owner !== "plugin" && item.owner !== "managed"}
       <SkillVisibility skill={item.name} scope={item.scope} {projectRoot} />
     {/if}
 
     {#if concealed}
       <HiddenCredential shown={inspection.data?.masked ?? "…"} onreveal={reveal} />
+    {:else if readOnly}
+      <!-- Plain text, as long as it is: nothing here can be typed in. -->
+      <section class="flex flex-col gap-3" aria-labelledby="document-text-title">
+        <h3 id="document-text-title" class="text-fg px-row-x text-lg font-semibold">{textTitle}</h3>
+        <pre bind:this={textBlock} class="bg-sunken text-fg rounded-surface px-row-x py-row-y font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap" tabindex="-1">{text}</pre>
+      </section>
     {:else}
-      <div class="flex flex-col gap-2">
-        <Label for="document-text" class="text-fg text-base font-medium">{fields.length > 0 ? "The whole file" : "Contents"}</Label>
+      <div class="flex flex-col gap-3">
+        <Label for="document-text" class="text-fg px-row-x text-lg font-semibold">{textTitle}</Label>
+        <!-- The sheet's own ground: the shared fill of fields would make a page-wide grey slab in the dark. -->
         <Textarea
           id="document-text"
           bind:ref={textBox}
-          class="min-h-72 font-mono text-xs leading-5"
+          class="bg-surface! rounded-surface px-row-x py-row-y min-h-72 font-mono text-xs leading-5"
           spellcheck={false}
           value={text}
           readonly={!writable}
@@ -453,7 +538,7 @@
       <SkillFiles source={file.path} {projectRoot} />
     {/if}
 
-    {#if writable}
+    {#if writable && (isNew || dirty)}
       <!--
         Sticks to the very bottom of the page body: the negative offset and
         margin take up the body's bottom padding (py-6), which would otherwise
@@ -461,9 +546,21 @@
         overhang covers the text box's focus ring. The line on top
         keeps the bar apart from the text it covers.
       -->
-      <div class="bg-app border-line-subtle sticky -bottom-6 z-10 -mx-2 -mb-6 flex items-center justify-end gap-2 border-t px-2 pt-3 pb-6" data-save-bar>
-        {#if dirty}<span class="text-fg-muted mr-auto">Unsaved changes</span>{/if}
-        {#if !isNew}<Button variant="ghost" disabled={!dirty} onclick={() => drafts.delete(key)}>Discard</Button>{/if}
+      <div class="bg-app border-line-subtle sticky -bottom-6 z-10 -mx-2 -mb-6 flex items-center justify-end gap-2 border-t ps-2 pe-[calc(var(--row-x)+var(--spacing)*2)] pt-3 pb-6" data-save-bar>
+        {#if changed}
+          <!-- Why Save is off, and the way to what has to be chosen first. -->
+          <span class="ps-row-x mr-auto flex flex-wrap items-center gap-x-2">
+            <Chip tone="warning" class="items-baseline whitespace-normal">Changed on disk since you opened it</Chip>
+            <Button variant="ghost" size="sm" aria-label="Review the change on disk" onclick={review}>Review</Button>
+          </span>
+        {:else if dirty && !isNew}
+          <span class="text-fg-muted ps-row-x mr-auto">Unsaved changes</span>
+        {/if}
+        {#if isNew}
+          <Button variant="ghost" onclick={() => void cancel()}>Cancel</Button>
+        {:else}
+          <Button variant="ghost" onclick={discard}>Discard</Button>
+        {/if}
         <Button disabled={!dirty || changed || changes.busy} onclick={save}>{isNew ? `Create ${noun}` : "Save"}</Button>
       </div>
     {/if}

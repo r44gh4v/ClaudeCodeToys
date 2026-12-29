@@ -7,7 +7,7 @@ One file per built feature. Each was written from the code, not from a plan: it 
 | Feature | File | Purpose |
 |---|---|---|
 | Overview | [overview.md](overview.md) | Say what is installed, what needs attention and what changed, and lead to the page that deals with it |
-| Claude settings | [settings.md](settings.md) | Show every Claude Code setting per settings file and in effect, and change one value at a time |
+| Claude settings | [settings.md](settings.md) | Show every Claude Code setting per settings file and as it applies now, and change one value at a time |
 | Launch options | [launch-options.md](launch-options.md) | Build a `claude` command line from the options the installed version reports |
 | Permissions | [permissions.md](permissions.md) | Read, explain, add, change and remove permission rules, and edit permission mode and sandbox settings |
 | Instructions, Skills and commands, Agents | [documents.md](documents.md) | List, search, create, edit, duplicate, rename, delete, export and import the Markdown files Claude Code reads |
@@ -28,7 +28,9 @@ One file per built feature. Each was written from the code, not from a plan: it 
 ## Terms used in every file
 
 - **The change flow.** The one way a configuration file is written. The frontend calls `changes.apply`, which asks `config_preview` for the result, shows the review dialog when the preview needs confirmation, has problems, was reformatted, or the caller asked for a review, and then calls `config_commit`. A saved change gets a toast with Undo, which calls `history_detail` and `history_restore`. The backend applies the same rules again in `ConfigService`, so the dialog is for clarity and the backend is the protection.
-- **Level.** One of the settings files: user, project, local, managed. "In effect" is the combined result.
+- **Level.** One of the settings files: user, project, local, managed. "What applies now" (`effective` in addresses and code, also written "In effect" in these files) is the combined result. A page that shows or changes one of several files says which in a sentence above it.
+- **Row.** One thing in a card: its name, one line, its state, at most one control, and a "..." menu or an arrow that opens its details.
+- **The words for a starting mode** are the same wherever one is chosen or named: Ask first, Accept edits, Plan only, Auto mode, Refuse instead of asking, Skip all questions.
 - **Registered project.** A folder added on the Projects page. Project and local files are only opened for registered projects.
 
 ## What these files do not claim

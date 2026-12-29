@@ -3,9 +3,25 @@
  * that nothing else presses.
  */
 import { type Page } from "@playwright/test";
-import { SAMPLE_SECRET, USER_SETTINGS, comeBack, expect, failing, openPage, test, writeOutside } from "./fixtures";
+import {
+  SAMPLE_SECRET,
+  USER_SETTINGS,
+  chooseLevel,
+  comeBack,
+  expect,
+  failing,
+  modelControl,
+  openPage,
+  openRowMenu,
+  test,
+  writeOutside,
+} from "./fixtures";
 
 const main = (page: Page) => page.getByRole("main");
+
+/** Chooses from the "..." menu of a permission rule's row. */
+const ruleAction = async (page: Page, rule: string, action: "Change" | "Remove") =>
+  (await openRowMenu(page, `Change, move or remove ${rule}`)).getByRole("menuitem", { name: action, exact: true }).click();
 
 /** Answers one command with the backend's own answer, changed, for states the sample cannot hold. */
 async function answering<T>(page: Page, command: string, change: (ok: T) => void) {
@@ -52,7 +68,7 @@ test("Settings lists keys it does not know, and says so when the file changed un
   await expect(app.getByText("The file changed on disk")).toBeVisible();
   // Nothing of the outside change is lost, and the refused one is not written.
   expect(await backend.file(USER_SETTINGS)).not.toContain("fastMode");
-  await expect(app.getByRole("textbox", { name: "Default model", exact: true })).toHaveValue("sonnet");
+  await expect(modelControl(app)).toHaveText("Sonnet");
   await writeOutside(backend, USER_SETTINGS, before);
 });
 
@@ -62,7 +78,7 @@ test("a link to a setting marks it, and \"Only what is set\" leaves the rest out
   await expect(unset).toBeVisible();
   await app.getByRole("switch", { name: "Only what is set" }).click();
   await expect(unset).toHaveCount(0);
-  await expect(app.getByRole("textbox", { name: "Default model", exact: true })).toBeVisible();
+  await expect(modelControl(app)).toBeVisible();
 
   await app.goto("/#/settings?key=model");
   await expect(app.locator('[data-setting="model"]')).toBeInViewport();
@@ -71,7 +87,7 @@ test("a link to a setting marks it, and \"Only what is set\" leaves the rest out
 test("a rule is removed on its own, and the combined view names where each comes from", async ({ app, backend }) => {
   const before = await backend.file(USER_SETTINGS);
   await openPage(app, "Permissions");
-  await app.getByRole("button", { name: "Remove the rule Bash(git status)" }).click();
+  await ruleAction(app, "Bash(git status)", "Remove");
   await expect.poll(() => backend.file(USER_SETTINGS)).not.toContain('"Bash(git status)"');
   const rules = (text: string) => (JSON.parse(text) as { permissions: unknown }).permissions;
   const expected = JSON.parse(before) as { permissions: { allow: string[] } };
@@ -79,12 +95,12 @@ test("a rule is removed on its own, and the combined view names where each comes
   expect(rules(await backend.file(USER_SETTINGS))).toEqual(expected.permissions);
   await writeOutside(backend, USER_SETTINGS, before);
 
-  await app.getByRole("radio", { name: "In effect" }).click();
+  await chooseLevel(app, "effective");
   const rule = main(app).getByText("Bash(npm run *)", { exact: true });
   await expect(rule).toHaveCount(1);
-  await expect(rule.locator("..")).toContainText("User");
+  await expect(rule.locator("..")).toContainText("From you, in every project");
   // The combined view is for reading: a rule is changed in the file that holds it.
-  await expect(app.getByRole("button", { name: /^(Change|Remove) the / })).toHaveCount(0);
+  await expect(app.getByRole("button", { name: /^Change, move or remove / })).toHaveCount(0);
 });
 
 test("a rule is changed where it stands, or moved to another list with the change shown first", async ({ app, backend }) => {
@@ -99,7 +115,7 @@ test("a rule is changed where it stands, or moved to another list with the chang
   await openPage(app, "Permissions");
 
   // New text in the same list: nothing else in the file moves.
-  await app.getByRole("button", { name: "Change the rule Bash(git status)" }).click();
+  await ruleAction(app, "Bash(git status)", "Change");
   await expect(box).toHaveValue("Bash(git status)");
   await expect(save).toBeDisabled();
   // The whole button is on screen: nothing around it cuts it off.
@@ -110,7 +126,7 @@ test("a rule is changed where it stands, or moved to another list with the chang
   await expect.poll(() => backend.file(USER_SETTINGS)).toBe(before.replace('"Bash(git status)"', '"Bash(git diff)"'));
 
   // Allowed to blocked only tightens, so it is saved at once.
-  await app.getByRole("button", { name: "Change the rule Bash(git diff)" }).click();
+  await ruleAction(app, "Bash(git diff)", "Change");
   await dialog.getByRole("radio", { name: "Block" }).click();
   await save.click();
   await expect(dialog).toHaveCount(0);
@@ -119,10 +135,10 @@ test("a rule is changed where it stands, or moved to another list with the chang
 
   // Blocked to asked loosens: the whole change is shown, and refusing it writes nothing.
   const tightened = await backend.file(USER_SETTINGS);
-  await app.getByRole("button", { name: "Change the rule Read(./.env)" }).click();
+  await ruleAction(app, "Read(./.env)", "Change");
   await dialog.getByRole("radio", { name: "Ask" }).click();
   await save.click();
-  const review = app.getByRole("dialog", { name: "Review before saving" });
+  const review = app.getByRole("dialog", { name: "Stop blocking this?" });
   await expect(review).toContainText("lifts the block");
   await review.getByRole("button", { name: "Cancel" }).click();
   await expect(review).toHaveCount(0);
@@ -154,24 +170,26 @@ test("an exception rule is explained, keeps its place, and a rule written twice 
   await openPage(app, "Permissions");
 
   await expect(main(app)).toContainText("An exception: the rules above it in this list");
-  await expect(app.getByRole("button", { name: "Change the rule Read(*.env)" })).toHaveCount(2);
+  await expect(app.getByRole("button", { name: "Change, move or remove Read(*.env)" })).toHaveCount(2);
 
   // Without the second copy the exception reaches the block, so it is asked about.
-  await app.getByRole("button", { name: "Remove the rule Read(*.env)" }).last().click();
-  const review = app.getByRole("dialog", { name: "Review before saving" });
+  await app.getByRole("button", { name: "Change, move or remove Read(*.env)" }).last().click();
+  await app.getByRole("menuitem", { name: "Remove" }).click();
+  const review = app.getByRole("dialog", { name: "Stop blocking this?" });
   await expect(review).toContainText("is an exception");
-  await review.getByRole("button", { name: "Save change" }).click();
+  await review.getByRole("button", { name: "Stop blocking" }).click();
   await expect.poll(blocked).toEqual(["Read(*.env)", "Read(!sample.env)"]);
   // The file is written before the page has read it again.
-  await expect(app.getByRole("button", { name: "Change the rule Read(*.env)" })).toHaveCount(1);
+  await expect(app.getByRole("button", { name: "Change, move or remove Read(*.env)" })).toHaveCount(1);
 
-  await app.getByRole("button", { name: "Change the rule Read(*.env)" }).click();
+  await ruleAction(app, "Read(*.env)", "Change");
   const dialog = app.getByRole("dialog", { name: "Change a rule" });
   await dialog.getByRole("textbox", { name: "Rule" }).fill("Read(*.pem)");
   await dialog.getByRole("button", { name: "Save change" }).click();
   // New text for a block lifts the old one, so it is shown first.
-  await expect(review).toContainText("lifts the block");
-  await review.getByRole("button", { name: "Save change" }).click();
+  const changing = app.getByRole("dialog", { name: "Change what is blocked?" });
+  await expect(changing).toContainText("lifts the block");
+  await changing.getByRole("button", { name: "Change the block" }).click();
   await expect.poll(blocked).toEqual(["Read(*.pem)", "Read(!sample.env)"]);
   await writeOutside(backend, USER_SETTINGS, before);
 });
@@ -182,7 +200,7 @@ test("a rule that holds a credential is moved without ever being filled in maske
   await writeOutside(backend, USER_SETTINGS, JSON.stringify({ permissions: { allow: [rule] } }, null, 2));
   await openPage(app, "Permissions");
 
-  await app.getByRole("button", { name: "Change the hidden rule" }).click();
+  await ruleAction(app, "the hidden rule", "Change");
   const dialog = app.getByRole("dialog", { name: "Change a rule" });
   await expect(dialog.getByRole("textbox", { name: "Rule" })).toHaveValue("");
   await expect(dialog).not.toContainText("9f8a7b6c5d");
@@ -196,13 +214,13 @@ test("a rule that holds a credential is moved without ever being filled in maske
   await comeBack(app);
   await expect(main(app)).toContainText("Nothing is blocked at this level");
   await app.getByRole("button", { name: "Show the rule, including the credential" }).click();
-  await app.getByRole("button", { name: `Change the rule ${rule}` }).click();
+  await ruleAction(app, rule, "Change");
   await expect(dialog.getByRole("textbox", { name: "Rule" })).toHaveValue(rule);
   await dialog.getByRole("radio", { name: "Block" }).click();
   await dialog.getByRole("button", { name: "Save change" }).click();
   await expect(dialog).toHaveCount(0);
   const messages = app.locator("[data-sonner-toaster]");
-  await expect(messages).toContainText("Changed an allow rule that holds a credential");
+  await expect(messages).toContainText("Changed an Allowed rule that holds a credential");
   await expect(messages).not.toContainText("9f8a7b6c5d");
   await writeOutside(backend, USER_SETTINGS, before);
 });
@@ -213,7 +231,7 @@ test("a sandbox that is on without its programs is said not to run, on the page 
   await app.getByRole("menuitem", { name: /Ubuntu/ }).click();
   await openPage(app, "Permissions");
   // The limits of the fence, which it has by default, are said where it is switched on.
-  await expect(main(app)).toContainText("not what they can read");
+  await expect(main(app)).toContainText("It limits writing, not reading");
   await expect(main(app)).toContainText("The sandbox is turned on, but cannot run");
   await expect(main(app)).toContainText("bubblewrap and socat");
   await openPage(app, "Diagnostics");
@@ -240,8 +258,9 @@ test("a hook under a misspelled event is marked, and one the form cannot hold is
   });
   await openPage(app, "Hooks");
   await expect(main(app)).toContainText("Unknown event");
-  await expect(app.getByRole("button", { name: "Remove this PostToolUsed hook" })).toBeVisible();
-  await expect(app.getByRole("button", { name: "Change this PostToolUsed hook" })).toHaveCount(0);
+  const menu = await openRowMenu(app, "Change, duplicate or remove this PostToolUsed hook");
+  await expect(menu.getByRole("menuitem", { name: "Remove" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Change" })).toHaveCount(0);
 });
 
 test("a field changed in an agent's form changes that line of the file only", async ({ app, backend }) => {
@@ -272,7 +291,7 @@ test("an instruction file is opened and saved from its page", async ({ app, back
 test("Copy report puts every finding on the clipboard, without credentials", async ({ app, backend, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await openPage(app, "Diagnostics");
-  await expect(app.getByRole("heading", { name: "What was checked" })).toBeVisible();
+  await expect(app.getByRole("button", { name: "What was checked" })).toBeVisible();
   const report = await backend.call<{ findings: { title: string }[] }>("diagnostics_run", { environment: "host", projectRoot: null });
   expect(report.findings.length).toBeGreaterThan(0);
   await app.getByRole("button", { name: "Copy report" }).click();
@@ -292,7 +311,7 @@ test("a profile is made from the current settings, duplicated, renamed and delet
   await expect(app.getByRole("textbox", { name: "Settings", exact: true })).not.toHaveValue(new RegExp(SAMPLE_SECRET));
   await app.getByRole("button", { name: "Save profile" }).click();
 
-  await app.getByRole("button", { name: "Duplicate" }).click();
+  await (await openRowMenu(app, "More for My setup")).getByRole("menuitem", { name: "Duplicate" }).click();
   await app.getByRole("textbox", { name: "Name" }).fill("My second setup");
   await app.getByRole("button", { name: "Save profile" }).click();
   await expect.poll(async () => (await saved()).map((profile) => profile.name).sort()).toEqual([...before.map((profile) => profile.name), "My second setup", "My setup"].sort());
@@ -314,11 +333,16 @@ test("a project is added by its path, made a favourite, used and shown in the fi
   await app.getByRole("button", { name: "Add", exact: true }).and(app.locator('[type="submit"]')).click();
   await expect.poll(async () => (await list()).map((project) => project.path)).toContain("/work/website");
 
-  await app.getByRole("button", { name: "Add website to favourites" }).click();
-  await expect(app.getByRole("button", { name: "Remove website from favourites" })).toHaveAttribute("aria-pressed", "true");
+  const favourite = async () => (await list()).find((project) => project.path === "/work/website")?.favorite;
+  await (await openRowMenu(app, "More for website")).getByRole("menuitem", { name: "Add to favourites" }).click();
+  await expect.poll(favourite).toBe(true);
+  // The row says so, and the menu offers to take it back.
+  await expect(app.getByRole("main").getByText("Favourite", { exact: true })).toBeVisible();
+  await expect((await openRowMenu(app, "More for website")).getByRole("menuitem", { name: "Remove from favourites" })).toBeVisible();
+  await app.keyboard.press("Escape");
   await app.getByRole("button", { name: "Use", exact: true }).first().click();
   await expect(app.getByRole("button", { name: /^Project:/ })).not.toContainText("No project");
-  await app.getByRole("button", { name: "Show website in the file manager" }).click();
+  await (await openRowMenu(app, "More for website")).getByRole("menuitem", { name: "Show in the file manager" }).click();
   await expect(app.getByText("The folder could not be opened.")).toHaveCount(0);
 
   await backend.call("projects_remove", { id: (await list()).find((project) => project.path === "/work/website")!.id });

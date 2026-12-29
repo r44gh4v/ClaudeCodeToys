@@ -1,10 +1,41 @@
-import { scopeMeta } from "@/design-system";
+import { scopeSentence } from "@/design-system";
 import type { ConfigScope, DocKind, DocWinner, JsonEdit, SettingsLayerInfo } from "@/lib/ipc";
+
+/** Whose a document is, or where it stands, in the words of a list entry. */
+export const placeWord: Record<ConfigScope, string> = {
+  user: "Yours",
+  project: "This project",
+  local: "Only you, here",
+  managed: "Organisation",
+};
+
+/** The same for choosing where a new one goes: who it is for. */
+export function placeChoice(scope: ConfigScope, project: string | null): string {
+  const words = scopeSentence(scope, project);
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** The note about auto memory names a folder, which is shown on a line of its own. */
+export function memoryNote(note: string): { folder: string; after: string } | null {
+  const chosen = /^Auto memory is read from (.+), the folder (.+ name \(autoMemoryDirectory\))\.$/.exec(note);
+  if (chosen) return { folder: chosen[1]!, after: `That is the folder ${chosen[2]}.` };
+  const found = /^Auto memory is read from (.+?)\.(?: (It is shared .+))?$/.exec(note);
+  return found ? { folder: found[1]!, after: found[2] ?? "" } : null;
+}
+
+/** Whose thing is used instead, as in "Replaced by the project's skill". */
+const winnerOwner: Record<ConfigScope, string> = {
+  user: "your",
+  project: "the project's",
+  local: "your local",
+  managed: "your organisation's",
+};
 
 /** The words on a skill, command or agent that another one is used in place of. */
 export function replacedBy(kind: DocKind, winner: DocWinner): string {
   // Across kinds the level says nothing: a skill beats a command anywhere.
-  return winner.kind === kind ? `Replaced by "${scopeMeta[winner.scope].label}"` : "Replaced by a skill";
+  if (winner.kind !== kind) return "Replaced by a skill";
+  return `Replaced by ${winnerOwner[winner.scope]} ${kind === "output-style" ? "output style" : kind}`;
 }
 
 /** A name for an imported file: the one written inside it, else the file's own. */

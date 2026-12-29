@@ -31,13 +31,13 @@ function notify(platform: Platform): HookTemplate {
   const base = { id: "notify" as const, event: "Notification", matcher: "", timeout: 15 };
   switch (platform) {
     case "macos":
-      return { ...base, name: "Show a notification", description: "Shows a notification when Claude Code is waiting for you.", needs: "Nothing extra.", command: `osascript -e 'display notification "${MESSAGE}" with title "Claude Code"'` };
+      return { ...base, name: "Show a notification", description: "Shows a notification when Claude Code is waiting for you.", needs: "Needs nothing extra.", command: `osascript -e 'display notification "${MESSAGE}" with title "Claude Code"'` };
     case "linux":
-      return { ...base, name: "Show a notification", description: "Shows a notification when Claude Code is waiting for you.", needs: "The notify-send program, which most desktops have.", command: `notify-send 'Claude Code' '${MESSAGE}'` };
+      return { ...base, name: "Show a notification", description: "Shows a notification when Claude Code is waiting for you.", needs: "Needs the notify-send program, which most desktops have.", command: `notify-send 'Claude Code' '${MESSAGE}'` };
     case "windows":
-      return { ...base, name: "Play a sound", description: "Plays the Windows alert sound when Claude Code is waiting for you.", needs: "Nothing extra.", command: SOUND };
+      return { ...base, name: "Play a sound", description: "Plays the Windows alert sound when Claude Code is waiting for you.", needs: "Needs nothing extra.", command: SOUND };
     case "wsl":
-      return { ...base, name: "Play a sound", description: "Plays the Windows alert sound when Claude Code is waiting for you.", needs: "Running Windows programs from WSL, which is on unless you turned it off.", command: SOUND };
+      return { ...base, name: "Play a sound", description: "Plays the Windows alert sound when Claude Code is waiting for you.", needs: "Needs Windows programs to run from WSL, which is on unless you turned it off.", command: SOUND };
   }
 }
 
@@ -54,7 +54,7 @@ export function templatesFor(platform: Platform): HookTemplate[] {
       id: "format",
       name: "Format files after Claude edits them",
       description: "Runs Prettier on each file Claude Code writes or changes. It does nothing in a project that has no Prettier installed.",
-      needs: "Node.js, and Prettier installed in the project.",
+      needs: "Needs Node.js, and Prettier installed in the project.",
       event: "PostToolUse",
       matcher: "Edit|Write",
       command: FORMAT,

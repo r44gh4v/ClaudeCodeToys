@@ -2,27 +2,23 @@
   import Download from "@lucide/svelte/icons/download";
   import Upload from "@lucide/svelte/icons/upload";
   import { toast } from "svelte-sonner";
-  import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Label, Notice, Segmented } from "@/design-system";
+  import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, RowMenu } from "@/design-system";
   import { showHidden } from "@/lib/hidden";
   import { BackendError, type JsonValue, type McpImport, type McpScope, backend } from "@/lib/ipc";
   import { saveTextFile } from "@/lib/native";
   import { session } from "@/stores/session.svelte";
+  import WhoFor from "./WhoFor.svelte";
 
   interface Props {
     projectRoot: string | null;
+    /** That project's name. */
+    project: string | null;
     /** Adds one server the usual way. Resolves to what stands in its way. */
     add: (name: string, scope: McpScope, config: JsonValue) => Promise<{ problems: string[]; added: boolean }>;
   }
-  let { projectRoot, add }: Props = $props();
+  let { projectRoot, project, add }: Props = $props();
 
-  let scope = $state<McpScope>("user");
-  const options = $derived(
-    (["user", "project", "local"] as const).map((value) => ({
-      value,
-      label: value === "user" ? "Me, everywhere" : value === "project" ? "Project (shared)" : "Me, this project",
-      disabled: value !== "user" && !projectRoot,
-    })),
-  );
+  let scope = $state<"user" | "project" | "local">("user");
   $effect(() => {
     if (!projectRoot && scope !== "user") scope = "user";
   });
@@ -69,8 +65,14 @@
   }
 </script>
 
-<Button variant="outline" onclick={() => (exporting = true)}><Download /> Export</Button>
-<Button variant="outline" onclick={() => fileInput?.click()}><Upload /> Import</Button>
+<RowMenu
+  boxed
+  label="More for MCP servers"
+  items={[
+    { label: "Import", icon: Upload, onselect: () => fileInput?.click() },
+    { label: "Export", icon: Download, onselect: () => (exporting = true) },
+  ]}
+/>
 <input bind:this={fileInput} type="file" accept=".json,application/json" hidden aria-label="Server file to import" onchange={importFile} />
 
 <Dialog bind:open={exporting}>
@@ -79,10 +81,7 @@
       <DialogTitle>Export servers</DialogTitle>
       <DialogDescription>The file holds no credentials: each is written as a reference to an environment variable.</DialogDescription>
     </DialogHeader>
-    <div class="flex flex-col gap-1.5">
-      <Label>Which servers</Label>
-      <Segmented label="Which servers" value={scope} {options} onchange={(next) => (scope = next)} />
-    </div>
+    <WhoFor label="Which servers" value={scope} {project} withoutProject={!projectRoot} onchange={(level) => (scope = level)} />
     <DialogFooter>
       <Button variant="outline" onclick={() => (exporting = false)}>Cancel</Button>
       <Button onclick={exportServers}>Export servers</Button>
@@ -97,11 +96,8 @@
       <DialogDescription>A server can be a program that runs on this computer. Only add servers from someone you trust.</DialogDescription>
     </DialogHeader>
     <div class="flex min-h-0 flex-col gap-4 overflow-y-auto pr-1">
-      <div class="flex flex-col gap-1.5">
-        <Label>Add them for</Label>
-        <Segmented label="Add them for" value={scope} {options} onchange={(next) => (scope = next)} />
-      </div>
-      {#each imported?.notes ?? [] as note (note)}<Notice tone="info">{note}</Notice>{/each}
+      <WhoFor label="Add them for" value={scope} {project} withoutProject={!projectRoot} onchange={(level) => (scope = level)} />
+      {#each imported?.notes ?? [] as note (note)}<p class="text-fg-muted text-xs">{note}</p>{/each}
       {#each imported?.servers ?? [] as server (server.name)}
         <div class="flex flex-col gap-1.5">
           <div class="flex items-center gap-3">

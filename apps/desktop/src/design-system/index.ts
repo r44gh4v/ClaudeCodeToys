@@ -31,19 +31,27 @@ export { Toggle, toggleVariants, type ToggleSize, type ToggleVariant, type Toggl
 export { ToggleGroup, ToggleGroupItem } from "./vendor/ui/toggle-group";
 export { Tooltip, TooltipContent, TooltipPortal, TooltipProvider, TooltipTrigger } from "./vendor/ui/tooltip";
 
+export { default as Card } from "./components/Card.svelte";
 export { default as Chip } from "./components/Chip.svelte";
+export { default as CodeText } from "./components/CodeText.svelte";
 export { default as CopyButton } from "./components/CopyButton.svelte";
+export { default as DetailList } from "./components/DetailList.svelte";
 export { default as DiffView } from "./components/DiffView.svelte";
 export { default as EmptyState } from "./components/EmptyState.svelte";
 export { default as ErrorState } from "./components/ErrorState.svelte";
 export { default as Kbd } from "./components/Kbd.svelte";
 export { default as KeyValueList } from "./components/KeyValueList.svelte";
+export { default as ListDetail } from "./components/ListDetail.svelte";
 export { default as LoadingRows } from "./components/LoadingRows.svelte";
 export { default as Notice } from "./components/Notice.svelte";
 export { default as Page } from "./components/Page.svelte";
 export { default as Row } from "./components/Row.svelte";
+export { default as RowMenu } from "./components/RowMenu.svelte";
 export { default as ScopeStack } from "./components/ScopeStack.svelte";
 export { default as Section } from "./components/Section.svelte";
 export { default as Segmented } from "./components/Segmented.svelte";
 export { default as StringList } from "./components/StringList.svelte";
-export { scopeMeta, scopeOrder, type ScopeMeta } from "./scope";
+export type { RowMenuItem } from "./components/RowMenu.svelte";
+export { scopeMeta, scopeOrder, scopeSentence, type ScopeChoice, type ScopeMeta } from "./scope";
+export { isSideBySide } from "./split.svelte";
+export { unavailableEntry } from "./menu";

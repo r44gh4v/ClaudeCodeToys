@@ -88,7 +88,8 @@
 
 <div class="flex flex-col gap-2">
   {#if keys.length === 0}
-    <p class="text-fg-subtle">{empty}</p>
+    <!-- With no words for it, the boxes for a new pair say enough. -->
+    {#if empty}<p class="text-fg-subtle">{empty}</p>{/if}
   {:else}
     <ul aria-label={label} class="flex flex-col gap-1.5">
       {#each keys as key (key)}
@@ -115,6 +116,8 @@
             >
               {#if revealed[key]}<EyeOff />{:else}<Eye />{/if}
             </Button>
+          {:else if keys.some((other) => secretKeys.includes(other))}
+            <span class="size-control-sm shrink-0" aria-hidden="true"></span>
           {/if}
           {#if !disabled}
             <Button variant="ghost" size="icon-sm" aria-label={`Remove ${key}`} onclick={() => remove(key)}><X /></Button>

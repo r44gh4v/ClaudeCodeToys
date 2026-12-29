@@ -80,7 +80,7 @@ const SETTINGS: &[Setting] = &[
         "skipDangerousModePermissionPrompt",
         WhenOn,
         "permissions.skip-bypass-prompt",
-        "Claude Code will enter bypass mode without showing its confirmation dialog.",
+        "Claude Code will start with \"Skip all questions\" without showing its confirmation dialog.",
     ),
     warn(
         "useAutoModeDuringPlan",
@@ -312,7 +312,11 @@ const OVERRIDES: &[(&str, &str, &str)] = &[
 
 /// Settings that switch something off for good while they say `disable`.
 const LOCKS: &[(&[&str], &str, &str)] = &[
-    (&["permissions.disableBypassPermissionsMode"], "permissions.bypass-guard-removed", "Bypass mode will be available again. It was blocked by this setting."),
+    (
+        &["permissions.disableBypassPermissionsMode"],
+        "permissions.bypass-guard-removed",
+        "\"Skip all questions\" will be available again. It was blocked by this setting.",
+    ),
     // Claude Code reads this one from either place.
     (
         &["disableAutoMode", "permissions.disableAutoMode"],

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ConfigScope, SettingsLayerInfo } from "@/lib/ipc";
-import { planVisibility, suggestName, visibilityOf } from "./model";
+import { memoryNote, placeChoice, planVisibility, suggestName, visibilityOf } from "./model";
 
 const layer = (scope: ConfigScope, overrides?: Record<string, string>, more: Partial<SettingsLayerInfo> = {}): SettingsLayerInfo => ({
   scope,
@@ -53,4 +53,23 @@ describe("the name of an imported file", () => {
     expect(suggestName("Deploy Now.md", "Body")).toBe("deploy-now");
     expect(suggestName("SKILL.md", "Body")).toBe("");
   });
+});
+
+it("finds the folder in the note about auto memory, and leaves other notes whole", () => {
+  expect(memoryNote("Auto memory is read from /home/me/.claude/projects/-work-app/memory.")).toEqual({ folder: "/home/me/.claude/projects/-work-app/memory", after: "" });
+  expect(memoryNote("Auto memory is read from /home/me/.claude/projects/-work/memory. It is shared by everything in the repository at /work.")).toEqual({
+    folder: "/home/me/.claude/projects/-work/memory",
+    after: "It is shared by everything in the repository at /work.",
+  });
+  expect(memoryNote("Auto memory is read from /notes, the folder your settings name (autoMemoryDirectory).")).toEqual({
+    folder: "/notes",
+    after: "That is the folder your settings name (autoMemoryDirectory).",
+  });
+  expect(memoryNote("No auto memory is listed: the path is too long.")).toBeNull();
+});
+
+it("names who a new document is for", () => {
+  expect(placeChoice("user", "App")).toBe("You, in every project");
+  expect(placeChoice("project", "App")).toBe("Everyone on App");
+  expect(placeChoice("local", "App")).toBe("You, in App only");
 });

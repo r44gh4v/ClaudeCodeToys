@@ -18,3 +18,26 @@ export const scopeMeta: Record<ConfigScope, ScopeMeta> = {
 };
 
 export const scopeOrder: readonly ConfigScope[] = ["user", "project", "local", "managed"];
+
+/** What a page can show: one level's file, or the combined result of all of them. */
+export type ScopeChoice = ConfigScope | "effective";
+
+/**
+ * A level in the words of the level sentence ("Applying settings for ...").
+ * The short names in `scopeMeta` stay for chips, messages and narrow choices.
+ */
+export function scopeSentence(choice: ScopeChoice, project: string | null = null): string {
+  const name = project ?? "a project";
+  switch (choice) {
+    case "user":
+      return "you, in every project";
+    case "project":
+      return `everyone on ${name}`;
+    case "local":
+      return `you, in ${name} only`;
+    case "managed":
+      return "your organisation";
+    case "effective":
+      return "what applies now";
+  }
+}

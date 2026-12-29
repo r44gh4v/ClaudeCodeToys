@@ -14,7 +14,8 @@ test("a hook being changed is followed when it moves, and never saved over anoth
   const commands = async () => (JSON.parse(await backend.file(USER_SETTINGS)) as { hooks: { PreToolUse: ReturnType<typeof hook>[] } }).hooks.PreToolUse.map((group) => group.hooks[0]!.command);
   await writeOutside(backend, USER_SETTINGS, settings({ hooks: { PreToolUse: [hook("echo one"), hook("echo two")] } }));
   await openPage(app, "Hooks");
-  await app.getByRole("button", { name: "Change this PreToolUse hook" }).nth(1).click();
+  await app.getByRole("button", { name: "Change, duplicate or remove this PreToolUse hook" }).nth(1).click();
+  await app.getByRole("menuitem", { name: "Change" }).click();
   const form = app.getByRole("dialog", { name: "Change a hook" });
   const command = form.getByRole("textbox", { name: "Command to run" });
   await command.fill("echo mine");
@@ -23,10 +24,11 @@ test("a hook being changed is followed when it moves, and never saved over anoth
   await comeBack(app);
   await expect(app.getByText("echo new")).toBeAttached();
   await form.getByRole("button", { name: "Review and save" }).click();
-  await app.getByRole("dialog", { name: "Review before saving" }).getByRole("button", { name: "Save hook" }).click();
+  await app.getByRole("dialog", { name: "Save this with less protection?" }).getByRole("button", { name: "Save hook" }).click();
   await expect.poll(commands).toEqual(["echo new", "echo one", "echo mine"]);
 
-  await app.getByRole("button", { name: "Change this PreToolUse hook" }).nth(1).click();
+  await app.getByRole("button", { name: "Change, duplicate or remove this PreToolUse hook" }).nth(1).click();
+  await app.getByRole("menuitem", { name: "Change" }).click();
   await command.fill("echo also mine");
   await writeOutside(backend, USER_SETTINGS, settings({ hooks: { PreToolUse: [hook("echo changed")] } }));
   await comeBack(app);
@@ -98,7 +100,8 @@ test("text another program also wrote is no longer unsaved", async ({ app, backe
   await text.fill("# The same\n");
   await writeOutside(backend, memory, "# The same\n");
   await comeBack(app);
-  await expect(app.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+  // With nothing unsaved there is nothing to save or discard.
+  await expect(app.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
   await openPage(app, "Hooks");
   await writeOutside(backend, memory, before);
 });
@@ -120,6 +123,7 @@ test("a new document does not follow to another computer", async ({ app }) => {
 
 test("a server change that fails comes back as it was typed", async ({ app }) => {
   await openPage(app, "MCP servers");
+  await app.getByRole("button", { name: "notion", exact: true }).click();
   await app.getByRole("button", { name: "Change notion" }).click();
   const form = app.getByRole("dialog", { name: /Change the server/ });
   await form.getByRole("textbox", { name: "Address" }).fill("https://mcp.example.com/changed");
@@ -153,11 +157,10 @@ test("a key, a link and a notice that do not work say so", async ({ app }) => {
 
   await app.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("no")) } }));
   await openPage(app, "Claude settings");
-  const more = app.getByRole("button", { name: "More actions for Default model", exact: true });
-  await more.click();
-  await app.getByRole("menuitem", { name: "Copy the key" }).click();
+  const row = app.locator('[data-setting="model"]');
+  await row.getByRole("button", { name: "Default model", exact: true }).click();
+  await row.getByRole("button", { name: "Copy the key" }).click();
   await expect(app.getByText("The key could not be copied.")).toBeVisible();
-  await more.click();
-  await app.getByRole("menuitem", { name: /documentation|reference|docs/i }).click();
+  await row.getByRole("button", { name: "Documentation" }).click();
   await expect(app.getByText("The browser could not be opened.")).toBeVisible();
 });

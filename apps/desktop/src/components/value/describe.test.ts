@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ValueSpec } from "@/lib/ipc";
-import { editorKind, isInline, isPlainObject, summarise, valueAt } from "./describe";
+import { editorKind, isInline, isPlainObject, memberNoun, summarise, valueAt, valueWords } from "./describe";
 
 /** Only the fields the mapping reads; the registry sends more. */
 function spec(valueType: unknown, extra: Partial<ValueSpec> = {}): ValueSpec {
@@ -72,11 +72,11 @@ describe("summarise", () => {
     expect(summarise("")).toBe("(empty)");
     expect(summarise("opus")).toBe("opus");
     expect(summarise(0)).toBe("0");
-    expect(summarise(["a"])).toBe("1 entry");
-    expect(summarise(["a", "b"])).toBe("2 entries");
-    expect(summarise([])).toBe("0 entries");
-    expect(summarise({ a: 1 })).toBe("1 entry");
-    expect(summarise({})).toBe("0 entries");
+    expect(summarise(["a"])).toBe("1 item");
+    expect(summarise(["a", "b"])).toBe("2 items");
+    expect(summarise([])).toBe("None");
+    expect(summarise({ a: 1 })).toBe("1 item");
+    expect(summarise({})).toBe("None");
   });
 });
 
@@ -105,5 +105,45 @@ describe("isPlainObject", () => {
     expect(isPlainObject([])).toBe(false);
     expect(isPlainObject(null)).toBe(false);
     expect(isPlainObject("x")).toBe(false);
+  });
+});
+
+describe("valueWords", () => {
+  it("writes a listed word plainly and leaves anything else as it is", () => {
+    expect(valueWords("high")).toBe("High");
+    expect(valueWords("opus")).toBe("Opus");
+    expect(valueWords("acceptEdits")).toBe("Accept edits");
+    expect(valueWords("first-wins")).toBe("First wins");
+    expect(valueWords("terminal_bell")).toBe("Terminal bell");
+    expect(valueWords("dontAsk")).toBe("Don't ask");
+    expect(valueWords("powershell")).toBe("PowerShell");
+    for (const raw of ["claude-opus-5-5", "5m", "custom:<slug>", "%H:%M", "my model", ""]) expect(valueWords(raw)).toBe(raw);
+  });
+
+  it("keeps every name of a list of names as it is written", () => {
+    expect(valueWords("my-style", [{ value: "Proactive" }, { value: "my-style" }])).toBe("my-style");
+  });
+
+  it("reads the one value of a block as blocked, and keeps the word where there are others", () => {
+    expect(valueWords("disable", [{ value: "disable" }])).toBe("Blocked");
+    expect(valueWords("disable", [{ value: "disable" }, { value: "allow" }])).toBe("Disable");
+  });
+});
+
+describe("memberNoun", () => {
+  it("names the members after the setting", () => {
+    for (const [key, noun] of [
+      ["permissions.allow", "rule"],
+      ["env", "variable"],
+      ["enabledPlugins", "plugin"],
+      ["allowedMcpServers", "server"],
+      ["availableModels", "model"],
+      ["permissions.additionalDirectories", "folder"],
+      ["hooks", "event"],
+      ["somethingElse", "item"],
+    ] as const) {
+      expect(memberNoun(key)[0]).toBe(noun);
+    }
+    expect(summarise({ a: "1", b: "2" }, "env")).toBe("2 variables");
   });
 });

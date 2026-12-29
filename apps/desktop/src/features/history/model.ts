@@ -2,7 +2,7 @@
  * How long the History page keeps changes. Pure functions, so they are tested
  * without the page.
  */
-import type { PrefEntry } from "@/lib/ipc";
+import type { PrefEntry, TextDiffResult } from "@/lib/ipc";
 
 /** The preference that holds how long history is kept. */
 export const RETENTION_KEY = "history";
@@ -37,4 +37,14 @@ export function parseDays(text: string): number | null {
   if (!/^\d+$/.test(text.trim())) return null;
   const days = Number(text.trim());
   return days >= 1 && days <= MAX_DAYS ? days : null;
+}
+
+/**
+ * Whether `back` only takes back what `change` did: it adds exactly the lines
+ * that one removed, and removes exactly the ones it added.
+ */
+export function isReverse(change: TextDiffResult, back: TextDiffResult): boolean {
+  const lines = (diff: TextDiffResult, kind: "added" | "removed") =>
+    JSON.stringify(diff.hunks.flatMap((hunk) => hunk.lines.filter((line) => line.kind === kind).map((line) => line.text)));
+  return lines(change, "added") === lines(back, "removed") && lines(change, "removed") === lines(back, "added");
 }

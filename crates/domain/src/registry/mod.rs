@@ -12,4 +12,4 @@ pub use check::{ValueProblem, check_value};
 pub use documented::{DEPRECATED_NOTE, DocumentedCapabilities, REMOVED_NOTE, strip_wording};
 pub use merge::{ChangeKind, RegistryChange, RegistryDiff, diff_snapshots, merge_entries};
 pub use model::*;
-pub use texts::{SettingText, SettingTexts};
+pub use texts::{SettingText, SettingTexts, annotate_hook_events};

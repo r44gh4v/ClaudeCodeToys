@@ -7,7 +7,8 @@ import { trial } from "../lib/trial.mjs";
 import { until } from "../lib/wait.mjs";
 
 const SETTINGS = "config/settings.json";
-const review = ["dialog", "Review before saving"];
+// The window asks about a change that lets Claude Code do more, and calls any other a review.
+const review = ["dialog", /^(Review before saving|Save this with less protection\?)$/];
 
 /** Ticks "I understand" when the review asks for it, then confirms. */
 async function confirm(ui, label) {
@@ -71,7 +72,8 @@ trial("every page that writes Claude Code's files saves, and History undoes it",
   await t.test("Hooks", () =>
     savesAndUndoes(app, SETTINGS, async () => {
       await ui.open("Hooks");
-      await ui.click(["button", "Change this PostToolUse hook"]);
+      await ui.click(["button", "Change, duplicate or remove this PostToolUse hook"]);
+      await ui.click(["menuitem", "Change"]);
       const form = ["dialog", "Change a hook"];
       await ui.fill("Edit|Write", form, ["textbox", "Only for (optional)"]);
       await ui.click(form, ["button", "Review and save"]);
@@ -81,6 +83,7 @@ trial("every page that writes Claude Code's files saves, and History undoes it",
   await t.test("MCP servers", () =>
     savesAndUndoes(app, "project/.mcp.json", async () => {
       await ui.open("MCP servers");
+      await ui.click(["button", "files"]);
       await ui.click(["button", "Change files"]);
       const form = ["dialog", 'Change the server "files"'];
       await ui.fill("./manuals", form, ["textbox", "Arguments, one per line"]);
@@ -116,9 +119,11 @@ trial("what the app keeps for itself is still there after a restart", async (t) 
   await app.ui.click(["button", "New profile"]);
   await app.ui.fill("Trial profile", ["main"], ["textbox", "Name"]);
   await app.ui.click(["button", "Save profile"]);
-  await app.ui.see(["navigation", "Profiles"], ["link", /Trial profile/]);
+  // Saved, it opens under its own name. A narrow window shows it in place of the list.
+  await app.ui.see(["heading", "Trial profile"]);
 
   await app.ui.open("Launch options");
+  await app.ui.click(["button", "Save these choices"]);
   await app.ui.fill("Trial command", ["textbox", "Name for these choices"]);
   await app.ui.click(["main"], ["button", "Save"]);
   await app.ui.see(["button", "Use Trial command"]);
@@ -131,7 +136,7 @@ trial("what the app keeps for itself is still there after a restart", async (t) 
   await app.exited();
   app = await launch(t, box);
   await app.ui.open("Projects");
-  await app.ui.see(["button", /^Rename project$/]);
+  await app.ui.see(["button", /^More for project$/]);
   await app.ui.open("Profiles");
   await app.ui.see(["navigation", "Profiles"], ["link", /Trial profile/]);
   await app.ui.open("Launch options");

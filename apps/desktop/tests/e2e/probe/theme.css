@@ -38,6 +38,7 @@
   --fg: rgb(0 0 128);
   --fg-muted: rgb(0 0 129);
   --fg-subtle: rgb(0 0 130);
+  --fg-icon: rgb(0 0 133);
   --fg-disabled: rgb(0 0 131);
   --fg-on-brand: rgb(0 0 132);
 
@@ -113,6 +114,8 @@
   --type-3xl-line: 44px;
   --tracking-display: 0.02em;
   --tracking-title: 0.04em;
+  --tracking-section: 0.03em;
+  --tracking-dialog: 0.05em;
   --weight-display: 700;
 
   --density: 1.05;
@@ -121,6 +124,10 @@
   --size-nav: 40px;
   --size-row: 84px;
   --size-field: 220px;
+  --size-row-state: 210px;
+  --size-detail-label: 170px;
+  --size-detail-label-sm: 110px;
+  --size-detail-row: 40px;
   --size-switch-w: 48px;
   --size-switch-h: 26px;
   --size-thumb: 20px;
@@ -142,5 +149,7 @@
   --layout-frame-gap: 4px;
   --layout-column: 760px;
   --layout-content-max: 760px;
+  --layout-list-w: 270px;
+  --layout-split-min: 1180px;
   --layout-sidebar-w-narrow: 210px;
 }

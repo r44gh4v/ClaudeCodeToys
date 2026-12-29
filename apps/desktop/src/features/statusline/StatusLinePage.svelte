@@ -1,34 +1,34 @@
 <script lang="ts">
-  import { onMount } from "svelte";
-  import PanelBottom from "@lucide/svelte/icons/panel-bottom";
-  import Pencil from "@lucide/svelte/icons/pencil";
-  import Plus from "@lucide/svelte/icons/plus";
+  import { onMount, tick } from "svelte";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import ChangedOnDisk from "@/components/ChangedOnDisk.svelte";
   import HiddenCredential from "@/components/HiddenCredential.svelte";
-  import ScopePicker, { scopeFromQuery } from "@/components/ScopePicker.svelte";
+  import LevelSentence, { scopeFromQuery } from "@/components/LevelSentence.svelte";
   import { layerFor } from "@/components/settings/model";
+  import ReadError from "@/components/settings/ReadError.svelte";
+  import { fromWords, ownWords, winsWords } from "@/components/levels";
   import {
     Button,
     Chip,
+    CodeText,
     Dialog,
     DialogContent,
     DialogDescription,
     DialogFooter,
     DialogHeader,
     DialogTitle,
-    EmptyState,
-    ErrorState,
     Input,
     Label,
     LoadingRows,
     Notice,
     Page,
+    Row,
+    RowMenu,
     Section,
     Switch,
     Textarea,
-    scopeMeta,
   } from "@/design-system";
+  import DocLink from "@/components/settings/DocLink.svelte";
   import type { JsonValue } from "@/lib/ipc";
   import { useCommand } from "@/lib/query";
   import { router } from "@/navigation/router.svelte";
@@ -48,6 +48,7 @@
   // The form needs the command field; without it nothing valid could be written.
   const formReady = $derived(!registry.error && shape.fields.some((field) => field.key === COMMAND));
   const known = $derived(registry.data?.entries.some((entry) => entry.name === SETTING) ?? true);
+  const docUrl = $derived(registry.data?.entries.find((entry) => entry.name === SETTING)?.docUrl);
 
   const scope = $derived(scopeFromQuery(router.location.query.scope, project !== undefined, ["user", "project", "local", "managed", "effective"]));
   const layer = $derived(overview.data ? layerFor(overview.data, scope) : undefined);
@@ -85,13 +86,25 @@
       false,
   );
   const managedOnly = $derived(merged.allowManagedHooksOnly === true);
+  // Neither stops the organisation's own line, unless the organisation turned hooks off.
+  const organisationLine = $derived(scope === "managed" || (scope === "effective" && winner === "managed"));
+  const stopped = $derived(
+    organisationLine ? (hooksOffByOrganisation ? "Off" : null) : hooksOff ? "Off" : managedOnly ? "Not used" : null,
+  );
+  // A file that cannot be read says nothing about a status line, so the page does not either.
+  const unreadable = $derived(scope !== "effective" && scope !== "managed" && !!layer?.parseProblem);
+
+  let setUp = $state<HTMLElement | null>(null);
 
   async function turnOff() {
     if (!layer) return;
     await changes.apply(
       { file: layer.file, baseRevision: layer.revision ?? null, change: { kind: "jsonEdits", edits: [{ op: "remove", path: [SETTING] }] } },
-      { feature: "statusline", summary: `Turned off the status line at the ${scopeMeta[layer.scope].label.toLowerCase()} level` },
+      { feature: "statusline", summary: `Turned off the status line in ${ownWords(layer.scope, project?.name ?? null)}` },
     );
+    // The row and its menu go with the setting: the focus goes to what replaced them.
+    await tick();
+    if (!document.activeElement || document.activeElement === document.body) setUp?.focus();
   }
 
   // The form.
@@ -137,6 +150,7 @@
   const hidden = $derived(!revealed && command !== null && draft[COMMAND] === command && assessment?.shown !== command);
 
   function openForm() {
+    if (!formReady || changes.busy) return;
     revealed = false;
     openedValue = value;
     draft = draftFrom(value, shape);
@@ -166,24 +180,41 @@
     submitting = false;
   }
 
-  const levelName = $derived(scope === "effective" ? "" : scopeMeta[scope].label.toLowerCase());
+  const savedTo = $derived(scope === "effective" ? "" : ownWords(scope, project?.name ?? null));
+
+  const levelNote = $derived.by((): string | false | undefined => {
+    if (scope === "effective") return undefined;
+    if (scope === "managed") return layer?.exists ? undefined : "Read only. Your organisation has set nothing on this computer.";
+    if (layer && !layer.writable && !layer.parseProblem) return `Read only. ${layer.readOnlyReason ?? "This file cannot be changed here."}`;
+    return false;
+  });
+
+  const nothing = $derived(
+    scope === "effective"
+      ? { title: "No custom status line", text: "Claude Code shows its own information under the prompt." }
+      : scope === "managed"
+        ? { title: "Your organisation sets no status line", text: "Claude Code uses what your own settings say." }
+        : {
+            title: "No status line set here",
+            // Only where there is a button that does it.
+            text: editable ? "Add a command whose output Claude Code shows under the prompt while you work." : undefined,
+          },
+  );
 </script>
 
-<Page
-  title="Status line"
-  description="A line of your own under Claude Code's prompt, such as the model, the folder or what the session has cost so far. A command you choose prints it. ClaudeCodeToys never runs that command."
->
-  {#snippet actions()}
-    {#if editable && !command}<Button onclick={openForm} disabled={!formReady}><Plus /> Set up a status line</Button>{/if}
-  {/snippet}
-  {#snippet toolbar()}
-    <ScopePicker value={scope} hasProject={project !== undefined} />
+{#snippet openHooks()}
+  <Button variant="outline" size="sm" href="#/hooks">Open Hooks</Button>
+{/snippet}
+
+<Page title="Status line" description="A line of your own under Claude Code's prompt, printed by a command you choose.">
+  {#snippet level()}
+    <LevelSentence value={scope} note={levelNote} />
   {/snippet}
 
   {#if overview.isPending || registry.isPending}
-    <LoadingRows rows={3} label="Loading the status line" />
+    <LoadingRows rows={1} label="Loading the status line" />
   {:else if overview.error}
-    <ErrorState message={overview.error.message} detail={overview.error.detail} onretry={() => overview.refetch()} />
+    <ReadError title="The status line could not be read" error={overview.error} onretry={() => overview.refetch()} />
   {:else}
     {#if registry.error}
       <Notice tone="warning" title="The setting's fields could not be loaded">
@@ -191,10 +222,13 @@
         <Button variant="outline" size="sm" class="ml-2" onclick={() => registry.refetch()}>Try again</Button>
       </Notice>
     {:else if !known}
-      <Notice tone="warning" title="This version of Claude Code does not list a status line setting">It is shown as it is stored, but it may have no effect.</Notice>
+      <div class="px-row-x text-xs">
+        <Chip tone="warning">This version of Claude Code does not list a status line setting</Chip>
+        <p class="text-fg-muted pl-3.75">It is shown as it is stored, but it may have no effect.</p>
+      </div>
     {/if}
     {#if hooksOff}
-      <Notice tone="warning" title="The status line is turned off">
+      <Notice tone="warning" title="The status line is turned off" actions={hooksOffByOrganisation ? undefined : openHooks}>
         {hooksOffByOrganisation
           ? "Your organisation has turned hooks off, and with them every custom status line."
           : "Hooks are turned off (\"disableAllHooks\"), which also hides your status line. Only one set by your organisation can still show. Turn hooks back on from the Hooks page."}
@@ -202,12 +236,13 @@
     {:else if managedOnly}
       <Notice tone="info" title="Only your organisation's status line is shown">Your organisation allows only its own hooks, so Claude Code ignores a status line set anywhere else.</Notice>
     {/if}
-    {#if scope === "managed"}
-      <Notice tone="info" title="Managed settings are read-only">{layer?.exists ? "This level is set by your organisation." : "No managed settings are installed on this computer."}</Notice>
-    {:else if scope !== "effective" && layer?.parseProblem}
-      <Notice tone="danger" title="This settings file is not valid JSON">Fix it on the Claude settings page (JSON view) before changing the status line here.</Notice>
-    {:else if scope !== "effective" && layer && !layer.writable}
-      <Notice tone="info" title="Read-only">{layer.readOnlyReason ?? "This file cannot be changed here."}</Notice>
+    {#if unreadable}
+      <Notice tone="danger" title="This settings file is not valid JSON">
+        Fix it on the Claude settings page (Edit as text) before changing the status line here.
+        {#snippet actions()}
+          <Button variant="outline" size="sm" href={`#/settings?${new URLSearchParams(scope === "user" ? { view: "raw" } : { scope, view: "raw" })}`}>Fix it as text</Button>
+        {/snippet}
+      </Notice>
     {/if}
 
     {#if assessed.error}
@@ -217,80 +252,75 @@
       </Notice>
     {/if}
 
-    {#if command}
-      <Section
-        title={scope === "effective" ? "The status line in effect" : `Your status line at the ${levelName} level`}
-        description={scope === "effective" ? "To change it, choose the level it comes from above." : undefined}
-      >
-        <div class="flex items-start gap-3 px-4 py-3">
-          <div class="min-w-0 flex-1">
-            <code class="text-fg block text-xs break-all whitespace-pre-wrap" data-testid="statusline-command">{assessment?.shown ?? "…"}</code>
-            <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
-              {#if scope === "effective" && winner}<Chip class={scopeMeta[winner].text} title={scopeMeta[winner].affects}>From {scopeMeta[winner].label.toLowerCase()} settings</Chip>{/if}
-              {#each extras as extra (extra)}<Chip>{extra}</Chip>{/each}
-              {#if scope !== "effective" && winner && winner !== scope}
-                <Chip tone="warning" title="A status line set at a level that takes precedence is used instead">Replaced by the {scopeMeta[winner].label.toLowerCase()} level</Chip>
-              {/if}
-            </div>
+    {#if unreadable}
+      <!-- The notice above stands in for the line. -->
+    {:else if command}
+      <Section>
+        <Row title="Command">
+          {#snippet meta()}
+            <code class="text-fg-muted block basis-full text-xs break-all whitespace-pre-wrap" data-testid="statusline-command">{assessment?.shown ?? "…"}</code>
+            {#if stopped}<Chip tone="warning">{stopped}</Chip>{/if}
+            {#if scope === "effective" && winner}<span class="text-fg-muted text-xs">{fromWords(winner, project?.name ?? null)}</span>{/if}
+            {#each extras as extra (extra)}<Chip>{extra}</Chip>{/each}
+            {#if scope !== "effective" && winner && winner !== scope}
+              <Chip tone="warning" title="A status line in a file that takes precedence is used instead">{winsWords(winner, project?.name ?? null)}</Chip>
+            {/if}
             {#if assessment?.warning}
-              <p class="text-danger-fg mt-2 flex items-start gap-1.5 text-xs">
-                <TriangleAlert class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-                <span>{assessment.warning}</span>
+              <p class="text-danger-fg flex basis-full items-start gap-1.5 text-xs">
+                <TriangleAlert class="size-icon-sm mt-0.5 shrink-0" aria-hidden="true" />
+                <span><CodeText text={assessment.warning} /></span>
               </p>
             {/if}
-          </div>
-          {#if editable}
-            <div class="flex shrink-0 items-center gap-1">
-              <Button variant="outline" size="sm" disabled={changes.busy || !formReady} onclick={openForm}><Pencil /> Change</Button>
-              <Button variant="ghost" size="sm" disabled={changes.busy} onclick={turnOff}>Turn off</Button>
-            </div>
-          {/if}
-        </div>
+          {/snippet}
+          {#snippet control()}
+            {#if editable}<!-- Not `disabled`: it keeps the focus while the page reads or saves. -->
+              <Button variant="outline" class="aria-disabled:pointer-events-none aria-disabled:opacity-50" aria-disabled={changes.busy || !formReady} onclick={openForm}>Change</Button>{/if}
+          {/snippet}
+          {#snippet menu()}
+            {#if editable}
+              <RowMenu label="More for the status line" items={[{ label: "Turn off", danger: true, unavailable: changes.busy ? "Another change is being saved." : undefined, onselect: turnOff }]} />
+            {/if}
+          {/snippet}
+        </Row>
       </Section>
     {:else}
-      <div class="bg-surface rounded-surface border-[length:var(--border-w)]">
-        <EmptyState
-          icon={PanelBottom}
-          title={scope === "effective" ? "No custom status line" : `No status line at the ${levelName} level`}
-          description={scope === "effective"
-            ? "Claude Code shows its own information under the prompt. Choose a level above to add a line of your own."
-            : "Add a command whose output Claude Code shows under the prompt while you work."}
-        >
-          {#snippet actions()}
-            {#if editable}<Button onclick={openForm} disabled={!formReady}><Plus /> Set up a status line</Button>{/if}
+      <Section>
+        <Row title={nothing.title} description={nothing.text}>
+          {#snippet control()}
+            {#if editable}<Button bind:ref={setUp} class="aria-disabled:pointer-events-none aria-disabled:opacity-50" onclick={openForm} aria-disabled={!formReady || changes.busy}>Set up a status line</Button>{/if}
           {/snippet}
-        </EmptyState>
-      </div>
+        </Row>
+      </Section>
     {/if}
 
-    <Section title="How it works" plain>
-      <div class="text-fg-muted flex max-w-[68ch] flex-col gap-2">
-        <p>
-          While a session is open, Claude Code runs the command and shows what it prints under the prompt. When a refresh interval is set, it also runs it again
-          every that many seconds. The command gets a JSON text on its standard input with facts about the session, such as:
-        </p>
-        <ul class="flex flex-wrap gap-1.5" aria-label="Examples of what the command receives">
-          {#each ["model.display_name", "workspace.current_dir", "cost.total_cost_usd", "context_window.used_percentage", "session_id", "version"] as name (name)}
-            <li><Chip mono>{name}</Chip></li>
-          {/each}
-        </ul>
-        <p>
-          Whatever the command prints on its standard output becomes the status line. It usually reads the JSON with a small script or a tool such as jq and prints
-          one short line. The command runs in a shell with your permissions, like a hook, so only use one you trust.
-        </p>
-        <p>
-          Turning hooks off turns the status line off too, except one set by your organisation, and an organisation can allow only its own. Claude Code started
-          in safe mode does the same. In a folder you have not trusted yet, Claude Code shows no custom status line at all.
-        </p>
-      </div>
-    </Section>
-
-    <Section title="Ready-made commands" plain>
-      <Notice tone="info" title="None are offered here">
-        A command that reads the JSON needs a shell and tools that differ between Windows, macOS, Linux and WSL, and a tool such as jq is not installed everywhere. A
-        ready-made command that works on one computer could fail silently on another, so ClaudeCodeToys does not suggest one. Write your own, or ask Claude
-        Code to write one for this computer.
-      </Notice>
+    <!-- Closed until asked for: the page is about the one line that is set. -->
+    <Section>
+      <Row title="How it works">
+        {#snippet details()}
+          <div class="text-fg-muted flex max-w-[68ch] flex-col gap-3 text-xs">
+            <p>
+              While a session is open, Claude Code runs the command and shows what it prints under the prompt. When a refresh interval is set, it also runs it
+              again every that many seconds. ClaudeCodeToys never runs it. The command gets a JSON text on its standard input with facts about the session, such
+              as:
+            </p>
+            <ul class="flex flex-wrap gap-x-4 gap-y-1" aria-label="Examples of what the command receives">
+              {#each ["model.display_name", "workspace.current_dir", "cost.total_cost_usd", "context_window.used_percentage", "session_id", "version"] as name (name)}
+                <li><Chip mono>{name}</Chip></li>
+              {/each}
+            </ul>
+            <p>
+              Whatever the command prints on its standard output becomes the status line. It usually reads the JSON with a small script or a tool such as jq and
+              prints one short line. The command runs in a shell with your permissions, like a hook, so only use one you trust.
+            </p>
+            <p>
+              Turning hooks off turns the status line off too, except one set by your organisation, and an organisation can allow only its own. Claude Code
+              started in safe mode does the same. In a folder you have not trusted yet, Claude Code shows no custom status line at all.
+            </p>
+            <p>No ready-made commands are offered, because one that works on this computer could fail silently on another. You can ask Claude Code to write one.</p>
+            {#if docUrl}<div><DocLink url={docUrl} /></div>{/if}
+          </div>
+        {/snippet}
+      </Row>
     </Section>
   {/if}
 </Page>
@@ -306,11 +336,14 @@
     >
       <DialogHeader>
         <DialogTitle>{command ? "Change the status line" : "Set up a status line"}</DialogTitle>
-        <DialogDescription>It is saved to your {levelName} settings. You will see exactly what is written before it is saved.</DialogDescription>
+        <DialogDescription>It is saved to {savedTo}. You will see exactly what is written before it is saved.</DialogDescription>
       </DialogHeader>
 
-      <!-- The room on the right is for a switch, whose area to press reaches past what is drawn. -->
-      <div class="flex min-h-0 flex-col gap-4 overflow-y-auto pr-3">
+      <!--
+        The little room on both sides holds the focus ring. A switch's area to
+        press reaches further than that, and is cut off rather than scrolled to.
+      -->
+      <div class="-mx-1 flex min-h-0 flex-col gap-4 overflow-x-hidden overflow-y-auto px-1">
         {#each shape.fields as field (field.key)}
           {const id = $derived(`statusline-${field.key}`)}
           {#if field.kind === "boolean"}
@@ -340,7 +373,7 @@
               {#if draftWarning}
                 <p class="text-danger-fg flex items-start gap-1.5 text-xs" role="alert">
                   <TriangleAlert class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-                  <span>{draftWarning}</span>
+                  <span><CodeText text={draftWarning} /></span>
                 </p>
               {/if}
             </div>

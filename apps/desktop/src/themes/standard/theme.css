@@ -39,6 +39,7 @@
   --fg: #1c1b19;
   --fg-muted: #5a5854;
   --fg-subtle: #65635e;
+  --fg-icon: #6a6863;
   --fg-disabled: #9d9b95;
   --fg-on-brand: #ffffff;
 
@@ -119,6 +120,7 @@
   --fg: #f0f0f0;
   --fg-muted: #a3a3a3;
   --fg-subtle: #949494;
+  --fg-icon: #8f8f8f;
   --fg-disabled: #626262;
   --fg-on-brand: #1d0f09;
 
@@ -197,6 +199,7 @@
     --nav-selected-line: rgb(38 35 28 / 0.55);
     --fg-muted: #3a3834;
     --fg-subtle: #45433f;
+    --fg-icon: #45433f;
     --focus: #8a3a1c;
     --brand-fg: #7f3519;
     --toggle-off: #6c6a64;
@@ -212,6 +215,7 @@
     --nav-selected-line: rgb(255 255 255 / 0.5);
     --fg-muted: #d0d0d0;
     --fg-subtle: #bfbfbf;
+    --fg-icon: #bfbfbf;
     --focus: #f7ab8d;
     --brand-fg: #f3b29b;
     --toggle-off: #878787;

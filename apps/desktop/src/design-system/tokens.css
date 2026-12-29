@@ -17,6 +17,7 @@
  * Surfaces   --bg-surface --bg-raised --bg-sunken --bg-overlay --bg-hover
  *            --bg-active --bg-selected
  * Text       --fg --fg-muted --fg-subtle --fg-disabled --fg-on-brand
+ *            --fg-icon (icons and small arrows, which are not read)
  * Lines      --line-subtle --line --line-strong
  * Brand      --brand --brand-hover --brand-active --brand-subtle --brand-fg
  *            (links, focus, selection)
@@ -86,6 +87,7 @@
   --color-fg-muted: var(--fg-muted);
   --color-fg-subtle: var(--fg-subtle);
   --color-fg-disabled: var(--fg-disabled);
+  --color-fg-icon: var(--fg-icon);
   --color-on-brand: var(--fg-on-brand);
 
   /* Lines */
@@ -241,6 +243,11 @@
   --spacing-nav: var(--size-nav);
   --spacing-row: var(--size-row);
   --spacing-field: var(--size-field);
+  --spacing-state: var(--size-row-state);
+  --spacing-detail-label: var(--size-detail-label);
+  --spacing-detail-label-sm: var(--size-detail-label-sm);
+  --spacing-detail-row: var(--size-detail-row);
+  --spacing-list: var(--layout-list-w);
   --spacing-row-x: var(--row-x);
   --spacing-row-y: var(--row-y);
   --spacing-section: var(--section-gap);
@@ -248,6 +255,8 @@
   --spacing-sidebar: var(--layout-sidebar-w);
   --spacing-titlebar: var(--layout-titlebar-h);
   --container-column: var(--layout-column);
+  /* A list beside its editor: the list, the space between them and the reading width. */
+  --container-split: calc(var(--layout-list-w) + var(--section-gap) + var(--layout-column));
 }
 
 /*
@@ -260,6 +269,8 @@
   --border-w: 1px;
   /* The fill of a button that confirms something destructive. */
   --danger-solid: var(--danger-fg);
+  /* Icons and arrows, which may be a step lighter than quiet words. */
+  --fg-icon: var(--fg-subtle);
   --shape-pill: 9999px;
 
   /* Type */
@@ -281,6 +292,8 @@
   --type-3xl-line: 2.375rem;
   --tracking-display: -0.015em;
   --tracking-title: -0.025em; /* a page's title, which is large enough to sit closer */
+  --tracking-section: -0.012em; /* a section's title */
+  --tracking-dialog: -0.018em; /* a dialog's title */
   --weight-display: 600;
 
   /* Sizes of controls */
@@ -288,6 +301,10 @@
   --size-control-sm: 1.75rem; /* 28px */
   --size-nav: 2.25rem; /* 36px: a sidebar entry */
   --size-row: 4.75rem; /* 76px: the least height of a row */
+  --size-row-state: 12.25rem; /* 196px: a row's state, so that states line up */
+  --size-detail-label: 11.25rem; /* 180px: the names in a row's details */
+  --size-detail-label-sm: 6.5rem; /* 104px: the same in a short list of facts */
+  --size-detail-row: 2.25rem; /* 36px: one line of a row's details */
   --size-field: 12.5rem; /* 200px: a field or select in a row */
   --size-switch-w: 2.5rem; /* 40px */
   --size-switch-h: 1.375rem; /* 22px */
@@ -314,6 +331,8 @@
   --layout-frame-gap: 0.5rem; /* 8px: the sheet's distance from the window */
   --layout-column: 50rem; /* 800px: the reading width */
   --layout-content-max: var(--layout-column);
+  --layout-list-w: 19.25rem; /* 308px: the list beside an editor, room for its longest heading and its buttons */
+  --layout-split-min: 68.75rem; /* 1100px: a narrower window shows the list and the editor one after the other */
   --layout-sidebar-w-narrow: 14.25rem; /* 228px: the sidebar in a narrower window */
 }
 
@@ -364,6 +383,10 @@
     font-weight: var(--weight-display);
     letter-spacing: var(--tracking-display);
     text-wrap: balance;
+  }
+
+  h2 {
+    letter-spacing: var(--tracking-section);
   }
 
   p {
@@ -436,6 +459,7 @@
     /* Quiet text and its icons would read as switched off. */
     --fg-muted: CanvasText;
     --fg-subtle: CanvasText;
+    --fg-icon: CanvasText;
     --line-subtle: CanvasText;
     --line: CanvasText;
     --line-strong: CanvasText;

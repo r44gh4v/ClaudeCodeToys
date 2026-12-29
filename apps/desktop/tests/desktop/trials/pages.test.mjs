@@ -22,10 +22,11 @@ trial("one setting is saved with the keyboard alone", async (t) => {
   const box = sandbox("keyboard");
   const app = await launch(t, box);
   const { ui, driver } = app;
-  const tabTo = async (pattern) => {
+  // A row's name opens its details and comes first, so a control is asked for by what it is too.
+  const tabTo = async (pattern, role) => {
     for (let presses = 0; presses < 250; presses++) {
       const focused = await driver.evaluate(() => window.__trial.focused());
-      if (focused && pattern.test(focused.name)) return;
+      if (focused && pattern.test(focused.name) && (!role || focused.role === role)) return;
       await ui.press("Tab");
     }
     throw new Error(`Tab never reached ${pattern}`);
@@ -37,7 +38,7 @@ trial("one setting is saved with the keyboard alone", async (t) => {
   await tabTo(/^Filter settings$/);
   for (const letter of "fast mode") await ui.press(letter === " " ? "Space" : letter);
   await ui.see(["switch", "Fast mode"]);
-  await tabTo(/^Fast mode$/);
+  await tabTo(/^Fast mode$/, "switch");
   await ui.press("Space");
   await until(() => box.read("config/settings.json").includes('"fastMode": true'), "the setting in the file");
 });

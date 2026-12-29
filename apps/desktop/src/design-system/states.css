@@ -29,6 +29,13 @@ svg.lucide {
   stroke-width: var(--icon-stroke);
 }
 
+/* A quiet icon or arrow is a step lighter than quiet words: nothing in it is read. */
+svg.lucide.text-fg-subtle,
+.text-fg-subtle > svg.lucide,
+.group\/button.border-border > svg.lucide {
+  color: var(--fg-icon);
+}
+
 /* --- Buttons ------------------------------------------------------------ */
 
 /* The plain (outline) and secondary buttons are the theme's control. */
@@ -83,7 +90,13 @@ svg.lucide {
 }
 
 .group\/button.h-7.px-2\.5:not([class^="pl-"], [class*=" pl-"], [class^="pr-"], [class*=" pr-"]) {
-  padding-inline: calc(var(--spacing) * 3);
+  padding-inline: calc(var(--spacing) * 2.75);
+}
+
+/* One space between an icon and its word, in both sizes. A page's own "gap-" class wins. */
+.group\/button.h-8.gap-1\.5,
+.group\/button.h-7.gap-1 {
+  gap: calc(var(--spacing) * 2);
 }
 
 .group\/button.bg-primary {
@@ -151,7 +164,7 @@ svg.lucide {
   }
 
   .group\/button.dark\:hover\:bg-muted\/50:is(.size-6, .size-7, .size-8, .size-9) {
-    color: var(--fg-subtle);
+    color: var(--fg-icon);
   }
 
   /* Fields and selects in a row share one width, so their right edges and their left ones line up. */
@@ -180,7 +193,7 @@ svg.lucide {
 }
 
 [data-slot="select-trigger"] > svg:last-child {
-  color: var(--fg-subtle);
+  color: var(--fg-icon);
 }
 
 [data-slot="select-trigger"][data-size="default"],
@@ -299,6 +312,16 @@ svg.lucide {
     content: "On";
     content: "On" / "";
   }
+
+  /* In a narrow window the control starts at the edge of the row's words, so the word follows. */
+  @media (width < 44rem) {
+    margin-inline: 0 calc(var(--spacing) * 8.5);
+
+    &::before {
+      right: auto;
+      left: calc(100% + var(--spacing) * 2.75);
+    }
+  }
 }
 
 /* --- Menus -------------------------------------------------------------- */
@@ -361,9 +384,10 @@ svg.lucide {
 :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]):not(.p-0) {
   padding: calc(var(--spacing) * 6);
 
+  /* The close button's middle is on the title's first line. */
   > [data-slot="dialog-close"],
   > .group\/button.absolute {
-    top: calc(var(--spacing) * 4);
+    top: calc(var(--spacing) * 6 + (var(--type-xl-line) - var(--size-control-sm)) / 2);
     right: calc(var(--spacing) * 4);
   }
 
@@ -395,6 +419,11 @@ svg.lucide {
   max-width: min(calc(var(--layout-column) * 0.65), calc(100% - var(--spacing) * 8));
 }
 
+/* A label of two lines does not leave its last word alone. */
+[data-slot="dialog-content"] label {
+  text-wrap: pretty;
+}
+
 /* A form that scrolls keeps room on both sides, so that the focus glow of a field is not cut off. */
 [data-slot="dialog-content"] .overflow-y-auto.pr-1 {
   margin-inline: calc(var(--spacing) * -1);
@@ -409,7 +438,7 @@ svg.lucide {
   font-size: var(--type-xl);
   line-height: var(--type-xl-line);
   font-weight: var(--weight-display);
-  letter-spacing: var(--tracking-display);
+  letter-spacing: var(--tracking-dialog);
 }
 
 /* --- Search ------------------------------------------------------------- */
@@ -716,6 +745,19 @@ svg.lucide {
     background-color: Canvas;
   }
 
+  /* A button that cannot be pressed reads as one, also where it keeps the focus. */
+  .group\/button:is(:disabled, [aria-disabled="true"]) {
+    color: GrayText;
+    border-color: GrayText;
+    opacity: 1;
+  }
+
+  /* The cross that empties a search is a filled shape, which would be painted away. */
+  input[type="search"]::-webkit-search-cancel-button {
+    forced-color-adjust: none;
+    background-color: CanvasText;
+  }
+
   /* The dot of a state keeps its colour; the word beside it says the same. */
   [data-dot] {
     forced-color-adjust: none;
@@ -733,4 +775,156 @@ svg.lucide {
     max-height: calc(100dvh - 1rem);
     overflow-y: auto;
   }
+
+  /*
+   * The browser draws the cross that empties a search in a colour of its own.
+   * In the base layer, so that a field with its own button can hide it.
+   */
+  input[type="search"]::-webkit-search-cancel-button {
+    appearance: none;
+    width: calc(var(--spacing) * 3);
+    height: calc(var(--spacing) * 3);
+    cursor: pointer;
+    background-color: var(--fg-muted);
+    mask:
+      linear-gradient(45deg, transparent calc(50% - 0.75px), var(--fg) 0 calc(50% + 0.75px), transparent 0),
+      linear-gradient(-45deg, transparent calc(50% - 0.75px), var(--fg) 0 calc(50% + 0.75px), transparent 0);
+  }
 }
+
+/* --- Rows in a card ----------------------------------------------------- */
+
+/* A row's own fill under the pointer follows the card's corners. */
+[data-rows] > :first-child {
+  border-start-start-radius: calc(var(--shape-surface) - var(--border-w));
+  border-start-end-radius: calc(var(--shape-surface) - var(--border-w));
+}
+
+[data-rows] > :last-child {
+  border-end-start-radius: calc(var(--shape-surface) - var(--border-w));
+  border-end-end-radius: calc(var(--shape-surface) - var(--border-w));
+}
+
+/*
+ * Where some rows of a card end in an arrow or a "..." menu, the others keep
+ * that room, so that every control in the card has one right edge.
+ */
+[data-rows]:has(> [data-row] > [data-row-end]) > [data-row]:has(> * > [data-row-control]):not(:has(> [data-row-end])) {
+  padding-inline-end: calc(var(--row-x) + var(--size-control-sm) + var(--spacing) * 0.25);
+
+  /* What stands below the row uses its whole width again. */
+  > [data-row-below] {
+    margin-inline-end: calc((var(--size-control-sm) + var(--spacing) * 0.25) * -1);
+  }
+}
+
+@media (hover: hover) {
+  [data-row]:has(> * > [data-row-text][data-opens]:hover):not([data-open]),
+  a[data-row]:hover {
+    background-color: var(--bg-hover);
+  }
+}
+
+/* The ring of a row that is one link stays inside the card. */
+a[data-row]:focus-visible {
+  outline-offset: -2px;
+}
+
+/*
+ * A row that opens shows the focus round itself, not round its title, where it
+ * reads as a field or a fault. The title is the button: its own ring goes.
+ */
+[data-row]:has(> * > [data-row-text] button[data-row-title]:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+  border-radius: calc(var(--shape-surface) - var(--border-w));
+}
+
+[data-row] > * > [data-row-text] button[data-row-title]:focus-visible {
+  outline-style: none;
+}
+
+/* The hairline above would be drawn across the ring. */
+[data-rows] > [data-row]:has(> * > [data-row-text] button[data-row-title]:focus-visible)::before,
+[data-rows] > :has(> [data-row] > * > [data-row-text] button[data-row-title]:focus-visible)::before {
+  content: none;
+}
+
+/* --- A row's details ---------------------------------------------------- */
+
+/* A full list in a row's details starts closer under the hairline: its lines have room of their own. */
+[data-row-details] [data-detail-list=""] {
+  margin-top: calc(var(--spacing) * -2);
+}
+
+[data-detail-list] code {
+  font-size: inherit;
+}
+
+[data-detail-list] {
+  display: grid;
+  grid-template-columns: var(--size-detail-label) minmax(0, 1fr);
+  font-size: var(--type-xs);
+  line-height: var(--type-xs-line);
+
+  /* A name stands level with the first line of its value, however tall that is. */
+  > :is(dt, dd) {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    align-items: center;
+    column-gap: calc(var(--spacing) * 3);
+    min-width: 0;
+    min-height: var(--size-detail-row);
+    padding-block: calc((var(--size-detail-row) - var(--type-xs-line)) / 2);
+    overflow-wrap: anywhere;
+    border-bottom: var(--border-w) solid var(--line-subtle);
+  }
+
+  /* A button stands in the line and does not make its row taller. */
+  > dd > .group\/button {
+    margin-block: calc((var(--type-xs-line) - var(--size-control-sm)) / 2);
+  }
+
+  > dt {
+    color: var(--fg-muted);
+    padding-inline-end: calc(var(--spacing) * 3);
+  }
+
+  > :is(dt:last-of-type, dd:last-of-type) {
+    border-bottom: 0;
+  }
+}
+
+/* A short list of facts: a narrow column of names and no lines. */
+[data-detail-list="facts"] {
+  grid-template-columns: var(--size-detail-label-sm) minmax(0, 1fr);
+  column-gap: calc(var(--spacing) * 3);
+  row-gap: calc(var(--spacing) * 1.5);
+
+  > :is(dt, dd) {
+    display: block;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+  }
+}
+
+/* Where there is no room for two columns, each value stands under its name. */
+@container details (max-width: 28rem) {
+  [data-detail-list] {
+    grid-template-columns: minmax(0, 1fr);
+
+    > dt {
+      min-height: 0;
+      padding-bottom: 0;
+      border-bottom: 0;
+    }
+
+    > dd {
+      min-height: 0;
+      padding-top: var(--spacing);
+    }
+  }
+}
+

@@ -17,13 +17,13 @@ export const healthLabels: Record<McpHealth, { label: string; tone: Tone }> = {
 
 /** One line under a server's name explaining its result, or null when the label says it all. */
 export function explain(health: McpServerHealth): string | null {
+  // A sign-in needs no line: the command under the server says what there is to do.
   switch (health.health) {
     case "connected":
+    case "needsAuth":
       return null;
     case "failed":
       return health.detail ? `Claude Code said: ${health.detail}` : "Claude Code gave no reason.";
-    case "needsAuth":
-      return "It needs you to sign in. Use the command below, or type /mcp in a Claude Code session.";
     case "notChecked":
       return health.detail ? `Claude Code did not try it: ${health.detail}` : "Claude Code did not try it.";
     case "unknown":
@@ -68,14 +68,44 @@ export function unlisted(report: McpConnectionReport, servers: readonly McpServe
   return report.servers.filter((item) => !names.has(item.name));
 }
 
-/** "2 connected, 1 could not connect". */
-export function summary(report: McpConnectionReport): string {
+/** The one thing a server's row says about it. */
+export type RowState = McpHealth | "off" | "waiting" | "replaced" | "checking" | "missing";
+
+/**
+ * What a listed server's row says, the first that applies; null when there
+ * is nothing to say. `checking` is a check that is running now.
+ */
+export function rowState(report: McpConnectionReport | null, server: McpServer, checking: boolean): RowState | null {
+  if (!isActive(server)) return "replaced";
+  if (server.approval === "rejected") return "off";
+  if (server.approval === "pending") return "waiting";
+  if (checking) return "checking";
+  const health = healthFor(report, server);
+  if (health === null) return null;
+  return health === "missing" ? "missing" : health.health;
+}
+
+/** The words of the summary, in the order it names them. */
+const counted: [RowState, (count: number) => string][] = [
+  ["connected", () => "connected"],
+  ["failed", () => "could not connect"],
+  ["needsAuth", (count) => (count === 1 ? "needs sign-in" : "need sign-in")],
+  ["notChecked", () => "not checked"],
+  ["unknown", (count) => (count === 1 ? "unclear result" : "unclear results")],
+  ["missing", () => "with no result"],
+  ["waiting", () => "waiting for approval"],
+  ["off", () => "turned off"],
+  ["replaced", () => "replaced"],
+];
+
+/** "2 connected, 1 could not connect": every server the page lists, by the state its row shows. */
+export function summary(report: McpConnectionReport, servers: readonly McpServer[]): string {
   if (report.servers.length === 0) return "Claude Code reported no servers.";
-  const order: McpHealth[] = ["connected", "failed", "needsAuth", "notChecked", "unknown"];
-  const parts = order
-    .map((health) => [health, report.servers.filter((item) => item.health === health).length] as const)
-    .filter(([, count]) => count > 0)
-    .map(([health, count]) => `${count} ${healthLabels[health].label.toLowerCase()}`);
+  const states = [...servers.map((server) => rowState(report, server, false)), ...unlisted(report, servers).map((item) => item.health)];
+  const parts = counted
+    .map(([state, words]) => [states.filter((each) => each === state).length, words] as const)
+    .filter(([count]) => count > 0)
+    .map(([count, words]) => `${count} ${words(count)}`);
   return `${parts.join(", ")}.`;
 }
 

@@ -29,7 +29,9 @@ export interface Focused {
  */
 export async function read(page: Page, ids: string[] = [], modes: "both" | "as it is" = "both"): Promise<{ now: Focused | null; looks: Record<string, Look> }> {
   return page.evaluate(
-    ({ ids, modes }) => {
+    async ({ ids, modes }) => {
+      // Focusing may have scrolled the page, which the slim title bar answers a frame later.
+      if (document.querySelector('[data-slim-bar="shown"]')) await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
       const transparent = (colour: string) => /(?:\/\s*0|,\s*0)\)$/.test(colour) || colour === "transparent";
       const seen = (node: Element) => {
         const style = getComputedStyle(node);
@@ -46,6 +48,9 @@ export async function read(page: Page, ids: string[] = [], modes: "both" | "as i
       const around = (element: Element) => {
         const found: Element[] = [];
         for (let node: Element | null = element; node && found.length < 3; node = node.parentElement) found.push(node);
+        // The title of a row that opens has its ring on the row.
+        const row = element.matches("button[data-row-title]") ? element.closest("[data-row]") : null;
+        if (row) found.push(row);
         return [...found, ...[...element.querySelectorAll("*")].slice(0, 8)];
       };
       const hidden = (element: HTMLElement) => {

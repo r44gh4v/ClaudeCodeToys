@@ -5,7 +5,16 @@
  * small-window, keyboard and less-motion checks all work through this list.
  */
 import type { Page } from "@playwright/test";
-import { type Backend, expect, openPage, USER_SETTINGS, writeOutside } from "./fixtures";
+import {
+  type Backend,
+  USER_SETTINGS,
+  deleteHistory,
+  expect,
+  openAsText,
+  openPage,
+  openRowMenu,
+  writeOutside,
+} from "./fixtures";
 
 export interface Form {
   name: string;
@@ -51,7 +60,7 @@ export const forms: Form[] = [
     part: "main",
     show: async (app) => {
       await openPage(app, "Claude settings");
-      await app.getByRole("radio", { name: "JSON", exact: true }).click();
+      await openAsText(app);
       await expect(app.getByRole("button", { name: "Show the file, including credentials" })).toBeVisible();
     },
   },
@@ -69,6 +78,15 @@ export const forms: Form[] = [
     },
   },
   {
+    name: "the box for naming a set of launch choices",
+    part: "main",
+    show: async (app) => {
+      await openPage(app, "Launch options");
+      await app.getByRole("button", { name: "Save these choices" }).click();
+      await expect(app.getByRole("textbox", { name: "Name for these choices" })).toBeFocused();
+    },
+  },
+  {
     name: "a new profile",
     part: "main",
     show: async (app) => {
@@ -83,7 +101,8 @@ export const forms: Form[] = [
     show: async (app) => {
       await openPage(app, "Plugins");
       await app.getByRole("searchbox", { name: "Search marketplace plugins" }).fill("release notes");
-      await expect(app.getByText("Also needs: formatter")).toBeVisible();
+      await app.getByRole("button", { name: "release-helper", exact: true }).click();
+      await expect(app.getByText("Also needs")).toBeVisible();
     },
   },
   {
@@ -107,6 +126,18 @@ export const forms: Form[] = [
       await app.getByRole("button", { name: "Show what Claude Code printed" }).click();
       await expect(app.getByRole("log", { name: "What Claude Code printed" })).toBeVisible();
     },
+  },
+  {
+    name: "one change in History",
+    part: "main",
+    show: async (app, backend) => {
+      settingsBefore = await backend.file(USER_SETTINGS);
+      await writeOutside(backend, USER_SETTINGS, settingsBefore.replace('"opus"', '"sonnet"'));
+      await openPage(app, "History");
+      await app.getByRole("list", { name: "Changes, newest first" }).getByRole("link").first().click();
+      await expect(app.getByRole("button", { name: "Restore the version before this" })).toBeVisible();
+    },
+    restore: async (backend) => writeOutside(backend, USER_SETTINGS, settingsBefore),
   },
   {
     name: "a change of several files in History",
@@ -161,7 +192,7 @@ export const forms: Form[] = [
       settingsBefore = await backend.file(USER_SETTINGS);
       await writeOutside(backend, USER_SETTINGS, settingsBefore.replace('"opus"', '"sonnet"'));
       await openPage(app, "History");
-      await app.getByRole("button", { name: "Delete history…" }).click();
+      await deleteHistory(app);
       const dialog = app.getByRole("dialog");
       await dialog.getByRole("radio", { name: "All of them" }).click();
       await expect(dialog).toContainText("can no longer be undone");
@@ -173,7 +204,8 @@ export const forms: Form[] = [
     part: "dialog",
     show: async (app) => {
       await openPage(app, "Permissions");
-      await app.getByRole("button", { name: "Change the rule Read(./.env)" }).click();
+      await app.getByRole("button", { name: "Change, move or remove Read(./.env)" }).click();
+      await app.getByRole("menuitem", { name: "Change" }).click();
       const dialog = app.getByRole("dialog");
       await dialog.getByRole("textbox", { name: "Rule" }).fill("Read(./secrets/**)");
       await expect(dialog.getByText("That rule is already there")).toBeVisible();
@@ -198,7 +230,7 @@ export const forms: Form[] = [
     show: async (app) => {
       await openPage(app, "Skills and commands");
       const chooser = app.waitForEvent("filechooser");
-      await app.getByRole("navigation", { name: "Skills and commands" }).getByRole("button", { name: "Import command from a file" }).click();
+      await (await openRowMenu(app, "More for commands")).getByRole("menuitem", { name: "Import from a file" }).click();
       const text = "---\ndescription: Deploy\n---\nSend `Authorization: Bearer plain-value-1`\n";
       await (await chooser).setFiles({ name: "deploy-held.md", mimeType: "text/markdown", buffer: Buffer.from(text) });
       await app.getByRole("dialog", { name: "Import command" }).getByRole("button", { name: "Continue" }).click();
@@ -221,7 +253,7 @@ export const forms: Form[] = [
     part: "main",
     show: async (app) => {
       await openPage(app, "Claude settings");
-      await app.getByRole("radio", { name: "JSON", exact: true }).click();
+      await openAsText(app);
       await app.getByRole("button", { name: "Show the file, including credentials" }).click();
       await expect(app.getByRole("textbox", { name: /^Contents of / })).toBeVisible();
     },

@@ -6,7 +6,7 @@
   import Search from "@lucide/svelte/icons/search";
   import { tick } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
-  import { ErrorState, Input, LoadingRows } from "@/design-system";
+  import { Card, Chip, CodeText, ErrorState, Input, LoadingRows } from "@/design-system";
   import type { JsonValue, ProfileFinding } from "@/lib/ipc";
   import { useCommand } from "@/lib/query";
   import { drafts } from "@/stores/drafts.svelte";
@@ -45,7 +45,7 @@
   let searchBox = $state<HTMLInputElement | null>(null);
   let announcement = $state("");
 
-  const rowElement = (id: string) => [...(list?.querySelectorAll<HTMLElement>("[data-row]") ?? [])].find((element) => element.dataset.row === id);
+  const rowElement = (id: string) => [...(list?.querySelectorAll<HTMLElement>("[data-profile-row]") ?? [])].find((element) => element.dataset.profileRow === id);
 
   function change(row: ProfileRow, value: JsonValue | undefined) {
     unfilled.delete(row.key);
@@ -76,7 +76,7 @@
     await tick();
     const row = rowElement(JSON.stringify(path));
     // Its own control, to carry on from; never the button that would take it out again.
-    const control = row?.querySelector<HTMLElement>("input:not(:disabled), textarea:not(:disabled), button:not(:disabled):not([data-take-out])");
+    const control = row?.querySelector<HTMLElement>("input:not(:disabled), textarea:not(:disabled), button:not(:disabled):not([data-row-title]):not([data-row-menu])");
     (control ?? row ?? searchBox)?.focus();
   }
 </script>
@@ -88,9 +88,9 @@
 {:else}
   <div bind:this={list} class="flex flex-col gap-3">
     {#if rows.length === 0}
-      <p class="text-fg-muted">This profile sets nothing yet.</p>
+      <Card class="text-fg-muted">This profile sets nothing yet.</Card>
     {:else}
-      <div class="bg-surface rounded-surface divide-line-subtle shadow-raised divide-y border-[length:var(--border-w)]">
+      <div class="bg-surface rounded-surface shadow-control border-[length:var(--border-w)]" data-rows>
         {#each rows as row (row.id)}
           <ProfileSettingRow
             {row}
@@ -108,33 +108,36 @@
     {/if}
 
     {#each elsewhere as finding (`${finding.code} ${finding.message}`)}
-      <p class="text-danger-fg text-xs" role="alert">{finding.message}</p>
+      <p class="px-row-x" role="alert">
+        <Chip tone="danger" class="items-baseline whitespace-normal"><span class="min-w-0 wrap-anywhere"><CodeText text={finding.message} /></span></Chip>
+      </p>
     {/each}
 
     {#if onchange}
-      <div class="flex flex-col gap-1.5">
+      <div class="flex flex-col gap-2">
         <div class="relative">
-          <Search class="text-fg-subtle pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2" />
-          <Input type="search" bind:ref={searchBox} bind:value={search} placeholder="Add a setting: search by name, what it does or its group" aria-label="Add a setting" class="pl-8" />
+          <Search class="text-fg-icon size-icon-sm pointer-events-none absolute top-1/2 left-3 -translate-y-1/2" aria-hidden="true" />
+          <Input type="search" bind:ref={searchBox} bind:value={search} placeholder="Add a setting: search by name, what it does or its group" aria-label="Add a setting" class="bg-surface pl-9" />
         </div>
         {#if search.trim()}
-          <ul aria-label="Settings that can be added" class="bg-surface rounded-control divide-line-subtle flex max-h-80 flex-col divide-y overflow-auto border">
+          <!-- The page scrolls, not the list: no result is cut through. -->
+          <ul aria-label="Settings that can be added" class="bg-surface rounded-surface shadow-control flex flex-col border-[length:var(--border-w)]" data-rows>
             {#each found.slice(0, SHOWN) as item (item.key)}
               <li>
-                <button type="button" class="hover:bg-hover w-full px-3 py-2 text-left" onclick={() => void add(item.path, item.key, item.title)}>
+                <button type="button" class="hover:bg-hover px-row-x w-full py-3 text-left -outline-offset-2" onclick={() => void add(item.path, item.key, item.title)}>
                   <span class="text-fg flex flex-wrap items-baseline gap-x-2">
                     <span class="font-medium">{item.title}</span>
-                    <code class="text-fg-muted text-xs">{item.key}</code>
                     <span class="text-fg-muted text-xs">{item.category}</span>
                   </span>
-                  {#if item.description}<span class="text-fg-muted line-clamp-2 block text-xs">{item.description}</span>{/if}
+                  <code class="text-fg-subtle mt-0.75 block text-xs break-all">{item.key}</code>
+                  {#if item.description}<span class="text-fg-muted mt-0.75 line-clamp-2 block text-xs"><CodeText text={item.description} /></span>{/if}
                 </button>
               </li>
             {:else}
-              <li class="text-fg-muted px-3 py-2 text-xs">No setting that can be added matches. The JSON view can hold any key.</li>
+              <li class="text-fg-muted px-row-x py-3 text-xs">No setting that can be added matches. The JSON view can hold any key.</li>
             {/each}
           </ul>
-          {#if found.length > SHOWN}<p class="text-fg-muted text-xs">{found.length - SHOWN} more. Type more to narrow the list.</p>{/if}
+          {#if found.length > SHOWN}<p class="text-fg-muted px-row-x text-xs">{found.length - SHOWN} more. Type more to narrow the list.</p>{/if}
         {/if}
       </div>
     {/if}

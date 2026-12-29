@@ -2,7 +2,7 @@
  * Finding things again: older changes, search, the Overview, past
  * conversations and comparing profiles.
  */
-import { type Backend, SAMPLE_SECRET, USER_SETTINGS, expect, openPage, test, writeOutside, failing } from "./fixtures";
+import { type Backend, SAMPLE_SECRET, USER_SETTINGS, deleteHistory, expect, openPage, test, writeOutside, failing } from "./fixtures";
 
 async function change(backend: Backend, key: string, value: unknown) {
   const state = await backend.call<{ revision: string }>("config_read", { environment: "host", path: USER_SETTINGS });
@@ -49,7 +49,7 @@ test("changes older than the first 300 can be reached and searched", async ({ ap
   await expect(rows.first()).toContainText("Set language");
   await expect(rows.filter({ hasText: "Set model" })).toHaveCount(0);
 
-  await app.getByRole("button", { name: "Delete history…" }).click();
+  await deleteHistory(app);
   await app.getByRole("radio", { name: "All of them" }).click();
   await expect(app.getByRole("dialog")).toContainText(/covers all environments \(.+: \d+/);
 });
@@ -143,8 +143,8 @@ test("the Overview says when its history and checks cannot be read", async ({ ap
   await failing(app, "history_list");
   await failing(app, "diagnostics_run");
   await app.reload();
-  await expect(app.getByText("Diagnostics could not be checked.", { exact: false })).toBeVisible();
-  await expect(app.getByText("No answer to history_list.").first()).toBeVisible();
+  await expect(app.getByText("Diagnostics could not be checked", { exact: false })).toBeVisible();
+  await expect(app.getByText("No answer to history_list").first()).toBeVisible();
   await expect(app.getByText("Could not be read from History.")).toBeVisible();
 });
 
@@ -163,7 +163,7 @@ test("the Overview shows a broken server and the profile applied last", async ({
     await backend.call("prefs_set", { key: "session", value: { environment: "host", projects: { host: project.id }, advanced: false } });
     await app.reload();
     await expect(app.getByText('The MCP server "half-made" has a problem')).toBeVisible();
-    await expect(app.getByText(/\d+ configured, 1 with a problem/)).toBeVisible();
+    await expect(app.getByRole("main").getByRole("link", { name: /MCP servers/ })).toHaveText(/^\s*Warning: MCP servers\s*1 with a problem\s*\d+\s*$/);
     await expect(app.getByText("Last profile applied")).toBeVisible();
   } finally {
     await writeOutside(backend, mcp, servers);
@@ -182,15 +182,17 @@ test("choosing a project in the top bar counts as opening it", async ({ app, bac
 
 test("past conversations can be picked up again, without showing what was said", async ({ app }) => {
   await openPage(app, "Conversations");
-  await expect(app.getByText("claude --resume sample-0", { exact: false })).toBeVisible();
   await expect(app.getByRole("button", { name: "Copy command" }).first()).toBeVisible();
+  // The command itself is in the details of its row.
+  await app.getByRole("main").locator("button[data-row-title]").last().click();
+  await expect(app.getByText("claude --resume sample-0", { exact: false })).toBeVisible();
   await expect(app.getByText("private", { exact: false })).toHaveCount(0);
 });
 
 test("a profile can be compared with the current settings", async ({ app }) => {
   await openPage(app, "Profiles");
   await app.getByRole("link", { name: /Plan first/ }).click();
-  await app.getByRole("button", { name: "Show comparison" }).click();
+  await app.getByRole("button", { name: "Compare", exact: true }).click();
   const compare = app.getByRole("region", { name: "Compare" });
   await expect(compare.getByRole("rowheader", { name: "permissions.defaultMode" })).toBeVisible();
   await expect(compare.getByRole("status")).toContainText("Applying this profile would change");

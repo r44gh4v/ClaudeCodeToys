@@ -4,6 +4,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
 use cct_application::ports::{Clock as _, EnvironmentProbe, EnvironmentProbeResult, PortResult};
 use cct_application::testing::{
@@ -16,6 +17,10 @@ use cct_contracts::dto::{AddProjectArgs, AppInfo, EnvKind, EnvironmentId, Enviro
 use cct_domain::usage::days_before;
 
 const CLAUDE: &str = "/home/me/.local/bin/claude";
+
+/// The first help screen of the sample, written for this project. The saved
+/// screens under `tests/fixtures` keep the shape of a real one and no words.
+pub(crate) const SAMPLE_HELP: &str = include_str!("../data/sample-help.txt");
 
 const USER_SETTINGS: &str = r#"{
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
@@ -243,12 +248,17 @@ pub async fn build(info: AppInfo, repo_root: &Path) -> AppApi {
             ));
         }
         lines.push(format!(r#"{{"type":"cost-state","sessionId":"sample-{session}","totalCostUSD":{}}}"#, 0.4 + session as f64 * 0.37));
-        fs.put(&host, &format!("/home/me/.claude/projects/-work-app/sample-{session}.jsonl"), &lines.join("\n"));
+        let path = format!("/home/me/.claude/projects/-work-app/sample-{session}.jsonl");
+        fs.put(&host, &path, &lines.join("\n"));
+        // Used in the last day or so, the last one most recently.
+        fs.date(&host, &path, SystemTime::now() - Duration::from_secs((6 - session) * 5 * 3600));
     }
 
     let runner = Arc::new(ScriptedRunner::new());
     runner.respond(CLAUDE, &["--version"], "2.1.322 (Claude Code)\n");
     runner.serve_help_from(repo_root.join("tests").join("fixtures").join("cli-help").join("2.1.322"));
+    // The first screen in words of its own, which the pages then have to show.
+    runner.respond(CLAUDE, &["--help"], SAMPLE_HELP);
     // The connection check, in the shape Claude Code prints it: one outcome of each kind.
     runner.respond(CLAUDE, &["mcp", "list"], MCP_LIST);
     // Both run only when the user asks for them.

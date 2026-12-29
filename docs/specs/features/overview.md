@@ -17,15 +17,15 @@ The first page: say what the user is working with, what needs attention and what
 
 ## Functional requirements
 
-1. The page is made of six sections, listed in `navigation/overview.ts`: Claude Code status, Needs a look, Where your settings come from, What Claude Code has to work with, Recent changes, What ClaudeCodeToys knows about your version. Their order and which are shown come from the preference `dashboard` ([app-settings.md](app-settings.md), requirements 25 and 26). "Arrange" in the header opens that part of Settings.
+1. The page is made of six sections, listed in `navigation/overview.ts`: Claude Code status, Needs a look, Where your settings come from, What Claude Code has to work with, Recent changes, What ClaudeCodeToys knows about your version. Their order and which are shown come from the preference `dashboard` ([app-settings.md](app-settings.md), requirements 25 and 26). "Arrange", in the "..." menu of the header, opens that part of Settings; with a project chosen the menu also has "Switch project".
 2. A hidden section asks the backend for nothing. With every section hidden the page says so and offers to arrange them.
-3. **Claude Code status** names the environment and shows one of: that it is checking; the error, with a way to retry; the version, path and "Installed" of the installation in use; "Found, but it did not report a version", with the path and "See why" (to Environments), when programs were found and none reported a version; or "Not installed". Beside it: the chosen project, or none, with a link to Projects.
-4. **Needs a look** is drawn only when there is something to say. In this order: each source that could not be read (Diagnostics, MCP servers, settings, the list of changes in Claude Code), with a way to retry; Claude Code not installed; each settings file that is not valid JSON; up to three settings set where Claude Code ignores them; up to four further problems that Diagnostics found outside settings; a count of the rest; and the newest unread notice of a changed Claude Code version. A problem already said by an earlier item is not repeated, and notes that are only informative are left to Diagnostics. Under "Claude Code not installed" are the steps to install it ([environments.md](environments.md), requirement 12), with **Check again**.
+3. **Claude Code status** is one card. Its first row shows one of: that it is checking; the error, with a way to retry; the version and path of the installation in use (the home folder written as `~`, the full path on hover), "Installed and working"; "No version", with the path and "See why" (to Environments), when programs were found and none reported a version; or "Not installed", with "How to install", which opens the steps to install it ([environments.md](environments.md), requirement 12), with **Check again**. While checking, and with an installation in use, a second row says whether you are signed in and when that was checked, as the last check since the app started found it, here or on the Environments page; before one, it says "Sign-in not checked". Signed out or unreadable is marked, and "Check sign-in" asks again; before any check the same button asks for the first time. Claude Code is asked only when that button is pressed. The last row names the chosen project and its folder, or says none is chosen, with "Choose a project".
+4. **Needs a look** is drawn only when there is something to say, as rows with a dot and a count beside the title, and as one placeholder row while the checks run. It holds at most three rows, in this order: each source that could not be read and whose failure no section of the page shows (Diagnostics, the list of changes in Claude Code, and MCP servers or settings when their section is hidden), with "Try again"; Claude Code not installed, only when the status card is hidden; then the problems, in the order the Diagnostics page lists them (the serious ones first), from settings files that are not valid JSON, settings set where Claude Code ignores them (both in the words of that page) and what Diagnostics found outside settings. The count beside the title is the number of all of these, and when not all are listed the card ends with the row "Show all N in Diagnostics", with the same number. A problem already said elsewhere on the page is not repeated, and notes that are only informative are left to Diagnostics. The newest unread notice of a changed Claude Code version stands in a card of its own below, and is not counted.
 5. The notice about a change opens a list of what is new, changed and removed, with links to the setting or launch option. "Mark as read" removes the notice.
-6. **Where your settings come from** lists the user, project, local and managed levels with their files and the number of settings in them, or why there is no file.
-7. **What Claude Code has to work with** shows the number of MCP servers and how many have a problem, the number of skills and agents, and the profile applied last as History records it, marked "Undone since" when a later undo took it back.
+6. **Where your settings come from** lists the user, project, local and organisation levels, named as the level sentence names them, with their files (from the home folder or the project, the full path on hover; the organisation level only says that it always wins) and the number of settings in them, or why there is no file. With no project chosen one row stands for the two project levels. A row leads to Claude settings at that level.
+7. **What Claude Code has to work with** has one row each for MCP servers (and how many have a problem), skills, agents, hooks and installed plugins, with the number, and each row leads to its page. Below them stands the profile applied last as History records it, marked "Undone since" when a later undo took it back.
 8. **Recent changes** shows up to six changes of this environment, newest first, read from the newest 60 recorded steps. A change of one file has "Undo", which takes the route History uses ([history.md](history.md), requirement 7). A change of several files is one row with the number of steps and "Open in History"; it has no Undo per step, which would leave the change half done.
-9. **What ClaudeCodeToys knows about your version** counts the settings, launch options, environment variables, commands and hook events found, shows where they came from, and has "Rediscover".
+9. **What ClaudeCodeToys knows about your version** counts the settings, launch options, environment variables, commands and hook events found, has "Read again", and keeps where they came from in the details of "Where this comes from", which says "Some sources not read" when one of its notes is a warning.
 
 ## Non-functional requirements
 
@@ -39,11 +39,11 @@ The first page: say what the user is working with, what needs attention and what
 | Environment, chosen project | The sections above |
 | "Undo" | The file as it was, recorded as a change of its own |
 | "Mark as read" | The notice is not shown again |
-| "Rediscover" | The registry is built again from the installed version |
+| "Read again" | The registry is built again from the installed version |
 
 ## Data contracts
 
-`environments_list`, `environment_status`, `projects_list`, `settings_overview`, `registry_get`, `registry_changes`, `registry_acknowledge`, `registry_refresh`, `history_list`, `history_detail`, `history_restore`, `diagnostics_run`, `mcp_list`, `docs_list`, `prefs_all`.
+`environments_list`, `environment_status`, `projects_list`, `settings_overview`, `registry_get`, `registry_changes`, `registry_acknowledge`, `registry_refresh`, `history_list`, `history_detail`, `history_restore`, `diagnostics_run`, `mcp_list`, `docs_list`, `hooks_list`, `plugins_list`, `prefs_all`.
 
 ## Dependencies
 
@@ -52,7 +52,7 @@ The pages it links to, History, Diagnostics, the capability registry and Setting
 ## Edge cases
 
 - A change with many steps can take up most of the 60 steps read; fewer than six rows are then shown, and History has the rest.
-- With no project chosen, the project and local levels say to choose one.
+- With no project chosen, one row for the project and local levels says to choose one.
 - A change that was undone and then redone counts as applied again for "Undone since".
 
 ## Error handling
@@ -62,7 +62,8 @@ The pages it links to, History, Diagnostics, the capability registry and Setting
 | The environment cannot be checked | The error and "retry" in the status section |
 | Claude Code's settings, History or the registry cannot be read | The error in its section |
 | A check behind "Needs a look" fails | Said there: a check that could not run is not a check that passed |
-| Skills and agents, or the profile applied last, cannot be read | "Could not be read" in that row |
+| A number (MCP servers, skills and agents, hooks, plugins) cannot be read | A dash in its place and a row "... could not be read" with "Try again" below the numbers |
+| The profile applied last cannot be read | Said in its row |
 | "Mark as read" fails | A message; the notice stays |
 
 ## Security implications
@@ -100,4 +101,4 @@ The install steps of requirement 4: journey "a distribution without Claude Code 
 
 ## Not tested
 
-The retry buttons, "Rediscover", and the links of each row to its page. The page in the desktop window is covered only by the loading of pages in the Desktop workflow.
+The retry buttons, "Read again", and the links of each row to its page. The page in the desktop window is covered only by the loading of pages in the Desktop workflow.

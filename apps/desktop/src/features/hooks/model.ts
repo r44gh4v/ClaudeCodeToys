@@ -136,3 +136,45 @@ export function replaceHook(groups: readonly JsonValue[], at: HookPosition, draf
   }
   return [...removeHook(groups, at), groupFor(matcher, handler)];
 }
+
+/** The kinds of hook the app can describe, in words. */
+export const typeLabels: Record<HandlerKind, string> = { command: "Shell command", prompt: "Prompt for Claude", http: "Web request" };
+
+/** A handler's `type` in words; one the app cannot describe keeps its own name. */
+export function kindWord(type: unknown): string {
+  return typeof type === "string" && type !== "" ? (typeLabels[type as HandlerKind] ?? type) : "Unknown type";
+}
+
+/**
+ * What to say under the chosen moment. A sentence that only repeats its plain
+ * title ("Hooks that run before tool calls") is left out, with any bare
+ * address; what else there is to know stays.
+ */
+export function eventHint(description: string | undefined, titled: boolean): string {
+  if (!description) return "";
+  if (!titled) return description;
+  return description
+    .replace(/^(UNDOCUMENTED\.\s*)?Hooks that .*?(\.\s+(?=[A-Z])|\.?$)/s, "")
+    .replace(/\s*See https?:\/\/\S+/g, "")
+    .trim();
+}
+
+/**
+ * What a matcher names, in words: `Edit|Write` reads as "Edit or Write". Null
+ * when it names everything. A pattern that is more than a list of names is
+ * shown as it is written, so that its meaning is not changed.
+ */
+export function matcherWords(matcher: string): string | null {
+  if (matcher === "" || matcher === "*") return null;
+  const names = matcher.split("|");
+  if (names.length === 1 || !names.every((name) => /^[\w.*:-]+$/.test(name))) return matcher;
+  return `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`;
+}
+
+/** A hook as the title of its row: what runs, and for what. */
+export function hookTitle(kind: string, matcher: string): string {
+  const which = matcherWords(matcher);
+  // A kind the form does not know goes by its own name, begun with a capital.
+  const name = kind.charAt(0).toUpperCase() + kind.slice(1);
+  return which === null ? `${name}, every time` : `${name} for ${which}`;
+}

@@ -77,15 +77,97 @@ export async function openPage(page: Page, name: string): Promise<void> {
 }
 
 /**
- * Types into the filter on Settings and waits for the shorter list. The list follows a moment after
- * the last key, and a menu opened before that is left behind when the rows move.
+ * Types into the filter on Claude settings and waits until the list shows what matches. The list
+ * follows a moment after the last key, and a menu opened before that is left behind when the rows move.
  */
 export async function filterSettings(page: Page, text: string): Promise<void> {
-  const rows = page.locator("[data-setting]");
-  await expect(rows.first()).toBeVisible();
-  const all = await rows.count();
-  await page.getByRole("searchbox", { name: "Filter settings" }).fill(text);
-  await expect.poll(() => rows.count()).toBeLessThan(all);
+  await expect(page.locator("[data-setting]").first()).toBeVisible();
+  const box = page.getByRole("searchbox", { name: "Filter settings" });
+  await box.fill(text);
+  await expect(box).toHaveAttribute("data-applied", text);
+}
+
+/** A choice of the level sentence, by how its words start. */
+const LEVELS = {
+  user: /^You, in every project/,
+  project: /^Everyone on /,
+  local: /^You, in (?!every project).+ only/,
+  managed: /^Your organisation/,
+  effective: /^What applies now/,
+};
+
+export type Level = keyof typeof LEVELS;
+
+/** Chooses, in the level sentence, whose settings a page shows. */
+export async function chooseLevel(page: Page, level: Level): Promise<void> {
+  const trigger = page.getByRole("button", { name: /^Settings for:/ });
+  await trigger.click();
+  await page.getByRole("menuitemradio", { name: LEVELS[level] }).click();
+  await expect(page.getByRole("menu")).toBeHidden();
+}
+
+/** Claude settings: shows the file of the level as text, and goes back to the list. */
+export async function openAsText(page: Page): Promise<void> {
+  const menu = await openRowMenu(page, "More for this file");
+  await menu.getByRole("menuitem", { name: "Edit as text" }).click();
+  await expect(menu).toBeHidden();
+}
+
+export async function closeText(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Back to the list" }).click();
+}
+
+/** Claude settings: the default model, a list of the usual names that also takes another. */
+export function modelControl(page: Page) {
+  return page.getByRole("combobox", { name: "Default model", exact: true });
+}
+
+/** Chooses one of the usual models, by the name the list gives it. */
+export async function chooseModel(page: Page, name: string): Promise<void> {
+  await modelControl(page).click();
+  await page.getByRole("option", { name, exact: true }).click();
+}
+
+/** Claude settings: opens one of the categories folded under "More categories". */
+export async function openCategory(page: Page, name: string): Promise<void> {
+  await page.getByRole("main").getByRole("button", { name: new RegExp(`^${name}`), expanded: false }).click();
+}
+
+/** Claude settings: opens every folded category, so that every listed setting has its row. */
+export async function openAllCategories(page: Page): Promise<void> {
+  const categories = page.locator("[data-category] h3 > button");
+  await expect(categories.first()).toBeVisible();
+  const folded = categories.and(page.locator('[aria-expanded="false"]'));
+  while ((await folded.count()) > 0) await folded.first().click();
+}
+
+/** Opens a "..." menu by the name of its button, and returns the menu. */
+export async function openRowMenu(scope: Page | Locator, label: string | RegExp): Promise<Locator> {
+  const button = scope.getByRole("button", { name: label, exact: typeof label === "string" });
+  await button.click();
+  const menu = button.page().getByRole("menu");
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+/** History: asks to delete recorded changes, through the page's menu. */
+export async function deleteHistory(page: Page): Promise<void> {
+  await (await openRowMenu(page, "More for History")).getByRole("menuitem", { name: "Delete history…" }).click();
+}
+
+/** History, one change open: saves a copy of the version before it, through the change's menu. */
+export async function saveEarlierCopy(page: Page): Promise<void> {
+  await (await openRowMenu(page, "More for this change")).getByRole("menuitem", { name: "Save a copy of the earlier version" }).click();
+}
+
+/** History: opens the newest change of the list. */
+export async function openNewestChange(page: Page): Promise<void> {
+  await page.getByRole("list", { name: "Changes, newest first" }).getByRole("link").first().click();
+}
+
+/** History: from one change back to the list. */
+export async function allChanges(page: Page): Promise<void> {
+  await page.getByRole("link", { name: "All changes" }).click();
 }
 
 /** The dialog that shows a change before it is saved. */

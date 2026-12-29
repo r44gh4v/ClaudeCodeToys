@@ -4,7 +4,7 @@
  * not happen.
  */
 import { type Page } from "@playwright/test";
-import { comeBack, expect, failing, openPage, reviewDialog, test, USER_SETTINGS, writeOutside } from "./fixtures";
+import { USER_SETTINGS, chooseLevel, chooseModel, comeBack, expect, failing, openCategory, openPage, reviewDialog, test, writeOutside } from "./fixtures";
 
 const MEMORY = "/home/me/.claude/CLAUDE.md";
 
@@ -74,6 +74,7 @@ test("a value typed for one level stays there, and survives a cancelled save", a
   await backend.call("prefs_set", { key: "session", value: { environment: "host", projects: { host: website.id }, advanced: false } });
   await app.reload();
   await openPage(app, "Claude settings");
+  await openCategory(app, "Hooks and automation");
   const row = app.locator('[data-setting="hooks"]');
   await row.getByRole("button", { expanded: false }).first().click();
   const box = row.getByRole("textbox", { name: /as JSON/ });
@@ -84,7 +85,7 @@ test("a value typed for one level stays there, and survives a cancelled save", a
   await reviewDialog(app).getByRole("button", { name: "Cancel" }).click();
   await expect(box).toHaveValue(typed);
 
-  await app.getByRole("main").getByText("Project", { exact: true }).click();
+  await chooseLevel(app, "project");
   await question(app).getByRole("button", { name: "Discard changes" }).click();
   await row.getByRole("button", { expanded: false }).first().click();
   await expect(box).not.toHaveValue(typed);
@@ -94,9 +95,7 @@ test("a value typed for one level stays there, and survives a cancelled save", a
 test("undo after a later change shows what else it would take back", async ({ app, backend }) => {
   const before = await backend.file(USER_SETTINGS);
   await openPage(app, "Claude settings");
-  const model = app.getByRole("textbox", { name: "Default model", exact: true });
-  await model.fill("sonnet");
-  await model.press("Enter");
+  await chooseModel(app, "Sonnet");
   await expect(app.getByRole("button", { name: "Undo" })).toBeVisible();
   await writeOutside(backend, USER_SETTINGS, (await backend.file(USER_SETTINGS)).replace("{", '{\n  "outputStyle": "Terse",'));
 

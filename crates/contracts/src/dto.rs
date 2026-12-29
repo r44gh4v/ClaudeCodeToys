@@ -342,6 +342,9 @@ pub struct ChangePreview {
     /// versions that switching the plugin on again would not bring back:
     /// commit needs `confirmed`.
     pub requires_confirmation: bool,
+    /// True when Claude Code could do more after the change than before it:
+    /// the review then asks about that, and not only about saving.
+    pub loosens_protection: bool,
     pub unchanged: bool,
     /// The file will be created by this change.
     pub creates_file: bool,

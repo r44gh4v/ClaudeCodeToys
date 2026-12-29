@@ -13,7 +13,8 @@ trial("a settings file changed outside shows once the window is used again", asy
   const app = await launch(t, box);
   await app.ui.open("Claude settings");
   await app.ui.fill("model", ["searchbox", "Filter settings"]);
-  await until(async () => (await app.ui.value(["textbox", "Default model"])) === "opus", "the model");
+  const model = async () => (await app.ui.text(["combobox", "Default model"]))?.trim().toLowerCase();
+  await until(async () => (await model()) === "opus", "the model");
 
   await app.driver.evaluate(() => window.addEventListener("focus", () => (window.__focused = true)));
   const { id } = await app.mainWindow();
@@ -29,7 +30,7 @@ trial("a settings file changed outside shows once the window is used again", asy
     if (process.platform === "win32") return t.skip("this desktop gives no window the focus");
     assert.fail("the window never got the focus back");
   }
-  await until(async () => (await app.ui.value(["textbox", "Default model"])) === "haiku", "the new model to show");
+  await until(async () => (await model()) === "haiku", "the new model to show");
 });
 
 trial("an MCP server is copied to the project without its credential", async (t) => {
@@ -37,9 +38,10 @@ trial("an MCP server is copied to the project without its credential", async (t)
   const app = await launch(t, box);
   await addProject(app);
   await app.ui.open("MCP servers");
+  await app.ui.click(["button", "tickets"]);
   await app.ui.click(["button", "Copy or move tickets"]);
   const dialog = ["dialog", 'Copy the server "tickets"'];
-  await app.ui.click(dialog, ["radio", "Project (shared)"]);
+  await app.ui.click(dialog, ["radio", /^Everyone on /]);
   // The first press works out what the copy holds, the second goes on to the review.
   await app.ui.click(dialog, ["button", "Copy server"]);
   await app.ui.see(dialog, ["button", "Review and continue"]);
@@ -82,7 +84,7 @@ trial("a project folder is chosen in the folder dialog, or the choice is cancell
   await app.ui.click(["button", /Browse/]);
   await app.dialog("the folder dialog");
   await answer(openDialog(app), { cancel: true, button: "Cancel" });
-  assert.equal(await app.ui.count(["button", /^Rename /]), 0);
+  assert.equal(await app.ui.count(["button", /^More for /]), 0);
   // GTK's folder chooser does not answer typed keys once a path is in its box.
   if (process.platform === "linux") return;
 

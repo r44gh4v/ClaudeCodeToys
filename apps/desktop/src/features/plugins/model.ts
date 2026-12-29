@@ -11,7 +11,7 @@ export type Level = Exclude<ConfigScope, "managed">;
 export const levelLabels: Record<ConfigScope, string> = {
   user: "you, in every project",
   project: "everyone on this project",
-  local: "only you, in this project",
+  local: "you, in this project only",
   managed: "your organisation",
 };
 
@@ -39,10 +39,6 @@ export function lockedReason(install: PluginInstall): string | null {
 export function copyTarget(install: PluginInstall): string {
   const folder = install.scope === "user" || install.scope === "managed" ? null : (install.projectRoot ?? install.projectPath);
   return folder ? `${levelLabels[install.scope]} (${folder})` : levelLabels[install.scope];
-}
-
-export function installLabel(install: PluginInstall): string {
-  return `Installed for ${copyTarget(install)}`;
 }
 
 /** The highest settings level above `level` that also turns the plugin on or off. */

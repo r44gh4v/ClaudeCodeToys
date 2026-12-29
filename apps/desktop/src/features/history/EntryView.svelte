@@ -17,19 +17,23 @@
     AlertDialogHeader,
     AlertDialogTitle,
     Button,
+    Card,
     Chip,
     DiffView,
     ErrorState,
     LoadingRows,
-    Notice,
+    Row,
+    RowMenu,
+    Section,
   } from "@/design-system";
   import { dateTime } from "@/lib/format";
-  import { type HistoryItem, stepCount } from "@/lib/history";
+  import { type HistoryItem, stepCount, stepLabel } from "@/lib/history";
   import { BackendError, backend } from "@/lib/ipc";
   import { useCommand } from "@/lib/query";
   import { router } from "@/navigation/router.svelte";
   import { changes } from "@/stores/changes.svelte";
   import { kindMeta } from "./kinds";
+  import { isReverse } from "./model";
 
   interface Props {
     id: string;
@@ -69,64 +73,87 @@
   {const entry = $derived(detail.data.entry)}
   {const batch = $derived(entry.batch)}
   {const restore = $derived(detail.data.restorePreview)}
-  <div class="flex flex-col gap-4">
-    {#if batch}
-      <Notice title="One step of a larger change">
-        {#if group}{group.title}, a change of {stepCount(group.steps.length)}.{/if}
-        Restoring here puts back this file only; the whole change has Undo all.
-        {#snippet actions()}
-          <Button variant="outline" size="sm" href={router.href("history", { batch })}>See the whole change</Button>
-        {/snippet}
-      </Notice>
-    {/if}
+  {const warnings = $derived(restore.warnings.filter((warning) => RESTORE_CODES.includes(warning.code)))}
+  {const reverse = $derived(isReverse(detail.data.diff, restore.diff))}
+  <div class="gap-section flex flex-col">
+    <div class="flex flex-col gap-3">
+      {#if batch}
+        <Section>
+          <!-- Which change it is a step of stands on the page of the whole change. -->
+          <div title={group ? `${group.title}, a change of ${stepCount(group.steps.length)}` : undefined} class="*:rounded-[inherit]">
+            <Row title="One step of a larger change" description="Restoring here puts back this file only.">
+              {#snippet control()}<Button variant="outline" href={router.href("history", { batch })}>See the whole change</Button>{/snippet}
+            </Row>
+          </div>
+        </Section>
+      {/if}
 
-    <!-- The buttons move underneath when there is not room for both. -->
-    <div class="flex flex-wrap items-start gap-4">
-      <div class="min-w-64 flex-1 break-words">
-        <h2 class="text-fg text-lg">{entry.summary}</h2>
-        <div class="text-fg-muted mt-1 flex flex-wrap items-center gap-2">
-          <Chip>{kindMeta[entry.kind].label}</Chip>
-          <span>{dateTime(entry.at)}</span>
-          <Chip title="The part of the app that made the change">{entry.feature}</Chip>
+      <Card class="flex flex-wrap items-center gap-x-8 gap-y-3">
+        <div class="min-w-0 flex-1 basis-60">
+          <h2 class="text-fg text-lg wrap-anywhere">{group ? stepLabel(entry.summary, group.title) : entry.summary}</h2>
+          <div class="text-fg-muted mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs">
+            <Chip>{kindMeta[entry.kind].label}</Chip>
+            <span class="text-fg-subtle" aria-hidden="true">·</span>
+            <span title={`Made by the ${entry.feature} part of the app`}>{dateTime(entry.at)}</span>
+          </div>
+          <code class="text-fg-subtle mt-0.75 block text-xs wrap-anywhere">{entry.file.path}</code>
         </div>
-        <code class="text-fg-muted mt-1.5 block text-xs break-all">{entry.file.path}</code>
-      </div>
-      <div class="flex flex-col items-end gap-2">
-        <Button disabled={restore.unchanged || restore.problems.length > 0 || changes.busy} onclick={() => changes.undo(entry.id, detail.data?.currentRevision ?? null)}>
-          <Undo2 />
-          {batch ? "Restore this file only" : "Restore the version before this"}
-        </Button>
-        {#if entry.kind !== "created"}
-          <Button variant="outline" size="sm" onclick={() => saveCopy(false)}>
-            <Download />
-            Save a copy of the earlier version
+        <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
+          <Button disabled={restore.unchanged || restore.problems.length > 0 || changes.busy} onclick={() => changes.undo(entry.id, detail.data?.currentRevision ?? null)}>
+            <Undo2 />
+            {batch ? "Restore this file only" : "Restore the version before this"}
           </Button>
-        {/if}
-      </div>
+          {#if entry.kind !== "created"}
+            <RowMenu label="More for this change" items={[{ label: "Save a copy of the earlier version", icon: Download, onselect: () => void saveCopy(false) }]} boxed />
+          {/if}
+        </div>
+      </Card>
+
+      {#if restore.problems.length > 0}
+        <Section>
+          <div role="alert" class="*:rounded-[inherit]">
+            <Row title="This version cannot be put back right now" description={restore.problems.join(" ")} mark="warning" />
+          </div>
+        </Section>
+      {/if}
+      {#if warnings.length > 0}
+        <Section>
+          <div role="alert" class="*:rounded-[inherit]">
+            <Row title="Before you restore" description={warnings.map((warning) => warning.message).join(" ")} mark="warning" />
+          </div>
+        </Section>
+      {/if}
+
+      {#if restore.unchanged}
+        <Section>
+          <div role="status" class="*:rounded-[inherit]">
+            <Row title="Nothing to restore" description="The file already matches the version from before this change, so there is nothing to restore." />
+          </div>
+        </Section>
+      {/if}
     </div>
 
-    {#if restore.problems.length > 0}
-      <Notice tone="warning" title="This version cannot be put back right now">{restore.problems.join(" ")}</Notice>
-    {/if}
-    {#each restore.warnings.filter((warning) => RESTORE_CODES.includes(warning.code)) as warning (warning.message)}
-      <Notice tone="warning">{warning.message}</Notice>
-    {/each}
-
-    {#if restore.unchanged}
-      <Notice tone="info">The file already matches the version from before this change, so there is nothing to restore.</Notice>
-    {/if}
-
-    <div>
-      <h3 class="text-fg mb-2 text-base">What changed</h3>
+    <div class="flex flex-col gap-3">
+      <h3 class="text-fg px-row-x text-lg">What changed</h3>
       <DiffView diff={detail.data.diff} maxHeight="26rem" />
     </div>
 
     {#if !restore.unchanged && restore.problems.length === 0}
-      <div>
-        <h3 class="text-fg mb-1 text-base">What restoring would do now</h3>
-        <p class="text-fg-muted mb-2">The file may have changed since. This is the difference against how it is today.</p>
-        <DiffView diff={restore.diff} maxHeight="18rem" />
-      </div>
+      {#if reverse}
+        <!-- The same lines the other way round say nothing new, so they wait to be asked for. -->
+        {#snippet preview()}<DiffView diff={restore.diff} maxHeight="18rem" />{/snippet}
+        <Section>
+          <Row title="What restoring would do now" description="It takes back exactly what changed above." details={preview} />
+        </Section>
+      {:else}
+        <div class="flex flex-col gap-3">
+          <div class="px-row-x">
+            <h3 class="text-fg text-lg">What restoring would do now</h3>
+            <p class="text-fg-muted mt-0.5 text-xs">The file may have changed since. This is the difference against how it is today.</p>
+          </div>
+          <DiffView diff={restore.diff} maxHeight="18rem" />
+        </div>
+      {/if}
     {/if}
   </div>
 {/if}

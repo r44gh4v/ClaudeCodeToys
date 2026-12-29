@@ -4,7 +4,7 @@
  */
 import type { Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { type Backend, SAMPLE_SECRET, USER_SETTINGS, expect, openPage, test, writeOutside, createFile as create, removeFile as remove } from "./fixtures";
+import { type Backend, createFile as create, expect, openPage, openRowMenu, removeFile as remove, SAMPLE_SECRET, test, USER_SETTINGS, writeOutside } from "./fixtures";
 
 async function chooseProject(page: Page, backend: Backend) {
   const projects = await backend.call<{ id: string; path: string }[]>("projects_list", { environment: "host" });
@@ -29,7 +29,7 @@ test("open a subfolder's instruction file, and a file that one imports", async (
     await list.getByRole("button", { name: /packages\/api\/CLAUDE\.md/ }).click();
     await expect(app.getByRole("textbox", { name: "Contents" })).toHaveValue("# API rules\n");
 
-    await list.getByRole("button", { name: /CLAUDE\.md My rules/ }).click();
+    await list.getByRole("button", { name: /CLAUDE\.md\s*Yours\s*My rules/ }).click();
     await app.getByRole("button", { name: "Open notes/style.md" }).click();
     await expect(app.getByRole("textbox", { name: "Contents" })).toHaveValue("# Style notes\n");
   } finally {
@@ -49,8 +49,8 @@ test("search the skills, turn one off, and see what else is in its folder", asyn
     await list.getByRole("button", { name: /release-notes/ }).click();
     await expect(app.getByRole("list", { name: "Other files in this skill" })).toContainText("scripts/collect.sh");
 
-    await app.getByRole("combobox", { name: "Use of this skill" }).click();
-    await app.getByRole("option", { name: "Off", exact: true }).click();
+    await app.getByRole("combobox", { name: "Who can use this skill" }).click();
+    await app.getByRole("option", { name: "Nobody (off)", exact: true }).click();
     await expect.poll(async () => (JSON.parse(await backend.file(USER_SETTINGS)) as { skillOverrides?: unknown }).skillOverrides).toEqual({ "release-notes": "off" });
   } finally {
     await writeOutside(backend, USER_SETTINGS, original);
@@ -64,13 +64,13 @@ test("export a command, then import it under another name", async ({ app, backen
     const list = app.getByRole("navigation", { name: "Skills and commands" });
     await list.getByRole("button", { name: /standup/ }).click();
     const download = app.waitForEvent("download");
-    await app.getByRole("button", { name: "Export this command" }).click();
+    await (await openRowMenu(app, "More for this command")).getByRole("menuitem", { name: "Export to a file" }).click();
     const file = await download;
     expect(file.suggestedFilename()).toBe("standup.md");
     const text = await readFile(await file.path(), "utf8");
 
     const chooser = app.waitForEvent("filechooser");
-    await list.getByRole("button", { name: "Import command from a file" }).click();
+    await (await openRowMenu(list, "More for commands")).getByRole("menuitem", { name: "Import from a file" }).click();
     await (await chooser).setFiles({ name: "standup.md", mimeType: "text/markdown", buffer: Buffer.from(text) });
     const dialog = app.getByRole("dialog", { name: "Import command" });
     await dialog.getByRole("textbox", { name: "Name" }).fill("standup-again");
@@ -92,7 +92,7 @@ test("export a command, then import it under another name", async ({ app, backen
 test("an imported file with a credential left out says so before it is created", async ({ app, backend }) => {
   await openPage(app, "Skills and commands");
   const chooser = app.waitForEvent("filechooser");
-  await app.getByRole("navigation", { name: "Skills and commands" }).getByRole("button", { name: "Import command from a file" }).click();
+  await (await openRowMenu(app, "More for commands")).getByRole("menuitem", { name: "Import from a file" }).click();
   const text = "---\ndescription: Deploy\n---\nSend `Authorization: Bearer ••••••••`\n";
   await (await chooser).setFiles({ name: "deploy-copy.md", mimeType: "text/markdown", buffer: Buffer.from(text) });
   await app.getByRole("dialog", { name: "Import command" }).getByRole("button", { name: "Continue" }).click();
@@ -105,7 +105,9 @@ test("a plugin's skill is listed and cannot be changed", async ({ app }) => {
   await app.getByRole("navigation", { name: "Skills and commands" }).getByRole("button", { name: /formatter:format/ }).click();
   await expect(app.getByRole("main")).toContainText("Read-only");
   await expect(app.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
-  await expect(app.getByRole("button", { name: "Duplicate this skill" })).toHaveCount(0);
+  const menu = await openRowMenu(app, "More for this skill");
+  await expect(menu.getByRole("menuitem", { name: "Show in the file manager" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: /Duplicate|Rename|Delete/ })).toHaveCount(0);
 });
 
 test("say which of two skills of one name is used, and warn before making another", async ({ app, backend }) => {
@@ -115,13 +117,13 @@ test("say which of two skills of one name is used, and warn before making anothe
     await chooseProject(app, backend);
     await openPage(app, "Skills and commands");
     const list = app.getByRole("navigation", { name: "Skills and commands" });
-    await expect(list.getByText('Replaced by "User"')).toBeVisible();
+    await expect(list.getByText("Replaced by your skill")).toBeVisible();
     await list.getByRole("button", { name: "Open review-pr, used instead of this skill" }).click();
     await expect(app.getByRole("textbox", { name: "The whole file" })).not.toHaveValue(/The team's way/);
 
     await list.getByRole("button", { name: "New skill" }).click();
     const dialog = app.getByRole("dialog");
-    await dialog.getByRole("radio", { name: "Project" }).click();
+    await dialog.getByRole("radio", { name: /^Everyone on / }).click();
     await dialog.getByRole("textbox", { name: "Name" }).fill("release-notes");
     await expect(dialog.getByText(/^Claude Code would not use it\./)).toBeVisible();
   } finally {
@@ -136,9 +138,9 @@ test("warn when a copy at another level keeps its name", async ({ app, backend }
     await chooseProject(app, backend);
     await openPage(app, "Agents");
     await app.getByRole("main").getByRole("button", { name: /release-checker/ }).click();
-    await app.getByRole("button", { name: "Duplicate this agent" }).click();
+    await (await openRowMenu(app, "More for this agent")).getByRole("menuitem", { name: "Duplicate" }).click();
     const dialog = app.getByRole("dialog");
-    await dialog.getByRole("radio", { name: "User" }).click();
+    await dialog.getByRole("radio", { name: "You, in every project" }).click();
     await dialog.getByRole("textbox", { name: "Name of the copy" }).fill("release-checker");
     // A project's agent comes before yours, so this copy would be passed over.
     await expect(dialog.getByText(/^Claude Code would not use it\./)).toBeVisible();
@@ -156,7 +158,7 @@ test("a credential in a document is shown only when asked for, and a copy keeps 
     await create(backend, source, text);
     await openPage(app, "Skills and commands");
     const list = app.getByRole("navigation", { name: "Skills and commands" });
-    await list.getByRole("button", { name: /publish Publish$/ }).click();
+    await list.getByRole("button", { name: /^publish\s*Yours\s*Publish/ }).click();
     await expect(app.getByTestId("hidden-credential")).toBeVisible();
     await expect(app.locator("body")).not.toContainText(SAMPLE_SECRET);
     await expect(app.locator("body")).not.toContainText("plain-value-1");
@@ -168,7 +170,7 @@ test("a credential in a document is shown only when asked for, and a copy keeps 
     await expect(editor).toHaveValue(text);
     await expect(editor).toBeFocused();
 
-    await app.getByRole("button", { name: "Duplicate this command" }).click();
+    await (await openRowMenu(app, "More for this command")).getByRole("menuitem", { name: "Duplicate" }).click();
     await app.getByRole("dialog").getByRole("button", { name: "Continue" }).click();
     await expect(app.getByRole("heading", { name: "New command" })).toBeVisible();
     await expect(app.getByTestId("hidden-credential")).toBeVisible();
@@ -190,7 +192,7 @@ test("a link from Diagnostics opens the right file, whatever characters its name
     await openPage(app, "Diagnostics");
     const main = app.getByRole("main");
     const finding = 'The agent "odd-name" asks for the skill "no-such-skill", which was not found';
-    await main.locator("div").filter({ has: app.getByText(finding) }).getByRole("link", { name: "Open it" }).last().click();
+    await main.locator("div").filter({ has: app.getByText(finding) }).getByRole("link", { name: "Open agents" }).last().click();
     await expect(app.getByRole("heading", { level: 1, name: "Agents", exact: true })).toBeVisible();
     await expect(app.getByRole("textbox", { name: "The whole file" })).toHaveValue(/The odd one\./);
   } finally {
@@ -211,9 +213,9 @@ test("copying a skill that may run any command into a project is asked about fir
     await chooseProject(app, backend);
     await openPage(app, "Skills and commands");
     await app.getByRole("navigation", { name: "Skills and commands" }).getByRole("button", { name: /runs-anything/ }).click();
-    await app.getByRole("button", { name: "Duplicate this skill" }).click();
+    await (await openRowMenu(app, "More for this skill")).getByRole("menuitem", { name: "Duplicate" }).click();
     const dialog = app.getByRole("dialog");
-    await dialog.getByRole("radio", { name: "Project" }).click();
+    await dialog.getByRole("radio", { name: /^Everyone on / }).click();
     // The folder cannot be copied the first time: what was typed stays.
     let fail = true;
     await app.route("**/__cct/call", async (route) => {

@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
 
 use async_trait::async_trait;
 use cct_contracts::dto::{
@@ -77,6 +78,8 @@ pub struct MemoryFs {
     /// the same instant still differ.
     written_at: Mutex<HashMap<(String, String), u64>>,
     writes: AtomicU64,
+    /// Times `stat` reports in place of the write counter, keyed like files.
+    dates: Mutex<HashMap<(String, String), SystemTime>>,
     /// Sizes `stat` reports in place of the real one, keyed like files.
     sizes: Mutex<BTreeMap<(String, String), u64>>,
     /// Makes `stat` call every file writable, as the WSL share does.
@@ -114,8 +117,15 @@ impl MemoryFs {
         let key = Self::key(env, path);
         let stamp = self.writes.fetch_add(1, Ordering::SeqCst) + 1;
         self.written_at.lock().expect("lock").insert(key.clone(), stamp);
+        self.dates.lock().expect("lock").remove(&key);
         self.files.lock().expect("lock").insert(key.clone(), content.to_vec());
         self.add_folders(env, &key.1);
+    }
+
+    /// Gives a file a time of its own, until it is next written: sample data
+    /// that a page shows as recent.
+    pub fn date(&self, env: &EnvironmentInfo, path: &str, when: SystemTime) {
+        self.dates.lock().expect("lock").insert(Self::key(env, path), when);
     }
 
     pub fn text(&self, env: &EnvironmentInfo, path: &str) -> Option<String> {
@@ -366,7 +376,8 @@ impl EnvFs for MemoryFs {
         if let Some(bytes) = files.get(&key) {
             let is_file = !self.specials.lock().expect("lock").contains(&key);
             let stamp = self.written_at.lock().expect("lock").get(&key).copied().unwrap_or_default();
-            let modified = Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(stamp));
+            let counted = std::time::UNIX_EPOCH + std::time::Duration::from_secs(stamp);
+            let modified = Some(self.dates.lock().expect("lock").get(&key).copied().unwrap_or(counted));
             let read_only =
                 !self.share_hides_permissions.load(Ordering::SeqCst) && self.modes.lock().expect("lock").get(&key).is_some_and(|mode| mode & 0o222 == 0);
             return Ok(FileStat {

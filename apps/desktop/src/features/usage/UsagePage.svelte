@@ -1,11 +1,12 @@
 <script lang="ts">
   import Download from "@lucide/svelte/icons/download";
-  import Gauge from "@lucide/svelte/icons/gauge";
-  import { Button, Chip, EmptyState, ErrorState, LoadingRows, Page, Section, Segmented } from "@/design-system";
+  import { Button, Card, CodeText, ErrorState, Page, Section, Segmented } from "@/design-system";
   import { compact, count } from "@/lib/format";
   import type { TokenTotals } from "@/lib/ipc";
   import { useCommand } from "@/lib/query";
+  import { projectName } from "@/lib/project-name";
   import { router } from "@/navigation/router.svelte";
+  import { useProjects } from "@/stores/context.svelte";
   import { session } from "@/stores/session.svelte";
   import { toast } from "svelte-sonner";
   import { BackendError } from "@/lib/ipc";
@@ -20,12 +21,21 @@
   ] as const;
   const range = $derived(ranges.find((option) => option.value === router.location.query.days)?.value ?? "30");
 
+  const projects = useProjects();
   const usage = useCommand("usage_summary", () => ({ environment: session.environment, days: Number(range) }), { staleTime: 60_000 });
 
   const sum = (tokens: TokenTotals) => tokens.input + tokens.output + tokens.cacheRead + tokens.cacheWrite;
   const money = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 2 });
 
   let asTable = $state(false);
+
+  // Dates read as they do on the chart's axis, with the year once where both ends share it.
+  const short = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", timeZone: "UTC" });
+  const dated = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  function period(from: string, to: string): string {
+    const format = from.slice(0, 4) === to.slice(0, 4) ? short : dated;
+    return `${format.format(new Date(`${from}T00:00:00Z`))} to ${dated.format(new Date(`${to}T00:00:00Z`))}`;
+  }
 
   async function exportFigures() {
     if (!usage.data) return;
@@ -54,51 +64,64 @@
   const activeDays = $derived((usage.data?.days ?? []).filter((day) => day.messages > 0).length);
 </script>
 
-<Page
-  title="Usage"
-  description="How much Claude Code has been used on this computer, read from its own session records. Nothing here is sent anywhere."
->
+<Page title="Usage" description="How much Claude Code has been used on this computer, read from its own session records; nothing is sent anywhere.">
+  {#snippet actions()}
+    {#if usage.data && usage.data.messages > 0}
+      <Button variant="outline" onclick={exportFigures}><Download /> Export figures</Button>
+    {/if}
+  {/snippet}
   {#snippet toolbar()}
     <Segmented label="Period" value={range} options={ranges} onchange={(next) => router.replaceQuery({ days: next === "30" ? undefined : next })} />
     {#if usage.data}
-      <span class="text-fg-subtle text-xs">{usage.data.from} to {usage.data.to} (UTC)</span>
-      {#if usage.data.messages > 0}
-        <Button variant="outline" size="sm" onclick={exportFigures}><Download /> Export figures</Button>
-      {/if}
+      <span class="text-fg-muted text-xs">{period(usage.data.from, usage.data.to)} (UTC)</span>
     {/if}
   {/snippet}
 
   {#if usage.isPending}
-    <LoadingRows rows={4} label="Reading session records" />
+    <!-- The shape of the figures and the chart that follow. -->
+    <div role="status" aria-label="Reading session records" aria-busy="true" class="gap-section flex flex-col">
+      <div class="bg-surface rounded-surface shadow-control px-row-x py-row-y border-[length:var(--border-w)]" aria-hidden="true">
+        <div class="bg-hover h-2.5 w-20 animate-pulse rounded-xs"></div>
+        <div class="bg-hover mt-2 h-8 w-32 animate-pulse rounded-xs"></div>
+        <div class="border-line-subtle mt-5 grid grid-cols-2 gap-x-6 gap-y-3 border-t pt-4 sm:grid-cols-4">
+          {#each { length: 4 }, index (index)}<div class="bg-hover h-8 animate-pulse rounded-xs opacity-60"></div>{/each}
+        </div>
+      </div>
+      <div class="bg-surface rounded-surface shadow-control px-row-x py-row-y border-[length:var(--border-w)]" aria-hidden="true">
+        <div class="bg-hover h-48 animate-pulse rounded-xs opacity-60"></div>
+      </div>
+    </div>
   {:else if usage.error}
     <ErrorState message={usage.error.message} detail={usage.error.detail} onretry={() => usage.refetch()} />
   {:else if usage.data && usage.data.messages === 0}
-    <div class="bg-surface rounded-surface border-[length:var(--border-w)]">
-      <EmptyState icon={Gauge} title="No usage in this period" description="Nothing was recorded here in these days. Claude Code keeps its session records for a limited time, so older usage may no longer be available." />
-    </div>
+    <Card class="flex flex-col items-center gap-3 py-12 text-center">
+      <h2 class="text-fg font-medium">No usage in this period</h2>
+      <p class="text-fg-muted max-w-[52ch] text-xs">Nothing was recorded here in these days. Claude Code keeps its session records for a limited time, so older usage may no longer be available.</p>
+      {#if range !== "90"}<Button variant="outline" onclick={() => router.replaceQuery({ days: "90" })}>Show the last 90 days</Button>{/if}
+    </Card>
   {:else if usage.data}
     <!-- The headline: one figure leads, its parts and context follow. -->
-    <section class="bg-surface rounded-surface shadow-raised border-[length:var(--border-w)] p-5">
-      <div class="flex flex-wrap items-end gap-x-10 gap-y-4">
+    <Card>
+      <!-- Lined up at the top, so that the labels share one line and the big figure reaches further down. -->
+      <div class="flex flex-wrap items-start gap-x-10 gap-y-4">
         <div>
-          <div class="text-fg-subtle text-xs font-medium tracking-wide uppercase">Tokens used</div>
-          <div class="font-display text-fg mt-1 text-3xl font-semibold tracking-tight tabular-nums" title={count(sum(usage.data.totals))}>{compact(sum(usage.data.totals))}</div>
+          <div class="text-fg-muted text-xs">Tokens used</div>
+          <div class="text-fg mt-1 text-3xl font-semibold tracking-tight tabular-nums" title={count(sum(usage.data.totals))}>{compact(sum(usage.data.totals))}</div>
         </div>
         <dl class="flex flex-wrap gap-x-8 gap-y-3">
-          <div><dt class="text-fg-muted text-xs">Responses</dt><dd class="text-fg text-lg font-semibold tabular-nums">{count(usage.data.messages)}</dd></div>
-          <div><dt class="text-fg-muted text-xs">Sessions</dt><dd class="text-fg text-lg font-semibold tabular-nums">{count(usage.data.sessions)}</dd></div>
-          <div><dt class="text-fg-muted text-xs">Days active</dt><dd class="text-fg text-lg font-semibold tabular-nums">{activeDays} of {usage.data.days.length}</dd></div>
+          <div><dt class="text-fg-muted text-xs">Responses</dt><dd class="text-fg text-lg tabular-nums">{count(usage.data.messages)}</dd></div>
+          <div><dt class="text-fg-muted text-xs">Sessions</dt><dd class="text-fg text-lg tabular-nums">{count(usage.data.sessions)}</dd></div>
+          <div><dt class="text-fg-muted text-xs">Days active</dt><dd class="text-fg text-lg tabular-nums">{activeDays} of {usage.data.days.length}</dd></div>
           {#if usage.data.largestContext !== null && usage.data.largestContext !== undefined}
             <div>
-              <dt class="text-fg-muted flex items-center gap-1.5 text-xs">Fullest context <Chip tone="info" title="The most input one response was sent, worked out from the token counts.">Derived</Chip></dt>
-              <dd class="text-fg text-lg font-semibold tabular-nums" title={`${count(usage.data.largestContext)} tokens`}>{compact(usage.data.largestContext)}</dd>
+              <dt class="text-fg-muted text-xs">Largest conversation size <span class="text-fg-subtle" title="The most input one response was sent, worked out from the token counts."><span aria-hidden="true">·</span> <span>Derived</span></span></dt>
+              <dd class="text-fg text-lg tabular-nums" title={`${count(usage.data.largestContext)} tokens`}>{compact(usage.data.largestContext)}</dd>
             </div>
           {/if}
           {#if usage.data.recordedCostUsd !== null && usage.data.recordedCostUsd !== undefined}
             <div>
-              <dt class="text-fg-muted flex items-center gap-1.5 text-xs">Cost <Chip tone="info" title="Claude Code's own estimate at list price. Not a bill.">Estimate</Chip></dt>
-              <dd class="text-fg text-lg font-semibold tabular-nums">{money.format(usage.data.recordedCostUsd)}</dd>
-              <dd class="text-fg-muted max-w-64 text-xs">{COST_COVERS}</dd>
+              <dt class="text-fg-muted text-xs">Cost <span class="text-fg-subtle" title={`Claude Code's own estimate at list price. Not a bill. ${COST_COVERS}`}><span aria-hidden="true">·</span> <span>Estimate</span></span></dt>
+              <dd class="text-fg text-lg tabular-nums">{money.format(usage.data.recordedCostUsd)}</dd>
             </div>
           {/if}
         </dl>
@@ -111,13 +134,13 @@
           </div>
         {/each}
       </dl>
-    </section>
+    </Card>
 
     <Section title="Tokens per day" plain>
       {#snippet aside()}
-        <Button variant="ghost" size="sm" aria-pressed={asTable} onclick={() => (asTable = !asTable)}>{asTable ? "Show as chart" : "Show as table"}</Button>
+        <Button variant="outline" size="sm" aria-pressed={asTable} onclick={() => (asTable = !asTable)}>{asTable ? "Show as chart" : "Show as table"}</Button>
       {/snippet}
-      <div class="bg-surface rounded-surface shadow-raised border-[length:var(--border-w)] p-4">
+      <div class="bg-surface rounded-surface shadow-control px-row-x py-row-y border-[length:var(--border-w)]">
         {#if asTable}
           <div class="max-h-80 overflow-auto">
             <table class="w-full text-left tabular-nums">
@@ -151,25 +174,29 @@
       </div>
     </Section>
 
-    <Section title="By model" description="Which models answered. Background requests can use a different model from the one you chose.">
+    <Section title="By model" count={usage.data.models.length} description="Which models answered. Background requests can use a different model from the one you chose.">
       {#each usage.data.models as model (model.model)}
         {const value = $derived(sum(model.tokens))}
-        <div class="grid grid-cols-[minmax(0,14rem)_minmax(1rem,1fr)_auto] items-center gap-4 px-4 py-2.5">
+        <div class="px-row-x grid grid-cols-[minmax(0,14rem)_minmax(1rem,1fr)_auto] items-center gap-4 py-3">
           <code class="text-fg truncate text-xs" title={model.model}>{model.model}</code>
           <div class="bg-sunken h-2 rounded-r-[4px]" aria-hidden="true">
-            <div class="bg-brand h-full rounded-r-[4px]" style:width={`max(2px, ${(value / modelPeak) * 100}%)`}></div>
+            <div class="bg-fg-icon forced-color-adjust-none h-full rounded-r-[4px]" style:width={`max(2px, ${(value / modelPeak) * 100}%)`}></div>
           </div>
           <span class="text-fg text-right tabular-nums md:w-40" title={`${count(value)} tokens`}>
-            {compact(value)} <span class="text-fg-subtle text-xs">in {count(model.messages)} responses</span>
+            {compact(value)} <span class="text-fg-muted text-xs">in {count(model.messages)} responses</span>
           </span>
         </div>
       {/each}
     </Section>
 
-    <Section title="By project" description="Grouped by the folder each session ran in.">
+    <Section title="By project" count={usage.data.projects.length} description="Grouped by the folder each session ran in.">
       {#each usage.data.projects as project (project.path)}
-        <div class="flex items-center gap-4 px-4 py-2.5">
-          <code class="text-fg min-w-0 flex-1 truncate text-xs" title={project.path}>{project.path || "(unknown folder)"}</code>
+        {const name = $derived(project.path ? projectName(project.path, projects.data) : undefined)}
+        <div class="px-row-x flex flex-wrap items-center gap-x-4 gap-y-1 py-3">
+          <span class="flex min-w-0 flex-1 basis-40 items-baseline gap-x-2">
+            {#if name}<span class="text-fg truncate font-medium">{name}</span>{/if}
+            <code class={["min-w-0 truncate text-xs", name ? "text-fg-muted" : "text-fg"]} title={project.path}>{project.path || "(unknown folder)"}</code>
+          </span>
           <span class="text-fg-muted text-xs tabular-nums">{count(project.sessions)} {project.sessions === 1 ? "session" : "sessions"}</span>
           {#if project.recordedCostUsd !== null && project.recordedCostUsd !== undefined}
             <span class="text-fg-muted w-20 text-right text-xs tabular-nums" title="Claude Code's own estimate at list price. Not a bill.">~{money.format(project.recordedCostUsd)}</span>
@@ -180,8 +207,8 @@
     </Section>
 
     <Section title="About these figures" plain>
-      <ul class="text-fg-muted flex list-disc flex-col gap-1.5 pl-5">
-        {#each usage.data.notes as note (note)}<li>{note}</li>{/each}
+      <ul class="text-fg-muted px-row-x flex list-disc flex-col gap-1.5 text-xs [&>li]:ml-4">
+        {#each usage.data.notes as note (note)}<li><CodeText text={note} /></li>{/each}
         <li>
           Read {count(usage.data.filesRead)} session {usage.data.filesRead === 1 ? "file" : "files"}. Only token counts, dates, model names and folders are read; conversation
           content is not.

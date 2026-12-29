@@ -17,7 +17,7 @@ use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_domain::cli_help::parse_help;
 use cct_domain::jsondoc::parse_json;
 use cct_domain::registry::convert::{entries_from_help, entries_from_observed, entries_from_schema, subcommand_names};
-use cct_domain::registry::{CapabilityEntry, DiscoveryNote, NoteLevel, RegistrySnapshot, SourceKind, diff_snapshots, merge_entries};
+use cct_domain::registry::{CapabilityEntry, DiscoveryNote, NoteLevel, RegistrySnapshot, SourceKind, annotate_hook_events, diff_snapshots, merge_entries};
 use cct_domain::scope::{ClaudePaths, ConfigScope};
 use cct_domain::settings::ScopeRules;
 use futures::stream::{self, StreamExt};
@@ -38,8 +38,9 @@ const MAX_COMMANDS: usize = 250;
 /// How long a list kept because discovery failed is served before the app
 /// tries again by itself.
 const RETRY_AFTER: Duration = Duration::from_secs(60);
-const SILENT_NOTE: &str = "Claude Code is installed but did not answer, so only documented options are listed. Use Rediscover to try again.";
-const KEPT_NOTE: &str = "Claude Code did not answer this time, so the list from the last successful look is shown. Use Rediscover to try again.";
+const SILENT_NOTE: &str = "Claude Code is installed but did not answer, so only documented options are listed. Press Read again on the Overview to try again.";
+const KEPT_NOTE: &str =
+    "Claude Code did not answer this time, so the list from the last successful look is shown. Press Read again on the Overview to try again.";
 
 #[derive(Clone)]
 struct Cached {
@@ -139,6 +140,7 @@ impl RegistryService {
     async fn stored(&self, environment: &EnvironmentId) -> ApiResult<Option<Arc<RegistrySnapshot>>> {
         Ok(self.repo.latest(environment).await?.map(|mut snapshot| {
             setting_texts().annotate(&mut snapshot.entries);
+            annotate_hook_events(&mut snapshot.entries);
             Arc::new(snapshot)
         }))
     }
@@ -347,6 +349,7 @@ impl RegistryService {
 
         let mut entries = merge_entries(groups);
         setting_texts().annotate(&mut entries);
+        annotate_hook_events(&mut entries);
         let snapshot = RegistrySnapshot { cli_version: version, data_stamp: knowledge.stamp.clone(), created_at: now, entries, notes };
         (snapshot, failed)
     }
@@ -451,11 +454,7 @@ fn unparsed_note(lines: usize) -> String {
 }
 
 fn failed_note(commands: usize) -> String {
-    if commands == 1 {
-        "1 command did not answer --help and was skipped.".to_owned()
-    } else {
-        format!("{commands} commands did not answer --help and were skipped.")
-    }
+    if commands == 1 { "1 command gave no help text and was left out.".to_owned() } else { format!("{commands} commands gave no help text and were left out.") }
 }
 
 /// Whether a list holds options that this command's own help gave.
@@ -509,8 +508,8 @@ mod tests {
     fn notes_about_the_help_count_in_words_that_agree() {
         assert!(unparsed_note(1).starts_with("1 help line could"));
         assert!(unparsed_note(2).starts_with("2 help lines could"));
-        assert!(failed_note(1).contains("1 command did not answer --help and was skipped"));
-        assert!(failed_note(3).contains("3 commands did not answer --help and were skipped"));
+        assert!(failed_note(1).contains("1 command gave no help text and was left out"));
+        assert!(failed_note(3).contains("3 commands gave no help text and were left out"));
     }
 
     #[test]

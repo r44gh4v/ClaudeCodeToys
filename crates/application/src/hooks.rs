@@ -340,7 +340,7 @@ impl HookService {
         let current = if state.exists { parse_json(&state.text).map_err(|error| ApiError::invalid(error.to_string()))?.value } else { json!({}) };
         let existing = current.get("hooks");
         if existing.is_some_and(|hooks| !hooks.is_object()) {
-            return Err(ApiError::invalid("\"hooks\" in that file is not an object, so nothing can be added to it. Fix it in the JSON view first."));
+            return Err(ApiError::invalid("\"hooks\" in that file is not an object, so nothing can be added to it. Fix it with Edit as text first."));
         }
 
         let mut edits = Vec::new();
@@ -348,7 +348,7 @@ impl HookService {
             let mut merged = match existing.and_then(|hooks| hooks.get(event)) {
                 None => Vec::new(),
                 Some(Json::Array(groups)) => groups.clone(),
-                Some(_) => return Err(ApiError::invalid(format!("\"{event}\" in that file is not a list. Fix it in the JSON view first."))),
+                Some(_) => return Err(ApiError::invalid(format!("\"{event}\" in that file is not a list. Fix it with Edit as text first."))),
             };
             let before = merged.len();
             for group in groups.as_array().into_iter().flatten() {

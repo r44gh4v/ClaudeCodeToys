@@ -20,6 +20,10 @@ runs it with the browser journeys: `apps/desktop/tests/e2e/accessibility.spec.ts
 
 To run it by hand in any page of the app, for instance in the real desktop window through its debugging port: evaluate the contents of `audit-in-page.js`, wait until `window.__axeReport.done` is `true`, and read `window.__axeReport.report`. Set `window.__axeOptions = { themes: ["standard"], modes: ["dark"] }` first to check a subset.
 
+### Result on 2026-12-29
+
+After every page was laid out anew as rows in one column: every page, in light and dark, and the dialogs, menus and forms listed below: **no violations**. The keyboard, small-window and motion checks below passed on the same build.
+
 ### Result on 2026-12-28
 
 Every page, the one theme in light and dark, and the dialogs, menus and forms listed below: **no violations**.
@@ -85,7 +89,7 @@ The hover colours come from `apps/desktop/src/design-system/states.css`, not fro
 
 ## Small windows and zoom
 
-`apps/desktop/tests/e2e/small-window.spec.ts` shows every page, form, dialog, menu and list in the smallest window the app allows (940 by 600, read from `tauri.conf.json`) and at 640 by 410, which is what a window of the usual size holds at 200% zoom (WCAG 1.4.4). Nothing may be cut off, lie over something else, need sideways scrolling or go missing, and every control must be reachable. A failure names the element. Code, differences and command output may scroll sideways, because their lines are not to be broken. A box of text taller than the window passes, since it is read by scrolling. Text shortened with dots passes where it says the rest on hover, or where it is shortened in a window of the usual size too.
+`apps/desktop/tests/e2e/small-window.spec.ts` shows every page, form, dialog, menu and list in the smallest window the app allows (940 by 600, read from `tauri.conf.json`) and at 640 by 410, which is what a window of the usual size holds at 200% zoom (WCAG 1.4.4). Nothing may be cut off, lie over something else, need sideways scrolling or go missing, and every control must be reachable. A failure names the element. Code and command output may scroll sideways, because their lines are not to be broken. The lines of a change before saving wrap. A box of text taller than the window passes, since it is read by scrolling. Text shortened with dots passes where it says the rest on hover, or where it is shortened in a window of the usual size too.
 
 ## Less motion
 

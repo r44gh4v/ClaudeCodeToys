@@ -6,7 +6,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { faults, offered } from "./fits";
 import { forms } from "./forms";
@@ -33,10 +33,16 @@ async function resize(page: Page, size: { width: number; height: number }) {
 
 type Size = (typeof sizes)[number];
 
+/** Where a list and its editor do not fit side by side, the list is behind a way back. */
+const stacked = (page: Page) => page.locator('[data-list-detail="stacked"]');
+const listAway = async (page: Page) => (await stacked(page).locator("> [hidden]").count()) > 0;
+
 /** What a part of the screen offers at the usual size, to compare a small window with. */
 async function usual(page: Page, scope: string) {
   return {
     controls: await offered(page, scope),
+    // Those of a list that stands beside an editor.
+    listed: await offered(page, "[data-list-detail] > div:first-child"),
     // Text shortened with dots at the usual size too is a preview on purpose, not something a small window took.
     shortened: new Set((await faults(page, scope)).filter((fault) => fault.startsWith("shortened: "))),
   };
@@ -45,7 +51,10 @@ async function usual(page: Page, scope: string) {
 /** The faults of what is on screen at one size, and the controls it offers at the usual size but not now. */
 async function wrong(page: Page, scope: string, size: Size, before: Awaited<ReturnType<typeof usual>>): Promise<string[]> {
   const now = await offered(page, scope);
-  const missing = before.controls.filter((control) => !now.includes(control)).map((control) => `missing: ${control}`);
+  const away = await listAway(page);
+  // The list is one press away, and so are its controls.
+  if (away) await expect(stacked(page).getByRole("button", { name: /^All / })).toBeVisible();
+  const missing = before.controls.filter((control) => !now.includes(control) && !(away && before.listed.includes(control))).map((control) => `missing: ${control}`);
   const found = (await faults(page, scope)).filter((fault) => !before.shortened.has(fault));
   return [...missing, ...found].map((fault) => `${size.name} (${size.width} by ${size.height}): ${fault}`);
 }
@@ -61,6 +70,17 @@ for (const { path: route, title } of declared) {
     for (const size of sizes) {
       await resize(app, size);
       problems.push(...(await wrong(app, "body", size, before)));
+    }
+    // A list that went behind the way back fits too, and has all it had.
+    if (await listAway(app)) {
+      await stacked(app).getByRole("button", { name: /^All / }).click();
+      for (const size of sizes) {
+        await resize(app, size);
+        const now = await offered(app, "body");
+        const found = (await faults(app, "body")).filter((fault) => !before.shortened.has(fault));
+        const gone = before.listed.filter((control) => !now.includes(control)).map((control) => `missing: ${control}`);
+        problems.push(...[...gone, ...found].map((fault) => `the list, ${size.name} (${size.width} by ${size.height}): ${fault}`));
+      }
     }
     none(problems);
   });
@@ -99,7 +119,13 @@ for (const overlay of overlays) {
         await expect(app.getByRole("heading", { level: 1 })).toBeVisible();
       }
       try {
-        await open(app, backend, overlay, "mouse", size ? () => resize(app, size) : undefined);
+        // What was open beside the list stays on screen when the window narrows, so a control of
+        // the list is one press away.
+        const narrow = async (opener: Locator) => {
+          await resize(app, size!);
+          if (!(await opener.isVisible()) && (await listAway(app))) await stacked(app).getByRole("button", { name: /^All / }).click();
+        };
+        await open(app, backend, overlay, "mouse", size ? narrow : undefined);
         await resize(app, size ?? full);
         if (size) problems.push(...(await wrong(app, scope, size, before!)));
         else before = await usual(app, scope);

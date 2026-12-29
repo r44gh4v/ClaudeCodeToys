@@ -203,7 +203,12 @@ problems: Array<string>,
  * versions that switching the plugin on again would not bring back:
  * commit needs `confirmed`.
  */
-requiresConfirmation: boolean, unchanged: boolean, 
+requiresConfirmation: boolean, 
+/**
+ * True when Claude Code could do more after the change than before it:
+ * the review then asks about that, and not only about saving.
+ */
+loosensProtection: boolean, unchanged: boolean, 
 /**
  * The file will be created by this change.
  */
@@ -1660,6 +1665,10 @@ export type RuleList = "allow" | "ask" | "deny";
 export type RuleQuery = { rule: string, list: RuleList, };
 
 export type RuleReport = { analysis: RuleAnalysis, 
+/**
+ * A few words naming what the rule is about, such as "Reading ./.env".
+ */
+title: string, 
 /**
  * One plain-language sentence saying what the rule does in its list.
  */

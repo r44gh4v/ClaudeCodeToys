@@ -39,10 +39,12 @@ export function batchTitle(summaries: readonly string[]): string {
   return own > 0 ? first.slice(0, own) : first;
 }
 
-/** A step's own part of its summary, without the title of its change. */
+/** A step's own part of its summary, without the title of its change, as a title of its own. */
 export function stepLabel(summary: string, title: string): string {
   const prefix = `${title}: `;
-  return summary.startsWith(prefix) && summary.length > prefix.length ? summary.slice(prefix.length) : summary;
+  if (!summary.startsWith(prefix) || summary.length === prefix.length) return summary;
+  const own = summary.slice(prefix.length);
+  return own.charAt(0).toUpperCase() + own.slice(1);
 }
 
 /** "1 step", "6 steps". */

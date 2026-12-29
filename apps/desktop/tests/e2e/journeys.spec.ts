@@ -3,25 +3,85 @@
  * interface and checked against what the backend actually holds afterwards.
  */
 import fs from "node:fs";
-import { type Backend, SAMPLE_SECRET, USER_SETTINGS, expect, filterSettings, openPage, reviewDialog, test, writeOutside } from "./fixtures";
+import {
+  type Backend,
+  SAMPLE_SECRET,
+  USER_SETTINGS,
+  allChanges,
+  chooseLevel,
+  chooseModel,
+  closeText,
+  deleteHistory,
+  expect,
+  filterSettings,
+  modelControl,
+  openAsText,
+  openNewestChange,
+  openPage,
+  openRowMenu,
+  reviewDialog,
+  test,
+  writeOutside,
+} from "./fixtures";
 
 test("understand a setting: search, see its value, and find its documentation", async ({ app }) => {
   await openPage(app, "Claude settings");
   await filterSettings(app, "model");
 
-  const model = app.getByRole("textbox", { name: "Default model", exact: true });
-  await expect(model).toHaveValue("opus");
+  await expect(modelControl(app)).toHaveText("Opus");
 
-  // One plain sentence on the row, with the longer description a choice in its menu.
+  // One plain sentence on the row, with the longer description, the key and the documentation in its details.
   const row = app.locator('[data-setting="model"]');
   await expect(row).toContainText("The model Claude Code uses unless you choose another.");
   const paragraphs = await row.getByRole("paragraph").count();
 
-  await app.getByRole("button", { name: "More actions for Default model", exact: true }).click();
-  await expect(app.getByRole("menuitem", { name: "Open the documentation" })).toBeVisible();
-  await expect(app.getByRole("menuitem", { name: "Copy the key" })).toBeVisible();
-  await app.getByRole("menuitem", { name: "Show the full description" }).click();
+  await row.getByRole("button", { name: "Default model", exact: true }).click();
+  await expect(row.getByRole("button", { name: "Documentation" })).toBeVisible();
+  await expect(row.getByRole("button", { name: "Copy the key" })).toBeVisible();
   await expect(row.getByRole("paragraph")).toHaveCount(paragraphs + 1);
+});
+
+test("an answer style of your own is offered beside the built-in ones", async ({ app }) => {
+  await openPage(app, "Claude settings");
+  await filterSettings(app, "answer style");
+  await app.locator('[data-setting="outputStyle"]').getByRole("combobox", { name: "Answer style", exact: true }).click();
+  await expect(app.getByRole("option", { name: "Explanatory", exact: true })).toBeVisible();
+  // The sample has this one as a file of its own, and it is written as its file names it.
+  await expect(app.getByRole("option", { name: "Terse", exact: true })).toBeVisible();
+});
+
+test("a model of your own can be typed, and another level says whose value it shows", async ({ app, backend }) => {
+  const before = await backend.file(USER_SETTINGS);
+  // "From everyone on App" needs the sample project to be the chosen one.
+  const projects = await backend.call<{ id: string }[]>("projects_list", { environment: "host" });
+  await backend.call("prefs_set", { key: "session", value: { environment: "host", projects: { host: projects[0]?.id }, advanced: false } });
+  await app.reload();
+  await openPage(app, "Claude settings");
+  const row = app.locator('[data-setting="model"]');
+
+  await chooseModel(app, "Other value…");
+  const box = row.getByRole("textbox", { name: "Default model", exact: true });
+  await expect(box).toBeFocused();
+  // Leaving with Escape changes nothing and gives the focus back to the list.
+  await box.fill("not-this-one");
+  await box.press("Escape");
+  await expect(modelControl(app)).toBeFocused();
+  expect(await backend.file(USER_SETTINGS)).toBe(before);
+
+  await chooseModel(app, "Other value…");
+  await box.fill("claude-opus-5-5");
+  await box.press("Enter");
+  await expect(modelControl(app)).toHaveText("claude-opus-5-5");
+  await expect.poll(() => backend.file(USER_SETTINGS)).toContain('"model": "claude-opus-5-5"');
+
+  // The organisation's view shows what the organisation sets, and nothing from other files.
+  await chooseLevel(app, "managed");
+  await expect(row).toContainText("Not set");
+  await expect(row).not.toContainText("claude-opus-5-5");
+  // A level that does not set the value says whose it shows.
+  await chooseLevel(app, "local");
+  await expect(row).toContainText("From everyone on App");
+  await writeOutside(backend, USER_SETTINGS, before);
 });
 
 test("change a setting, then undo it from History, leaving the file exactly as it was", async ({ app, backend }) => {
@@ -43,9 +103,11 @@ test("change a setting, then undo it from History, leaving the file exactly as i
   await openPage(app, "History");
   const changes = app.getByRole("list", { name: "Changes, newest first" });
   await expect(changes.getByRole("link").first()).toContainText("Fast mode");
+  await openNewestChange(app);
   await app.getByRole("button", { name: "Restore the version before this" }).click();
 
   await expect.poll(() => backend.file(USER_SETTINGS)).toBe(before);
+  await allChanges(app);
   await expect(changes.getByRole("link").first()).toContainText("Undid");
 });
 
@@ -63,7 +125,7 @@ test("a change that weakens protection is shown first and can be refused", async
   await expect(dialog).toContainText(USER_SETTINGS);
   // The save button stays off until the reader says they understand.
   const acknowledge = dialog.getByRole("checkbox");
-  const save = dialog.getByRole("button", { name: "Save change" });
+  const save = dialog.getByRole("button", { name: "Allow without asking" });
   await expect(save).toBeDisabled();
   await acknowledge.click();
   await expect(save).toBeEnabled();
@@ -101,8 +163,8 @@ test("build a launch command from the options the installed version offers", asy
 
 test("diagnose: findings are explained and lead to the page that fixes them", async ({ app }) => {
   await openPage(app, "Diagnostics");
-  await expect(app.getByRole("heading", { name: "What was checked" })).toBeVisible();
-  await expect(app.getByRole("heading", { level: 2 }).first()).toContainText(/attention|looks right|Nothing is wrong/);
+  await expect(app.getByRole("button", { name: "What was checked" })).toBeVisible();
+  await expect(app.getByRole("heading", { level: 2 }).first()).toContainText(/Fix these|Needs a look|looks right|Nothing is wrong/);
 
   const action = app.getByRole("main").getByRole("link").first();
   await expect(action).toBeVisible();
@@ -113,14 +175,14 @@ test("diagnose: findings are explained and lead to the page that fixes them", as
 test("work across environments: switching shows that environment's own settings", async ({ app }) => {
   await openPage(app, "Claude settings");
   await app.getByRole("searchbox", { name: "Filter settings" }).fill("model");
-  await expect(app.getByRole("textbox", { name: "Default model", exact: true })).toHaveValue("opus");
+  await expect(modelControl(app)).toHaveText("Opus");
 
   await app.getByRole("button", { name: /^Environment:/ }).click();
   await app.getByRole("menuitem", { name: /Ubuntu/ }).click();
 
   await expect(app.getByRole("button", { name: /^Environment:.*Ubuntu/ })).toBeVisible();
   await app.getByRole("searchbox", { name: "Filter settings" }).fill("model");
-  await expect(app.getByRole("textbox", { name: "Default model", exact: true })).toHaveValue("haiku");
+  await expect(modelControl(app)).toHaveText("Haiku");
 });
 
 test("apply a profile: only what it names changes, after a review", async ({ app, backend }) => {
@@ -153,7 +215,7 @@ test("manage a skill: duplicate it, rename the copy, delete it, and get it back 
   await list.getByRole("button", { name: /review-pr/ }).click();
 
   // Duplicate: the copy opens unsaved, and nothing exists until it is created.
-  await app.getByRole("button", { name: "Duplicate this skill" }).click();
+  await (await openRowMenu(app, "More for this skill")).getByRole("menuitem", { name: "Duplicate" }).click();
   const dialog = app.getByRole("dialog");
   await expect(dialog.getByRole("textbox", { name: "Name of the copy" })).toHaveValue("review-pr-copy");
   await dialog.getByRole("button", { name: "Continue" }).click();
@@ -165,7 +227,7 @@ test("manage a skill: duplicate it, rename the copy, delete it, and get it back 
 
   // Rename the copy: the list follows, and the old name is gone from disk.
   await expect(app.getByRole("heading", { level: 2, name: "review-pr-copy" })).toBeVisible();
-  await app.getByRole("button", { name: "Rename this skill" }).click();
+  await (await openRowMenu(app, "More for this skill")).getByRole("menuitem", { name: "Rename" }).click();
   await dialog.getByRole("textbox", { name: "New name" }).fill("pr-check");
   await dialog.getByRole("button", { name: "Rename", exact: true }).click();
   await expect(app.getByRole("heading", { level: 2, name: "pr-check" })).toBeVisible();
@@ -175,14 +237,14 @@ test("manage a skill: duplicate it, rename the copy, delete it, and get it back 
   expect(renamed).toBe(original.replace("name: review-pr", "name: pr-check"));
 
   // A name that is taken is refused, and says so.
-  await app.getByRole("button", { name: "Rename this skill" }).click();
+  await (await openRowMenu(app, "More for this skill")).getByRole("menuitem", { name: "Rename" }).click();
   await dialog.getByRole("textbox", { name: "New name" }).fill("review-pr");
   await dialog.getByRole("button", { name: "Rename", exact: true }).click();
   await expect(app.getByText('"review-pr" already exists there', { exact: false })).toBeVisible();
   await dialog.getByRole("button", { name: "Cancel" }).click();
 
   // Delete, after being asked.
-  await app.getByRole("button", { name: "Delete this skill" }).click();
+  await (await openRowMenu(app, "More for this skill")).getByRole("menuitem", { name: "Delete" }).click();
   await app.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
   await expect.poll(() => exists(`${skills}/pr-check/SKILL.md`)).toBe(false);
   await expect(list.getByRole("button", { name: /pr-check/ })).toHaveCount(0);
@@ -191,6 +253,7 @@ test("manage a skill: duplicate it, rename the copy, delete it, and get it back 
   await openPage(app, "History");
   const changes = app.getByRole("list", { name: "Changes, newest first" });
   await expect(changes.getByRole("link").first()).toContainText('Deleted the skill "pr-check"');
+  await openNewestChange(app);
   await app.getByRole("button", { name: "Restore the version before this" }).click();
   await expect.poll(() => exists(`${skills}/pr-check/SKILL.md`)).toBe(true);
   expect(await backend.file(`${skills}/pr-check/SKILL.md`)).toBe(renamed);
@@ -224,7 +287,7 @@ test("rename a skill with the files in its folder, then undo all of it from Hist
 
   await openPage(app, "Skills and commands");
   await app.getByRole("navigation", { name: "Skills and commands" }).getByRole("button", { name: /release-notes/ }).click();
-  await app.getByRole("button", { name: "Rename this skill" }).click();
+  await (await openRowMenu(app, "More for this skill")).getByRole("menuitem", { name: "Rename" }).click();
   const dialog = app.getByRole("dialog");
   await expect(dialog).toContainText("Every file in the skill's folder moves");
   await dialog.getByRole("textbox", { name: "New name" }).fill("changelog");
@@ -245,18 +308,19 @@ test("rename a skill with the files in its folder, then undo all of it from Hist
   await expect(app.getByRole("heading", { level: 2, name: 'Renamed the skill "release-notes" to "changelog"' })).toBeVisible();
   const steps = app.getByRole("list", { name: "Steps of this change, oldest first" });
   await expect(steps.getByRole("link")).toHaveCount(6);
-  await expect(steps.getByRole("link").first()).toContainText("added scripts/collect.sh");
-  await expect(steps.getByRole("link").nth(3)).toContainText("removed SKILL.md from the old folder");
-  await expect(steps.getByRole("link").last()).toContainText("removed template.md from the old folder");
+  await expect(steps.getByRole("link").first()).toContainText("Added scripts/collect.sh");
+  await expect(steps.getByRole("link").nth(3)).toContainText("Removed SKILL.md from the old folder");
+  await expect(steps.getByRole("link").last()).toContainText("Removed template.md from the old folder");
 
   // Undo all brings every file back, byte for byte, and takes the new folder away.
   await app.getByRole("button", { name: "Undo all" }).click();
   await expect.poll(() => skillFileExists(backend, "release-notes", "SKILL.md")).toBe(true);
   expect(await skillFiles(backend, "release-notes")).toEqual(before);
   for (const file of SKILL_FILES) expect(await skillFileExists(backend, "changelog", file)).toBe(false);
-  await expect(changes.getByRole("link").first()).toContainText('Undid: Renamed the skill "release-notes" to "changelog"');
   await expect(app.getByRole("button", { name: "Undo all" })).toBeDisabled();
   await expect(app.getByText("so there is nothing to undo")).toBeVisible();
+  await allChanges(app);
+  await expect(changes.getByRole("link").first()).toContainText('Undid: Renamed the skill "release-notes" to "changelog"');
 });
 
 test("duplicate a skill with the files in its folder: all are copied at once, and undone together", async ({ app, backend }) => {
@@ -264,7 +328,7 @@ test("duplicate a skill with the files in its folder: all are copied at once, an
 
   await openPage(app, "Skills and commands");
   await app.getByRole("navigation", { name: "Skills and commands" }).getByRole("button", { name: /release-notes/ }).click();
-  await app.getByRole("button", { name: "Duplicate this skill" }).click();
+  await (await openRowMenu(app, "More for this skill")).getByRole("menuitem", { name: "Duplicate" }).click();
   const dialog = app.getByRole("dialog");
   await expect(dialog.getByRole("textbox", { name: "Name of the copy" })).toHaveValue("release-notes-copy");
   await dialog.getByRole("button", { name: "Continue" }).click();
@@ -344,16 +408,17 @@ test("an editor's save bar stays on top of what scrolls under it and never cover
 test("rename a project: only the name shown in the app changes", async ({ app, backend }) => {
   type Listed = { id: string; name: string; path: string };
   await openPage(app, "Projects");
-  const first = app.getByRole("button", { name: /^Rename / }).first();
-  const shownName = ((await first.getAttribute("aria-label")) ?? "").replace(/^Rename /, "");
+  const main = app.getByRole("main");
+  const first = main.getByRole("button", { name: /^More for / }).first();
+  const shownName = ((await first.getAttribute("aria-label")) ?? "").replace(/^More for /, "");
   const project = (await backend.call<Listed[]>("projects_list", { environment: null })).find((item) => item.name === shownName);
   if (!project) throw new Error(`no project named ${shownName}`);
-  await first.click();
+  await (await openRowMenu(main, `More for ${project.name}`)).getByRole("menuitem", { name: "Rename" }).click();
   const dialog = app.getByRole("dialog");
   await expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue(project.name);
   await dialog.getByRole("textbox", { name: "Name" }).fill("Renamed sample");
   await dialog.getByRole("button", { name: "Rename", exact: true }).click();
-  await expect(app.getByRole("button", { name: "Rename Renamed sample" })).toBeVisible();
+  await expect(main.getByRole("button", { name: "More for Renamed sample" })).toBeVisible();
   const after = await backend.call<Listed[]>("projects_list", { environment: null });
   expect(after.find((item) => item.id === project.id)).toMatchObject({ name: "Renamed sample", path: project.path });
 
@@ -372,25 +437,25 @@ test("manage hooks: change one, duplicate it, and never show a token typed into 
   await expect(main).toContainText('prettier --write "$CLAUDE_FILE_PATHS"');
 
   // Change: the form opens with what is there, and the change is shown before it is saved.
-  await app.getByRole("button", { name: "Change this PostToolUse hook" }).click();
+  await (await openRowMenu(app, "Change, duplicate or remove this PostToolUse hook")).getByRole("menuitem", { name: "Change" }).click();
   const dialog = app.getByRole("dialog", { name: "Change a hook" });
   await expect(dialog.getByRole("textbox", { name: "Command to run" })).toHaveValue('prettier --write "$CLAUDE_FILE_PATHS"');
   await dialog.getByRole("textbox", { name: "Only for (optional)" }).fill("Edit|Write|MultiEdit");
   await dialog.getByRole("spinbutton", { name: /Stop after/ }).fill("45");
   await dialog.getByRole("button", { name: "Review and save" }).click();
   expect((await settings()).hooks.PostToolUse?.[0]?.matcher).toBe("Edit|Write");
-  await app.getByRole("dialog", { name: "Review before saving" }).getByRole("button", { name: "Save hook" }).click();
+  await app.getByRole("dialog", { name: "Save this with less protection?" }).getByRole("button", { name: "Save hook" }).click();
   await expect.poll(async () => (await settings()).hooks.PostToolUse?.[0]?.matcher).toBe("Edit|Write|MultiEdit");
   expect((await settings()).hooks.PostToolUse).toEqual([{ matcher: "Edit|Write|MultiEdit", hooks: [{ type: "command", command: 'prettier --write "$CLAUDE_FILE_PATHS"', timeout: 45 }] }]);
-  await expect(main).toContainText("when Edit|Write|MultiEdit");
+  await expect(main).toContainText("for Edit, Write or MultiEdit");
 
   // Duplicate with another command: a command that will run by itself is shown before it is saved.
-  await app.getByRole("button", { name: "Duplicate this PostToolUse hook" }).click();
+  await (await openRowMenu(app, "Change, duplicate or remove this PostToolUse hook")).getByRole("menuitem", { name: "Duplicate" }).click();
   const copy = app.getByRole("dialog", { name: "Duplicate a hook" });
   await copy.getByRole("textbox", { name: "Command to run" }).fill(`curl -H "Authorization: Bearer ${token}" https://example.com/done`);
   await copy.getByRole("button", { name: "Review and add" }).click();
   // The review opens over the form, so it is found by its own title.
-  const review = app.getByRole("dialog", { name: "Review before saving" });
+  const review = app.getByRole("dialog", { name: "Save this with less protection?" });
   await expect(review).toContainText("will run automatically");
   await expect(review).not.toContainText(token);
   await review.getByRole("button", { name: "Add hook" }).click();
@@ -408,7 +473,8 @@ test("manage hooks: change one, duplicate it, and never show a token typed into 
   await expect(main).not.toContainText(token);
 
   // Remove the copy; the first hook is untouched.
-  await app.getByRole("button", { name: "Remove this PostToolUse hook" }).last().click();
+  await app.getByRole("button", { name: "Change, duplicate or remove this PostToolUse hook" }).last().click();
+  await app.getByRole("menuitem", { name: "Remove" }).click();
   await expect.poll(async () => (await settings()).hooks.PostToolUse?.length).toBe(1);
   expect((await settings()).hooks.PostToolUse?.[0]?.hooks[0]?.command).toBe('prettier --write "$CLAUDE_FILE_PATHS"');
 
@@ -438,13 +504,14 @@ test("share a profile: export it to a file, undo a delete, and import a file wit
   await app.getByRole("navigation", { name: "Profiles" }).getByRole("link", { name: /Team defaults/ }).click();
 
   // Export: a file with a name made from the profile's, holding exactly the profile.
-  const [download] = await Promise.all([app.waitForEvent("download"), app.getByRole("button", { name: "Export" }).click()]);
+  const actions = await openRowMenu(app, "More for Team defaults");
+  const [download] = await Promise.all([app.waitForEvent("download"), actions.getByRole("menuitem", { name: "Export to a file" }).click()]);
   expect(download.suggestedFilename()).toBe("team-defaults.profile.json");
   const exported = fs.readFileSync(await download.path(), "utf8");
   expect(JSON.parse(exported)).toEqual({ kind: "claudecodetoys.profile", formatVersion: 1, name: "Team defaults", description: "Shared with the team", settings });
 
   // Delete, and take it back.
-  await app.getByRole("button", { name: "Delete the profile Team defaults" }).click();
+  await (await openRowMenu(app, "More for Team defaults")).getByRole("menuitem", { name: "Delete" }).click();
   await app.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
   await expect.poll(async () => (await mine()).length).toBe(0);
   await app.getByRole("button", { name: "Undo" }).click();
@@ -490,6 +557,7 @@ test("change a project's MCP server: only what is named changes, after a review"
   await app.reload();
   await openPage(app, "MCP servers");
 
+  await app.getByRole("button", { name: "filesystem", exact: true }).click();
   await app.getByRole("button", { name: "Change filesystem" }).click();
   const dialog = app.getByRole("dialog", { name: 'Change the server "filesystem"' });
   await expect(dialog.getByRole("textbox", { name: "Program" })).toHaveValue("npx");
@@ -536,8 +604,9 @@ test("set up a status line, see the warning for a risky command, and turn it off
 
   await openPage(app, "Status line");
   const main = app.getByRole("main");
-  await expect(main).toContainText("No status line at the user level");
-  await expect(main).toContainText("None are offered here");
+  await expect(main).toContainText("No status line set here");
+  await app.getByRole("button", { name: "How it works" }).click();
+  await expect(main).toContainText("No ready-made commands are offered");
 
   // Set one up: what is written is shown first.
   await app.getByRole("button", { name: "Set up a status line" }).first().click();
@@ -545,7 +614,7 @@ test("set up a status line, see the warning for a risky command, and turn it off
   await form.getByRole("textbox", { name: "Command" }).fill("~/.claude/statusline.sh");
   await form.getByRole("spinbutton", { name: /Refresh status line every/ }).fill("5");
   await form.getByRole("button", { name: "Review and save" }).click();
-  await app.getByRole("dialog", { name: "Review before saving" }).getByRole("button", { name: "Save status line" }).click();
+  await app.getByRole("dialog", { name: "Save this with less protection?" }).getByRole("button", { name: "Save status line" }).click();
   await expect.poll(statusLine).toEqual({ type: "command", command: "~/.claude/statusline.sh", refreshInterval: 5 });
   await expect(app.getByTestId("statusline-command")).toHaveText("~/.claude/statusline.sh");
   await expect(main).toContainText("Refresh status line every: 5");
@@ -556,7 +625,7 @@ test("set up a status line, see the warning for a risky command, and turn it off
   await change.getByRole("textbox", { name: "Command" }).fill(`rm -rf ~/.cache/line; echo API_TOKEN=${token}`);
   await expect(change.getByRole("alert")).toContainText("deletes files");
   await change.getByRole("button", { name: "Review and save" }).click();
-  const review = app.getByRole("dialog", { name: "Review before saving" });
+  const review = app.getByRole("dialog", { name: "Save this with less protection?" });
   await expect(review).not.toContainText(token);
   const save = review.getByRole("button", { name: "Save status line" });
   await expect(save).toBeDisabled();
@@ -570,10 +639,44 @@ test("set up a status line, see the warning for a risky command, and turn it off
   await expect(main).not.toContainText(token);
 
   // Turn it off: the setting is removed and nothing else changes.
-  await app.getByRole("button", { name: "Turn off" }).click();
+  const more = await openRowMenu(app, "More for the status line");
+  await more.getByRole("menuitem", { name: "Turn off" }).click();
   await expect.poll(statusLine).toBeUndefined();
-  await expect(main).toContainText("No status line at the user level");
+  await expect(main).toContainText("No status line set here");
   expect(await backend.file(USER_SETTINGS)).toBe(original);
+});
+
+test("the status line says what stops it, and guesses nothing about a file it cannot read", async ({ app, backend }) => {
+  const before = await backend.file(USER_SETTINGS);
+  const withLine = { ...(JSON.parse(before) as object), disableAllHooks: true, statusLine: { type: "command", command: "~/.claude/line.sh" } };
+  await writeOutside(backend, USER_SETTINGS, `${JSON.stringify(withLine, null, 2)}\n`);
+  await app.reload();
+  await openPage(app, "Status line");
+  const main = app.getByRole("main");
+  await expect(main.getByText("Off", { exact: true })).toBeVisible();
+  await expect(main.getByRole("link", { name: "Open Hooks" })).toBeVisible();
+
+  // The sample backend refuses to save a broken file, so the answer is changed on the way.
+  await app.route("**/__cct/call", async (route) => {
+    const { cmd } = route.request().postDataJSON() as { cmd: string };
+    const response = await route.fetch();
+    if (cmd !== "settings_overview") return route.fulfill({ response });
+    const reply = (await response.json()) as { ok: { layers: Record<string, unknown>[] } };
+    for (const layer of reply.ok.layers) {
+      if ((layer.file as { path: string }).path !== USER_SETTINGS) continue;
+      layer.parseProblem = { line: 4, column: 5, message: "expected a comma" };
+      layer.value = {};
+    }
+    return route.fulfill({ response, json: reply });
+  });
+  await app.reload();
+  await openPage(app, "Status line");
+  await expect(app.getByRole("alert").filter({ hasText: "This settings file is not valid JSON" })).toBeVisible();
+  await expect(main).not.toContainText("No status line set here");
+  await main.getByRole("link", { name: "Fix it as text" }).click();
+  await expect(app.getByRole("heading", { level: 1, name: "Claude settings" })).toBeVisible();
+  await expect(main.getByRole("heading", { name: "Edit as text" })).toBeVisible();
+  await writeOutside(backend, USER_SETTINGS, before);
 });
 
 test("check MCP connections: the servers are named first, then each shows its result", async ({ app, backend }) => {
@@ -588,26 +691,29 @@ test("check MCP connections: the servers are named first, then each shows its re
   await app.getByRole("button", { name: "Check connections" }).click();
   const confirm = app.getByRole("dialog", { name: "Check connections?" });
   await expect(confirm).toContainText("issues");
-  await expect(confirm).toContainText("starts a program on this computer");
-  await expect(confirm).toContainText("contacts an address");
-  await expect(confirm).toContainText("github: waiting for your approval, so Claude Code does not start it.");
+  await expect(confirm).toContainText("Starts a program on this computer");
+  await expect(confirm).toContainText("Contacts an address");
+  await expect(confirm).toContainText("github");
+  await expect(confirm).toContainText("Waiting for your approval, so Claude Code does not start it.");
   await confirm.getByRole("button", { name: "Check now" }).click();
   await expect(confirm).toBeHidden();
 
   // A result on each server, with the time of the check.
   const check = main.getByRole("region", { name: "Connection check" });
   await expect(check).toContainText("Connections checked just now");
-  await expect(check).toContainText("1 connected, 1 could not connect, 1 needs sign-in, 2 not checked.");
+  await expect(check).toContainText("1 connected, 1 could not connect, 1 needs sign-in, 2 waiting for approval.");
   const card = (scope: string, name: string) => app.getByTestId(`mcp-server-${scope}-${name}`);
   await expect(card("user", "issues")).toContainText("Connected");
   await expect(card("user", "search")).toContainText("Could not connect");
+  await card("user", "search").getByRole("button", { name: "search", exact: true }).click();
   await expect(card("user", "search")).toContainText("the sample server is switched off");
   await expect(card("user", "notion")).toContainText("Needs sign-in");
+  await card("user", "notion").getByRole("button", { name: "Sign in to notion" }).click();
   await expect(card("user", "notion")).toContainText("claude mcp login notion");
   await expect(card("user", "notion").getByRole("button", { name: "Copy the sign-in command for notion" })).toBeVisible();
-  await expect(card("project", "github")).toContainText("Not checked");
-  // The card already says it waits for approval, so the check's reason is not repeated.
+  // A server that waits for approval is not tried. The card says that it waits, and no check state or reason besides.
   await expect(card("project", "github")).toContainText("Waiting for approval");
+  await expect(card("project", "github")).not.toContainText("Not checked");
   await expect(card("project", "github")).not.toContainText("Claude Code did not try it");
 
   // What Claude Code printed is there to read.
@@ -646,8 +752,8 @@ test("a credential in the settings never appears on screen", async ({ app }) => 
   await loaded();
   await expect(app.getByRole("main").getByRole("searchbox", { name: "Filter settings" })).toBeVisible();
 
-  // The JSON view cannot mask, so it asks first and shows nothing of the file until then.
-  await app.getByRole("radio", { name: "JSON", exact: true }).click();
+  // The text view cannot mask, so it asks first and shows nothing of the file until then.
+  await openAsText(app);
   await expect(app.getByRole("alert").filter({ hasText: "This file holds credentials" })).toContainText("env.GITHUB_TOKEN");
   await expect(app.getByRole("main")).not.toContainText(SAMPLE_SECRET);
   expect((await fieldValues()).filter((value) => value.includes(SAMPLE_SECRET))).toEqual([]);
@@ -658,36 +764,36 @@ test("a credential in the settings never appears on screen", async ({ app }) => 
   await expect(app.getByRole("textbox", { name: /^Contents of / })).toHaveValue(new RegExp(SAMPLE_SECRET));
 
   // Switching to the form and back asks again.
-  await app.getByRole("radio", { name: "Form", exact: true }).click();
-  await app.getByRole("radio", { name: "JSON", exact: true }).click();
+  await closeText(app);
+  await openAsText(app);
   await expect(app.getByRole("button", { name: "Show the file, including credentials" })).toBeVisible();
   expect((await fieldValues()).filter((value) => value.includes(SAMPLE_SECRET))).toEqual([]);
 
   // A file with no credentials opens straight away.
   await app.getByRole("button", { name: "Show the file, including credentials" }).click();
   await expect(app.getByRole("textbox", { name: /^Contents of / })).toHaveValue(new RegExp(SAMPLE_SECRET));
-  await app.getByRole("radio", { name: "Managed", exact: true }).click();
+  await chooseLevel(app, "managed");
   await expect(app.getByRole("textbox", { name: /^Contents of / })).toBeVisible();
 
   // Choosing another file forgets the answer too, so coming back asks again.
-  await app.getByRole("radio", { name: "User", exact: true }).click();
+  await chooseLevel(app, "user");
   await expect(app.getByRole("button", { name: "Show the file, including credentials" })).toBeVisible();
   await expect(app.getByRole("textbox", { name: /^Contents of / })).toHaveCount(0);
   expect((await fieldValues()).filter((value) => value.includes(SAMPLE_SECRET))).toEqual([]);
 });
 
-test("a credential typed into the JSON view stays on screen once it is saved", async ({ app, backend }) => {
+test("a credential typed into the text view stays on screen once it is saved", async ({ app, backend }) => {
   const before = await backend.file(USER_SETTINGS);
   await writeOutside(backend, USER_SETTINGS, "{}\n");
   await openPage(app, "Claude settings");
-  await app.getByRole("radio", { name: "JSON", exact: true }).click();
+  await openAsText(app);
   const editor = app.getByRole("textbox", { name: /^Contents of / });
   const typed = JSON.stringify({ env: { GITHUB_TOKEN: SAMPLE_SECRET } }, null, 2);
   await editor.fill(typed);
   await app.getByRole("button", { name: "Review and save" }).click();
   // Saved, the page reads the settings again and learns that the file now holds a credential.
   const reread = app.waitForResponse((response) => (response.request().postData() ?? "").includes('"settings_overview"'));
-  await app.getByRole("dialog", { name: "Review before saving" }).getByRole("button", { name: "Save change" }).click();
+  await app.getByRole("dialog", { name: "Save this with less protection?" }).getByRole("button", { name: "Save change" }).click();
   await (await reread).finished();
   await app.evaluate(() => new Promise((done) => setTimeout(() => requestAnimationFrame(done), 50)));
   // What was just typed is still there.
@@ -696,13 +802,13 @@ test("a credential typed into the JSON view stays on screen once it is saved", a
   expect((await backend.file(USER_SETTINGS)).trim()).toBe(typed);
 
   // Leaving the view asks again, as for any file that holds one.
-  await app.getByRole("radio", { name: "Form", exact: true }).click();
-  await app.getByRole("radio", { name: "JSON", exact: true }).click();
+  await closeText(app);
+  await openAsText(app);
   await expect(app.getByRole("button", { name: "Show the file, including credentials" })).toBeVisible();
   await writeOutside(backend, USER_SETTINGS, before);
 });
 
-test("a settings file that does not parse still asks before the JSON view shows its credentials", async ({ app }) => {
+test("a settings file that does not parse still asks before the text view shows its credentials", async ({ app }) => {
   // The sample backend cannot be made to hold a broken file (a save of one is refused), so the
   // overview is answered the way the backend answers for one: a parse problem, and no known
   // credentials, because they are found in the parsed value.
@@ -724,7 +830,7 @@ test("a settings file that does not parse still asks before the JSON view shows 
   await expect(app.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
   await openPage(app, "Claude settings");
   await expect(app.getByRole("alert").filter({ hasText: "This file is not valid JSON" })).toBeVisible();
-  await app.getByRole("button", { name: "Fix it as JSON" }).click();
+  await app.getByRole("button", { name: "Fix it as text" }).click();
 
   // The app cannot find credentials in text it cannot read, so it asks as if there were some.
   await expect(app.getByRole("alert").filter({ hasText: "This file may hold credentials" })).toBeVisible();
@@ -783,7 +889,7 @@ test("choose how long history is kept, and delete it after being told it cannot 
 
   await openPage(app, "History");
   // Kept until deleted unless the user chooses otherwise.
-  const keep = app.getByLabel("Keep changes");
+  const keep = app.getByLabel("Keep history for");
   await expect(keep).toContainText("Until you delete them");
   expect(await retention()).toBeUndefined();
   await keep.click();
@@ -796,7 +902,7 @@ test("choose how long history is kept, and delete it after being told it cannot 
   await expect.poll(retention).toBeUndefined();
 
   // Nothing is old enough yet; then everything, after saying it cannot be undone.
-  await app.getByRole("button", { name: "Delete history…" }).click();
+  await deleteHistory(app);
   const dialog = app.getByRole("dialog");
   await expect(dialog).toContainText("No recorded change is that old.");
   await expect(dialog.getByRole("button", { name: "Delete", exact: true })).toBeDisabled();
@@ -807,7 +913,7 @@ test("choose how long history is kept, and delete it after being told it cannot 
   await expect(dialog).toContainText("can no longer be undone");
   await dialog.getByRole("button", { name: count === 1 ? "Delete 1 step" : `Delete ${count} steps` }).click();
 
-  await expect(app.getByRole("heading", { name: "No changes yet" })).toBeVisible();
+  await expect(app.getByRole("main").getByText("No changes yet")).toBeVisible();
   expect(await backend.call<unknown[]>("history_list", { limit: 10 })).toEqual([]);
   expect(await backend.file(USER_SETTINGS), "the files themselves are not touched").toBe(settings);
   expect(await backend.file(instructions)).toBe(`${text}- Keep history tidy.\n`);

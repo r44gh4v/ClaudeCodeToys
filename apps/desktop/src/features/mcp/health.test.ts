@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { McpConnectionReport, McpServer, McpServerHealth } from "@/lib/ipc";
-import { explain, healthFor, startPlan, summary, unlisted } from "./health";
+import { explain, healthFor, rowState, startPlan, summary, unlisted } from "./health";
 
 function server(name: string, over: Partial<McpServer> = {}): McpServer {
   return {
@@ -41,17 +41,35 @@ describe("a check's result on each server card", () => {
     expect(unlisted(check, [server("notes"), server("wiki")]).map((item) => item.name)).toEqual(["plugin:tools:lint"]);
   });
 
-  it("sums the results up in words", () => {
-    expect(summary(check)).toBe("2 connected, 1 needs sign-in.");
-    expect(summary(report([]))).toBe("Claude Code reported no servers.");
-    expect(summary(report([result("a", "failed"), result("b", "unknown")]))).toBe("1 could not connect, 1 unclear result.");
+  it("sums up every server the page lists, by the state its row shows", () => {
+    const listed = [
+      server("notes"),
+      server("wiki"),
+      server("calendar"),
+      server("shared", { scope: "project", approval: "pending" }),
+      server("off", { scope: "project", approval: "rejected" }),
+      server("notes", { scope: "project", shadowedBy: "user", approval: "approved" }),
+    ];
+    expect(summary(check, listed)).toBe("2 connected, 1 needs sign-in, 1 with no result, 1 waiting for approval, 1 turned off, 1 replaced.");
+    expect(summary(report([]), listed)).toBe("Claude Code reported no servers.");
+    expect(summary(report([result("a", "failed"), result("b", "unknown")]), [])).toBe("1 could not connect, 1 unclear result.");
+    expect(summary(report([result("a", "needsAuth"), result("b", "needsAuth")]), [])).toBe("2 need sign-in.");
+  });
+
+  it("gives each row one state, the first that applies", () => {
+    expect(rowState(check, server("notes"), false)).toBe("connected");
+    expect(rowState(check, server("notes"), true)).toBe("checking");
+    expect(rowState(check, server("shared", { scope: "project", approval: "pending" }), true)).toBe("waiting");
+    expect(rowState(check, server("off", { scope: "project", approval: "rejected" }), false)).toBe("off");
+    expect(rowState(check, server("calendar"), false)).toBe("missing");
+    expect(rowState(null, server("notes", { approval: "approved" }), false)).toBeNull();
   });
 
   it("explains each result in a sentence", () => {
     expect(explain(result("a", "connected"))).toBeNull();
     expect(explain(result("a", "failed", "refused"))).toBe("Claude Code said: refused");
     expect(explain(result("a", "failed"))).toBe("Claude Code gave no reason.");
-    expect(explain(result("wiki", "needsAuth"))).toContain("needs you to sign in");
+    expect(explain(result("wiki", "needsAuth"))).toBeNull();
     expect(explain(result("a", "notChecked", "Pending approval"))).toContain("Pending approval");
     expect(explain(result("a", "unknown", "??"))).toContain("did not recognise");
   });
