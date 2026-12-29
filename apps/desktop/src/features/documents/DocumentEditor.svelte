@@ -502,7 +502,8 @@
       </div>
     {/if}
 
-    {#if item && kind === "skill" && item.owner !== "plugin" && item.owner !== "managed"}
+    <!-- Waits for the check: the fields it brings would otherwise push this down, under a pointer or a focus already on it. -->
+    {#if item && kind === "skill" && (inspection.data || inspection.error) && item.owner !== "plugin" && item.owner !== "managed"}
       <SkillVisibility skill={item.name} scope={item.scope} {projectRoot} />
     {/if}
 
