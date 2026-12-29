@@ -250,7 +250,7 @@
   {/snippet}
 
   {#if registry.isPending}
-    <p class="text-fg-muted px-row-x" role="status" aria-busy="true">
+    <p class="text-fg-muted px-row-x" role="status" aria-label="Loading launch options" aria-busy="true">
       Reading the options of Claude Code{env ? ` for ${env.label}` : ""}. The first time takes longer, in WSL up to a minute.
     </p>
     <!-- The shape of the card the command is built in, so that nothing jumps. -->
