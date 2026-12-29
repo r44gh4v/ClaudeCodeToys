@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { type Component, onMount } from "svelte";
+  import { type Component, onMount, tick } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { toast } from "svelte-sonner";
   import { Dialog, DialogContent, DialogDescription, DialogTitle, ErrorState } from "@/design-system";
@@ -38,6 +38,18 @@
     drawerOpen = false;
   });
   let drawer = $state<HTMLElement | null>(null);
+  function focusOpenPage(): boolean {
+    const current = drawer?.querySelector<HTMLElement>('[aria-current="page"]');
+    current?.focus();
+    return Boolean(current);
+  }
+  // Opened before the saved layout was read, the drawer had no entry yet and holds the focus itself.
+  $effect(() => {
+    if (!drawerOpen || !preferences.loaded) return;
+    void tick().then(() => {
+      if (drawer && document.activeElement === drawer) focusOpenPage();
+    });
+  });
 
   // Pages load on demand, so a feature costs nothing until it is opened.
   let loaded = $state<{ path: string; component: Component } | null>(null);
@@ -174,11 +186,7 @@
       showCloseButton={false}
       class="bg-sidebar shadow-modal data-open:slide-in-from-left data-closed:slide-out-to-left data-open:zoom-in-100 data-closed:zoom-out-100 rounded-r-sheet forced-colors:border-line top-0 left-0 flex h-dvh w-66 max-w-[calc(100%-3rem)] translate-x-0 translate-y-0 flex-col gap-0 rounded-l-none p-0 pt-3 ring-0 sm:max-w-[calc(100%-3rem)] forced-colors:border-r"
       onOpenAutoFocus={(event) => {
-        const current = drawer?.querySelector<HTMLElement>('[aria-current="page"]');
-        if (current) {
-          event.preventDefault();
-          current.focus();
-        }
+        if (focusOpenPage()) event.preventDefault();
       }}
     >
       <DialogTitle class="sr-only">Menu</DialogTitle>

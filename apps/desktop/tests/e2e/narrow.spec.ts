@@ -57,6 +57,24 @@ test("in a narrow window the pages are a drawer that keeps the focus and gives i
   await expect(app.getByRole("heading", { level: 1, name: "Permissions" })).toBeVisible();
 });
 
+test("a drawer opened before the saved layout is known gives the focus to the open page when it is", async ({ app }) => {
+  let arrive = () => {};
+  const arrived = new Promise<void>((resolve) => (arrive = resolve));
+  await app.route("**/__cct/call", async (route) => {
+    if ((route.request().postDataJSON() as { cmd: string }).cmd === "prefs_all") await arrived;
+    await route.fallback();
+  });
+  await app.setViewportSize({ width: 960, height: 720 });
+  await app.reload();
+  const menu = app.getByRole("button", { name: "Menu", exact: true });
+  await menu.focus();
+  await app.keyboard.press("Enter");
+  const drawer = app.getByRole("dialog", { name: "Menu" });
+  await expect(drawer).toBeFocused();
+  arrive();
+  await expect(drawer.getByRole("link", { name: "Overview", exact: true })).toBeFocused();
+});
+
 test("the drawer of a narrow window offers every page the sidebar does", async ({ app }) => {
   const nav = app.getByRole("navigation", { name: "Main" });
   /** Every entry, with the folded groups opened. */
