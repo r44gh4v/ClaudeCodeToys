@@ -393,7 +393,8 @@
                 {/snippet}
                 <!-- The list belongs to the name above it: no line between the two. -->
                 <Row
-                  class="[&_p:empty]:hidden [&>[data-row-below]]:mt-2 [&>[data-row-below]]:border-t-0 [&>[data-row-below]]:pt-0"
+                  class="[&_p:empty]:hidden"
+                  joined
                   title={entry.name}
                   mono
                   description={plain(entry.description)}

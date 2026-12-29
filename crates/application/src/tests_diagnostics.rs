@@ -392,7 +392,7 @@ async fn a_setting_ignored_where_it_stands_is_named_in_plain_words_with_its_key_
     h.fs.put(&h.env, PROJECT, r#"{"permissions":{"defaultMode":"bypassPermissions"}}"#);
     let report = report(&h).await;
     let finding = found(&report, "settings.ignored-here")[0];
-    assert_eq!(finding.title, "“How much Claude asks” has no effect for this project");
+    assert_eq!(finding.title, "“Default mode” has no effect for this project");
     assert_eq!(finding.detail, "Only your own settings or your organisation can turn on \"Skip all questions\".");
 }
 

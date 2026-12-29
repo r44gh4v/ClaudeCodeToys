@@ -472,12 +472,7 @@
     {#if mcp.data.approvesAllProjectServers}
       <Section>
         <div role="alert">
-          <Row
-            title="Project servers start without asking"
-            description={approvesAllNote}
-          >
-            {#snippet leading()}<span class="rounded-pill bg-warning mt-1.5 size-[calc(var(--spacing)*1.75)]" aria-hidden="true"></span>{/snippet}
-          </Row>
+          <Row title="Project servers start without asking" description={approvesAllNote} mark="warning" />
         </div>
       </Section>
     {/if}
@@ -493,8 +488,7 @@
     {:else if checkError}
       <Section>
         <div role="alert">
-          <Row title="The check could not be run" description={checkError}>
-            {#snippet leading()}<span class="rounded-pill bg-danger mt-1.5 size-[calc(var(--spacing)*1.75)]" aria-hidden="true"></span>{/snippet}
+          <Row title="The check could not be run" description={checkError} mark="danger">
             {#snippet control()}<Button variant="outline" size="sm" onclick={() => (confirmCheck = true)}>Try again</Button>{/snippet}
           </Row>
         </div>

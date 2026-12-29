@@ -97,7 +97,7 @@
     </Row>
   {/each}
   <Row
-    class="[&>[data-row-below]]:border-t-0 [&>[data-row-below]]:pt-0"
+    joined
     title="Save these choices"
     description="Keep them under a name and bring them back later. Passwords and keys are never saved."
     control={naming ? undefined : startButton}

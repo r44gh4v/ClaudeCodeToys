@@ -38,8 +38,9 @@ const MAX_COMMANDS: usize = 250;
 /// How long a list kept because discovery failed is served before the app
 /// tries again by itself.
 const RETRY_AFTER: Duration = Duration::from_secs(60);
-const SILENT_NOTE: &str = "Claude Code is installed but did not answer, so only documented options are listed. Use Rediscover to try again.";
-const KEPT_NOTE: &str = "Claude Code did not answer this time, so the list from the last successful look is shown. Use Rediscover to try again.";
+const SILENT_NOTE: &str = "Claude Code is installed but did not answer, so only documented options are listed. Press Read again on the Overview to try again.";
+const KEPT_NOTE: &str =
+    "Claude Code did not answer this time, so the list from the last successful look is shown. Press Read again on the Overview to try again.";
 
 #[derive(Clone)]
 struct Cached {

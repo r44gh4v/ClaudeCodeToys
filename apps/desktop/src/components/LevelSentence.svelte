@@ -97,7 +97,7 @@
           (value === "managed"
             ? "Read only. Your organisation sets these, and they always win."
             : value === "effective"
-              ? "Read only. This is all your files combined. Choose a level above to change something."
+              ? "All your files together. Choose a level above to change a value."
               : "")),
   );
 

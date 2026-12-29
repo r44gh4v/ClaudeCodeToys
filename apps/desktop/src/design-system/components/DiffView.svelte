@@ -42,7 +42,7 @@
           <div
             role="row"
             class={cn(
-              "flex min-w-max",
+              "flex",
               line.kind === "added" && "bg-diff-add text-diff-add-fg font-medium",
               line.kind === "removed" && "bg-diff-del text-diff-del-fg font-medium",
               line.kind === "context" && "text-fg-muted",
@@ -51,7 +51,7 @@
             <span class="w-8 shrink-0 text-center select-none" role="cell">
               <span aria-hidden="true">{marker[line.kind]}</span><span class="sr-only">{described[line.kind]}</span>
             </span>
-            <span class="pr-4 whitespace-pre" role="cell">{showHidden(line.text)}</span>
+            <span class="min-w-0 flex-1 pr-4 whitespace-pre-wrap wrap-anywhere" role="cell">{showHidden(line.text)}</span>
           </div>
         {/each}
       {/each}

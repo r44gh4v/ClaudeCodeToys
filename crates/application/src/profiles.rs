@@ -539,16 +539,16 @@ impl ProfileService {
         if let Some(map) = settings.as_object_mut() {
             map.shift_remove("$schema");
         }
-        let label = match target.scope {
-            ConfigScope::User => "user",
-            ConfigScope::Project => "project",
-            ConfigScope::Local => "local",
-            ConfigScope::Managed => "managed",
+        let from = match target.scope {
+            ConfigScope::User => "your settings, in every project",
+            ConfigScope::Project => "the project's settings",
+            ConfigScope::Local => "your settings for one project",
+            ConfigScope::Managed => "your organisation's settings",
         };
         Ok(Profile {
             id: String::new(),
             name: String::new(),
-            description: format!("Captured from {label} settings.{left_out}"),
+            description: format!("Copied from {from}.{left_out}"),
             settings,
             owner: Owner::User,
             updated_at: None,

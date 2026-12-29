@@ -207,9 +207,8 @@
             details={full}
             open={opened[key] ?? false}
             onopenchange={(open) => (opened[key] = open)}
-          >
-            {#snippet leading()}<span class="rounded-pill bg-warning mt-1.5 size-[calc(var(--spacing)*1.75)]" aria-hidden="true"></span>{/snippet}
-          </Row>
+          mark="warning"
+        />
         </div>
       {/each}
       {#if plugins.data.plugins.length === 0}

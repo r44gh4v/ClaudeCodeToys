@@ -159,7 +159,8 @@
 <div role="group" aria-label={row.title} data-setting={row.key} data-profile-row={row.id} tabindex="-1">
   <!-- What stands below belongs to the name above it: no line between the two. -->
   <Row
-    class="break-words [&>[data-row-below]]:mt-2 [&>[data-row-below]]:border-t-0 [&>[data-row-below]]:pt-0"
+    class="break-words"
+    joined
     title={row.title}
     description={row.description}
     meta={organisationOnly(entry) || entry?.globalConfig || onlySome || entry?.deprecated || entry?.status === "experimental" ? meta : undefined}

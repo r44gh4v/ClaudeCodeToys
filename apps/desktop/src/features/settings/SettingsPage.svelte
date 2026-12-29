@@ -285,14 +285,11 @@
     wasListing = now;
   });
 
-  const levelNote = $derived.by(() => {
+  const levelNote = $derived.by((): string | false | undefined => {
     // The order in which files win is in each row's details.
-    if (scope === "effective") return "All your files together. Choose a level above to change a value.";
-    if (scope === "managed") {
-      return managedFiles.length > 0
-        ? "Read only. These override your own settings."
-        : "Read only. No managed settings are installed on this computer.";
-    }
+    // Left out, the sentence says it in the words that every page uses.
+    if (scope === "effective") return undefined;
+    if (scope === "managed") return managedFiles.length > 0 ? undefined : "Read only. Your organisation has set nothing on this computer.";
     // The text view says it beside the text.
     if (view === "form" && layer && !layer.writable && !layer.parseProblem) return `Read only. ${layer.readOnlyReason ?? "This file cannot be changed here."}`;
     return false;
@@ -378,7 +375,7 @@
             oninput={letGo}
             placeholder="Search settings"
             aria-label="Filter settings"
-            class="w-full pr-9 pl-9.5 [&::-webkit-search-cancel-button]:appearance-none"
+            class="w-full pr-9 pl-9.5 [&::-webkit-search-cancel-button]:hidden"
             data-applied={search}
           />
           {#if typed}

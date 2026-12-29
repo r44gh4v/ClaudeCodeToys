@@ -116,6 +116,8 @@
             >
               {#if revealed[key]}<EyeOff />{:else}<Eye />{/if}
             </Button>
+          {:else if keys.some((other) => secretKeys.includes(other))}
+            <span class="size-control-sm shrink-0" aria-hidden="true"></span>
           {/if}
           {#if !disabled}
             <Button variant="ghost" size="icon-sm" aria-label={`Remove ${key}`} onclick={() => remove(key)}><X /></Button>

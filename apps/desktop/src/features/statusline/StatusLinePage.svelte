@@ -182,9 +182,9 @@
 
   const savedTo = $derived(scope === "effective" ? "" : ownWords(scope, project?.name ?? null));
 
-  const levelNote = $derived.by(() => {
-    if (scope === "effective") return "All your files together. Choose a level above to change a value.";
-    if (scope === "managed") return layer?.exists ? "Read only. These override your own settings." : "Read only. No managed settings are installed on this computer.";
+  const levelNote = $derived.by((): string | false | undefined => {
+    if (scope === "effective") return undefined;
+    if (scope === "managed") return layer?.exists ? undefined : "Read only. Your organisation has set nothing on this computer.";
     if (layer && !layer.writable && !layer.parseProblem) return `Read only. ${layer.readOnlyReason ?? "This file cannot be changed here."}`;
     return false;
   });

@@ -217,15 +217,12 @@
 
   // What a level that cannot be changed says under the sentence.
   const levelNote = $derived.by((): string | false | undefined => {
-    if (scope === "effective") return "Read only. Rules from every level are joined together. A block always wins, then always-ask, then allow. Choose a level above to change something.";
-    if (scope === "managed") return layer?.exists ? undefined : "Read only. No managed settings are installed on this computer.";
+    if (scope === "effective") return "All your files together: a block wins over always-ask, and always-ask over allow. Choose a level above to change something.";
+    if (scope === "managed") return layer?.exists ? undefined : "Read only. Your organisation has set nothing on this computer.";
     if (layer && !layer.parseProblem && !layer.writable) return layer.readOnlyReason ?? "This file cannot be changed here.";
     return false;
   });
 </script>
-
-<!-- The dot of a row that asks to be looked at. -->
-{#snippet attention()}<span class="rounded-pill bg-warning mt-1.5 size-[calc(var(--spacing)*1.75)]" aria-hidden="true"></span>{/snippet}
 
 <Page title="Permissions">
   {#snippet level()}
@@ -330,22 +327,19 @@
           <Row
             title="Not available on Windows"
             description="Claude Code's sandbox works on macOS, Linux and WSL 2. On Windows itself these settings have no effect. To use it, run Claude Code inside WSL and switch to that environment at the top of the window."
-            leading={attention}
+            mark="warning"
           />
         </div>
       {/if}
       {#each sandboxProblems.data ?? [] as problem (problem.id)}
         <!-- The command it names is set as one. -->
-        {#snippet said()}
-          <span class="text-fg-muted -mt-0.75 block max-w-[68ch] basis-full text-xs text-pretty"><CodeText text={problem.detail.replace(INSTALL, "`$&`")} /></span>
-        {/snippet}
         <div role="alert">
-          <Row title={problem.title} meta={said} leading={attention} />
+          <Row title={problem.title} description={problem.detail.replace(INSTALL, "`$&`")} mark="warning" backquoted />
         </div>
       {/each}
       {#if sandboxProblems.error}
         <div role="alert" data-failed>
-          <Row title="The sandbox was not checked" description={`Whether it can run here could not be found out. ${sandboxProblems.error.message}`} leading={attention} />
+          <Row title="The sandbox was not checked" description={`Whether it can run here could not be found out. ${sandboxProblems.error.message}`} mark="warning" />
         </div>
       {/if}
       {#if sandboxItems.length === 0}

@@ -255,8 +255,8 @@
 
   // What a level that cannot be changed says under the sentence.
   const levelNote = $derived.by((): string | false | undefined => {
-    if (scope === "effective") return "Read only. This is every hook from all your files. Choose a level above to change one.";
-    if (scope === "managed") return layer?.exists ? undefined : "Read only. No managed settings are installed on this computer.";
+    if (scope === "effective") return "All your files together. Choose a level above to change a hook.";
+    if (scope === "managed") return layer?.exists ? undefined : "Read only. Your organisation has set nothing on this computer.";
     if (layer && !layer.parseProblem && !layer.writable) return layer.readOnlyReason ?? "This file cannot be changed here.";
     return false;
   });
@@ -298,9 +298,6 @@
   }
 </script>
 
-<!-- The dot of a row that asks to be looked at. -->
-{#snippet attention()}<span class="rounded-pill bg-warning mt-1.5 size-[calc(var(--spacing)*1.75)]" aria-hidden="true"></span>{/snippet}
-
 <!-- Something about the hooks could not be read, with a way to read it again. -->
 {#snippet problem(title: string, description: string | undefined, retry: () => void, lines: readonly string[] = [], word = "Try again")}
   {#snippet found()}
@@ -308,7 +305,7 @@
   {/snippet}
   {#snippet again()}<Button variant="outline" size="sm" onclick={retry}>{word}</Button>{/snippet}
   <div role="alert">
-    <Row {title} {description} meta={lines.length > 0 ? found : undefined} leading={attention} control={again} />
+    <Row {title} {description} meta={lines.length > 0 ? found : undefined} mark="warning" control={again} />
   </div>
 {/snippet}
 
@@ -340,7 +337,7 @@
         {/if}
         {#if allDisabled}
           <div role="alert">
-            <Row title="Hooks are turned off" description={turnedOff} leading={attention} />
+            <Row title="Hooks are turned off" description={turnedOff} mark="warning" />
           </div>
         {/if}
       </Section>

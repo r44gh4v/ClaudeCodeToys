@@ -152,7 +152,7 @@
       {
         id: "action:rediscover",
         group: "Actions",
-        label: "Rediscover options from the installed Claude Code",
+        label: "Read what the installed Claude Code offers again",
         keywords: "refresh flags settings registry",
         icon: RefreshCw,
         run: () => void rediscover(),

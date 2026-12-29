@@ -1,7 +1,6 @@
 <script lang="ts">
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import FailedRow from "@/components/FailedRow.svelte";
-  import { stackedRow } from "@/components/stacked-row";
   import { Button, Card, Chip, CopyButton, LoadingRows, Page, Row, Section } from "@/design-system";
   import type { Finding, Severity } from "@/lib/ipc";
   import { relativeTime } from "@/lib/format";
@@ -94,7 +93,7 @@
         <Section title={group.title} count={members.length} class={group.class}>
           {#each members as finding, index (`${finding.id}-${index}`)}
             {const link = $derived(href(finding))}
-            <Row title={finding.title} description={finding.detail} mark={group.severity} class={stackedRow} backquoted>
+            <Row title={finding.title} description={finding.detail} mark={group.severity} backquoted>
               {#snippet control()}
                 {#if link}
                   <Button variant="outline" href={link}>{finding.actionLabel ?? "Open"}</Button>
@@ -110,7 +109,7 @@
       {#if (mcp.data?.servers.length ?? 0) > 0}
         <!-- Wrapped, so that its button stands at the card's edge and not before the room of an arrow. -->
         <div class="*:rounded-[inherit]">
-          <Row title="MCP servers are not contacted" class={stackedRow}>
+          <Row title="MCP servers are not contacted">
             {#snippet control()}<Button variant="outline" href="#/mcp">Check connections</Button>{/snippet}
           </Row>
         </div>

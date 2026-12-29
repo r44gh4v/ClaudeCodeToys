@@ -76,7 +76,7 @@ async function projectMenu(app: Page): Promise<Locator> {
 const moreForSkill = (app: Page) => button(app, "More for this skill");
 
 /** Opens a "..." menu and returns one of its entries, which opens something further. */
-async function fromMenu(app: Page, label: string, entry: string): Promise<Locator> {
+async function menuEntry(app: Page, label: string, entry: string): Promise<Locator> {
   await button(app, label).click();
   return app.getByRole("menuitem", { name: entry });
 }
@@ -85,7 +85,7 @@ async function fromMenu(app: Page, label: string, entry: string): Promise<Locato
 async function skill(app: Page, entry: string): Promise<Locator> {
   await openPage(app, "Skills and commands");
   await app.getByRole("navigation", { name: "Skills and commands" }).getByRole("button", { name: /review-pr/ }).click();
-  return fromMenu(app, "More for this skill", entry);
+  return menuEntry(app, "More for this skill", entry);
 }
 
 async function mcp(app: Page, control: string | RegExp): Promise<Locator> {
@@ -484,7 +484,7 @@ export const overlays: Overlay[] = [
       await expect(button(app, /^Project:/)).not.toContainText("No project");
       await openPage(app, "Skills and commands");
       await app.getByRole("navigation", { name: "Skills and commands" }).getByRole("button", { name: /runs-anything/ }).click();
-      await (await fromMenu(app, "More for this skill", "Duplicate")).click();
+      await (await menuEntry(app, "More for this skill", "Duplicate")).click();
       const dialog = app.getByRole("dialog");
       await dialog.getByRole("radio", { name: /^Everyone on / }).click();
       await dialog.getByRole("textbox", { name: "Name of the copy" }).fill("shared-runner");
@@ -905,7 +905,7 @@ export const overlays: Overlay[] = [
       await backend.call("profiles_save", { id: null, name: "To delete", description: "", settings: { model: "sonnet" } });
       await openPage(app, "Profiles");
       await app.getByRole("navigation", { name: "Profiles" }).getByRole("link", { name: /^To delete/ }).click();
-      return fromMenu(app, "More for To delete", "Delete");
+      return menuEntry(app, "More for To delete", "Delete");
     },
     returnsTo: (app) => button(app, "More for To delete"),
     restore: async (_app, backend) => {

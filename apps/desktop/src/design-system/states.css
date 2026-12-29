@@ -312,6 +312,16 @@ svg.lucide.text-fg-subtle,
     content: "On";
     content: "On" / "";
   }
+
+  /* In a narrow window the control starts at the edge of the row's words, so the word follows. */
+  @media (width < 44rem) {
+    margin-inline: 0 calc(var(--spacing) * 8.5);
+
+    &::before {
+      right: auto;
+      left: calc(100% + var(--spacing) * 2.75);
+    }
+  }
 }
 
 /* --- Menus -------------------------------------------------------------- */
@@ -735,6 +745,18 @@ svg.lucide.text-fg-subtle,
     background-color: Canvas;
   }
 
+  /* A button that cannot be pressed reads as one, also where it keeps the focus. */
+  .group\/button:is(:disabled, [aria-disabled="true"]) {
+    color: GrayText;
+    border-color: GrayText;
+  }
+
+  /* The cross that empties a search is a filled shape, which would be painted away. */
+  input[type="search"]::-webkit-search-cancel-button {
+    forced-color-adjust: none;
+    background-color: CanvasText;
+  }
+
   /* The dot of a state keeps its colour; the word beside it says the same. */
   [data-dot] {
     forced-color-adjust: none;
@@ -751,6 +773,21 @@ svg.lucide.text-fg-subtle,
   [data-alert-dialog-content] {
     max-height: calc(100dvh - 1rem);
     overflow-y: auto;
+  }
+
+  /*
+   * The browser draws the cross that empties a search in a colour of its own.
+   * In the base layer, so that a field with its own button can hide it.
+   */
+  input[type="search"]::-webkit-search-cancel-button {
+    appearance: none;
+    width: calc(var(--spacing) * 3);
+    height: calc(var(--spacing) * 3);
+    cursor: pointer;
+    background-color: var(--fg-muted);
+    mask:
+      linear-gradient(45deg, transparent calc(50% - 0.75px), var(--fg) 0 calc(50% + 0.75px), transparent 0),
+      linear-gradient(-45deg, transparent calc(50% - 0.75px), var(--fg) 0 calc(50% + 0.75px), transparent 0);
   }
 }
 

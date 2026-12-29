@@ -64,7 +64,7 @@ describe("LevelSentence", () => {
     cleanup();
     render(LevelSentence, { value: "effective" });
     expect(screen.getByRole("group", { name: "Showing what applies now, on This computer" })).toBeTruthy();
-    expect(screen.getByRole("status")).toHaveTextContent("Read only.");
+    expect(screen.getByRole("status")).toHaveTextContent("All your files together.");
     cleanup();
     render(LevelSentence, { value: "managed", note: false });
     expect(screen.getByRole("group", { name: "Showing settings from your organisation, on This computer" })).toBeTruthy();

@@ -92,7 +92,7 @@
             {#if status.isPending}
               <span class="text-fg-subtle text-xs">checking…</span>
             {:else if status.data && !status.data.activeVersion}
-              <span class="text-warning-fg text-xs font-medium">Claude Code not found</span>
+              <span class="text-warning-fg text-xs font-medium">{status.data.installations.length === 0 ? "Claude Code not found" : "version unknown"}</span>
             {/if}
             <ChevronDown class="text-fg-subtle size-3.5 opacity-70" />
           </Button>

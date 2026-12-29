@@ -3,7 +3,6 @@
   import { toast } from "svelte-sonner";
   import FailedRow from "@/components/FailedRow.svelte";
   import InstallSteps from "@/components/InstallSteps.svelte";
-  import { stackedRow } from "@/components/stacked-row";
   import { Button, Chip, CopyButton, DetailList, ErrorState, LoadingRows, Page, Row, Section } from "@/design-system";
   import AccountAndUpdates from "./AccountAndUpdates.svelte";
   import { severalNote, typedCopy } from "./installations";
@@ -153,7 +152,7 @@
           {/if}
           {#if missing}
             <div role="alert" class="*:rounded-[inherit]">
-              <Row title="Claude Code is not installed here" description="You can still view and edit settings." mark="warning" class={stackedRow}>
+              <Row title="Claude Code is not installed here" description="You can still view and edit settings." mark="warning">
                 {#snippet control()}
                   <Button
                     variant="outline"
@@ -230,7 +229,6 @@
                 title={installation.version ? `Claude Code ${installation.version}` : "Claude Code"}
                 code={installation.path}
                 details={facts}
-                class={stackedRow}
               >
                 {#snippet control()}
                   {#if state === "problem"}<Chip tone="warning">{installation.version ? "Has a problem" : "No version"}</Chip>

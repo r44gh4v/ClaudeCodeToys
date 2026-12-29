@@ -5,7 +5,6 @@
   import { toast } from "svelte-sonner";
   import FailedRow from "@/components/FailedRow.svelte";
   import InstallSteps from "@/components/InstallSteps.svelte";
-  import { stackedRow } from "@/components/stacked-row";
   import { Button, Chip, EmptyState, LoadingRows, Page, Row, RowMenu, type RowMenuItem, Section, scopeSentence } from "@/design-system";
   import { type CapabilityKind, type ConfigScope, backend, toBackendError } from "@/lib/ipc";
   import { relativeTime } from "@/lib/format";
@@ -394,7 +393,7 @@
       {/each}
       {#if card.install}
         <div role="alert" class="*:rounded-[inherit]">
-          <Row title="Claude Code is not installed in this environment" description="You can still view and edit settings." mark="warning" class={stackedRow}>
+          <Row title="Claude Code is not installed in this environment" description="You can still view and edit settings." mark="warning">
             {#snippet control()}{@render howToInstall()}{/snippet}
           </Row>
         </div>
@@ -403,7 +402,7 @@
       <!-- Not keyed by position in the whole list: a finding that arrives later would replace the buttons below it, and focus with them. -->
       {#each card.problems as item (item.id)}
         <div role="alert" class="*:rounded-[inherit]">
-          <Row title={item.title} description={item.body} mark={item.mark} backquoted={item.backquoted} class={stackedRow}>
+          <Row title={item.title} description={item.body} mark={item.mark} backquoted={item.backquoted}>
             {#snippet control()}
               {#if item.action}<Button variant="outline" onclick={item.action.run}>{item.action.label}</Button>{/if}
             {/snippet}

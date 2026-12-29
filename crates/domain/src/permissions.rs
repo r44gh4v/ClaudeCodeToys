@@ -286,7 +286,8 @@ pub fn analyse_rule(text: &str, list: RuleList) -> RuleAnalysis {
             notes.push(format!("`{spec}` has no space before the wildcard, so it also matches longer command names (for example `ls*` matches `lsof`)."));
         }
         if shell_tool(tool) && list == RuleList::Deny && !is_wild(spec) {
-            notes.push("Shell block rules match the command text. The same action written another way (for example `git -C . push`) is not covered.".to_owned());
+            notes
+                .push("Shell block rules match the command text. The same action written another way (for example `git -C . push`) is not covered.".to_owned());
         }
     }
     if valid && !tool.starts_with("mcp__") && !tool.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '*') {
