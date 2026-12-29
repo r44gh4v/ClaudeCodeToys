@@ -224,7 +224,7 @@
     <Button
       variant="ghost"
       size="icon-sm"
-      class="-ml-control-sm opacity-0 focus-visible:opacity-100 [[data-row]:focus-within_&]:opacity-100 [[data-row]:hover_&]:opacity-100"
+      class="-ml-control-sm opacity-0 focus-visible:opacity-100 max-[44rem]:order-last max-[44rem]:ml-0 [[data-row]:focus-within_&]:opacity-100 [[data-row]:hover_&]:opacity-100"
       aria-label={`Remove ${name} from ${removeWords}`}
       title={`Remove from ${removeWords}`}
       onclick={remove}
@@ -268,23 +268,25 @@
         {#if item.levels.length === 0}
           No settings file
         {:else}
-          <!-- The same at a glance. The list beside it says it, so the mark is not read out. -->
-          <span class="flex h-(--type-xs-line) items-center" aria-hidden="true">
-            <ScopeStack {contributors} winner={item.resolution?.winner ?? null} ignored={ignoredScopes} combined={item.resolution?.merge === "concat"} />
-          </span>
-          <ul aria-label={`Where ${name} is set`}>
-            {#each item.levels as level (level.scope)}
-              {const used = $derived(role(level))}
-              <li class="flex flex-wrap gap-x-2">
-                <span class="text-fg-muted">{levelWords(level.scope, project)}:</span>
-                <!-- How many there are is no secret, so a map or a list is counted even when it holds one. -->
-                <span class="wrap-anywhere">
-                  {level.hidden && typeof level.value !== "object" ? MASK : valueText(level.value, entry, item.key)}
-                </span>
-                <span class={cn(used === "In use" || used === "Included" ? "text-fg font-medium" : "text-fg-subtle")}>{used}</span>
-              </li>
-            {/each}
-          </ul>
+          <div class="flex min-w-0 items-start gap-3">
+            <!-- The same at a glance. The list beside it says it, so the mark is not read out. -->
+            <span class="flex h-(--type-xs-line) shrink-0 items-center" aria-hidden="true">
+              <ScopeStack {contributors} winner={item.resolution?.winner ?? null} ignored={ignoredScopes} combined={item.resolution?.merge === "concat"} />
+            </span>
+            <ul class="min-w-0" aria-label={`Where ${name} is set`}>
+              {#each item.levels as level (level.scope)}
+                {const used = $derived(role(level))}
+                <li class="flex flex-wrap gap-x-2">
+                  <span class="text-fg-muted">{levelWords(level.scope, project)}:</span>
+                  <!-- How many there are is no secret, so a map or a list is counted even when it holds one. -->
+                  <span class="wrap-anywhere">
+                    {level.hidden && typeof level.value !== "object" ? MASK : valueText(level.value, entry, item.key)}
+                  </span>
+                  <span class={cn(used === "In use" || used === "Included" ? "text-fg font-medium" : "text-fg-subtle")}>{used}</span>
+                </li>
+              {/each}
+            </ul>
+          </div>
         {/if}
       </dd>
       {#if scope === "effective"}

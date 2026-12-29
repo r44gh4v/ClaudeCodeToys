@@ -749,6 +749,7 @@ svg.lucide.text-fg-subtle,
   .group\/button:is(:disabled, [aria-disabled="true"]) {
     color: GrayText;
     border-color: GrayText;
+    opacity: 1;
   }
 
   /* The cross that empties a search is a filled shape, which would be painted away. */
