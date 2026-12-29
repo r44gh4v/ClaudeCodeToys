@@ -42,6 +42,7 @@
     Textarea,
     scopeMeta,
   } from "@/design-system";
+  import { isModeList, modeWord } from "@/components/value/describe";
   import ChangedOnDisk from "@/components/ChangedOnDisk.svelte";
   import HiddenCredential from "@/components/HiddenCredential.svelte";
   import { ownerMeta } from "@/components/OwnerChip.svelte";
@@ -187,13 +188,16 @@
   const folded = $derived(readOnly ? fields.filter((field) => values[field.key] !== undefined) : [...primary, ...setSecondary]);
   const shownFields = $derived(showAll ? fields : folded);
 
+  /** The field that says how sessions start, whose values have plain names. */
+  const isModeField = (field: FieldSpec) => isModeList(field.choices.map((value) => ({ value })));
+
   /** What a field of a document that cannot be changed holds, in words. */
   function fieldText(field: FieldSpec, value: JsonValue | undefined): string {
     if (value === undefined || value === null || value === "") return "Not set";
     if (field.shape === "boolean") return value === true || value === "true" || value === "yes" ? "On" : "Off";
     if (field.shape === "structured") return "Set. This field holds nested values: read it in the text below.";
     if (Array.isArray(value)) return value.map(String).join(", ");
-    return String(value);
+    return isModeField(field) ? modeWord(String(value)) : String(value);
   }
 
   // Field changes are applied one after another, each to the text the one
@@ -431,15 +435,21 @@
             </div>
             <div class={cn("flex min-w-0 items-center", !(readOnly && wide) && "justify-end")} data-row-control={!readOnly && (field.shape === "boolean" || field.shape === "choice") ? "" : undefined}>
               {#if readOnly}
-                <span data-field-value class={cn("min-w-0 wrap-anywhere", value === undefined ? "text-fg-subtle" : "text-fg", field.shape === "list" && "font-mono text-xs")}>{fieldText(field, value)}</span>
+                <span data-field-value class={cn("min-w-0 wrap-anywhere", value === undefined ? "text-fg-subtle" : "text-fg", field.shape === "list" && "font-mono text-xs")}>{fieldText(field, value)}{#if isModeField(field) && typeof value === "string"}<code class="text-fg-subtle ml-2">{value}</code>{/if}</span>
               {:else if field.shape === "boolean"}
                 <Switch {id} checked={value === true || value === "true" || value === "yes"} onCheckedChange={(checked) => setField(field, checked)} />
               {:else if field.shape === "choice"}
                 <Select type="single" value={typeof value === "string" ? value : UNSET} onValueChange={(next) => setField(field, next === UNSET ? undefined : next)}>
-                  <SelectTrigger {id} class="w-full">{typeof value === "string" ? value : "Not set"}</SelectTrigger>
+                  <SelectTrigger {id} class="w-full">{typeof value === "string" ? (isModeField(field) ? modeWord(value) : value) : "Not set"}</SelectTrigger>
                   <SelectContent>
                     <SelectItem value={UNSET} label="Not set"><span class="text-fg-muted">Not set</span></SelectItem>
-                    {#each field.choices as choice (choice)}<SelectItem value={choice} label={choice}>{choice}</SelectItem>{/each}
+                    {#each field.choices as choice (choice)}
+                      {#if isModeField(field)}
+                        <SelectItem value={choice} label={modeWord(choice)}>{modeWord(choice)} <code class="text-fg-subtle text-xs">{choice}</code></SelectItem>
+                      {:else}
+                        <SelectItem value={choice} label={choice}>{choice}</SelectItem>
+                      {/if}
+                    {/each}
                   </SelectContent>
                 </Select>
               {:else if field.shape === "number"}

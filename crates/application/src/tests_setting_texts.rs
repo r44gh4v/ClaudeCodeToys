@@ -140,6 +140,23 @@ fn a_summary_does_not_leave_out_what_a_person_would_be_surprised_by() {
     }
 }
 
+/// The long description of a setting names a starting mode the way the pages
+/// do, with the value that is written in the file beside it.
+#[tokio::test]
+async fn a_long_description_names_a_starting_mode_plainly() {
+    let view = app(Arc::new(MemoryFs::new()), Arc::new(MemoryRegistry::default())).registry_get(settings_query()).await.expect("list");
+    let modes = &named(&view.entries, "permissions.defaultMode").description;
+    for (plain, value) in [("Ask first", "default"), ("Accept edits", "acceptEdits"), ("Plan only", "plan"), ("Skip all questions", "bypassPermissions")] {
+        assert!(modes.contains(&format!("{plain} (`{value}`)")), "{modes}");
+    }
+    for entry in &view.entries {
+        for value in ["acceptEdits", "bypassPermissions", "dontAsk"] {
+            let bare = entry.description.replace(&format!("(`{value}`)"), "");
+            assert!(!bare.contains(value), "{} shows {value}: {}", entry.name, entry.description);
+        }
+    }
+}
+
 fn app(fs: Arc<MemoryFs>, registry: Arc<MemoryRegistry>) -> AppApi {
     AppApi::new(
         AppInfo {

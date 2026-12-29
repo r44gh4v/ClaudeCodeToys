@@ -137,13 +137,13 @@ pub fn assess_document(kind: LoadedKind, before: &[&str], after: &str) -> Vec<As
     let freest = old.iter().filter_map(mode).map(|mode| mode_freedom(&mode)).max().unwrap_or(0);
     if let Some(chosen) = mode(&new).filter(|chosen| mode_freedom(chosen) > freest) {
         let said = match chosen.as_str() {
-            "bypassPermissions" => Some((Level::Danger, "runs every command and edits any file without asking")),
-            "auto" => Some((Level::Warning, "stops asking for routine approvals and lets a background classifier decide")),
-            "acceptEdits" => Some((Level::Warning, "changes, moves and deletes files without asking")),
+            "bypassPermissions" => Some((Level::Danger, "Skip all questions", "runs every command and edits any file without asking")),
+            "auto" => Some((Level::Warning, "Auto mode", "stops asking for routine approvals and lets a background classifier decide")),
+            "acceptEdits" => Some((Level::Warning, "Accept edits", "changes, moves and deletes files without asking")),
             _ => None,
         };
-        if let Some((level, does)) = said {
-            let message = format!("This {noun} sets the permission mode `{chosen}`: while it works, Claude {does}.");
+        if let Some((level, name, does)) = said {
+            let message = format!("This {noun} sets the permission mode \"{name}\" (`{chosen}`): while it works, Claude {does}.");
             findings.push(finding(level, "document.permission-mode", message, true));
         }
     }
@@ -236,6 +236,7 @@ mod tests {
     fn a_freer_permission_mode_is_asked_about() {
         let bypass = asked(LoadedKind::Agent, "document.permission-mode", PLAIN, &with("permissionMode: bypassPermissions"));
         assert_eq!(bypass.level, Level::Danger);
+        assert!(bypass.message.contains("\"Skip all questions\" (`bypassPermissions`)"), "{}", bypass.message);
         asked(LoadedKind::Agent, "document.permission-mode", PLAIN, &with("permissionMode: auto"));
         asked(LoadedKind::Agent, "document.permission-mode", PLAIN, &with("permissionMode: acceptEdits"));
         asked(LoadedKind::Agent, "document.permission-mode", &with("permissionMode: acceptEdits"), &with("permissionMode: auto"));

@@ -30,6 +30,10 @@ pub struct SettingText {
     /// What an empty field says.
     #[serde(default)]
     pub placeholder: Option<String>,
+    /// A long description written for this project, in place of a source's
+    /// that names values otherwise than the pages do.
+    #[serde(default)]
+    pub details: Option<String>,
 }
 
 /// The texts by setting key.
@@ -47,13 +51,17 @@ impl SettingTexts {
     }
 
     /// Gives every setting that has a text its title and summary. The long
-    /// description stays, and a setting without a text is left as it is. A
-    /// fact from a source always wins over the one written here.
+    /// description stays unless the text has its own, and a setting without a
+    /// text is left as it is. A fact from a source always wins over the one
+    /// written here.
     pub fn annotate(&self, entries: &mut [CapabilityEntry]) {
         for entry in entries.iter_mut().filter(|entry| entry.kind == CapabilityKind::Setting) {
             if let Some(text) = self.get(&entry.name) {
                 entry.title = Some(text.title.clone());
                 entry.summary = Some(text.summary.clone());
+                if let Some(details) = &text.details {
+                    entry.description = details.clone();
+                }
                 let Some(value) = entry.value.as_mut() else { continue };
                 value.default = value.default.take().or_else(|| text.default.clone());
                 value.placeholder = value.placeholder.take().or_else(|| text.placeholder.clone());

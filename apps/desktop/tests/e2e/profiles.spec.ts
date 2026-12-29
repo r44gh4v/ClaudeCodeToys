@@ -223,3 +223,13 @@ test("the answer styles found on this computer are offered", async ({ app }) => 
   await view(app, "JSON").click();
   await expect(json(app)).toHaveValue(/"outputStyle": "Terse"/);
 });
+
+test("a starting mode is compared in its plain name, with the value beside it", async ({ app }) => {
+  await openPage(app, "Profiles");
+  const main = app.getByRole("main");
+  await main.getByText("Fewer prompts for edits", { exact: true }).first().click();
+  await main.getByRole("button", { name: "Compare", exact: true }).click();
+  const row = main.getByRole("row", { name: /permissions\.defaultMode/ });
+  await expect(row.getByRole("cell").first()).toContainText("Accept edits");
+  await expect(row.getByRole("cell").first().locator("code")).toHaveText("acceptEdits");
+});
