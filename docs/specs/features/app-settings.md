@@ -34,7 +34,7 @@ Let the user make the app itself work their way: its look, its keyboard shortcut
 
 ### Appearance
 
-5. **Light or dark** is "System" (the default, which follows the system while the app is open), "Light" or "Dark". Ctrl+Shift+L (⇧⌘L on macOS) switches between light and dark, which sets one of the two.
+5. **Light or dark** is "System" (the default, which follows the system while the app is open), "Light" or "Dark". Ctrl+Shift+L (⇧⌘L on macOS) switches between light and dark, which sets one of the two. The desktop app's title bar takes the same choice, and "System" hands it back to the computer.
 6. **Spacing** is "Comfortable" (the default) or "Compact".
 7. **Typeface** is "Geist" (bundled, the default) or "System".
 8. **Less movement** cuts animations and transitions to nothing, and none repeats. The system's setting for reduced motion is respected whatever is chosen.
@@ -241,7 +241,7 @@ The page registry (pages and groups), the Overview, Projects, search, the design
 | 10 | `stores/preferences.test.ts`; `lib/preferences.test.ts`; `infrastructure/src/sqlite.rs::a_damaged_arrangement_is_handed_on_to_be_reported`. No journey: the backend refuses a value it could not read, so the browser tests cannot store one |
 | 11 | `domain/src/preferences.rs` tests; `application/src/preferences.rs::known_preferences_are_stored_only_in_a_shape_the_interface_reads` |
 | 12 | Journey "export the preferences to a file and import them back"; `domain/src/preferences.rs::an_exported_file_reads_back_the_same`, `an_import_says_what_it_left_out`, `files_that_are_not_preferences_are_refused_with_the_reason`; `application/src/preferences.rs` tests |
-| 13 | Journey "light or dark, spacing and movement apply at once and are remembered" (`appearance.spec.ts`); `themes/appearance.test.ts` (first paint, typeface, movement) |
+| 13 | Journey "light or dark, spacing and movement apply at once and are remembered" (`appearance.spec.ts`); `themes/appearance.test.ts` (first paint, typeface, movement, what the window is told); for the title bar, the desktop trials `theme` and, on Windows, `system-theme` |
 | 14 | Journey "less movement stops what would repeat for ever, such as a loading spinner" |
 | 15 | Journey "restore the defaults after being asked, and undo it"; `features/preferences/AppSettingsPage.test.ts` |
 | 16 | Journeys "see how this copy is updated, and open the releases page", "the licences can be read inside the app, and the privacy page opened" and those of `distribution.spec.ts` for removing the data; `features/preferences/DataSection.test.ts` |
