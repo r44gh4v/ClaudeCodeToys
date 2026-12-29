@@ -44,6 +44,10 @@ function windowsSystem() {
   return {
     windows: (pid) => ask("windows", { pid }),
     close: (id) => ask("close", { id }),
+    /** "dark" or "light", as the title bar is drawn; null where Windows does not say. */
+    theme: (id) => ask("theme", { id }),
+    /** Sets the light or dark of Windows for this account and tells every window. Returns what was set before. */
+    setSystemTheme: (light) => ask("system-theme", { light }),
     minimise: (id) => ask("show", { id, command: 7 }),
     restore: (id) => ask("show", { id, command: 9 }),
     processes: () => ask("processes"),
@@ -88,6 +92,7 @@ function linuxSystem() {
         .filter((window) => window.title === "ClaudeCodeToys" || !window.minimised);
     },
     close: async (id) => void execFileSync("python3", [path.join(here, "x11-close.py"), String(id)]),
+    theme: async (id) => execFileSync("python3", [path.join(here, "x11-theme.py"), String(id)], { encoding: "utf8" }).trim(),
     minimise: async (id) => void run("xdotool", ["windowminimize", String(id)]),
     restore: async (id) => void run("xdotool", ["windowmap", String(id), "windowactivate", String(id)]),
     processes,

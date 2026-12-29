@@ -7,6 +7,7 @@
 mod address;
 mod close;
 mod menu;
+mod theme;
 
 use std::sync::Arc;
 
@@ -168,7 +169,21 @@ impl cct_application::ports::AppWindow for MainWindow {
             WindowReport::Unsaved { unsaved } => guard.lock().set_unsaved(unsaved),
             WindowReport::CloseReceived => guard.lock().page_received(),
             WindowReport::Close => destroy_main_window(&self.app),
+            WindowReport::Theme { theme } => {
+                if let Some(theme) = self.app.state::<theme::KeptTheme>().choose(theme) {
+                    set_window_theme(&self.app, theme);
+                }
+            }
         }
+    }
+}
+
+/// `None` gives the window back to the system's light or dark.
+fn set_window_theme(app: &tauri::AppHandle, theme: Option<tauri::Theme>) {
+    if let Some(window) = app.get_webview_window("main")
+        && let Err(error) = window.set_theme(theme)
+    {
+        tracing::warn!(%error, "the window's light or dark could not be set");
     }
 }
 
@@ -441,11 +456,21 @@ pub fn run() {
     }));
     let result = builder
         .manage(close::SharedGuard::default())
+        .manage(theme::KeptTheme::default())
         .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event
-                && window.label() == "main"
-            {
-                close_requested(window.app_handle(), api);
+            if window.label() != "main" {
+                return;
+            }
+            match event {
+                tauri::WindowEvent::CloseRequested { api, .. } => close_requested(window.app_handle(), api),
+                // On Linux a change of the system's light or dark also reaches a
+                // window that was given one of its own.
+                tauri::WindowEvent::ThemeChanged(now) => {
+                    if let Some(theme) = window.state::<theme::KeptTheme>().restore(*now) {
+                        set_window_theme(window.app_handle(), Some(theme));
+                    }
+                }
+                _ => {}
             }
         })
         .on_page_load(|webview, payload| {

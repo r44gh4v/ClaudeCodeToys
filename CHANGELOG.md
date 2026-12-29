@@ -49,7 +49,7 @@ The first release. ClaudeCodeToys shows how Claude Code is set up on your comput
 
 ### Making it yours
 
-- One Settings page for the app: light or dark, following your system, comfortable or compact spacing, the bundled typeface or your system's own, and less movement. Your system's settings for more contrast and forced colours are followed too.
+- One Settings page for the app: light or dark, following your system, with the window's title bar to match, comfortable or compact spacing, the bundled typeface or your system's own, and less movement. Your system's settings for more contrast and forced colours are followed too.
 - Keyboard shortcuts you can change, and a sidebar and Overview you can arrange. These can be moved to another computer as a file.
 
 ### Installing

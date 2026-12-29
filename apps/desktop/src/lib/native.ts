@@ -2,7 +2,7 @@
  * Native desktop affordances that only exist inside the Tauri window.
  * In a plain browser (development, UI tests) they degrade gracefully.
  */
-import { backend } from "@/lib/ipc";
+import { type WindowTheme, backend } from "@/lib/ipc";
 import { isTypingTarget } from "@/lib/keys";
 
 export function inDesktopApp(): boolean {
@@ -51,6 +51,14 @@ export async function saveTextFile(name: string, text: string): Promise<SaveOutc
  */
 export function reportUnsaved(unsaved: boolean): void {
   if (inDesktopApp()) void backend.call("window_report", { kind: "unsaved", unsaved });
+}
+
+/**
+ * Tells the desktop window the light or dark chosen in the app, so that its
+ * title bar is drawn the same way. "system" hands it back to the system.
+ */
+export function reportTheme(theme: WindowTheme): void {
+  if (inDesktopApp()) void backend.call("window_report", { kind: "theme", theme }).catch(() => undefined);
 }
 
 /** F5 and Ctrl or Cmd with R, with or without Shift: the web view loads the page anew. */

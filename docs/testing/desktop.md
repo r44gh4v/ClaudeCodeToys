@@ -20,8 +20,10 @@ Every trial has its own `CLAUDE_CONFIG_DIR`, `CCT_DATA_DIR` and project folder, 
 | `trials/closing` | Unsaved text in an editor and a form, minimised window, dead page |
 | `trials/runs` | Escape and Cancel, closing while a command runs, 4000 lines of output |
 | `trials/files` | A change made outside, copying an MCP server without its credential, the save and folder dialogs |
+| `trials/theme` | The title bar takes the light or dark chosen in the app, at the change and at the next start, and goes back to the computer's: read from the window on Windows and Linux |
 | `trials/performance` | Records start time, first Overview, memory and idle processor use, with generous limits ([figures](performance.md)) |
 | `ci-only/app-data` | Windows only, because no other system had an earlier place: moving an earlier data folder, and a half-finished move. Both systems: Remove app data, and its failure dialog |
+| `ci-only/system-theme` | Windows only: after Light or Dark, "System" follows a change of the computer's light or dark again, title bar and page |
 
 ## How to start it
 
@@ -37,7 +39,7 @@ node --test --test-concurrency=1 trials/*.test.mjs
 
 The windows appear on your screen, and on Windows the app must not already be running, because a second start only brings the first forward. On macOS only `trials/smoke.test.mjs` and `trials/performance.test.mjs` run. On Linux, install `webkit2gtk-driver`, `xdotool`, `fluxbox` and `xvfb`, and put `dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" sh ./on-virtual-screen.sh` in front of the last command: the trials press keys, so they refuse to run on a real screen. `CCT_TRIAL_DIR` says where the throwaway folders go (default `target/desktop-trials`).
 
-`ci-only/` works on the signed-in account's real data folders and removes them. It refuses to run unless `GITHUB_ACTIONS`, `RUNNER_ENVIRONMENT=github-hosted` and `CCT_DESTRUCTIVE_TRIALS=1` are all set. Do not set them on your own machine.
+`ci-only/` works on the signed-in account's real data folders, which it removes, and on its light or dark setting, which it changes. It refuses to run unless `GITHUB_ACTIONS`, `RUNNER_ENVIRONMENT=github-hosted` and `CCT_DESTRUCTIVE_TRIALS=1` are all set. Do not set them on your own machine.
 
 ## Not covered
 

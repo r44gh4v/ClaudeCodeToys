@@ -1914,10 +1914,15 @@ repeatable: boolean, minimum?: number | null, maximum?: number | null, pattern?:
 export type ValueType = { "type": "boolean" } | { "type": "string" } | { "type": "number" } | { "type": "integer" } | { "type": "enum" } | { "type": "optional-string" } | { "type": "list", item: ValueType, } | { "type": "map", value: ValueType, } | { "type": "object" } | { "type": "unknown" };
 
 /**
- * What the page tells the desktop window, which decides whether closing it
- * needs a question.
+ * What the page tells the desktop window: what decides whether closing it
+ * needs a question, and the look its title bar is drawn in.
  */
-export type WindowReport = { "kind": "unsaved", unsaved: boolean, } | { "kind": "closeReceived" } | { "kind": "close" };
+export type WindowReport = { "kind": "unsaved", unsaved: boolean, } | { "kind": "closeReceived" } | { "kind": "close" } | { "kind": "theme", theme: WindowTheme, };
+
+/**
+ * The light or dark chosen in the app.
+ */
+export type WindowTheme = "system" | "light" | "dark";
 
 /**
  * WSL-specific facts about a distribution.
