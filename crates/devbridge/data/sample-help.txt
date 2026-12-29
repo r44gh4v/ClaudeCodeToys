@@ -1,0 +1,94 @@
+Usage: claude [options] [command] [prompt]
+
+Start a conversation in the folder you are in, or ask one question and leave.
+
+Arguments:
+  prompt  A value given on the command line.
+
+Options:
+  --add-dir <directories...>  Let Claude work in more folders than the current one.
+  --agent <agent>  Run the session as one of your agents.
+  --agents <json-or-file>  Define agents for this session only.
+  --allow-dangerously-skip-permissions  Make skipping every question a mode you can switch to.
+  --allowedTools, --allowed-tools <tools...>  Tools Claude may use without asking.
+  --append-system-prompt <prompt>  Add your own text to the instructions Claude starts with.
+  --autocompact <auto|tokens>  When to summarise a long conversation.
+  --ax-screen-reader  Print plain text that a screen reader reads well.
+  --bg, --background  Start the session and leave it running in the background.
+  --bare  Start with as little as possible loaded.
+  --betas <betas...>  Ask for features that are still being tried out.
+  --brief  Let Claude send you short messages while it works.
+  --chrome  Let Claude work with the Chrome browser.
+  --cloud [description|session_id|url]  Run the session on a computer in the cloud.
+  -c, --continue  Carry on with the last conversation held in this folder.
+  --dangerously-skip-permissions  Ask about nothing at all. For throwaway environments only.
+  -d, --debug [filter]  Print diagnostic messages, optionally only some kinds.
+  --debug-file <path>  Write diagnostic messages to this file.
+  --desktop  Continue in the desktop app.
+  --disable-slash-commands  Turn off slash commands and skills.
+  --disallowedTools, --disallowed-tools <tools...>  Tools Claude may not use.
+  --effort <level>  How much thinking to spend on each answer. (low, medium, high, xhigh, max)
+  --environment <environment_id>  The cloud environment to run in.
+  --exclude-dynamic-system-prompt-sections  Leave details of this computer out of the starting instructions. (default: false)
+  --fallback-model <model>  The model to use when the chosen one is busy.
+  --file <specs...>  Files to fetch before the session starts.
+  --fork-session  Carry on in a copy and leave the earlier conversation as it was.
+  --forward-subagent-text  Include what helper agents write in the output.
+  --from-pr [value]  Reopen the conversation that belongs to a pull request.
+  -h, --help  Show this help.
+  --ide  Connect to your editor when the session starts.
+  --include-hook-events  Report each hook as it runs.
+  --include-partial-messages  Send the answer in pieces while it is written.
+  --input-format <format>  The shape of what you send when answering once. (choices: "text", "stream-json")
+  --json-schema <schema>  Require the answer to match this shape.
+  --max-budget-usd <amount>  Stop once the session has cost this much.
+  --mcp-config <configs...>  Load MCP servers from files or from JSON text.
+  --model <model>  Choose the model for this session.
+  -n, --name <name>  A name for the session, shown when you reopen it.
+  --no-chrome  Leave the Chrome browser alone.
+  --no-session-persistence  Do not keep the conversation on disk.
+  --output-format <format>  The shape of the answer when answering once. (choices: "text", "json", "stream-json")
+  --permission-mode <mode>  How strictly Claude asks before acting. (choices: "acceptEdits", "auto", "bypassPermissions", "manual", "dontAsk", "plan")
+  --permission-prompts <target>  Who answers when Claude needs permission. (choices: "host", "none", default: "host")
+  --plugin-dir <path>  Load a plugin from a folder for this session. (default: []) [repeatable]
+  --plugin-url <url>  Load a plugin from a web address for this session. (default: []) [repeatable]
+  -p, --print  Answer once and leave, without the interactive screen.
+  --prompt-suggestions [value]  Offer a next message after each answer. (choices: "true", "false", "1", "0", "yes", "no", "on", "off", preset: "true")
+  --remote-control [name]  Let you steer the session from another device.
+  --remote-control-session-name-prefix <prefix>  How sessions you steer from elsewhere are named. (default: hostname)
+  --replay-user-messages  Echo what you send back in the output.
+  --restricted  Run with fewer abilities.
+  -r, --resume [value]  Reopen an earlier conversation.
+  --safe-mode  Start without your customisations, to find a fault.
+  --session-id <uuid>  Use this identifier for the conversation.
+  --setting-sources <sources>  Which settings files to read. (user, project, local)
+  --settings <file-or-json>  Load more settings from a file or from JSON text.
+  --strict-mcp-config  Use only the MCP servers given on this line.
+  --system-prompt <prompt>  Replace the instructions Claude starts with.
+  --system-prompt-snapshot <on|off>  Keep the starting instructions the same across a session. (choices: "on", "off")
+  --teleport [session]  Bring a cloud session to this computer.
+  --tmux  Open the session's own working copy in a tmux window.
+  --tools <tools...>  Which built-in tools the session has.
+  --verbose  Show more of what is happening.
+  -v, --version  Print the version number.
+  -w, --worktree [name]  Work in a separate copy of the repository.
+
+Commands:
+  agents [options]  See the agents working in the background.
+  attach <id|name>  Open a background session in this terminal.
+  auth  Sign in, sign out, and see who is signed in.
+  auto-mode  See and change the rules of automatic mode.
+  doctor  Check that the installation is healthy.
+  gateway [options]  Run a gateway for an organisation.
+  import [options] [source]  Bring in settings from another tool.
+  install [options] [target]  Install a chosen version.
+  logs <id|name>  Show what a background session printed.
+  mcp  Set up and manage MCP servers.
+  plugin|plugins  Install and manage plugins.
+  purge [options] [path]  Delete what is kept about a project.
+  respawn [options] [id]  Restart a background session.
+  rm <id>  Remove a background session.
+  setup-token  Make a sign-in token that lasts a long time.
+  stop|kill <id>  Stop a background session.
+  ultrareview [options] [target]  Have several agents in the cloud review your changes.
+  update|upgrade  Install the newest version.
