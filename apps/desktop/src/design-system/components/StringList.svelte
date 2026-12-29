@@ -22,9 +22,11 @@
     empty?: string;
     /** Extra content per entry, such as an explanation. */
     detail?: Snippet<[string]>;
+    /** An entry in plain words. Where there are some, the entry itself stands below them, muted. */
+    words?: (item: string) => string | undefined;
   }
 
-  let { items, onchange, label, placeholder = "Add an entry", mono = false, disabled = false, empty = "Nothing here yet.", detail, pending = $bindable(false) }: Props = $props();
+  let { items, onchange, label, placeholder = "Add an entry", mono = false, disabled = false, empty = "Nothing here yet.", detail, words, pending = $bindable(false) }: Props = $props();
   let draft = $state("");
 
   $effect(() => {
@@ -50,7 +52,9 @@
       {#each items as item, index (`${index} ${item}`)}
         <li class="flex items-start gap-2 py-1.5 pr-1.5 pl-3">
           <div class="min-w-0 flex-1 py-0.5">
-            <div class={cn("text-fg break-words", mono && "font-mono text-xs leading-5")}>{item}</div>
+            {const said = $derived(words?.(item))}
+            {#if said}<div class="text-fg break-words">{said}</div>{/if}
+            <div class={cn("break-words", said ? "text-fg-subtle" : "text-fg", mono && "font-mono text-xs leading-5")}>{item}</div>
             {#if detail}<div class="text-fg-muted mt-0.5 text-xs">{@render detail(item)}</div>{/if}
           </div>
           {#if !disabled}

@@ -10,7 +10,8 @@
   import { editorKind, isInline, valueWords } from "@/components/value/describe";
   import { Button, Chip, CodeText, Row, RowMenu, scopeMeta } from "@/design-system";
   import { cn } from "@/lib/cn";
-  import type { JsonValue, ProfileFinding, Severity } from "@/lib/ipc";
+  import type { JsonValue, ProfileFinding, RuleList, Severity } from "@/lib/ipc";
+  import { useCommand } from "@/lib/query";
   import { type ProfileRow, credentialsAt, editorFor, holdsList, isEmptyGroup, onceEach, organisationOnly } from "./model";
 
   interface Props {
@@ -50,6 +51,20 @@
 
   const nothing = $derived(isEmptyGroup(row.value));
   const entries = $derived(Array.isArray(row.value) ? row.value.map(String) : []);
+
+  // A permission rule is said as the Permissions page says it, with the rule below.
+  const ruleList = $derived(row.path.length === 2 && row.path[0] === "permissions" ? (["allow", "ask", "deny"] as const).find((list) => list === row.path[1]) : undefined);
+  const rules = $derived(ruleList && !concealEditor ? entries : []);
+  const reports = useCommand("permissions_explain", () => ({ rules: rules.map((rule) => ({ rule, list: ruleList as RuleList })) }), {
+    enabled: () => rules.length > 0,
+    staleTime: Infinity,
+    keepPrevious: true,
+  });
+  /** Nothing for a rule that Claude Code would skip: only the rule itself is honest there. */
+  function ruleWords(rule: string): string | undefined {
+    const report = reports.data?.find((found) => found.analysis.rule === rule.trim());
+    return report?.analysis.valid ? report.title : undefined;
+  }
 
   /** A value that cannot be changed here, in words. */
   const plainValue = $derived(
@@ -95,8 +110,14 @@
       {:else if !editable && kind === "string-list"}
         <!-- Plain lines: a list that cannot be changed needs no box of its own. -->
         {#if entries.length > 0}
-          <ul aria-label={row.title} class="text-fg flex flex-col gap-1 font-mono text-xs wrap-anywhere">
-            {#each entries as item, index (`${index} ${item}`)}<li>{item}</li>{/each}
+          <ul aria-label={row.title} class="flex flex-col gap-2 text-xs wrap-anywhere">
+            {#each entries as item, index (`${index} ${item}`)}
+              {const said = $derived(ruleWords(item))}
+              <li>
+                {#if said}<span class="text-fg block">{said}</span>{/if}
+                <code class={cn("block", said ? "text-fg-subtle" : "text-fg")}>{item}</code>
+              </li>
+            {/each}
           </ul>
         {/if}
       {:else}
@@ -106,6 +127,7 @@
             {kind}
             value={row.value}
             label={row.title}
+            words={ruleList ? ruleWords : undefined}
             {draftKey}
             disabled={!editable}
             secretKeys={revealed ? [] : credentials}

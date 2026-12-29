@@ -47,7 +47,7 @@ A profile is a named fragment of a settings file. Applying one sets exactly the 
 11. "Compare" shows a profile beside another profile, or beside the settings file of the level chosen in the sentence under the title. Each is named by its plain title with its dotted key beneath, and a list is written one entry to a line. Against a file only the profile's settings are listed, and a list differs only when the file lacks one of the profile's entries (a plugin's list of versions differs when it is not the same list). Both sides are masked; whether they differ is judged from the real values.
 12. While a draft is edited, `profiles_check` says what to show beside each setting: a value of the wrong type or outside its limits and a credential (both stop the save), and, in the words the review of a change uses, what weakens protection or names a command, and a value that is not among the listed choices. The confirmation itself stays where the profile is applied.
 13. Credentials are masked in the form, as on the Claude settings page. The JSON view cannot mask, so a draft that holds one is shown there only after a button is pressed.
-14. Beside a list, the form says that applying the profile adds to the list in the file and removes nothing.
+14. Beside a list, the form says that applying the profile adds to the list in the file and removes nothing. A permission rule is said in the plain words of the Permissions page, with the rule below it; one Claude Code would skip shows the rule alone.
 
 ## Non-functional requirements
 
