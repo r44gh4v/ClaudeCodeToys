@@ -17,7 +17,7 @@ Start with an instruction file. A few clear lines help more than many pages, bec
 
 ## Write one
 
-1. Open the page and press **New instruction file**, **New rule**, **New skill**, **New command**, **New output style** or **New agent**.
+1. Open the page and press **New** beside the list you want to add to: **Files** or **Rules** on **Instructions**; **Skills**, **Commands** or **Output styles** on **Skills and commands**; the list of agents on **Agents**.
 2. Choose where it belongs: for you everywhere, or for one project.
 3. Give it a name, if asked, start from the outline or from a template of your own, and press **Continue**.
 4. Write. The common fields are also shown as a form, and the app points out what is missing.

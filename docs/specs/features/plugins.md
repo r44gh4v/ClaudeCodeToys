@@ -88,7 +88,8 @@ Environments (the active installation), Settings (enablement), the change flow. 
 
 ## Edge cases
 
-- No `installed_plugins.json`: an empty list. A file that does not parse (this one or `known_marketplaces.json`): an empty list and a note with the file, the line and what to do, without the parser's words or anything from the file.
+- No `installed_plugins.json`: an empty list. A file that does not parse or cannot be read (this one or `known_marketplaces.json`): an empty list and a note with the file and what to do (and the line, where it does not parse), without the parser's words or anything from the file. The page then says "Not known until the file is fixed" instead of that nothing is installed.
+- A settings file that is not valid JSON is named with "Fix it as text", and switching plugins at its level is off until it is fixed.
 - A plugin id without `@` has an empty marketplace, shown as "no marketplace".
 - A plugin that no settings file mentions has `enabled` absent and its switch shows on.
 - A plugin set by a managed file adds a note that some plugins cannot be changed here. The switch still writes the chosen level's file.

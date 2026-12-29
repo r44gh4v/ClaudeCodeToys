@@ -51,7 +51,7 @@ Show the hooks set up in a settings file, say plainly what each one runs and whe
 
     Every addition, duplicate or change made in the dialog opens the review before it is saved, whether or not the backend asks for confirmation, so the user always sees the exact change. Removing a hook is saved at once with Undo.
 
-11. Managed and In effect are read-only. A settings file that is not valid JSON is read-only here.
+11. Managed and In effect are read-only. A settings file that is not valid JSON is read-only here: the page names it, with "Fix it as text", and an empty list beside it says "No hooks in the files that can be read."
 12. In every view, hooks that come from plugins (`hooks/hooks.json`, what `plugin.json` names, and their skills), skills and agents are listed, each titled like your own with where it comes from and the moment on the line below, masked and read-only, with what runs in the details, with their arguments and every other field that decides what they do. Those of a plugin that is turned off say so. A file that a link leads out of the plugin is not read.
 13. Entries Claude Code cannot use (an event that is not a list, a group without hooks, a hook without a type, a broken plugin file) are reported.
 14. Ready-made hooks, import and export are in the "..." menu at the top of the page. Ready-made hooks are offered when the level can be edited: a notification (macOS, Linux) or sound (Windows, WSL) when Claude Code waits, and formatting a changed file with the project's own Prettier (version 2 or 3). Each command is shown in full, and adding one opens the review.
