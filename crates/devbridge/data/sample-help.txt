@@ -75,7 +75,7 @@ Options:
 
 Commands:
   agents [options]  See the agents working in the background.
-  attach <id|name>  Open a background session in this terminal.
+  attach <id|name>  Bring a session running in the background back here.
   auth  Sign in, sign out, and see who is signed in.
   auto-mode  See and change the rules of automatic mode.
   doctor  Check that the installation is healthy.
@@ -86,7 +86,7 @@ Commands:
   mcp  Set up and manage MCP servers.
   plugin|plugins  Install and manage plugins.
   purge [options] [path]  Delete what is kept about a project.
-  respawn [options] [id]  Restart a background session.
+  respawn [options] [id]  Start a stopped background session again.
   rm <id>  Remove a background session.
   setup-token  Make a sign-in token that lasts a long time.
   stop|kill <id>  Stop a background session.
