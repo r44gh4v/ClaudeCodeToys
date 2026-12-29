@@ -35,7 +35,7 @@
   let { kind, spec, value, fallback, label, disabled = false, words = false, unset, onchange }: Props = $props();
 
   const id = $props.id();
-  const said = (option: string) => (words && spec?.accepted.some((accepted) => accepted.value === option) ? valueWords(option) : option);
+  const said = (option: string) => (words && spec?.accepted.some((accepted) => accepted.value === option) ? valueWords(option, spec.accepted) : option);
   // Off would be a claim nothing supports.
   const unknownSwitch = $derived(unset !== undefined && value === undefined && fallback === undefined);
   const shown = $derived(value !== undefined ? value : fallback);

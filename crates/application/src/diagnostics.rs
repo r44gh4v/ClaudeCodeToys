@@ -471,8 +471,8 @@ impl DiagnosticsService {
                 "permissions.skip-bypass-prompt",
                 Severity::Warning,
                 "Permissions",
-                "The warning before bypass mode is turned off",
-                "Claude Code enters bypass mode without showing its confirmation dialog.",
+                "The warning before \"Skip all questions\" is turned off",
+                "Claude Code starts that way without showing its confirmation dialog.",
                 route_to("settings", &[("scope", "effective"), ("key", "skipDangerousModePermissionPrompt")]),
                 Some("Show the setting"),
             );

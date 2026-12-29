@@ -1,23 +1,23 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import Activity from "@lucide/svelte/icons/activity";
+  import { MediaQuery } from "svelte/reactivity";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
-  import Pencil from "@lucide/svelte/icons/pencil";
-  import Plug from "@lucide/svelte/icons/plug";
   import Plus from "@lucide/svelte/icons/plus";
-  import Trash2 from "@lucide/svelte/icons/trash-2";
-  import Files from "@lucide/svelte/icons/copy";
+  import MiddleEllipsis from "@/components/MiddleEllipsis.svelte";
+  import NoteLine from "@/components/NoteLine.svelte";
+  import QuietState from "@/components/QuietState.svelte";
   import RawFileEditor from "@/components/RawFileEditor.svelte";
+  import { levelName } from "@/components/levels";
   import {
     Button,
     Chip,
+    DetailList,
     Dialog,
     DialogContent,
     DialogDescription,
     DialogFooter,
     DialogHeader,
     DialogTitle,
-    EmptyState,
     ErrorState,
     Input,
     KeyValueList,
@@ -25,11 +25,12 @@
     LoadingRows,
     Notice,
     Page,
+    Row,
     Section,
     Segmented,
     Textarea,
   } from "@/design-system";
-  import { BackendError, type JsonValue, type McpCautionArgs, type McpScope, type McpServer, backend } from "@/lib/ipc";
+  import { BackendError, type JsonValue, type McpCautionArgs, type McpHealth, type McpScope, type McpServer, backend } from "@/lib/ipc";
   import { dateTime, relativeTime } from "@/lib/format";
   import { showHidden } from "@/lib/hidden";
   import { useCommand } from "@/lib/query";
@@ -42,9 +43,10 @@
   import McpTransfer from "./McpTransfer.svelte";
   import SignIn from "./SignIn.svelte";
   import SignOut from "./SignOut.svelte";
+  import WhoFor from "./WhoFor.svelte";
   import { connectionChecks } from "./checks.svelte";
   import { approvalOf } from "./decide";
-  import { canSignOut, explain, healthFor, healthLabels, howItStarts, placeName, signInFolder, startPlan, summary, unlisted } from "./health";
+  import { type RowState, canSignOut, explain, healthFor, healthLabels, howItStarts, placeName, rowState, signInFolder, startPlan, summary, unlisted } from "./health";
 
   const projects = useProjects();
   const project = $derived(projects.data?.find((item) => item.id === session.projectId));
@@ -53,12 +55,43 @@
   const settings = useCommand("settings_overview", () => query, { enabled: () => !projects.isPending });
   const localLayer = $derived(settings.data?.layers.find((layer) => layer.scope === "local"));
 
-  const scopeLabels: Record<McpScope, { label: string; hint: string; tone: string }> = {
-    user: { label: "Yours, everywhere", hint: "Stored by Claude Code for you. Loads in every project.", tone: "text-scope-user" },
-    project: { label: "Shared with the project", hint: "In the project's .mcp.json, usually committed to version control.", tone: "text-scope-project" },
-    local: { label: "Yours, this project", hint: "Stored by Claude Code for you. Loads only in this project.", tone: "text-scope-local" },
-    managed: { label: "From your organisation", hint: "Deployed by an administrator.", tone: "text-scope-managed" },
+  /** Where an entry of each level is kept. */
+  const scopeHints: Record<McpScope, string> = {
+    user: "Stored by Claude Code for you. Loads in every project.",
+    project: "In the project's .mcp.json, usually committed to version control.",
+    local: "Stored by Claude Code for you. Loads only in this project.",
+    managed: "Deployed by an administrator.",
   };
+  const who = (scope: McpScope) => levelName(scope, project?.name ?? null);
+  /** Whose entry of the same name is used in place of this one. */
+  const replacedWords: Record<McpScope, string> = {
+    user: "Replaced by yours",
+    project: "Replaced by the project's",
+    local: "Replaced by your own here",
+    managed: "Replaced by your organisation's",
+  };
+
+  // Below this width the state has no column of its own and stands under the name.
+  const narrow = new MediaQuery("(max-width: 939.98px)");
+
+  // Servers stand under whom they belong to.
+  const groups = $derived(
+    (
+      [
+        ["user", "Yours, in every project"],
+        ["local", project ? `Yours, in ${project.name} only` : "Yours, in this project only"],
+        ["project", project ? `From the project ${project.name}` : "From the project"],
+        ["managed", "From your organisation"],
+      ] as const
+    )
+      .map(([scope, title]) => ({ scope, title, servers: mcp.data?.servers.filter((server) => server.scope === scope) ?? [] }))
+      .filter((group) => group.servers.length > 0),
+  );
+
+  const projectFile = $derived(mcp.data?.projectFile);
+
+  // Which rows show their details.
+  let opened = $state<Record<string, boolean>>({});
 
   function endpoint(server: McpServer): string {
     return showHidden(server.url ?? [server.command ?? "", ...server.args].join(" ").trim());
@@ -119,6 +152,9 @@
     }
   }
 
+  /** What stands in the way shows below the form, which may have scrolled past it. */
+  const intoView = (node: HTMLElement) => node.scrollIntoView?.({ block: "nearest" });
+
   // Add dialog.
   let dialogOpen = $state(false);
   let name = $state("");
@@ -154,15 +190,6 @@
   });
   const addCautions = $derived(dialogOpen && cautioned.about === JSON.stringify(addRun()) ? cautioned.texts : []);
   const unfinishedPair = "Press Add to include the name and value you typed, or clear those boxes.";
-
-  const targets = $derived(
-    (["user", "project", "local"] as const).map((scope) => ({
-      value: scope,
-      label: scope === "user" ? "Me, everywhere" : scope === "project" ? "Project (shared)" : "Me, this project",
-      title: scopeLabels[scope].hint,
-      disabled: scope !== "user" && !project,
-    })),
-  );
 
   function buildConfig(): JsonValue {
     if (kind === "http") {
@@ -368,6 +395,8 @@
   const plan = $derived(startPlan(mcp.data?.servers ?? []));
   const others = $derived(report && mcp.data ? unlisted(report, mcp.data.servers) : []);
   let showOutput = $state(false);
+  // Said as a state and not by disabling the button, which would lose the focus on it.
+  const checkBusy = $derived(runner.busy || connectionChecks.running !== null);
 
   function startCheck() {
     confirmCheck = false;
@@ -376,78 +405,115 @@
   }
 
   let showRaw = $state(false);
+  const approvesAllNote = 'The setting "enableAllProjectMcpServers" is on, so every server a project defines starts automatically, including in projects you clone from others.';
+  const variable = "${NAME}";
   // One argument per line; the line breaks cannot be written in an attribute.
   const argsPlaceholder = "-y\n@modelcontextprotocol/server-filesystem\n.";
 </script>
 
-<Page
-  title="MCP servers"
-  description="Servers that give Claude extra tools, such as access to GitHub or a database. Each can be yours alone or shared with a project."
->
+<!-- The one thing a row says about its server. A state that asks nothing of the person is grey. -->
+{#snippet stateView(state: RowState, server: McpServer)}
+  {#if state === "replaced" && server.shadowedBy}
+    <Chip tone="warning" title="A server with the same name in a higher-priority place is used instead">{replacedWords[server.shadowedBy]}</Chip>
+  {:else if state === "off"}
+    <QuietState title="Claude Code does not start it">Turned off</QuietState>
+  {:else if state === "waiting"}
+    <Chip tone="warning" title="Claude Code asks before starting servers a project defines">Waiting for approval</Chip>
+  {:else if state === "checking"}
+    <Chip busy>Checking</Chip>
+  {:else if state === "missing"}
+    <QuietState title="The last check did not mention this server">No result</QuietState>
+  {:else if state !== "replaced"}
+    <!-- One that was not checked has no time at which it was. -->
+    {const at = $derived(state === "notChecked" ? undefined : report?.checkedAt)}
+    {@render result(state, at ? `Checked ${relativeTime(at)}` : undefined, at ? `Checked ${dateTime(at)}` : undefined)}
+  {/if}
+{/snippet}
+
+{#snippet result(health: McpHealth, sub?: string, title?: string)}
+  {const state = $derived(healthLabels[health])}
+  {#if state.tone === "neutral"}
+    <QuietState {sub} {title}>{state.label}</QuietState>
+  {:else}
+    <Chip tone={state.tone} {sub} {title}>{state.label}</Chip>
+  {/if}
+{/snippet}
+
+<Page title="MCP servers" description="Add-ons that give Claude more tools, such as your issue tracker or your notes.">
   {#snippet actions()}
+    <Button onclick={openDialog}><Plus /> Add server</Button>
     <Button
       variant="outline"
-      disabled={runner.busy || connectionChecks.running !== null || !mcp.data}
+      class="aria-disabled:opacity-50"
+      disabled={!mcp.data}
+      aria-disabled={checkBusy || undefined}
       title="Asks Claude Code to connect to each server and report the result. This starts the servers."
-      onclick={() => (confirmCheck = true)}
+      onclick={() => {
+        if (!checkBusy) confirmCheck = true;
+      }}
     >
-      {#if checkRunning}<LoaderCircle class="animate-spin" /> Checking…{:else}<Activity /> Check connections{/if}
+      {#if checkRunning}<LoaderCircle class="animate-spin" /> Checking…{:else}Check connections{/if}
     </Button>
-    <McpTransfer projectRoot={project?.path ?? null} add={addServer} />
-    <Button onclick={openDialog}><Plus /> Add server</Button>
+    <McpTransfer projectRoot={project?.path ?? null} project={project?.name ?? null} add={addServer} />
   {/snippet}
 
   {#if mcp.isPending}
-    <LoadingRows rows={4} label="Loading MCP servers" />
+    <LoadingRows rows={4} label="Loading MCP servers" titled />
   {:else if mcp.error}
     <ErrorState message={mcp.error.message} detail={mcp.error.detail} onretry={() => mcp.refetch()} />
   {:else if mcp.data}
     {#each mcp.data.notes as note (note)}
-      <Notice tone={note.includes("not valid JSON") ? "danger" : "info"}>{note}</Notice>
+      {#if note.includes("not valid JSON")}
+        <Notice tone="danger">{note}</Notice>
+      {:else}
+        <NoteLine text={note} warning={note.includes("could not be read")} />
+      {/if}
     {/each}
     {#if mcp.data.approvesAllProjectServers}
-      <Notice tone="warning" title="Project servers start without asking">
-        The setting "enableAllProjectMcpServers" is on, so every server a project defines starts automatically, including in projects you clone from others.
-      </Notice>
+      <Section>
+        <div role="alert">
+          <Row
+            title="Project servers start without asking"
+            description={approvesAllNote}
+          >
+            {#snippet leading()}<span class="rounded-pill bg-warning mt-1.5 size-[calc(var(--spacing)*1.75)]" aria-hidden="true"></span>{/snippet}
+          </Row>
+        </div>
+      </Section>
     {/if}
 
     {#if checkRunning}
-      <Notice tone="info" title="Checking connections">
-        {#snippet actions()}
-          <Button variant="outline" size="sm" onclick={() => void connectionChecks.cancel()}>Cancel check</Button>
-        {/snippet}
-        Claude Code is starting and contacting each server. This can take up to a minute.
-      </Notice>
+      <Section>
+        <div role="status">
+          <Row title="Checking connections" description="Claude Code is starting and contacting each server. This can take up to a minute.">
+            {#snippet control()}<Button variant="outline" size="sm" onclick={() => void connectionChecks.cancel()}>Cancel check</Button>{/snippet}
+          </Row>
+        </div>
+      </Section>
     {:else if checkError}
-      <Notice tone="danger" title="The check could not be run">{checkError}</Notice>
+      <Section>
+        <div role="alert">
+          <Row title="The check could not be run" description={checkError}>
+            {#snippet leading()}<span class="rounded-pill bg-danger mt-1.5 size-[calc(var(--spacing)*1.75)]" aria-hidden="true"></span>{/snippet}
+            {#snippet control()}<Button variant="outline" size="sm" onclick={() => (confirmCheck = true)}>Try again</Button>{/snippet}
+          </Row>
+        </div>
+      </Section>
     {/if}
     {#if report}
-      <section aria-label="Connection check" class="bg-surface rounded-surface flex flex-col gap-2 border-[length:var(--border-w)] px-4 py-3">
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span class="text-fg font-medium">Connections checked <time datetime={report.checkedAt} title={dateTime(report.checkedAt)}>{relativeTime(report.checkedAt)}</time></span>
-          <span class="text-fg-muted">{summary(report)}</span>
-          <Button variant="ghost" size="sm" class="ml-auto" aria-expanded={showOutput} onclick={() => (showOutput = !showOutput)}>
+      <section aria-label="Connection check" class="flex flex-col gap-1">
+        <div class="px-row-x flex flex-wrap items-center gap-x-4 gap-y-1">
+          <p class="text-fg-muted min-w-0 flex-1 basis-60 text-xs">
+            Connections checked <time datetime={report.checkedAt} title={dateTime(report.checkedAt)}>{relativeTime(report.checkedAt)}</time>. {summary(report, mcp.data.servers)}
+          </p>
+          <Button variant="ghost" size="sm" class="-mr-3" aria-expanded={showOutput} onclick={() => (showOutput = !showOutput)}>
             {showOutput ? "Hide what Claude Code printed" : "Show what Claude Code printed"}
           </Button>
         </div>
         {#if report.timedOut}
-          <p class="text-warning-fg text-xs">The check took too long and was stopped. Servers that had not answered by then show no result.</p>
+          <NoteLine warning text="The check took too long and was stopped. Servers that had not answered by then show no result." />
         {:else if report.exitCode !== 0 && report.servers.length === 0}
-          <p class="text-warning-fg text-xs">Claude Code could not finish the check. What it printed may say why.</p>
-        {/if}
-        {#if others.length > 0}
-          <ul class="flex flex-col gap-1" aria-label="Other servers Claude Code checked">
-            {#each others as other (other.name)}
-              <li class="flex flex-wrap items-center gap-2 text-xs">
-                <code class="text-fg">{other.name}</code>
-                <Chip tone={healthLabels[other.health].tone}>{healthLabels[other.health].label}</Chip>
-                <span class="text-fg-muted">Not listed above: it comes from a plugin or another place this page does not show.</span>
-                {#if other.health === "needsAuth"}
-                  <div class="w-full"><SignIn name={other.name} folder={null} {environment} /></div>
-                {/if}
-              </li>
-            {/each}
-          </ul>
+          <NoteLine warning text="Claude Code could not finish the check. What it printed may say why." />
         {/if}
         {#if showOutput}
           <div class="bg-sunken rounded-control max-h-64 overflow-auto px-3 py-2 font-mono text-xs" role="log" aria-label="What Claude Code printed">
@@ -461,85 +527,206 @@
     {/if}
 
     {#if mcp.data.servers.length === 0}
-      <div class="bg-surface rounded-surface border-[length:var(--border-w)]">
-        <EmptyState icon={Plug} title="No MCP servers yet" description="Add one to give Claude tools beyond reading and editing files.">
-          {#snippet actions()}<Button onclick={openDialog}><Plus /> Add server</Button>{/snippet}
-        </EmptyState>
-      </div>
-    {:else}
-      <Section title="Servers">
-        {#snippet aside()}<span class="text-fg-subtle text-xs tabular-nums">{mcp.data.servers.length}</span>{/snippet}
-        {#each mcp.data.servers as server (`${server.scope}:${server.name}`)}
+      <Section>
+        <p class="text-fg-muted min-h-row px-row-x py-row-y flex items-center text-xs">No servers yet.</p>
+      </Section>
+    {/if}
+    {#each groups as group (group.scope)}
+      <Section title={group.title} count={group.servers.length}>
+        {#each group.servers as server (`${server.scope}:${server.name}`)}
+          {const key = $derived(`${server.scope}:${server.name}`)}
           {const inactive = $derived(server.shadowedBy !== null && server.shadowedBy !== undefined)}
           {const health = $derived(healthFor(report, server))}
-          <div class="flex flex-wrap items-start gap-3 px-4 py-3" data-testid={`mcp-server-${server.scope}-${server.name}`}>
-            <div class="min-w-48 flex-1">
-              <div class="flex flex-wrap items-center gap-2">
-                <!-- A server another one replaces is shown quieter, in a colour that stays readable. -->
-                <span class={["font-medium", inactive ? "text-fg-muted" : "text-fg"]}>{server.name}</span>
-                <Chip class={scopeLabels[server.scope].tone} title={scopeLabels[server.scope].hint}>{scopeLabels[server.scope].label}</Chip>
-                <Chip mono>{server.transport}</Chip>
-                {#if server.approval === "pending"}<Chip tone="warning" title="Claude Code asks before starting servers a project defines">Waiting for approval</Chip>{/if}
-                {#if server.approval === "approved"}<Chip tone="success">Approved</Chip>{/if}
-                {#if server.approval === "rejected"}<Chip tone="danger">Turned off</Chip>{/if}
-                {#if inactive && server.shadowedBy}
-                  <Chip tone="warning" title="A server with the same name in a higher-priority place is used instead">Replaced by "{scopeLabels[server.shadowedBy].label}"</Chip>
-                {/if}
-                {#if health === "missing"}
-                  <Chip title="The last check did not mention this server">No result</Chip>
-                {:else if health}
-                  <Chip tone={healthLabels[health.health].tone} title={report ? `Checked ${dateTime(report.checkedAt)}` : undefined}>{healthLabels[health.health].label}</Chip>
-                {/if}
-              </div>
-              <code class="text-fg-muted mt-1 block text-xs break-all">{endpoint(server)}</code>
-              {#if server.envKeys.length + server.headerKeys.length > 0}
-                <p class="text-fg-subtle mt-1 text-xs">
-                  {server.envKeys.length > 0 ? `Variables: ${server.envKeys.join(", ")}. ` : ""}{server.headerKeys.length > 0 ? `Headers: ${server.headerKeys.join(", ")}. ` : ""}Values are never shown here.
-                </p>
-              {/if}
-              <!-- A server waiting for approval already says so; the check's reason would repeat it. -->
-              {#if health && health !== "missing" && explain(health) && !(health.health === "notChecked" && server.approval !== "not-needed" && server.approval !== "approved")}
-                <p class={["mt-1 text-xs", health.health === "failed" ? "text-danger-fg" : "text-fg-muted"]}>{explain(health)}</p>
-              {/if}
-              {#if health && health !== "missing" && health.health === "needsAuth"}
+          {const answer = $derived(health === "missing" ? null : health)}
+          {const state = $derived(rowState(report, server, checkRunning))}
+          {const approval = $derived(approvalOf(server.rejectedIn))}
+          {const mayDecide = $derived(server.scope === "project" && localLayer !== undefined)}
+          {const needsSignIn = $derived(answer?.health === "needsAuth")}
+          <!-- A server waiting for approval already says so; the check's reason would repeat it. -->
+          {const reason = $derived(
+            answer && !(answer.health === "notChecked" && server.approval !== "not-needed" && server.approval !== "approved") ? explain(answer) : null,
+          )}
+          {const turnedOffInside = $derived(server.scope !== "project" && server.approval === "rejected")}
+          {const blocked = $derived(server.scope === "project" ? approval.blocked : null)}
+          <!-- "Approved" asks nothing, so only the open row says it. -->
+          {const approved = $derived(server.approval === "approved")}
+          {const isOpen = $derived(opened[key] ?? false)}
+          {#snippet states()}
+            {#if state}{@render stateView(state, server)}{/if}
+          {/snippet}
+          {#snippet waiting()}
+            {#if mayDecide && server.approval === "rejected"}
+              <Button variant="outline" size="sm" disabled={changes.busy || blocked !== null} onclick={() => decide(server, true)}>Turn on</Button>
+            {:else if mayDecide && server.approval !== "approved"}
+              <!-- The answer that lets it run stands last, where each row has its button. -->
+              <Button variant="ghost" size="sm" disabled={changes.busy} onclick={() => decide(server, false)}>Turn off</Button>
+              <Button variant="outline" size="sm" disabled={changes.busy || blocked !== null} onclick={() => decide(server, true)}>Approve</Button>
+            {:else if needsSignIn}
+              <!-- Once the command shows there is nothing more for this button to do. -->
+              <Button
+                variant="outline"
+                size="sm"
+                class="aria-disabled:opacity-50"
+                aria-label={`Sign in to ${server.name}`}
+                aria-expanded={isOpen}
+                aria-disabled={isOpen || undefined}
+                onclick={() => (opened[key] = true)}
+              >
+                Sign in
+              </Button>
+            {/if}
+          {/snippet}
+          {#snippet closed()}
+            <span class="-mt-0.75 block min-w-0 basis-full"><MiddleEllipsis text={endpoint(server)} class="text-fg-subtle" /></span>
+            {#if narrow.current && state && !isOpen}<span class="basis-full">{@render states()}</span>{/if}
+            {#if blocked}<span class="text-fg-muted basis-full text-xs">{blocked}</span>{/if}
+            {#if turnedOffInside}
+              <span class="text-fg-muted basis-full text-xs">Turned off from inside Claude Code. To turn it on again, type /mcp in a session in this project.</span>
+            {/if}
+            {#each server.problems as problem (problem)}
+              <span class="basis-full"><Chip tone="warning" class="whitespace-normal">{problem}</Chip></span>
+            {/each}
+          {/snippet}
+          {#snippet more()}
+            <!-- What is left to do stands first, under the button that opened this. -->
+            {#if needsSignIn}
+              <div class="border-line-subtle mb-2 border-b pb-3 text-xs">
                 <SignIn name={server.name} folder={signInFolder(server, project?.path ?? null)} {environment} />
+              </div>
+            {/if}
+            <DetailList>
+              <!-- An open row says its state here and not in its head. -->
+              {#if state || approved}
+                <dt>Status</dt>
+                <dd>
+                  <span class="flex flex-col items-start gap-1">
+                    {@render states()}
+                    {#if approved}<QuietState>Approved</QuietState>{/if}
+                  </span>
+                  {#if reason && answer}<p class={["mt-1 basis-full text-xs wrap-anywhere", answer.health === "failed" ? "text-danger-fg" : "text-fg-muted"]}>{reason}</p>{/if}
+                </dd>
               {/if}
-              {#if server.scope === "project" && approvalOf(server.rejectedIn).blocked}
-                <p class="text-fg-muted mt-1 text-xs">{approvalOf(server.rejectedIn).blocked}</p>
-              {:else if server.scope !== "project" && server.approval === "rejected"}
-                <p class="text-fg-muted mt-1 text-xs">Turned off from inside Claude Code. To turn it on again, type /mcp in a session in this project.</p>
-              {/if}
-              {#each server.problems as problem (problem)}
-                <p class="text-warning-fg mt-1 text-xs">{problem}</p>
-              {/each}
-            </div>
-            <div class="flex shrink-0 items-center gap-1">
-              {#if server.scope === "project" && localLayer}
-                {#if approvalOf(server.rejectedIn).askAgain}
-                  <Button variant="outline" size="sm" disabled={runner.busy} title="Claude Code forgets what you chose for this project's servers and asks again" onclick={askAgain}>Ask me again</Button>
+              {#if server.url}
+                <dt>Address</dt>
+                <dd><code class="break-all">{showHidden(server.url)}</code></dd>
+              {:else}
+                <dt>Program</dt>
+                <dd><code class="break-all">{showHidden(server.command ?? "")}</code></dd>
+                {#if server.args.length > 0}
+                  <dt>Arguments</dt>
+                  <dd><code class="break-all whitespace-pre-wrap">{showHidden(server.args.join(" "))}</code></dd>
                 {/if}
-                {#if server.approval !== "approved"}<Button variant="outline" size="sm" disabled={changes.busy || approvalOf(server.rejectedIn).blocked !== null} onclick={() => decide(server, true)}>Approve</Button>{/if}
-                {#if server.approval !== "rejected"}<Button variant="ghost" size="sm" disabled={changes.busy} onclick={() => decide(server, false)}>Turn off</Button>{/if}
               {/if}
-              {#if canSignOut(server)}<SignOut {server} cwd={project?.path} />{/if}
-              {#if server.owner !== "managed"}
-                <Button variant="ghost" size="icon-sm" aria-label={`Copy or move ${server.name}`} title="Copy or move" disabled={runner.busy} onclick={() => (copying = server)}><Files /></Button>
-                <Button variant="ghost" size="icon-sm" aria-label={`Change ${server.name}`} title="Change" disabled={runner.busy} onclick={() => openEdit(server)}><Pencil /></Button>
-                <Button variant="ghost" size="icon-sm" aria-label={`Remove ${server.name}`} title="Remove" onclick={() => (removing = server)}><Trash2 /></Button>
+              {#if server.envKeys.length > 0}
+                <dt>Environment variables</dt>
+                <dd><code class="break-all">{server.envKeys.join(", ")}</code><p class="text-fg-muted text-xs">Values are never shown here.</p></dd>
               {/if}
-            </div>
+              {#if server.headerKeys.length > 0}
+                <dt>Headers</dt>
+                <dd><code class="break-all">{server.headerKeys.join(", ")}</code><p class="text-fg-muted text-xs">Values are never shown here.</p></dd>
+              {/if}
+              <dt>Kind</dt>
+              <dd>
+                {server.transport === "stdio" ? "A program on this computer" : server.url ? "A web address" : server.transport}
+                <!-- The older or rarer ways of talking to an address are named. -->
+                {#if server.url && server.transport !== "http"}<code class="text-fg-muted text-xs">{server.transport}</code>{/if}
+              </dd>
+              <dt>Who has it</dt>
+              <dd>{who(server.scope)}</dd>
+              {#snippet actions()}
+                {#if server.owner !== "managed"}
+                  <Button variant="outline" size="sm" aria-label={`Change ${server.name}`} disabled={runner.busy} onclick={() => openEdit(server)}>Change</Button>
+                  <Button variant="outline" size="sm" aria-label={`Copy or move ${server.name}`} disabled={runner.busy} onclick={() => (copying = server)}>Copy or move</Button>
+                {/if}
+                {#if canSignOut(server)}<SignOut {server} cwd={project?.path} />{/if}
+                {#if mayDecide && server.approval === "approved"}
+                  <Button variant="ghost" size="sm" disabled={changes.busy} onclick={() => decide(server, false)}>Turn off</Button>
+                {/if}
+                {#if mayDecide && approval.askAgain}
+                  <Button variant="ghost" size="sm" disabled={runner.busy} title="Claude Code forgets what you chose for this project's servers and asks again" onclick={askAgain}>Ask me again</Button>
+                {/if}
+                {#if server.owner !== "managed"}
+                  <Button variant="ghost" size="sm" class="text-danger-fg ml-auto" aria-label={`Remove ${server.name}`} onclick={() => (removing = server)}>Remove</Button>
+                {/if}
+              {/snippet}
+            </DetailList>
+          {/snippet}
+          <div data-testid={`mcp-server-${server.scope}-${server.name}`}>
+            <!-- A server another one replaces is shown quieter, in a colour that stays readable. -->
+            <Row
+              title={server.name}
+              muted={inactive}
+              status={state && !isOpen && !narrow.current ? states : undefined}
+              control={(mayDecide && server.approval !== "approved") || needsSignIn ? waiting : undefined}
+              meta={closed}
+              details={more}
+              open={isOpen}
+              onopenchange={(open) => (opened[key] = open)}
+            />
+          </div>
+        {/each}
+      </Section>
+    {/each}
+
+    {#if others.length > 0}
+      <Section title="From plugins and elsewhere" count={others.length} description="Claude Code checked these too. This page does not list where they come from.">
+        {#each others as other (other.name)}
+          {const key = $derived(`other:${other.name}`)}
+          {const isOpen = $derived(opened[key] ?? false)}
+          {const needsSignIn = $derived(other.health === "needsAuth")}
+          {#snippet states()}{@render result(other.health)}{/snippet}
+          {#snippet narrowState()}<span class="basis-full">{@render states()}</span>{/snippet}
+          {#snippet signIn()}
+            <Button
+              variant="outline"
+              size="sm"
+              class="aria-disabled:opacity-50"
+              aria-label={`Sign in to ${other.name}`}
+              aria-expanded={isOpen}
+              aria-disabled={isOpen || undefined}
+              onclick={() => (opened[key] = true)}
+            >
+              Sign in
+            </Button>
+          {/snippet}
+          {#snippet full()}
+            {#if needsSignIn}
+              <div class="border-line-subtle mb-2 border-b pb-3 text-xs"><SignIn name={other.name} folder={null} {environment} /></div>
+            {/if}
+            <DetailList>
+              <dt>Status</dt>
+              <dd>
+                {@render states()}
+                {const why = $derived(explain(other))}
+                {#if why}<p class={["mt-1 basis-full text-xs wrap-anywhere", other.health === "failed" ? "text-danger-fg" : "text-fg-muted"]}>{why}</p>{/if}
+              </dd>
+              <dt>Comes from</dt>
+              <dd>A plugin or another place this page does not show</dd>
+            </DetailList>
+          {/snippet}
+          <div data-testid={`mcp-other-${other.name}`}>
+            <Row
+              title={other.name}
+              status={!isOpen && !narrow.current ? states : undefined}
+              control={needsSignIn ? signIn : undefined}
+              meta={!isOpen && narrow.current ? narrowState : undefined}
+              details={full}
+              open={isOpen}
+              onopenchange={(open) => (opened[key] = open)}
+            />
           </div>
         {/each}
       </Section>
     {/if}
 
-    {#if mcp.data.projectFile}
-      <Section title="The project's .mcp.json" description="Shared with everyone on the project. Keep credentials out of it: write ${'{'}NAME} and set the value in your environment." plain>
-        {#if showRaw}
-          <RawFileEditor file={mcp.data.projectFile.file} feature="mcp" summary="Edited .mcp.json as text" template={'{\n  "mcpServers": {}\n}\n'} rows={14} />
-        {:else}
-          <div><Button variant="outline" onclick={() => (showRaw = true)}>Edit as text</Button></div>
-        {/if}
+    {#if projectFile}
+      {const file = $derived(projectFile.file)}
+      {#snippet fileName()}<code>.mcp.json</code>{/snippet}
+      {#snippet fileNote()}<span class="text-fg-muted -mt-0.75 block max-w-[68ch] basis-full text-xs">Shared with everyone on the project. Keep credentials out of it: write <code>{variable}</code> and set the value in your environment.</span>{/snippet}
+      {#snippet editAsText()}<Button variant="outline" size="sm" onclick={() => (showRaw = true)}>Edit as text</Button>{/snippet}
+      {#snippet text()}<RawFileEditor {file} feature="mcp" summary="Edited .mcp.json as text" template={'{\n  "mcpServers": {}\n}\n'} rows={14} />{/snippet}
+      <Section>
+        <Row title="Shared server file" titleAside={fileName} meta={fileNote} control={showRaw ? undefined : editAsText} below={showRaw ? text : undefined} />
       </Section>
     {/if}
   {/if}
@@ -558,7 +745,7 @@
     >
       <DialogHeader>
         <DialogTitle>Add an MCP server</DialogTitle>
-        <DialogDescription>{scopeLabels[target].hint}</DialogDescription>
+        <DialogDescription>{scopeHints[target]}</DialogDescription>
       </DialogHeader>
 
       <div class="flex min-h-0 flex-col gap-4 overflow-y-auto pr-1">
@@ -566,10 +753,7 @@
           <Label for="mcp-name">Name</Label>
           <Input id="mcp-name" bind:value={name} placeholder="github" spellcheck={false} autocomplete="off" class="font-mono" />
         </div>
-        <div class="flex flex-col gap-1.5">
-          <Label>Who is it for</Label>
-          <Segmented label="Who is it for" value={target} options={targets} onchange={(scope) => (target = scope)} />
-        </div>
+        <WhoFor label="Who is it for" value={target === "managed" ? "user" : target} project={project?.name ?? null} withoutProject={!project} onchange={(level) => (target = level)} />
         <div class="flex flex-col gap-1.5">
           <Label>Kind</Label>
           <Segmented
@@ -594,7 +778,7 @@
           </div>
           <div class="flex flex-col gap-1.5">
             <Label>Environment variables</Label>
-            <KeyValueList entries={pairs} label="Environment variables" secretKeys={Object.keys(pairs)} empty="None." bind:pending={pairPending} onchange={(next) => (pairs = next)} />
+            <KeyValueList entries={pairs} label="Environment variables" secretKeys={Object.keys(pairs)} empty="" bind:pending={pairPending} onchange={(next) => (pairs = next)} />
           </div>
         {:else}
           <div class="flex flex-col gap-1.5">
@@ -603,18 +787,24 @@
           </div>
           <div class="flex flex-col gap-1.5">
             <Label>Headers</Label>
-            <KeyValueList entries={pairs} label="Headers" secretKeys={Object.keys(pairs)} keyPlaceholder="Authorization" valuePlaceholder={"Bearer ${TOKEN}"} empty="None." bind:pending={pairPending} onchange={(next) => (pairs = next)} />
+            <KeyValueList entries={pairs} label="Headers" secretKeys={Object.keys(pairs)} keyPlaceholder="Authorization" valuePlaceholder={"Bearer ${TOKEN}"} empty="" bind:pending={pairPending} onchange={(next) => (pairs = next)} />
           </div>
         {/if}
 
-        {#if target === "project"}
-          <Notice tone="info">This file is shared. Write credentials as a reference, such as <code>${"{"}GITHUB_TOKEN}</code>, and set the real value in your own environment.</Notice>
-        {:else}
-          <Notice tone="info">Claude Code stores this entry itself, so it is added by running <code>claude mcp add-json</code>. You will see its output.</Notice>
+        <p class="text-fg-muted text-xs">
+          {#if target === "project"}
+            This file is shared. Write credentials as a reference, such as <code>${"{"}GITHUB_TOKEN}</code>, and set the real value in your own environment.
+          {:else}
+            Claude Code stores this entry itself, so it is added by running <code>claude mcp add-json</code>. You will see its output.
+          {/if}
+        </p>
+        {#if problems.length + addCautions.length > 0}
+          <div class="flex flex-col gap-4" {@attach intoView}>
+            {#each [...problems, ...addCautions] as problem (problem)}
+              <Notice tone="warning">{problem}</Notice>
+            {/each}
+          </div>
         {/if}
-        {#each [...problems, ...addCautions] as problem (problem)}
-          <Notice tone="warning">{problem}</Notice>
-        {/each}
       </div>
 
       <DialogFooter>
@@ -637,7 +827,7 @@
       >
         <DialogHeader>
           <DialogTitle>Change the server "{editing.name}"</DialogTitle>
-          <DialogDescription>{scopeLabels[editing.scope].hint} Only what you change here is changed.</DialogDescription>
+          <DialogDescription>{scopeHints[editing.scope]} Only what you change here is changed.</DialogDescription>
         </DialogHeader>
 
         <div class="flex min-h-0 flex-col gap-4 overflow-y-auto pr-1">
@@ -689,19 +879,25 @@
               label={editRemote ? "Headers to add or replace" : "Environment variables to add or replace"}
               secretKeys={Object.keys(editSet)}
               keyPlaceholder={editRemote ? "Authorization" : undefined}
-              empty="None."
+              empty=""
               bind:pending={pairPending}
               onchange={(next) => (editSet = next)}
             />
           </div>
 
-          {#if editing.scope === "project"}
-            <Notice tone="info">This file is shared. Write credentials as a reference, such as <code>${"{"}GITHUB_TOKEN}</code>.</Notice>
-          {:else}
-            <Notice tone="info">Claude Code stores this server itself, so it is changed by asking Claude Code to remove it and add the changed one. If that fails, it is put back as it was.</Notice>
+          <p class="text-fg-muted text-xs">
+            {#if editing.scope === "project"}
+              This file is shared. Write credentials as a reference, such as <code>${"{"}GITHUB_TOKEN}</code>.
+            {:else}
+              Claude Code stores this server itself, so it is changed by asking Claude Code to remove it and add the changed one. If that fails, it is put back as it was.
+            {/if}
+          </p>
+          {#if editProblem || editCautions.length > 0}
+            <div class="flex flex-col gap-4" {@attach intoView}>
+              {#if editProblem}<Notice tone="warning">{editProblem}</Notice>{/if}
+              {#each editCautions as caution (caution)}<Notice tone="warning">{caution}</Notice>{/each}
+            </div>
           {/if}
-          {#if editProblem}<Notice tone="warning">{editProblem}</Notice>{/if}
-          {#each editCautions as caution (caution)}<Notice tone="warning">{caution}</Notice>{/each}
         </div>
 
         <DialogFooter>
@@ -749,8 +945,10 @@
           <span class="text-fg text-sm font-medium">Will be started or contacted</span>
           <ul class="divide-line-subtle rounded-control divide-y border">
             {#each plan.starting as server (`${server.scope}:${server.name}`)}
+              {const how = $derived(howItStarts(server, place))}
               <li class="flex flex-col gap-0.5 px-3 py-1.5">
-                <span class="text-fg text-sm">{server.name} <span class="text-fg-muted text-xs">{howItStarts(server, place)}</span></span>
+                <span class="text-fg text-sm font-medium">{server.name}</span>
+                <span class="text-fg-muted text-sm">{how.charAt(0).toUpperCase() + how.slice(1)}</span>
                 <code class="text-fg-muted text-xs break-all">{endpoint(server)}</code>
               </li>
             {/each}
@@ -762,9 +960,12 @@
       {#if plan.skipped.length > 0}
         <div class="flex flex-col gap-1.5">
           <span class="text-fg text-sm font-medium">Left alone</span>
-          <ul class="flex flex-col gap-1">
+          <ul class="flex flex-col gap-2">
             {#each plan.skipped as item (`${item.server.scope}:${item.server.name}`)}
-              <li class="text-fg-muted text-xs"><span class="text-fg">{item.server.name}</span>: {item.reason}, so Claude Code does not start it.</li>
+              <li class="flex flex-col gap-0.5">
+                <span class="text-fg text-sm font-medium">{item.server.name}</span>
+                <span class="text-fg-muted text-sm">{item.reason.charAt(0).toUpperCase() + item.reason.slice(1)}, so Claude Code does not start it.</span>
+              </li>
             {/each}
           </ul>
         </div>

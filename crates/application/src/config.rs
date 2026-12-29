@@ -352,7 +352,7 @@ impl ConfigService {
                             let already = before.as_deref().and_then(|text| jsondoc::parse_json(text).ok()).is_some_and(|parsed| parsed.lenient);
                             problems.push(
                                 if already {
-                                    "This file already contains comments or trailing commas, which Claude Code does not accept in this file. Open the file as text (the JSON view), remove them, then make your change again."
+                                    "This file already contains comments or trailing commas, which Claude Code does not accept in this file. Use Edit as text, remove them, then make your change again."
                                 } else {
                                     "The result would contain comments or trailing commas. Claude Code requires strict JSON and would reject the file."
                                 }

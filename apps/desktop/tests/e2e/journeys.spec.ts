@@ -116,7 +116,7 @@ test("a change that weakens protection is shown first and can be refused", async
   await expect(dialog).toContainText(USER_SETTINGS);
   // The save button stays off until the reader says they understand.
   const acknowledge = dialog.getByRole("checkbox");
-  const save = dialog.getByRole("button", { name: "Save change" });
+  const save = dialog.getByRole("button", { name: "Allow without asking" });
   await expect(save).toBeDisabled();
   await acknowledge.click();
   await expect(save).toBeEnabled();
@@ -428,7 +428,7 @@ test("manage hooks: change one, duplicate it, and never show a token typed into 
   await expect(main).toContainText('prettier --write "$CLAUDE_FILE_PATHS"');
 
   // Change: the form opens with what is there, and the change is shown before it is saved.
-  await app.getByRole("button", { name: "Change this PostToolUse hook" }).click();
+  await (await openRowMenu(app, "Change, duplicate or remove this PostToolUse hook")).getByRole("menuitem", { name: "Change" }).click();
   const dialog = app.getByRole("dialog", { name: "Change a hook" });
   await expect(dialog.getByRole("textbox", { name: "Command to run" })).toHaveValue('prettier --write "$CLAUDE_FILE_PATHS"');
   await dialog.getByRole("textbox", { name: "Only for (optional)" }).fill("Edit|Write|MultiEdit");
@@ -438,10 +438,10 @@ test("manage hooks: change one, duplicate it, and never show a token typed into 
   await app.getByRole("dialog", { name: "Save this with less protection?" }).getByRole("button", { name: "Save hook" }).click();
   await expect.poll(async () => (await settings()).hooks.PostToolUse?.[0]?.matcher).toBe("Edit|Write|MultiEdit");
   expect((await settings()).hooks.PostToolUse).toEqual([{ matcher: "Edit|Write|MultiEdit", hooks: [{ type: "command", command: 'prettier --write "$CLAUDE_FILE_PATHS"', timeout: 45 }] }]);
-  await expect(main).toContainText("when Edit|Write|MultiEdit");
+  await expect(main).toContainText("for Edit, Write or MultiEdit");
 
   // Duplicate with another command: a command that will run by itself is shown before it is saved.
-  await app.getByRole("button", { name: "Duplicate this PostToolUse hook" }).click();
+  await (await openRowMenu(app, "Change, duplicate or remove this PostToolUse hook")).getByRole("menuitem", { name: "Duplicate" }).click();
   const copy = app.getByRole("dialog", { name: "Duplicate a hook" });
   await copy.getByRole("textbox", { name: "Command to run" }).fill(`curl -H "Authorization: Bearer ${token}" https://example.com/done`);
   await copy.getByRole("button", { name: "Review and add" }).click();
@@ -464,7 +464,8 @@ test("manage hooks: change one, duplicate it, and never show a token typed into 
   await expect(main).not.toContainText(token);
 
   // Remove the copy; the first hook is untouched.
-  await app.getByRole("button", { name: "Remove this PostToolUse hook" }).last().click();
+  await app.getByRole("button", { name: "Change, duplicate or remove this PostToolUse hook" }).last().click();
+  await app.getByRole("menuitem", { name: "Remove" }).click();
   await expect.poll(async () => (await settings()).hooks.PostToolUse?.length).toBe(1);
   expect((await settings()).hooks.PostToolUse?.[0]?.hooks[0]?.command).toBe('prettier --write "$CLAUDE_FILE_PATHS"');
 
@@ -546,6 +547,7 @@ test("change a project's MCP server: only what is named changes, after a review"
   await app.reload();
   await openPage(app, "MCP servers");
 
+  await app.getByRole("button", { name: "filesystem", exact: true }).click();
   await app.getByRole("button", { name: "Change filesystem" }).click();
   const dialog = app.getByRole("dialog", { name: 'Change the server "filesystem"' });
   await expect(dialog.getByRole("textbox", { name: "Program" })).toHaveValue("npx");
@@ -679,26 +681,29 @@ test("check MCP connections: the servers are named first, then each shows its re
   await app.getByRole("button", { name: "Check connections" }).click();
   const confirm = app.getByRole("dialog", { name: "Check connections?" });
   await expect(confirm).toContainText("issues");
-  await expect(confirm).toContainText("starts a program on this computer");
-  await expect(confirm).toContainText("contacts an address");
-  await expect(confirm).toContainText("github: waiting for your approval, so Claude Code does not start it.");
+  await expect(confirm).toContainText("Starts a program on this computer");
+  await expect(confirm).toContainText("Contacts an address");
+  await expect(confirm).toContainText("github");
+  await expect(confirm).toContainText("Waiting for your approval, so Claude Code does not start it.");
   await confirm.getByRole("button", { name: "Check now" }).click();
   await expect(confirm).toBeHidden();
 
   // A result on each server, with the time of the check.
   const check = main.getByRole("region", { name: "Connection check" });
   await expect(check).toContainText("Connections checked just now");
-  await expect(check).toContainText("1 connected, 1 could not connect, 1 needs sign-in, 2 not checked.");
+  await expect(check).toContainText("1 connected, 1 could not connect, 1 needs sign-in, 2 waiting for approval.");
   const card = (scope: string, name: string) => app.getByTestId(`mcp-server-${scope}-${name}`);
   await expect(card("user", "issues")).toContainText("Connected");
   await expect(card("user", "search")).toContainText("Could not connect");
+  await card("user", "search").getByRole("button", { name: "search", exact: true }).click();
   await expect(card("user", "search")).toContainText("the sample server is switched off");
   await expect(card("user", "notion")).toContainText("Needs sign-in");
+  await card("user", "notion").getByRole("button", { name: "Sign in to notion" }).click();
   await expect(card("user", "notion")).toContainText("claude mcp login notion");
   await expect(card("user", "notion").getByRole("button", { name: "Copy the sign-in command for notion" })).toBeVisible();
-  await expect(card("project", "github")).toContainText("Not checked");
-  // The card already says it waits for approval, so the check's reason is not repeated.
+  // A server that waits for approval is not tried. The card says that it waits, and no check state or reason besides.
   await expect(card("project", "github")).toContainText("Waiting for approval");
+  await expect(card("project", "github")).not.toContainText("Not checked");
   await expect(card("project", "github")).not.toContainText("Claude Code did not try it");
 
   // What Claude Code printed is there to read.

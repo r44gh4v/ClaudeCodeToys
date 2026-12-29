@@ -31,7 +31,7 @@
   const OTHER = "\u0000other";
 
   const listed = $derived(options.some((option) => option.value === value));
-  const said = $derived(value === undefined ? fallback : listed ? valueWords(value) : value);
+  const said = $derived(value === undefined ? fallback : listed ? valueWords(value, options) : value);
 
   let typing = $state(false);
   let field = $state<HTMLInputElement | null>(null);
@@ -89,7 +89,7 @@
     <SelectContent class="max-w-96">
       <SelectItem value={UNSET} label={none}>{none}</SelectItem>
       {#each options as option (option.value)}
-        <SelectItem value={option.value} label={valueWords(option.value)}>{valueWords(option.value)}</SelectItem>
+        <SelectItem value={option.value} label={valueWords(option.value, options)}>{valueWords(option.value, options)}</SelectItem>
       {/each}
       {#if value !== undefined && !listed}
         <SelectItem {value} label={value}>{value} <span class="text-fg-subtle text-xs">(not a listed value)</span></SelectItem>

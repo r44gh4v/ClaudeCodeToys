@@ -2,8 +2,8 @@ import type { FileRef, JsonEdit, JsonValue, RuleList } from "@/lib/ipc";
 
 /** The three rule lists, in the order Claude Code reads them. */
 export const lists: { list: RuleList; title: string; choice: string; description: string; empty: string }[] = [
-  { list: "deny", title: "Blocked", choice: "Block", description: "Claude cannot do these, even if another rule allows them. Blocks win over everything else.", empty: "Nothing is blocked at this level." },
-  { list: "ask", title: "Always ask", choice: "Ask", description: "Claude stops and asks every time, even if another rule would allow it.", empty: "No always-ask rules at this level." },
+  { list: "deny", title: "Blocked", choice: "Block", description: "Claude cannot do these, even if another rule allows them.", empty: "Nothing is blocked at this level." },
+  { list: "ask", title: "Always ask", choice: "Ask", description: "Claude stops and asks every time.", empty: "No always-ask rules at this level." },
   { list: "allow", title: "Allowed without asking", choice: "Allow", description: "Claude does these without stopping to ask.", empty: "Nothing is pre-approved at this level." },
 ];
 
@@ -63,4 +63,39 @@ export function ruleEdits(target: RuleTarget, list: RuleList, rule: string): Jso
 export function removeEdit(value: JsonValue | undefined, list: RuleList, index: number, rule: string): JsonEdit {
   const twice = rulesIn(value, list).filter((item) => item.rule === rule).length > 1;
   return twice ? { op: "remove", path: ["permissions", list, index] } : { op: "arrayRemove", path: ["permissions", list], value: rule };
+}
+
+// The lists in the words the person reads them in, in running text.
+const listWords: Record<RuleList, string> = { deny: "Blocked", ask: "Always ask", allow: "Allowed" };
+
+/** "a Blocked rule", "an Always ask rule". */
+export const aRule = (list: RuleList) => `${list === "deny" ? "a" : "an"} ${listWords[list]} rule`;
+
+/** "the Blocked rule Read(./.env)". */
+export const theRule = (list: RuleList, rule: string) => `the ${listWords[list]} rule ${rule}`;
+
+/**
+ * What a change to a rule is called, on screen and in History: it never names
+ * a rule that holds a credential.
+ */
+export function changeSummary(target: RuleTarget, list: RuleList, rule: string): string {
+  if (target.secret) return `Changed ${aRule(target.list)} that holds a credential`;
+  if (rule === target.rule) return `Moved the rule ${rule} from ${listWords[target.list]} to ${listWords[list]}`;
+  if (list === target.list) return `Changed ${theRule(list, target.rule)} to ${rule}`;
+  return `Changed ${theRule(target.list, target.rule)} to ${theRule(list, rule)}`;
+}
+
+/**
+ * The question and the button of the review, should this change let Claude do
+ * more. `to` is the list the rule ends in, or null when it is removed; `from`
+ * is null for a new rule.
+ */
+export function loosening(from: RuleList | null, to: RuleList | null): { question?: string; confirmLabel?: string } {
+  if (to === "allow") return { question: "Allow this without asking?", confirmLabel: "Allow without asking" };
+  if (from === "deny") {
+    return to === "deny" ? { question: "Change what is blocked?", confirmLabel: "Change the block" } : { question: "Stop blocking this?", confirmLabel: "Stop blocking" };
+  }
+  if (from === "ask" && to === null) return { question: "Stop asking first?", confirmLabel: "Stop asking" };
+  if (from === "ask" && to === "ask") return { question: "Change when Claude asks?", confirmLabel: "Change the rule" };
+  return {};
 }

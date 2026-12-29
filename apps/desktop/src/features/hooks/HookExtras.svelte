@@ -1,14 +1,13 @@
+<!-- What is used seldom about hooks: the "..." menu of the page head, and its dialogs. -->
 <script lang="ts">
   import Download from "@lucide/svelte/icons/download";
   import Sparkles from "@lucide/svelte/icons/sparkles";
-  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import Upload from "@lucide/svelte/icons/upload";
   import { toast } from "svelte-sonner";
-  import { Button, Chip, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Notice, Section } from "@/design-system";
+  import { Button, CodeText, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Notice, RowMenu, type RowMenuItem } from "@/design-system";
   import { showHidden } from "@/lib/hidden";
-  import { BackendError, type ConfigScope, type HookItem, type HooksImport, type JsonValue, type SettingsLayerInfo, backend } from "@/lib/ipc";
+  import { BackendError, type ConfigScope, type HooksImport, type JsonValue, type SettingsLayerInfo, backend } from "@/lib/ipc";
   import { saveTextFile } from "@/lib/native";
-  import { useCommand } from "@/lib/query";
   import { changes } from "@/stores/changes.svelte";
   import { useEnvironments } from "@/stores/context.svelte";
   import { session } from "@/stores/session.svelte";
@@ -23,11 +22,6 @@
     canExport: boolean;
   }
   let { projectRoot, scope, target, canExport }: Props = $props();
-
-  const listed = useCommand("hooks_list", () => ({ environment: session.environment, projectRoot }));
-  // Hooks in settings files are listed by the page itself.
-  const others = $derived((listed.data?.hooks ?? []).filter((hook) => hook.source !== "settings"));
-  const sourceLabel: Record<HookItem["source"], string> = { settings: "Settings", plugin: "Plugin", skill: "Skill", agent: "Agent" };
 
   const environments = useEnvironments();
   const environment = $derived(environments.data?.find((item) => item.id === session.environment));
@@ -48,6 +42,9 @@
   }
 
   let choosing = $state(false);
+  // A long command is cut to two lines until it is asked for in full.
+  const LONG = 80;
+  let whole = $state<Record<string, boolean>>({});
   async function useTemplate(template: HookTemplate) {
     if (await add(hooksFor(template), `Added the ready-made hook "${template.name}"`)) choosing = false;
   }
@@ -82,50 +79,23 @@
   async function addImported() {
     if (imported && (await add(imported.hooks, "Added hooks from a file"))) imported = null;
   }
+
+  const items = $derived<RowMenuItem[]>([
+    ...(target
+      ? [
+          { label: "Ready-made hooks", icon: Sparkles, onselect: () => (choosing = true) },
+          { label: "Import hooks", icon: Upload, onselect: () => fileInput?.click() },
+        ]
+      : []),
+    ...(canExport && scope !== "effective" ? [{ label: "Export hooks", icon: Download, onselect: () => void exportHooks() }] : []),
+  ]);
 </script>
 
-<div class="flex flex-wrap items-center gap-2">
-  {#if target}
-    <Button variant="outline" onclick={() => (choosing = true)}><Sparkles /> Ready-made hooks</Button>
-    <Button variant="outline" onclick={() => fileInput?.click()}><Upload /> Import hooks</Button>
-    <input bind:this={fileInput} type="file" accept=".json,application/json" hidden aria-label="Hooks file to import" onchange={importFile} />
-  {/if}
-  {#if canExport && scope !== "effective"}
-    <Button variant="outline" onclick={exportHooks}><Download /> Export hooks</Button>
-  {/if}
-</div>
-
-{#if listed.error}
-  <Notice tone="warning" title="Hooks from plugins, skills and agents could not be listed">
-    {listed.error.message}
-    <Button variant="outline" size="sm" class="ml-2" onclick={() => listed.refetch()}>Try again</Button>
-  </Notice>
+{#if items.length > 0}
+  <RowMenu boxed label="More for hooks" {items} />
 {/if}
-{#if listed.data && listed.data.problems.length > 0}
-  <Notice tone="warning" title="Some hooks are not written in a way Claude Code can use">
-    <ul class="flex flex-col gap-1">
-      {#each listed.data.problems as problem, index (index)}<li>{problem}</li>{/each}
-    </ul>
-  </Notice>
-{/if}
-
-{#if others.length > 0}
-  <Section title="From plugins, skills and agents" description="These come with what provides them and are changed there, not here.">
-    {#each others as hook, index (index)}
-      <div class="px-4 py-3" data-testid="provided-hook">
-        <code class="text-fg block text-xs break-all whitespace-pre-wrap">{showHidden(hook.shown ?? "A kind of hook the app cannot describe.")}</code>
-        <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
-          <Chip>{sourceLabel[hook.source]}: {hook.origin}</Chip>
-          <Chip mono>{hook.event}</Chip>
-          <Chip mono>{hook.matcher === "" || hook.matcher === "*" ? "always" : `when ${hook.matcher}`}</Chip>
-          {#if !hook.active}<Chip tone="warning">Plugin turned off</Chip>{/if}
-        </div>
-        {#if hook.warning}
-          <p class="text-danger-fg mt-2 flex items-start gap-1.5 text-xs"><TriangleAlert class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" /><span>{hook.warning}</span></p>
-        {/if}
-      </div>
-    {/each}
-  </Section>
+{#if target}
+  <input bind:this={fileInput} type="file" accept=".json,application/json" hidden aria-label="Hooks file to import" onchange={importFile} />
 {/if}
 
 <Dialog bind:open={choosing}>
@@ -137,10 +107,23 @@
     <ul class="flex min-h-0 flex-col gap-4 overflow-y-auto pr-1">
       {#each templates as template (template.id)}
         <li class="flex flex-col gap-1.5">
-          <span class="text-fg text-sm font-medium">{template.name}</span>
-          <p class="text-fg-muted text-xs">{template.description} Needs: {template.needs}</p>
-          <code class="bg-sunken rounded-control text-fg block px-3 py-2 text-xs break-all whitespace-pre-wrap">{template.command}</code>
-          <div><Button variant="outline" size="sm" disabled={changes.busy} aria-label={`Add: ${template.name}`} onclick={() => useTemplate(template)}>Add</Button></div>
+          <!-- "Add" stands beside the name, as in the other lists of things to add. -->
+          <div class="flex items-center gap-3">
+            <span class="text-fg min-w-0 flex-1 text-sm font-medium">{template.name}</span>
+            <Button variant="outline" size="sm" disabled={changes.busy} aria-label={`Add: ${template.name}`} onclick={() => useTemplate(template)}>Add</Button>
+          </div>
+          <p class="text-fg-muted text-xs">{template.description} {template.needs}</p>
+          {const long = $derived(template.command.length > LONG)}
+          <div class="bg-sunken rounded-control px-3 py-2">
+            <pre class={["m-0 text-xs break-all whitespace-pre-wrap", long && !whole[template.id] ? "line-clamp-2" : "block"]}><code class="text-fg">{template.command}</code></pre>
+          </div>
+          {#if long}
+            <div>
+              <Button variant="ghost" size="sm" class="-ml-3" aria-expanded={whole[template.id] ?? false} aria-label={`${whole[template.id] ? "Show less of" : "Show the whole command of"} ${template.name}`} onclick={() => (whole[template.id] = !whole[template.id])}>
+                {whole[template.id] ? "Show less" : "Show the whole command"}
+              </Button>
+            </div>
+          {/if}
         </li>
       {/each}
     </ul>
@@ -160,7 +143,7 @@
         <div class="flex flex-col gap-1">
           <span class="text-fg-muted text-xs">{showHidden(entry.event)}{entry.matcher ? ` when ${showHidden(entry.matcher)}` : ""}</span>
           <code class="bg-sunken rounded-control text-fg block px-3 py-2 text-xs break-all whitespace-pre-wrap">{showHidden(entry.shown)}</code>
-          {#if entry.warning}<p class="text-danger-fg text-xs">{entry.warning}</p>{/if}
+          {#if entry.warning}<p class="text-danger-fg text-xs"><CodeText text={entry.warning} /></p>{/if}
         </div>
       {/each}
     </div>

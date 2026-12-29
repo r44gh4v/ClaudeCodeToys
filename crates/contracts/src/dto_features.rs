@@ -326,6 +326,8 @@ pub struct ExplainRulesArgs {
 #[serde(rename_all = "camelCase")]
 pub struct RuleReport {
     pub analysis: RuleAnalysis,
+    /// A few words naming what the rule is about, such as "Reading ./.env".
+    pub title: String,
     /// One plain-language sentence saying what the rule does in its list.
     pub explanation: String,
 }

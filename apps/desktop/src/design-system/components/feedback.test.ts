@@ -101,6 +101,20 @@ describe("DiffView", () => {
     expect(rows).toEqual([expect.stringContaining("removed old"), expect.stringContaining("added new")]);
   });
 
+  it("shows a line that only gained a comma as unchanged, unless that is the whole change", () => {
+    const line = (kind: string, text: string) => ({ kind, oldLine: null, newLine: null, text });
+    const added = [line("removed", '  "a": 1'), line("added", '  "a": 1,'), line("added", '  "b": 2')];
+    render(DiffView, { diff: { identical: false, added: 2, removed: 1, hunks: [{ lines: added }] } as never });
+    const rows = () => screen.getAllByRole("row").map((row) => row.textContent?.replace(/\s+/g, " ").trim());
+    expect(rows()).toEqual([expect.stringContaining('unchanged "a": 1,'), expect.stringContaining('added "b": 2')]);
+    expect(screen.getByText("+1")).toBeTruthy();
+    expect(screen.getByText("−0")).toBeTruthy();
+    cleanup();
+
+    render(DiffView, { diff: { identical: false, added: 1, removed: 1, hunks: [{ lines: added.slice(0, 2) }] } as never });
+    expect(rows()).toHaveLength(2);
+  });
+
   it("says when nothing would change", () => {
     render(DiffView, { diff: { identical: true, added: 0, removed: 0, hunks: [] } });
     expect(screen.getByText("The file content does not change.")).toBeTruthy();

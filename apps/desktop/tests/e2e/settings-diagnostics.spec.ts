@@ -12,7 +12,7 @@ test("Diagnostics checks again when it is opened, whatever the Overview found be
   try {
     await writeOutside(backend, USER_SETTINGS, JSON.stringify({ ...(JSON.parse(original) as object), skipDangerousModePermissionPrompt: true }, null, 2));
     await openPage(app, "Diagnostics");
-    await expect(app.getByRole("main").getByText("The warning before bypass mode is turned off")).toBeVisible();
+    await expect(app.getByRole("main").getByText('The warning before "Skip all questions" is turned off')).toBeVisible();
   } finally {
     await writeOutside(backend, USER_SETTINGS, original);
   }
@@ -42,7 +42,7 @@ test("Diagnostics does not show the answer to a check that was running before it
     await writeOutside(backend, USER_SETTINGS, JSON.stringify({ ...(JSON.parse(original) as object), skipDangerousModePermissionPrompt: true }, null, 2));
     await openPage(app, "Diagnostics");
     release();
-    await expect(app.getByRole("main").getByText("The warning before bypass mode is turned off")).toBeVisible();
+    await expect(app.getByRole("main").getByText('The warning before "Skip all questions" is turned off')).toBeVisible();
   } finally {
     release();
     await writeOutside(backend, USER_SETTINGS, original);
@@ -57,7 +57,7 @@ test("fix a finding: it leads to the setting, and is gone afterwards", async ({ 
 
   await openPage(app, "Diagnostics");
   const main = app.getByRole("main");
-  const finding = main.getByText("The warning before bypass mode is turned off");
+  const finding = main.getByText('The warning before "Skip all questions" is turned off');
   await expect(finding).toBeVisible();
   // The link of this finding, not merely some finding's.
   await main.getByRole("link", { name: "Show the setting" }).and(main.locator('a[href*="key=skipDangerousModePermissionPrompt"]')).click();

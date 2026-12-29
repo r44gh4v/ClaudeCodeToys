@@ -38,7 +38,7 @@ A block or an ask is saved straight away, and so is a narrow allow. These are sh
 - an allow that also widens [the sandbox](#the-sandbox): a website, such as `WebFetch(domain:example.com)`, or editing files outside your project;
 - taking a block or an ask away, also with an exception (a rule whose path starts with `!`).
 
-To correct a rule or move it to another list, press **Change** on its row.
+To correct a rule, move it to another list or remove it, open the three-dot menu on its row.
 
 A rule is not a lock. A blocked command is matched by how it is written, and another way of writing it can slip past. Anthropic describes [what each rule really stops](https://code.claude.com/docs/en/permissions).
 
@@ -65,4 +65,4 @@ The sandbox works on macOS, Linux and WSL 2, the newer kind of WSL. It does not 
 
 ## How sessions start
 
-Under **How sessions start** you choose how much Claude asks in a new session. Leaving it alone is a good choice. Settings that skip the questions altogether are shown with a warning before they are saved.
+Under **How sessions start**, the first row says what Claude may do before it asks: for example ask first, accept edits, or only plan. Leaving it alone is a good choice. Settings that skip the questions altogether are shown with a warning before they are saved. The three-dot menu of a row has **Show details**, with its key, its default and where it is set.

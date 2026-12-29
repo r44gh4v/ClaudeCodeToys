@@ -3,7 +3,7 @@
  * value has; this decides which control shows it. A type nobody recognises
  * falls back to the JSON editor, so nothing is ever uneditable.
  */
-import type { JsonValue, ValueSpec, ValueType } from "@/lib/ipc";
+import type { AcceptedValue, JsonValue, ValueSpec, ValueType } from "@/lib/ipc";
 
 export type EditorKind = "switch" | "choice" | "text" | "number" | "string-list" | "string-map" | "boolean-map" | "json";
 
@@ -49,6 +49,22 @@ export function isInline(kind: EditorKind): boolean {
 }
 
 /**
+ * How sessions start, in the same words wherever a mode is chosen or shown. A
+ * mode this app does not know keeps its own name.
+ */
+const MODE_WORDS: Record<string, string> = {
+  default: "Ask first",
+  manual: "Ask first (manual)",
+  acceptEdits: "Accept edits",
+  plan: "Plan only",
+  auto: "Auto mode",
+  dontAsk: "Refuse instead of asking",
+  bypassPermissions: "Skip all questions",
+};
+
+export const modeWord = (mode: string) => (Object.hasOwn(MODE_WORDS, mode) ? MODE_WORDS[mode]! : mode);
+
+/**
  * Values whose words cannot be made from the way they are written. Claude
  * Code's own spelling is still what is written to the file.
  */
@@ -70,8 +86,13 @@ const WORDS: Record<string, string> = {
   "24-hour-utc": "24-hour, UTC",
 };
 
-/** A listed value in plain words: "acceptEdits" reads "Accept edits". Anything that is not a word stays as written. */
-export function valueWords(value: string): string {
+/**
+ * A listed value in plain words: "acceptEdits" reads "Accept edits". Anything
+ * that is not a word stays as written. `among` is the list it is chosen from,
+ * which tells a starting mode from another setting's "default" or "auto".
+ */
+export function valueWords(value: string, among: readonly AcceptedValue[] = []): string {
+  if (among.some((other) => other.value === "bypassPermissions") && Object.hasOwn(MODE_WORDS, value)) return MODE_WORDS[value]!;
   if (Object.hasOwn(WORDS, value)) return WORDS[value]!;
   if (!/^[a-z]+([A-Z][a-z]+)*([-_][a-z]+)*$/.test(value)) return value;
   const words = value.replace(/([A-Z])/g, " $1").replace(/[-_]/g, " ").toLowerCase();

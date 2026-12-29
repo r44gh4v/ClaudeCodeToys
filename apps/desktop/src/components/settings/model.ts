@@ -127,7 +127,7 @@ export function sortSettings(items: readonly SettingItem[], search: string): Set
 
 /** A value as a person reads it: a listed one in plain words, a list or a map by its count. */
 export function valueText(value: JsonValue | undefined, entry: CapabilityEntry | null | undefined, key: string): string {
-  if (typeof value === "string" && entry?.value?.accepted.some((accepted) => accepted.value === value)) return valueWords(value);
+  if (typeof value === "string" && entry?.value?.accepted.some((accepted) => accepted.value === value)) return valueWords(value, entry.value.accepted);
   return summarise(value, key);
 }
 

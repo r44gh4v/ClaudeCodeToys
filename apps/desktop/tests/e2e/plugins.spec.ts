@@ -1,5 +1,5 @@
 /** A plugin is found in a marketplace, installed for a project and removed there. */
-import { USER_SETTINGS, expect, openPage, test } from "./fixtures";
+import { USER_SETTINGS, chooseLevel, expect, openPage, openRowMenu, test } from "./fixtures";
 
 test("browse, install for this project, then uninstall it there", async ({ app, backend }) => {
   await backend.call("prefs_set", { key: "session", value: { environment: "host", projects: {}, advanced: false } });
@@ -10,9 +10,13 @@ test("browse, install for this project, then uninstall it there", async ({ app, 
   await openPage(app, "Plugins");
 
   await app.getByRole("searchbox", { name: "Search marketplace plugins" }).fill("release notes");
-  await expect(app.getByText("Also needs: formatter")).toBeVisible();
-  await expect(app.getByText("Skills: draft-notes")).toBeVisible();
-  await app.getByRole("radio", { name: "This project" }).click();
+  // What it brings and needs is in the details under its row.
+  await app.getByRole("button", { name: "release-helper", exact: true }).click();
+  const details = app.locator("[data-row-details]");
+  await expect(details).toContainText("Also needs");
+  await expect(details).toContainText("formatter");
+  await expect(details).toContainText("Skills: draft-notes");
+  await chooseLevel(app, "project");
   // Installing is asked first, and Cancel puts the focus back where it was.
   const offer = app.getByRole("button", { name: "Install release-helper" });
   await offer.click();
@@ -26,6 +30,7 @@ test("browse, install for this project, then uninstall it there", async ({ app, 
   await expect(offer).toBeFocused();
 
   // The typed form asks too, and closing the run's window goes back to it.
+  await app.getByRole("button", { name: "Install by name", exact: true }).click();
   const box = app.getByRole("textbox", { name: "Plugin to install" });
   await box.fill("release-helper@claude-plugins-official");
   await box.press("Enter");
@@ -42,9 +47,11 @@ test("browse, install for this project, then uninstall it there", async ({ app, 
   await installing.getByRole("button", { name: "Close" }).first().click();
   await expect(box).toBeFocused();
   await expect(box).toHaveValue("");
+  // Who the copy is for is in the installed row's details, which stand first on the page.
+  await app.getByRole("button", { name: "release-helper", exact: true }).first().click();
   await expect(app.getByText("Installed for everyone on this project (/work/app)")).toBeVisible();
 
-  await app.getByRole("button", { name: "Uninstall release-helper" }).click();
+  await (await openRowMenu(app, "More for release-helper")).getByRole("menuitem", { name: "Uninstall" }).click();
   await app.getByRole("dialog").getByRole("button", { name: "Uninstall" }).click();
   const removing = app.getByRole("dialog", { name: "Uninstalling release-helper" });
   await expect(removing).toContainText("claude plugin uninstall release-helper@claude-plugins-official -s project");
@@ -61,7 +68,7 @@ test("turning a plugin off for this project writes the project's settings only",
   const mine = await backend.file(USER_SETTINGS);
   const projectValue = async () => (JSON.parse(await backend.file("/work/app/.claude/settings.json")) as { enabledPlugins?: Record<string, boolean> }).enabledPlugins?.["formatter@claude-plugins-official"];
 
-  await app.getByRole("radio", { name: "This project" }).click();
+  await chooseLevel(app, "project");
   const toggle = app.getByRole("switch", { name: "Turn formatter on or off" });
   await toggle.click();
   await expect.poll(projectValue).toBe(false);

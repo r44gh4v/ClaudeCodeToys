@@ -53,7 +53,13 @@
   const ordered = $derived([...items.filter((item) => !item.danger), ...items.filter((item) => item.danger)]);
 
   let trigger = $state<HTMLElement | null>(null);
+  let open = $state(false);
   let chosen: (() => void) | undefined;
+
+  // Tab leaves a menu. The primitive stays open when its button is the last stop on the page.
+  function leaving(event: KeyboardEvent) {
+    if (event.key === "Tab") setTimeout(() => (open = false));
+  }
 
   function closed(event: Event) {
     const run = chosen;
@@ -65,7 +71,7 @@
   }
 </script>
 
-<DropdownMenu>
+<DropdownMenu bind:open>
   <DropdownMenuTrigger>
     {#snippet child({ props })}
       <Button
@@ -83,7 +89,7 @@
       </Button>
     {/snippet}
   </DropdownMenuTrigger>
-  <DropdownMenuContent align="end" class="w-auto max-w-80 min-w-45" onCloseAutoFocus={closed}>
+  <DropdownMenuContent align="end" class="w-auto max-w-80 min-w-45" onkeydown={leaving} onCloseAutoFocus={closed}>
     {#each ordered as item, index (item.label)}
       {const Icon = $derived(item.icon)}
       {#if index > 0 && (item.group || (item.danger && !ordered[index - 1]!.danger))}<DropdownMenuSeparator />{/if}

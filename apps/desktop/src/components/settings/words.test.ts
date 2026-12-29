@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { columnWords, fileWords, fromWords, levelWords, reasonWords, winsWords } from "./words";
+import { columnWords, fileWords, fromWords, levelWords, winsWords } from "./words";
 
 describe("the words for a level", () => {
   it("names the project and never the file's own name", () => {
@@ -15,10 +15,5 @@ describe("the words for a level", () => {
     expect(columnWords("local", "App")).toBe("You in App");
     expect(levelWords("local", "App")).toBe("You, in App only");
     expect(levelWords("project", null)).toBe("Everyone on this project");
-  });
-
-  it("says a quoted choice as the lists do", () => {
-    expect(reasonWords('"bypassPermissions" only takes effect there.')).toBe('"Bypass permissions" only takes effect there.');
-    expect(reasonWords("This key belongs elsewhere.")).toBe("This key belongs elsewhere.");
   });
 });

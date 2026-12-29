@@ -11,7 +11,7 @@ export type Level = Exclude<ConfigScope, "managed">;
 export const levelLabels: Record<ConfigScope, string> = {
   user: "you, in every project",
   project: "everyone on this project",
-  local: "only you, in this project",
+  local: "you, in this project only",
   managed: "your organisation",
 };
 

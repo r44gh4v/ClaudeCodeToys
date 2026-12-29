@@ -16,7 +16,7 @@ use cct_contracts::stream::{ClaudeManageArgs, ClaudeUpdateArgs, StreamEvent, Str
 use cct_domain::distribution::InstallChannel;
 use cct_domain::mcp_health::strip_terminal_codes;
 use cct_domain::pathutil::wsl_to_unc;
-use cct_domain::permissions::{analyse_rule, explain_rule};
+use cct_domain::permissions::{analyse_rule, explain_rule, rule_title};
 use cct_domain::redaction::{MASK, mask_credentials, mask_secrets_in_output, redact_text};
 
 use crate::cli;
@@ -986,7 +986,7 @@ impl ApiHandler for AppApi {
             .take(500)
             .map(|query| {
                 let analysis = analyse_rule(&query.rule, query.list);
-                RuleReport { explanation: explain_rule(&analysis, query.list), analysis }
+                RuleReport { title: rule_title(&analysis, query.list), explanation: explain_rule(&analysis, query.list), analysis }
             })
             .collect())
     }

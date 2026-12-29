@@ -2,7 +2,7 @@
  * Credentials with no shape that gives them away: in a new server's command
  * line, and in the forms for changing a hook or the status line.
  */
-import { type Backend, USER_SETTINGS, chooseLevel, closeText, expect, openAsText, openPage, test } from "./fixtures";
+import { type Backend, USER_SETTINGS, chooseLevel, closeText, expect, openAsText, openPage, openRowMenu, test } from "./fixtures";
 
 async function replace(backend: Backend, text: string): Promise<void> {
   const state = await backend.call<{ revision: string }>("config_read", { environment: "host", path: USER_SETTINGS });
@@ -19,7 +19,7 @@ test("adding a server never shows its credentials in the run dialog", async ({ a
   await app.getByRole("main").getByRole("button", { name: "Add server" }).first().click();
   const form = app.getByRole("dialog");
   await form.getByRole("textbox", { name: "Name", exact: true }).fill("private");
-  await form.getByRole("radio", { name: /everywhere/ }).click();
+  await form.getByRole("radio", { name: "You, everywhere" }).click();
   await form.getByRole("textbox", { name: "Program" }).fill("npx");
   await form.getByRole("textbox", { name: "Arguments, one per line" }).fill("server\n--api-key\n9f8a7b6c5d");
   await form.getByRole("button", { name: "Add server" }).click();
@@ -41,11 +41,13 @@ test("the forms for a hook and the status line ask before showing a credential",
   await replace(backend, JSON.stringify(settings, null, 2));
 
   for (const [page, open] of [
-    ["Hooks", "Change this Stop hook"],
+    ["Hooks", "Change, duplicate or remove this Stop hook"],
     ["Status line", "Change"],
   ] as const) {
     await openPage(app, page);
     await app.getByRole("main").getByRole("button", { name: open, exact: true }).click();
+    // A hook's actions are in its menu.
+    if (page === "Hooks") await app.getByRole("menuitem", { name: "Change" }).click();
     const form = app.getByRole("dialog");
     await expect(form.getByTestId("hidden-credential")).toContainText("x-api-key:");
     await expect(app.locator("body")).not.toContainText("9f8a7b6c5d");
@@ -135,8 +137,8 @@ test("the Settings and Permissions pages hide a credential typed inside a value"
   await expect(main).toContainText("••••••••");
   await nowhere();
   // Removing a hidden rule does not name it, in the message either.
-  await main.getByRole("button", { name: "Remove the hidden rule" }).click();
-  await expect(app.getByText("Removed an allow rule that holds a credential")).toBeVisible();
+  await (await openRowMenu(main, "Change, move or remove the hidden rule")).getByRole("menuitem", { name: "Remove" }).click();
+  await expect(app.getByText("Removed an Allowed rule that holds a credential")).toBeVisible();
   await expect(app.locator("body")).not.toContainText("9f8a7b6c5d");
 
   await replace(backend, JSON.stringify(settings, null, 2));

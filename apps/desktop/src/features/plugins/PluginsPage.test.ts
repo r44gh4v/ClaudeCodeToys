@@ -50,14 +50,22 @@ beforeEach(() => void run.mockClear());
 it("names the folder of the copy it is about to remove", async () => {
   const user = userEvent.setup();
   render(PluginsPage);
-  await user.click(screen.getByRole("button", { name: "Uninstall tools for everyone on this project in /work/b" }));
+  await user.click(screen.getByRole("button", { name: "tools" }));
+  screen.getByRole("button", { name: "More for tools for everyone on this project in /work/b" }).focus();
+  await user.keyboard("{Enter}");
+  // Nothing has a size here, so the menu counts as not placed yet and its entries have no name: find one by its words.
+  const menu = await screen.findByRole("menu", { hidden: true });
+  within(menu).getByText("Uninstall").closest<HTMLElement>('[role="menuitem"]')!.focus();
+  await user.keyboard("{Enter}");
   const dialog = await screen.findByRole("dialog");
   expect(dialog.textContent).toContain("everyone on this project (/work/b)");
   expect(dialog.textContent).not.toContain("/work/a");
 });
 
-it("shows the versions a plugin is on for", () => {
+it("shows the versions a plugin is on for", async () => {
+  const user = userEvent.setup();
   render(PluginsPage);
+  await user.click(screen.getByRole("button", { name: "pinned" }));
   expect(screen.getByText("On, for these versions: ^1.2.0, 2.0.0")).toBeTruthy();
 });
 
@@ -94,6 +102,7 @@ it("installs once agreed, with the agreement in the request", async () => {
 it("asks for a typed name and for a plugin the settings turn on", async () => {
   const user = userEvent.setup();
   render(PluginsPage);
+  await user.click(screen.getByRole("button", { name: "Install by name" }));
   const box = screen.getByRole("textbox", { name: "Plugin to install" });
 
   for (const [open, shown] of [

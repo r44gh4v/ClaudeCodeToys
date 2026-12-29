@@ -764,7 +764,7 @@ async fn a_file_with_comments_is_refused_and_the_message_says_whose_fault_it_is(
     let preview = h.api.config_preview(request.clone()).await.expect("preview");
     assert_eq!(preview.problems.len(), 1);
     assert!(preview.problems[0].starts_with("This file already contains comments"), "{}", preview.problems[0]);
-    assert!(preview.problems[0].contains("JSON view"));
+    assert!(preview.problems[0].contains("Edit as text"));
     let refused = h.api.config_commit(CommitRequest { request, confirmed: true, feature: "test".into(), summary: None }).await;
     assert!(refused.is_err(), "a blocked change must not be committed even when confirmed");
     assert_eq!(h.fs.text(&h.env, USER_SETTINGS).as_deref(), Some(commented), "the file is left exactly as it was");

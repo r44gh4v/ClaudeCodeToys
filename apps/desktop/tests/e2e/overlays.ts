@@ -5,7 +5,19 @@
  * that reads the code fails when something that opens is missing from it.
  */
 import type { Locator, Page } from "@playwright/test";
-import { type Backend, USER_SETTINGS, createFile, expect, filterSettings, modelControl, openCategory, openPage, removeFile, writeOutside } from "./fixtures";
+import {
+  type Backend,
+  USER_SETTINGS,
+  createFile,
+  expect,
+  filterSettings,
+  modelControl,
+  openCategory,
+  openPage,
+  openRowMenu,
+  removeFile,
+  writeOutside,
+} from "./fixtures";
 
 export interface Overlay {
   name: string;
@@ -20,6 +32,8 @@ export interface Overlay {
   file?: (backend: Backend) => Promise<{ name: string; mimeType: string; buffer: Buffer }>;
   /** Brings what is open to the state that is checked. */
   then?: (app: Page) => Promise<void>;
+  /** The opener is a "..." button, and what opens comes from this entry of its menu. */
+  entry?: string;
   /** Where focus goes when it closes, when the opener is gone by then. */
   returnsTo?: (app: Page) => Locator;
   /** It exists only in a narrow window, so a check at the usual size is made in one of `NARROW` size. */
@@ -67,6 +81,24 @@ async function skill(app: Page, action: string): Promise<Locator> {
 async function mcp(app: Page, control: string | RegExp): Promise<Locator> {
   await openPage(app, "MCP servers");
   return button(app, control).first();
+}
+
+/** A control in the details of one server, which are opened first. */
+async function server(app: Page, control: string | RegExp, name = "notion"): Promise<Locator> {
+  await openPage(app, "MCP servers");
+  await button(app, name).click();
+  return button(app, control).first();
+}
+
+/** The "..." button of a row or of a page head; the entry of its menu is the overlay's `entry`. */
+async function menuOf(app: Page, page: string, menu: string | RegExp): Promise<Locator> {
+  await openPage(app, page);
+  return button(app, menu).first();
+}
+
+/** Chooses an entry of a "..." menu, for what opens from inside a dialog that comes out of one. */
+async function fromMenu(app: Page, menu: string, entry: string): Promise<void> {
+  await (await openRowMenu(app, menu)).getByRole("menuitem", { name: entry, exact: true }).click();
 }
 
 /** A change to your settings, so that History has something, and the way to take it back. */
@@ -186,7 +218,7 @@ export const overlays: Overlay[] = [
     name: "the review of a risky change",
     source: "layouts/ReviewDialog.svelte Dialog 1",
     part: "dialog",
-    title: "Save this with less protection?",
+    title: "Allow this without asking?",
     opener: async (app) => {
       await openPage(app, "Permissions");
       await app.getByRole("radio", { name: "Allow", exact: true }).click();
@@ -418,21 +450,27 @@ export const overlays: Overlay[] = [
     source: "features/hooks/HookExtras.svelte Dialog 1",
     part: "dialog",
     title: "Ready-made hooks",
-    opener: async (app) => (await openPage(app, "Hooks"), button(app, "Ready-made hooks")),
+    opener: (app) => menuOf(app, "Hooks", "More for hooks"),
+    entry: "Ready-made hooks",
   },
   {
     name: "a ready-made hook before it is added",
     source: "layouts/ReviewDialog.svelte Dialog 1",
     part: "dialog",
     title: "Save this with less protection?",
-    opener: async (app) => (await within(app, "Hooks", "Ready-made hooks")).getByRole("button", { name: /^Add: / }).first(),
+    opener: async (app) => {
+      await openPage(app, "Hooks");
+      await fromMenu(app, "More for hooks", "Ready-made hooks");
+      return app.getByRole("dialog").getByRole("button", { name: /^Add: / }).first();
+    },
   },
   {
     name: "importing hooks",
     source: "features/hooks/HookExtras.svelte Dialog 2",
     part: "dialog",
     title: "Import hooks",
-    opener: async (app) => (await openPage(app, "Hooks"), button(app, "Import hooks")),
+    opener: (app) => menuOf(app, "Hooks", "More for hooks"),
+    entry: "Import hooks",
     file: hookFile,
   },
   {
@@ -443,7 +481,7 @@ export const overlays: Overlay[] = [
     opener: async (app, backend) => {
       await openPage(app, "Hooks");
       const chooser = app.waitForEvent("filechooser");
-      await button(app, "Import hooks").click();
+      await fromMenu(app, "More for hooks", "Import hooks");
       await (await chooser).setFiles(await hookFile(backend));
       return inDialog(app, "Review and add");
     },
@@ -460,13 +498,62 @@ export const overlays: Overlay[] = [
     source: "features/hooks/HooksPage.svelte Dialog 1",
     part: "dialog",
     title: "Change a hook",
-    opener: async (app) => (await openPage(app, "Hooks"), button(app, "Change this PostToolUse hook")),
+    opener: (app) => menuOf(app, "Hooks", "Change, duplicate or remove this PostToolUse hook"),
+    entry: "Change",
   },
   {
     name: "the list of moments a hook can run at",
     source: "features/hooks/HooksPage.svelte Select 1",
     part: "listbox",
     opener: async (app) => (await within(app, "Hooks", "Add hook")).getByLabel("When"),
+  },
+  {
+    name: "the menu of a setting on the permissions page",
+    source: "features/permissions/PermissionSettingRow.svelte RowMenu 1",
+    part: "menu",
+    opener: async (app) => (await openPage(app, "Permissions"), button(app, "More actions for Default mode")),
+  },
+  {
+    name: "the list of permission modes",
+    source: "features/permissions/PermissionSettingRow.svelte Select 1",
+    part: "listbox",
+    opener: async (app) => (await openPage(app, "Permissions"), app.getByRole("main").getByLabel("Default mode", { exact: true })),
+  },
+  {
+    name: "the menu of a permission rule",
+    source: "features/permissions/PermissionsPage.svelte RowMenu 1",
+    part: "menu",
+    opener: async (app) => (await openPage(app, "Permissions"), button(app, /^Change, move or remove /).first()),
+  },
+  {
+    name: "the menu of the MCP servers page",
+    source: "features/mcp/McpTransfer.svelte RowMenu 1",
+    part: "menu",
+    opener: (app) => mcp(app, "More for MCP servers"),
+  },
+  {
+    name: "the menu of the hooks page",
+    source: "features/hooks/HookExtras.svelte RowMenu 1",
+    part: "menu",
+    opener: async (app) => (await openPage(app, "Hooks"), button(app, "More for hooks")),
+  },
+  {
+    name: "the menu of a hook",
+    source: "features/hooks/HooksPage.svelte RowMenu 1",
+    part: "menu",
+    opener: async (app) => (await openPage(app, "Hooks"), button(app, "Change, duplicate or remove this PostToolUse hook")),
+  },
+  {
+    name: "the menu of a marketplace",
+    source: "features/plugins/PluginsPage.svelte RowMenu 1",
+    part: "menu",
+    opener: async (app) => (await openPage(app, "Plugins"), button(app, "More for the marketplace claude-plugins-official")),
+  },
+  {
+    name: "the menu of an installed plugin",
+    source: "features/plugins/PluginsPage.svelte RowMenu 2",
+    part: "menu",
+    opener: async (app) => (await openPage(app, "Plugins"), button(app, "More for formatter")),
   },
   {
     name: "adding a server",
@@ -480,14 +567,14 @@ export const overlays: Overlay[] = [
     source: "features/mcp/McpPage.svelte Dialog 2",
     part: "dialog",
     title: 'Change the server "notion"',
-    opener: (app) => mcp(app, "Change notion"),
+    opener: (app) => server(app, "Change notion"),
   },
   {
     name: "removing a server",
     source: "features/mcp/McpPage.svelte Dialog 3",
     part: "dialog",
     title: 'Remove the server "notion"?',
-    opener: (app) => mcp(app, "Remove notion"),
+    opener: (app) => server(app, "Remove notion"),
   },
   {
     name: "the question before checking connections",
@@ -501,15 +588,16 @@ export const overlays: Overlay[] = [
     source: "features/mcp/CopyServerDialog.svelte Dialog 1",
     part: "dialog",
     title: 'Copy the server "notion"',
-    opener: (app) => mcp(app, "Copy or move notion"),
+    opener: (app) => server(app, "Copy or move notion"),
   },
   {
     name: "the list of projects to copy a server to",
     source: "features/mcp/CopyServerDialog.svelte Select 1",
     part: "listbox",
     opener: async (app) => {
-      const dialog = await within(app, "MCP servers", "Copy or move notion");
-      await dialog.getByRole("radio", { name: "Project (shared)" }).click();
+      await (await server(app, "Copy or move notion")).click();
+      const dialog = app.getByRole("dialog");
+      await dialog.getByRole("radio", { name: /^Everyone on / }).click();
       return dialog.getByRole("combobox", { name: "Project" });
     },
   },
@@ -518,14 +606,16 @@ export const overlays: Overlay[] = [
     source: "features/mcp/McpTransfer.svelte Dialog 1",
     part: "dialog",
     title: "Export servers",
-    opener: (app) => mcp(app, "Export"),
+    opener: (app) => menuOf(app, "MCP servers", "More for MCP servers"),
+    entry: "Export",
   },
   {
     name: "importing servers",
     source: "features/mcp/McpTransfer.svelte Dialog 2",
     part: "dialog",
     title: "Import servers",
-    opener: (app) => mcp(app, "Import"),
+    opener: (app) => menuOf(app, "MCP servers", "More for MCP servers"),
+    entry: "Import",
     file: async (backend) => {
       const exported = await backend.call<{ text: string }>("mcp_export", { environment: "host", projectRoot: null, scope: "user" });
       return json("servers.json", exported.text);
@@ -557,6 +647,7 @@ export const overlays: Overlay[] = [
     title: /^Install "release-helper"/,
     opener: async (app) => {
       await openPage(app, "Plugins");
+      await button(app, "Install by name").click();
       await app.getByRole("textbox", { name: "Plugin to install" }).fill("release-helper@claude-plugins-official");
       return button(app, "Install");
     },
@@ -566,14 +657,16 @@ export const overlays: Overlay[] = [
     source: "features/plugins/PluginsPage.svelte Dialog 1",
     part: "dialog",
     title: /^Uninstall/,
-    opener: async (app) => (await openPage(app, "Plugins"), button(app, /^Uninstall /).first()),
+    opener: (app) => menuOf(app, "Plugins", "More for formatter"),
+    entry: "Uninstall",
   },
   {
     name: "removing a marketplace",
     source: "features/plugins/PluginsPage.svelte Dialog 2",
     part: "dialog",
     title: /^Remove the marketplace/,
-    opener: async (app) => (await openPage(app, "Plugins"), button(app, "Remove the marketplace claude-plugins-official")),
+    opener: (app) => menuOf(app, "Plugins", "More for the marketplace claude-plugins-official"),
+    entry: "Remove",
   },
   {
     name: "renaming a project",
@@ -694,14 +787,15 @@ export const overlays: Overlay[] = [
     source: "features/mcp/SignOut.svelte Dialog 1",
     part: "dialog",
     title: /^Sign out of/,
-    opener: async (app) => mcp(app, /^Sign out of /),
+    opener: (app) => server(app, /^Sign out of /),
   },
   {
     name: "changing a rule",
     source: "features/permissions/ChangeRuleDialog.svelte Dialog 1",
     part: "dialog",
     title: "Change a rule",
-    opener: async (app) => (await openPage(app, "Permissions"), button(app, /^Change the rule /).first()),
+    opener: (app) => menuOf(app, "Permissions", /^Change, move or remove /),
+    entry: "Change",
   },
   {
     name: "deleting a profile",
@@ -743,12 +837,13 @@ export async function open(app: Page, backend: Backend, overlay: Overlay, how: "
   await expect(opener).toBeEnabled();
   await ready?.();
   const chooser = overlay.file ? app.waitForEvent("filechooser") : null;
-  if (how === "mouse") {
-    await opener.click();
-  } else {
-    await opener.focus();
+  const use = async (control: Locator) => {
+    if (how === "mouse") return control.click();
+    await control.focus();
     await app.keyboard.press("Enter");
-  }
+  };
+  await use(opener);
+  if (overlay.entry) await use(app.getByRole("menuitem", { name: overlay.entry, exact: true }));
   if (chooser && overlay.file) await (await chooser).setFiles(await overlay.file(backend));
   const opened = app.getByRole(overlay.part, overlay.title === undefined ? {} : { name: overlay.title, exact: true });
   await expect(opened).toBeVisible();

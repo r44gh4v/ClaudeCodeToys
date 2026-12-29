@@ -17,7 +17,7 @@ use cct_contracts::error::{ApiError, ApiResult, ErrorCode};
 use cct_domain::cli_help::parse_help;
 use cct_domain::jsondoc::parse_json;
 use cct_domain::registry::convert::{entries_from_help, entries_from_observed, entries_from_schema, subcommand_names};
-use cct_domain::registry::{CapabilityEntry, DiscoveryNote, NoteLevel, RegistrySnapshot, SourceKind, diff_snapshots, merge_entries};
+use cct_domain::registry::{CapabilityEntry, DiscoveryNote, NoteLevel, RegistrySnapshot, SourceKind, annotate_hook_events, diff_snapshots, merge_entries};
 use cct_domain::scope::{ClaudePaths, ConfigScope};
 use cct_domain::settings::ScopeRules;
 use futures::stream::{self, StreamExt};
@@ -139,6 +139,7 @@ impl RegistryService {
     async fn stored(&self, environment: &EnvironmentId) -> ApiResult<Option<Arc<RegistrySnapshot>>> {
         Ok(self.repo.latest(environment).await?.map(|mut snapshot| {
             setting_texts().annotate(&mut snapshot.entries);
+            annotate_hook_events(&mut snapshot.entries);
             Arc::new(snapshot)
         }))
     }
@@ -347,6 +348,7 @@ impl RegistryService {
 
         let mut entries = merge_entries(groups);
         setting_texts().annotate(&mut entries);
+        annotate_hook_events(&mut entries);
         let snapshot = RegistrySnapshot { cli_version: version, data_stamp: knowledge.stamp.clone(), created_at: now, entries, notes };
         (snapshot, failed)
     }

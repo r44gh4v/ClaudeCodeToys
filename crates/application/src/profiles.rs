@@ -71,7 +71,7 @@ pub fn built_in_profiles() -> Vec<Profile> {
         built_in(
             "ask-first",
             "Ask first",
-            "Claude asks before every edit and command, cannot read common secret files, and bypass mode is unavailable.",
+            "Claude asks before every edit and command, cannot read common secret files, and \"Skip all questions\" is unavailable.",
             json!({
                 "permissions": {
                     "defaultMode": "default",
