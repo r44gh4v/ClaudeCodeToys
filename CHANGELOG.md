@@ -10,41 +10,42 @@ The first release. ClaudeCodeToys shows how Claude Code is set up on your comput
 
 - Finds Claude Code on your computer and inside WSL distributions, with its version. If it is not installed, the app walks you through installing it.
 - A welcome on first run says what was found. The Overview shows your setup at a glance, with what needs a look.
-- Every page is laid out the same way: one column, one thing per row, few words, and the rest behind an arrow or a "..." menu.
+- Every page is laid out the same way: one thing per row, few words, and the rest behind an arrow or a "..." menu. Skills, agents and instruction files show their list beside the editor.
 - Search (Ctrl+K, or Cmd+K on macOS) finds pages, settings, launch options and your own skills, servers, hooks and more.
 - A [user guide](https://github.com/r44gh4v/ClaudeCodeToys/blob/main/docs/guide/README.md) explains the app in plain words.
 
 ### Settings and launch options
 
 - A sentence at the top of a page says whose settings you are changing and on which computer.
-- Every setting has a plain title and one sentence saying what it changes. You can see where its value comes from, compare your settings files, reset them, or edit a file as text.
+- Every setting has a plain title and one sentence saying what it changes, and choices such as the way a session starts have plain names. You can see where its value comes from, compare your settings files, reset them, or edit a file as text.
 - The options offered follow the Claude Code you have installed, and the app tells you what an update added, removed or changed. Newer information about Claude Code can be downloaded if you turn that on.
-- Settings that Claude Code no longer uses can be removed after you have seen the change. Settings the app does not know are kept.
+- Outdated settings, which Claude Code no longer uses or has replaced, can be brought up to date after you have seen the change. Settings the app does not know are kept.
 - Build a `claude` command with its options, save it under a name and copy it.
 - A status line page sets up the command that prints your own status line.
 
 ### Permissions, hooks and instructions
 
 - Permission rules are explained in plain words, and you can add, change and remove them.
-- Hooks can be added, changed, duplicated and switched off, with ready-made ones for notifications and formatting. Hooks brought by plugins, skills and agents are listed too.
+- Hooks can be added, changed, duplicated and removed, or all switched off at one level, with ready-made ones for notifications and formatting. Hooks brought by plugins, skills and agents are listed too.
 - Instruction files and auto memory can be found, searched and edited.
 
 ### Skills, agents, MCP servers and plugins
 
 - Create, edit, duplicate, rename, delete, import and export skills, commands, agents, output styles and rules, and start new ones from your own templates. When two share a name, the app says which one is used.
-- Add, change, copy and move MCP servers, sign out of one, and check which ones connect.
+- Add, change, copy and move MCP servers, sign out of one, copy the command that signs in, and check which ones connect.
 - Search your plugin marketplaces, then install, update, switch off or remove plugins.
 
 ### Projects, profiles and history
 
 - Keep a list of projects, in your own order, and switch between them.
-- Save a group of settings as a profile, compare it, apply it, and share it as a file.
+- Save a group of settings as a profile, compare it, apply it, and share it as a file. A profile offers the answer styles found on your computer, as the settings page does.
 - History lists the changes the app made to your configuration files, shows what changed and undoes them, also several files at once. You choose how long it is kept. What Claude Code does at your request, such as installing a plugin or adding or removing an MCP server it keeps itself, is not in History and cannot be undone there.
 
 ### Usage and problems
 
 - Token use and estimated cost per day, model and project, and a list of recent conversations, read from the records on your computer. What was said is not shown.
 - Diagnostics checks your installation and configuration, says what is wrong in plain words and leads you to the place to fix it.
+- When a configuration file cannot be read, the pages that need it name the file and lead to it. They do not say that nothing is set.
 
 ### Making it yours
 
