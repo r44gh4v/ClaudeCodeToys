@@ -8,6 +8,7 @@
  * a cleared web cache.
  */
 import { backend } from "@/lib/ipc";
+import { reportTheme } from "@/lib/native";
 import { DEFAULT_THEME_ID, type ThemeDefinition, type ThemeMode, findTheme, themes } from "./registry";
 
 export type ModePreference = ThemeMode | "system";
@@ -57,6 +58,8 @@ function readLocal(): AppearanceSettings {
 class Appearance {
   settings = $state<AppearanceSettings>(readLocal());
   private systemDark = $state(false);
+  /** The choice the desktop window was last told. */
+  private told: ModePreference | undefined;
 
   /** The theme in use. */
   readonly current: ThemeDefinition = $derived(findTheme(this.settings.theme));
@@ -88,6 +91,10 @@ class Appearance {
     root.dataset.density = this.settings.density;
     root.dataset.face = this.settings.face;
     root.dataset.motion = this.settings.motion;
+    if (this.told !== this.settings.mode) {
+      this.told = this.settings.mode;
+      reportTheme(this.told);
+    }
   }
 
   update(change: Partial<AppearanceSettings>): void {

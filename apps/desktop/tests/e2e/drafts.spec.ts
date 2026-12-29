@@ -18,6 +18,21 @@ async function openMemory(page: Page) {
 
 const question = (page: Page) => page.getByRole("alertdialog");
 
+test("a save refused for an outside change leaves one instruction, the one by the text", async ({ app, backend }) => {
+  const before = await backend.file(MEMORY);
+  const text = await openMemory(app);
+  await text.fill("# Mine\n");
+  // The app has not looked at the file again, so the save is what finds out.
+  await writeOutside(backend, MEMORY, `${before}- Written elsewhere.\n`);
+  await app.getByRole("button", { name: "Save", exact: true }).click();
+
+  await expect(app.getByText("Compare the two, then keep yours or use the new one.")).toBeVisible();
+  await expect(app.getByText("It was reloaded. Your text is kept.")).toBeVisible();
+  await expect(app.getByText("make your change again")).toHaveCount(0);
+  await expect(text).toHaveValue("# Mine\n");
+  await writeOutside(backend, MEMORY, before);
+});
+
 test("a file changing under an editor keeps what was typed and asks which to keep", async ({ app, backend }) => {
   const before = await backend.file(MEMORY);
   const text = await openMemory(app);

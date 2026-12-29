@@ -23,6 +23,34 @@ afterEach(() => vi.unstubAllGlobals());
 
 const load = async () => (await import("./appearance.svelte")).appearance;
 
+describe("the window's light or dark", () => {
+  const reported = () => call.mock.calls.filter(([command]) => command === "window_report").map(([, args]) => args);
+
+  it("is told to the desktop window at the start and at every change of it", async () => {
+    vi.stubGlobal("__TAURI_INTERNALS__", {});
+    localStorage.setItem("cct.appearance", JSON.stringify({ mode: "dark" }));
+    const appearance = await load();
+    appearance.update({ density: "compact" });
+    appearance.update({ mode: "system" });
+    appearance.update({ mode: "light" });
+    expect(reported()).toEqual(["dark", "system", "light"].map((theme) => ({ kind: "theme", theme })));
+  });
+
+  it("is told when the choice the app kept differs from the local copy", async () => {
+    vi.stubGlobal("__TAURI_INTERNALS__", {});
+    call.mockImplementation((command) => Promise.resolve(command === "prefs_all" ? [{ key: "appearance", value: { mode: "light" } }] : null));
+    const appearance = await load();
+    await appearance.restore();
+    expect(reported()).toEqual(["system", "light"].map((theme) => ({ kind: "theme", theme })));
+  });
+
+  it("is not sent where there is no desktop window", async () => {
+    const appearance = await load();
+    appearance.update({ mode: "dark" });
+    expect(reported()).toEqual([]);
+  });
+});
+
 describe("a saved appearance", () => {
   it.each(["workshop", "toybox", "terminal", "contrast", "user:night-shift"])("that names the removed theme %s gets the standard one", async (theme) => {
     localStorage.setItem("cct.appearance", JSON.stringify({ theme, mode: "dark", density: "compact" }));

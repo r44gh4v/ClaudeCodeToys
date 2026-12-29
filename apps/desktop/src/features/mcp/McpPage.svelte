@@ -78,8 +78,8 @@
     (
       [
         ["user", "Yours, in every project"],
-        ["local", project ? `Yours, in ${project.name} only` : "Yours, in this project only"],
-        ["project", project ? `From the project ${project.name}` : "From the project"],
+        ["local", project ? `Yours, in "${project.name}" only` : "Yours, in this project only"],
+        ["project", project ? `From the project "${project.name}"` : "From the project"],
         ["managed", "From your organisation"],
       ] as const
     )
@@ -147,7 +147,8 @@
         { feature: "mcp", summary: `Removed the MCP server "${server.name}"`, review: true, confirmLabel: "Remove server" },
       );
     } else {
-      await runner.run(`Removing ${server.name}`, ["mcp", "remove", server.name, "-s", server.scope], { cwd: project?.path });
+      const ended = { succeeded: `Removed ${server.name}`, failed: `Could not remove ${server.name}` };
+      await runner.run(`Removing ${server.name}`, ["mcp", "remove", server.name, "-s", server.scope], { cwd: project?.path, ended });
     }
   }
 
@@ -222,7 +223,8 @@
       );
     } else {
       dialogOpen = false;
-      added = await runner.run(`Adding ${serverName}`, ["mcp", "add-json", serverName, JSON.stringify(config), "-s", scope], { cwd: project?.path });
+      const ended = { succeeded: `Added ${serverName}`, failed: `Could not add ${serverName}` };
+      added = await runner.run(`Adding ${serverName}`, ["mcp", "add-json", serverName, JSON.stringify(config), "-s", scope], { cwd: project?.path, ended });
     }
     return { problems: [], added };
   }
@@ -327,7 +329,8 @@
         if (saved) editing = null;
       } else {
         editing = null;
-        const changed = await runner.start(`Changing ${server.name}`, `claude mcp remove ${server.name} -s ${server.scope}`, { cmd: "mcp_edit", args: request });
+        const ended = { succeeded: `Changed ${server.name}`, failed: `Could not change ${server.name}` };
+        const changed = await runner.start(`Changing ${server.name}`, `claude mcp remove ${server.name} -s ${server.scope}`, { cmd: "mcp_edit", args: request }, ended);
         // Opened again with what was typed, not from the stored server.
         if (!changed) reopen = () => (editing = server);
       }
@@ -668,7 +671,7 @@
               {/snippet}
             </DetailList>
           {/snippet}
-          <div data-testid={`mcp-server-${server.scope}-${server.name}`}>
+          <div data-testid={`mcp-server-${server.scope}-${server.name}`} class="*:rounded-[inherit]">
             <!-- A server another one replaces is shown quieter, in a colour that stays readable. -->
             <!-- The state has a column of its own, which a narrow window moves under the command. -->
             <Row
@@ -721,7 +724,7 @@
               <dd>A plugin or another place this page does not show</dd>
             </DetailList>
           {/snippet}
-          <div data-testid={`mcp-other-${other.name}`}>
+          <div data-testid={`mcp-other-${other.name}`} class="*:rounded-[inherit]">
             <Row
               title={other.name}
               status={!isOpen ? states : undefined}

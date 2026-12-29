@@ -23,6 +23,7 @@
   import Search from "@lucide/svelte/icons/search";
   import Upload from "@lucide/svelte/icons/upload";
   import { toast } from "svelte-sonner";
+  import MiddleEllipsis from "@/components/MiddleEllipsis.svelte";
   import SplitLoading from "@/components/SplitLoading.svelte";
   import {
     AlertDialog,
@@ -69,7 +70,6 @@
   import { useProjects } from "@/stores/context.svelte";
   import { session } from "@/stores/session.svelte";
   import DocumentEditor from "./DocumentEditor.svelte";
-  import MiddlePath from "./MiddlePath.svelte";
   import { memoryNote, placeChoice, placeWord, replacedBy, suggestName } from "./model";
   import NameWarnings from "./NameWarnings.svelte";
   import SaveTemplateDialog from "./SaveTemplateDialog.svelte";
@@ -382,7 +382,7 @@
     {#if memory}
       <div class="text-fg-muted flex min-w-0 flex-col gap-1 text-xs">
         <p>Auto memory is read from</p>
-        <MiddlePath path={memory.folder} />
+        <MiddleEllipsis text={memory.folder} />
         {#if memory.after}<p class="wrap-anywhere">{memory.after}</p>{/if}
       </div>
     {:else}

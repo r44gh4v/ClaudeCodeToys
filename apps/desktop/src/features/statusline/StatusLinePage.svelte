@@ -143,18 +143,39 @@
       const was = draftFrom(openedValue, shape);
       for (const key of Object.keys(now)) if (draft[key] === was[key]) draft[key] = now[key]!;
     }
+    // A command taken from the new version is another text, so it is asked about anew.
+    const next = commandOf(value);
+    if (next !== null && next !== filledFrom && draft[COMMAND] === next) {
+      filledFrom = next;
+      revealed = false;
+    }
     openedValue = value;
     opened = JSON.stringify(now);
   }
 
-  // A stored command that holds a credential is shown in the form only on request.
+  // A stored command that holds a credential is shown in the form only on request. Whether it
+  // does is asked about the command the field was filled from, not about what is on disk now:
+  // another program can change that while the field still holds the older one.
   let revealed = $state(false);
-  const hidden = $derived(!revealed && command !== null && draft[COMMAND] === command && assessment?.shown !== command);
+  let filledFrom = $state<string | null>(null);
+  const filledAssessed = useCommand("hooks_assess", () => ({ commands: filledFrom ? [filledFrom] : [] }), { enabled: () => dialogOpen && filledFrom !== null });
+  // Null until it is known, and masked until then.
+  const filledShown = $derived(filledAssessed.data?.find((item) => item.command === filledFrom)?.shown ?? null);
+  const hidden = $derived(!revealed && filledFrom !== null && draft[COMMAND] === filledFrom && filledShown !== filledFrom);
+  // "Compare" prints the new version. Its command is masked unless it is the very one the
+  // person asked to see: another program may have written a different one since.
+  const newVersion = $derived.by(() => {
+    if (value === undefined) return "";
+    const asked = revealed && command === filledFrom;
+    const printed = asked || !isRecord(value) || command === null ? value : { ...value, [COMMAND]: assessment?.shown ?? "…" };
+    return JSON.stringify(printed, null, 2);
+  });
 
   function openForm() {
     if (!formReady || changes.busy) return;
     revealed = false;
     openedValue = value;
+    filledFrom = command;
     draft = draftFrom(value, shape);
     opened = JSON.stringify(draft);
     settled = draftCommand;
@@ -176,6 +197,7 @@
         summary: command ? "Changed the status line" : "Set up a status line",
         review: true,
         confirmLabel: "Save status line",
+        keepsText: true,
       },
     );
     if (saved) dialogOpen = false;
@@ -355,7 +377,7 @@
             <div class="flex flex-col gap-1.5">
               <Label for={id}>{field.label}</Label>
               {#if hidden}
-                <HiddenCredential shown={assessment?.shown ?? "…"} onreveal={() => (revealed = true)} />
+                <HiddenCredential shown={filledShown ?? "…"} onreveal={() => (revealed = true)} />
               {:else}
                 <Textarea autocomplete="off"
                   {id}
@@ -394,7 +416,7 @@
           {/if}
         {/each}
         {#if changedOnDisk}
-          <ChangedOnDisk current={value === undefined ? "" : JSON.stringify(value, null, 2)} onkeep={keepMine} onreload={openForm} />
+          <ChangedOnDisk current={newVersion} onkeep={keepMine} onreload={openForm} />
         {/if}
         {#if problem && draftCommand !== ""}<Notice tone="warning">{problem}</Notice>{/if}
       </div>

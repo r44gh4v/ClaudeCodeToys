@@ -23,6 +23,8 @@ public static class Win {
     [DllImport("user32.dll", EntryPoint = "SendMessageW")] public static extern IntPtr SendNumber(IntPtr window, uint message, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr window, int command);
     [DllImport("user32.dll")] public static extern void SwitchToThisWindow(IntPtr window, bool altTab);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr w, string l, uint flags, uint milliseconds, out IntPtr result);
+    [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
 
     static string Text(IntPtr window) { var text = new StringBuilder(1024); GetWindowText(window, text, 1024); return text.ToString(); }
     static string Kind(IntPtr window) { var text = new StringBuilder(256); GetClassName(window, text, 256); return text.ToString(); }
@@ -60,6 +62,23 @@ function Invoke-Request($r) {
       # Restoring alone does not give the window the focus back when another program asks.
       if ($r.command -eq 9) { Start-Sleep -Milliseconds 300; [Win]::SwitchToThisWindow([IntPtr]$r.id, $true) }
       return $true
+    }
+    'theme' {
+      # DWMWA_USE_IMMERSIVE_DARK_MODE: whether the title bar is drawn dark.
+      $dark = 0
+      if ([Win]::DwmGetWindowAttribute([IntPtr]$r.id, 20, [ref]$dark, 4) -ne 0) { return $null }
+      if ($dark) { return 'dark' } else { return 'light' }
+    }
+    'system-theme' {
+      $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+      if (-not (Test-Path $key)) { [void](New-Item -Path $key -Force) }
+      $before = (Get-ItemProperty -Path $key).AppsUseLightTheme
+      if ($null -eq $r.light) { Remove-ItemProperty -Path $key -Name AppsUseLightTheme -ErrorAction SilentlyContinue }
+      else { [void](New-ItemProperty -Path $key -Name AppsUseLightTheme -Value ([int]$r.light) -PropertyType DWord -Force) }
+      # WM_SETTINGCHANGE to every window, as the system's own settings send it.
+      $answer = [IntPtr]::Zero
+      [void][Win]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [IntPtr]::Zero, 'ImmersiveColorSet', 2, 5000, [ref]$answer)
+      return $before
     }
     'dialog' {
       # WM_ACTIVATE first: a dialog that never had the focus ignores clicks.

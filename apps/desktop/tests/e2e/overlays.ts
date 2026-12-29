@@ -565,7 +565,7 @@ export const overlays: Overlay[] = [
     name: "a ready-made hook before it is added",
     source: "layouts/ReviewDialog.svelte Dialog 1",
     part: "dialog",
-    title: "Save this with less protection?",
+    title: "Let this hook run by itself?",
     opener: async (app) => {
       await openPage(app, "Hooks");
       await fromMenu(app, "More for hooks", "Ready-made hooks");
@@ -585,7 +585,7 @@ export const overlays: Overlay[] = [
     name: "imported hooks before they are added",
     source: "layouts/ReviewDialog.svelte Dialog 1",
     part: "dialog",
-    title: "Save this with less protection?",
+    title: "Let the imported hooks run by themselves?",
     opener: async (app, backend) => {
       await openPage(app, "Hooks");
       const chooser = app.waitForEvent("filechooser");

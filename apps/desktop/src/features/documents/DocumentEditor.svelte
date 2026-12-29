@@ -45,6 +45,7 @@
   import { isModeList, modeWord } from "@/components/value/describe";
   import ChangedOnDisk from "@/components/ChangedOnDisk.svelte";
   import HiddenCredential from "@/components/HiddenCredential.svelte";
+  import MiddleEllipsis from "@/components/MiddleEllipsis.svelte";
   import { ownerMeta } from "@/components/OwnerChip.svelte";
   import { cn } from "@/lib/cn";
   import { BackendError, type DocItem, type DocKind, type FieldSpec, type FileRef, type JsonValue, backend } from "@/lib/ipc";
@@ -55,7 +56,6 @@
   import { changes } from "@/stores/changes.svelte";
   import { drafts, sameText } from "@/stores/drafts.svelte";
   import { session } from "@/stores/session.svelte";
-  import MiddlePath from "./MiddlePath.svelte";
   import { placeWord, replacedBy } from "./model";
   import SkillFiles from "./SkillFiles.svelte";
   import SkillVisibility from "./SkillVisibility.svelte";
@@ -256,7 +256,7 @@
     const saved = await changes.apply(
       { file, baseRevision: isNew ? null : (loaded.data?.revision ?? null), change: { kind: "replaceText", text: sent } },
       // A file from elsewhere is shown as the change it makes, like other imports.
-      { feature: "documents", summary: isNew ? `Created the ${noun} "${displayName}"` : `Edited the ${noun} "${displayName}"`, review: isNew && imported },
+      { feature: "documents", summary: isNew ? `Created the ${noun} "${displayName}"` : `Edited the ${noun} "${displayName}"`, review: isNew && imported, keepsText: true },
     );
     if (saved) {
       drafts.saved(target, sent);
@@ -344,7 +344,7 @@
             <Chip tone="info">Not saved yet</Chip>
           {/if}
         </div>
-        <MiddlePath path={file.path} class="text-fg-subtle mt-1 text-xs" />
+        <MiddleEllipsis text={file.path} class="text-fg-subtle mt-1" />
       </div>
       {#if !isNew}<RowMenu label={`More for this ${noun}`} items={actions} boxed />{/if}
     </div>

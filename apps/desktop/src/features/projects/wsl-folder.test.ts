@@ -25,7 +25,7 @@ const registered = vi.hoisted(() => ({ projects: [] as { id: string; environment
 const probe = vi.hoisted(() => vi.fn(async () => ({ data: { environment: { home: "/home/probed" } } })));
 
 vi.mock("@/lib/ipc", async () => ({ ...(await import("@/lib/ipc/transport")), backend: { call } }));
-vi.mock("@/lib/native", () => ({ inDesktopApp: () => true, pickFolder }));
+vi.mock("@/lib/native", () => ({ inDesktopApp: () => true, pickFolder, reportTheme: () => {} }));
 vi.mock("@/lib/query", () => ({ refresh: () => Promise.resolve(), useCommand: () => ({ data: [], isPending: false, error: null }) }));
 vi.mock("@/stores/session.svelte", () => ({ session }));
 vi.mock("@/stores/context.svelte", () => ({
