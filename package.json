@@ -9,6 +9,7 @@
     "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   },
   "scripts": {
+    "icons": "node scripts/app-icons.mjs",
     "dev": "pnpm --filter @cct/desktop tauri dev",
     "dev:web": "pnpm --filter @cct/desktop dev",
     "dev:bridge": "cargo run -p cct-devbridge",

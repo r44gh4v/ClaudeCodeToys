@@ -165,6 +165,8 @@
       ? globalRows(known?.entries ?? [], overview.data.globalValues, { search, onlySet, focusKey })
       : [],
   );
+  // The settings Claude Code keeps in its own file, where that file cannot be read.
+  const globalUnread = $derived((scope === "user" || scope === "effective") && overview.data?.globalValues === null);
 
   /** Said once for a group that only an organisation can set, instead of on every row. */
   const organisationNote = (members: readonly SettingItem[]) =>
@@ -439,6 +441,12 @@
       </div>
     {/if}
     <BrokenFile files={unread} {unknown} link={view !== "raw"} />
+    {#if globalUnread && !comparing && view === "form"}
+      <Notice tone="danger" title="Claude Code's own settings file could not be read">
+        Some settings are kept in <code>~/.claude.json</code>, so what it holds is not known. It also holds sign-in data, so the app does not open it: correct it
+        in a text editor.
+      </Notice>
+    {/if}
     {#if comparing && overview.data}
       <CompareScopes overview={overview.data} entries={known?.entries ?? []} project={project?.name ?? null} />
     {:else}
@@ -478,7 +486,7 @@
       {:else if groups.length === 0 && globals.length === 0}
         <Card>
           <EmptyState
-            title={search ? "No settings match" : unread.length > 0 ? "Nothing is set in the files that can be read" : "Nothing is set here"}
+            title={search ? "No settings match" : unread.length > 0 || globalUnread ? "Nothing is set in the files that can be read" : "Nothing is set here"}
             description={search ? "Try another word, or the name of the setting." : "Turn off \"Only what is set\" to see every available setting."}
           >
             {#snippet actions()}

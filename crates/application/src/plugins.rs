@@ -151,11 +151,13 @@ impl PluginService {
         let mut overview = PluginsOverview { plugins: Vec::new(), marketplaces: Vec::new(), missing: Vec::new(), notes: Vec::new() };
 
         let record = join(style, &plugins_dir, &["installed_plugins.json"]);
-        let installed = self.read_record(&env, &record, "installed plugins", "install your plugins again").await.unwrap_or_else(|note| {
-            overview.notes.push(note);
-            None
-        });
-        let installed = installed.unwrap_or_default();
+        let (installed, listed) = match self.read_record(&env, &record, "installed plugins", "install your plugins again").await {
+            Ok(installed) => (installed.unwrap_or_default(), true),
+            Err(note) => {
+                overview.notes.push(note);
+                (Json::Null, false)
+            }
+        };
 
         // Claude Code records the folder it ran in with links followed, while a
         // project keeps the path the user typed, so both are compared resolved.
@@ -267,8 +269,10 @@ impl PluginService {
             overview.marketplaces.sort_by_key(|a| a.name.to_lowercase());
         }
 
-        // Turned on in settings but not installed: Claude Code skips these.
-        for (id, value) in settings.effective.merged.get("enabledPlugins").and_then(Json::as_object).into_iter().flatten() {
+        // Turned on in settings but not installed: Claude Code skips these. Without
+        // the list of installed plugins, which those are is not known.
+        let turned_on = settings.effective.merged.get("enabledPlugins").and_then(Json::as_object).filter(|_| listed);
+        for (id, value) in turned_on.into_iter().flatten() {
             let on = enablement(value).is_some_and(|found| found.on);
             let installed_here = overview.plugins.iter().any(|plugin| plugin.id == *id && plugin.installs.iter().any(|install| install.applies));
             // A `@builtin` one is part of Claude Code and is never installed.

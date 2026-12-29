@@ -7,6 +7,7 @@
   import NoteLine from "@/components/NoteLine.svelte";
   import QuietState from "@/components/QuietState.svelte";
   import RawFileEditor from "@/components/RawFileEditor.svelte";
+  import { serversIncomplete } from "@/components/incomplete";
   import { levelName } from "@/components/levels";
   import { brokenFiles } from "@/components/settings/model";
   import {
@@ -415,9 +416,7 @@
   // A settings file decides which project servers are approved.
   const unreadSettings = $derived(settings.data ? brokenFiles(settings.data, "effective") : []);
   // With a file left out, an empty list does not mean that there are no servers.
-  const incomplete = $derived(
-    Boolean(mcp.data?.projectFile?.parseProblem) || (mcp.data?.notes.some((note) => note.includes("could not be read") || note.includes("not valid JSON")) ?? false),
-  );
+  const incomplete = $derived(mcp.data !== undefined && serversIncomplete(mcp.data));
   const approvesAllNote = 'The setting "enableAllProjectMcpServers" is on, so every server a project defines starts automatically, including in projects you clone from others.';
   const variable = "${NAME}";
   // One argument per line; the line breaks cannot be written in an attribute.

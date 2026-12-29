@@ -228,10 +228,13 @@ async fn a_file_that_is_not_valid_json_is_named_with_its_line_and_what_to_do() {
     for name in ["known_marketplaces.json", "installed_plugins.json"] {
         put(&h, &format!("{PLUGINS}/{name}"), broken);
     }
+    put(&h, USER, r#"{"enabledPlugins":{"a@m":true}}"#);
     let catalog = h.api.plugins_catalog(view(None)).await.expect("catalogue");
     plain(&catalog.notes[0], &format!("{PLUGINS}/known_marketplaces.json"), "move the file aside");
     let overview = h.api.plugins_list(view(None)).await.expect("plugins");
     plain(&overview.notes[0], &format!("{PLUGINS}/installed_plugins.json"), "move the file aside");
+    // Which of the plugins that are turned on are installed is not known.
+    assert!(overview.missing.is_empty(), "{:?}", overview.missing);
 }
 
 /// A list too large to be read is not an empty one.
