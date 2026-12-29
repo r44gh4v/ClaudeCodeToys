@@ -43,7 +43,7 @@ Record every change the app makes to a configuration file, and put any of them b
 ### Keeping and deleting
 
 12. "Delete history…", in the "..." menu of the list, deletes changes older than a number of days (1 to 3650), or all of them, across all environments. The number is counted and shown per environment before anything is deleted. A batch with a step newer than the cut is kept whole. Files are not touched.
-13. "Keep changes", in a row below the list, is "Until you delete them" (the default), 30 days, 90 days or a year. A limit is applied each time the app starts.
+13. "Keep history for", in a row below the list, is "Until you delete them" (the default), 30 days, 90 days or a year. A limit is applied each time the app starts.
 
 ## Non-functional requirements
 

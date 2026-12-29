@@ -7,9 +7,9 @@ describe("the words for a level", () => {
     expect(fromWords("project", "App")).toBe("From everyone on App");
     expect(fromWords("managed", "App")).toBe("From your organisation");
     expect(fromWords(["user", "project"], "App")).toBe("From you, in every project and everyone on App");
-    expect(winsWords("project", "App")).toBe("App's own value is used instead");
-    expect(winsWords("project", null)).toBe("This project's own value is used instead");
-    expect(winsWords("local", "App")).toBe("Your value for App is used instead");
+    expect(winsWords("project", "App")).toBe("The project App has its own value, which is used instead");
+    expect(winsWords("project", null)).toBe("This project has its own value, which is used instead");
+    expect(winsWords("local", "App")).toBe("Your value for the project App is used instead");
     expect(winsWords("user", "App")).toBe("Your own value is used instead");
     expect(winsWords("managed", null)).toBe("Your organisation's value is used instead");
     expect(fileWords("user", null)).toBe("your settings");

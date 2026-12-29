@@ -5,13 +5,15 @@
 <script lang="ts">
   import { Button, Card, Chip, CopyButton, ErrorState, LoadingRows, Page, Row, Section, Segmented } from "@/design-system";
   import { compact, count, dateTime, relativeTime } from "@/lib/format";
+  import { projectName } from "@/lib/project-name";
   import type { ShellKind } from "@/lib/ipc";
   import { useCommand } from "@/lib/query";
   import { router } from "@/navigation/router.svelte";
-  import { useEnvironments } from "@/stores/context.svelte";
+  import { useEnvironments, useProjects } from "@/stores/context.svelte";
   import { session } from "@/stores/session.svelte";
 
   const environments = useEnvironments();
+  const projects = useProjects();
   const env = $derived(environments.data?.find((item) => item.id === session.environment));
   const windows = $derived(env?.os === "windows");
   let chosen = $state<ShellKind>("powershell");
@@ -74,13 +76,14 @@
       description={list.data.total > list.data.items.length ? `${count(list.data.items.length)} of ${count(list.data.total)} shown` : undefined}
     >
       {#each list.data.items as item (item.id)}
-        {const name = $derived(item.project ? folderName(item.project) : "Folder not known")}
+        {const name = $derived(item.project ? (projectName(item.project, projects.data) ?? folderName(item.project)) : "Folder not known")}
         {#snippet used()}
           {#if item.lastUsedMs}<span title={dateTime(when(item.lastUsedMs))}>{relativeTime(when(item.lastUsedMs))}</span>{/if}
         {/snippet}
         <Row title={name} titleAside={used}>
           {#snippet meta()}
-            <span class="text-fg-muted text-xs wrap-anywhere">
+            <!-- The row's second line, drawn up to where a description stands. -->
+            <span class="text-fg-muted -mt-0.75 text-xs wrap-anywhere">
               {item.model ?? "model not known"}{#if item.project}&nbsp;· <code>{item.project}</code>{/if}
             </span>
           {/snippet}

@@ -35,6 +35,7 @@
   import { useCommand } from "@/lib/query";
   import { changes } from "@/stores/changes.svelte";
   import { drafts } from "@/stores/drafts.svelte";
+  import { connectionChecks } from "@/stores/connection-checks.svelte";
   import { useEnvironments, useProjects } from "@/stores/context.svelte";
   import { runner } from "@/stores/runner.svelte";
   import { session } from "@/stores/session.svelte";
@@ -43,7 +44,6 @@
   import SignIn from "./SignIn.svelte";
   import SignOut from "./SignOut.svelte";
   import WhoFor from "./WhoFor.svelte";
-  import { connectionChecks } from "./checks.svelte";
   import { approvalOf } from "./decide";
   import { type RowState, canSignOut, explain, healthFor, healthLabels, howItStarts, placeName, rowState, signInFolder, startPlan, summary, unlisted } from "./health";
 
@@ -438,19 +438,22 @@
 <Page title="MCP servers" description="Add-ons that give Claude more tools, such as your issue tracker or your notes.">
   {#snippet actions()}
     <Button onclick={openDialog}><Plus /> Add server</Button>
-    <Button
-      variant="outline"
-      class="aria-disabled:opacity-50"
-      disabled={!mcp.data}
-      aria-disabled={checkBusy || undefined}
-      title="Asks Claude Code to connect to each server and report the result. This starts the servers."
-      onclick={() => {
-        if (!checkBusy) confirmCheck = true;
-      }}
-    >
-      {#if checkRunning}<LoaderCircle class="animate-spin" /> Checking…{:else}Check connections{/if}
-    </Button>
-    <McpTransfer projectRoot={project?.path ?? null} project={project?.name ?? null} add={addServer} />
+    <!-- One group, so that the menu never wraps to a line of its own. -->
+    <div class="flex items-center gap-2">
+      <Button
+        variant="outline"
+        class="aria-disabled:opacity-50"
+        disabled={!mcp.data}
+        aria-disabled={checkBusy || undefined}
+        title="Asks Claude Code to connect to each server and report the result. This starts the servers."
+        onclick={() => {
+          if (!checkBusy) confirmCheck = true;
+        }}
+      >
+        {#if checkRunning}<LoaderCircle class="animate-spin" /> Checking…{:else}Check connections{/if}
+      </Button>
+      <McpTransfer projectRoot={project?.path ?? null} project={project?.name ?? null} add={addServer} />
+    </div>
   {/snippet}
 
   {#if mcp.isPending}
@@ -568,8 +571,6 @@
           {/snippet}
           {#snippet closed()}
             <span class="-mt-0.75 block min-w-0 basis-full"><MiddleEllipsis text={endpoint(server)} class="text-fg-subtle" /></span>
-            <!-- Under the command and not in a column of its own, which would cut the command short. -->
-            {#if state && !isOpen}<span class="basis-full">{@render states()}</span>{/if}
             {#if blocked}<span class="text-fg-muted basis-full text-xs">{blocked}</span>{/if}
             {#if turnedOffInside}
               <span class="text-fg-muted basis-full text-xs">Turned off from inside Claude Code. To turn it on again, type /mcp in a session in this project.</span>
@@ -644,9 +645,11 @@
           {/snippet}
           <div data-testid={`mcp-server-${server.scope}-${server.name}`}>
             <!-- A server another one replaces is shown quieter, in a colour that stays readable. -->
+            <!-- The state has a column of its own, which a narrow window moves under the command. -->
             <Row
               title={server.name}
               muted={inactive}
+              status={state && !isOpen ? states : undefined}
               control={(mayDecide && server.approval !== "approved") || needsSignIn ? waiting : undefined}
               meta={closed}
               details={more}
@@ -665,7 +668,6 @@
           {const isOpen = $derived(opened[key] ?? false)}
           {const needsSignIn = $derived(other.health === "needsAuth")}
           {#snippet states()}{@render result(other.health)}{/snippet}
-          {#snippet closed()}<span class="basis-full">{@render states()}</span>{/snippet}
           {#snippet signIn()}
             <Button
               variant="outline"
@@ -697,7 +699,7 @@
           <div data-testid={`mcp-other-${other.name}`}>
             <Row
               title={other.name}
-              meta={!isOpen ? closed : undefined}
+              status={!isOpen ? states : undefined}
               control={needsSignIn ? signIn : undefined}
               details={full}
               open={isOpen}

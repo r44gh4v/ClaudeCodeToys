@@ -818,7 +818,7 @@ export const overlays: Overlay[] = [
     name: "how long history is kept",
     source: "features/history/HistoryPage.svelte Select 1",
     part: "listbox",
-    opener: async (app) => (await openPage(app, "History"), app.getByRole("main").getByLabel("Keep changes")),
+    opener: async (app) => (await openPage(app, "History"), app.getByRole("main").getByLabel("Keep history for")),
   },
   {
     name: "deleting history",

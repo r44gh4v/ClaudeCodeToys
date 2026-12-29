@@ -172,10 +172,10 @@
     </div>
 
     <Section>
-      <Row title="Keep changes" description={keepDays === null ? undefined : "Older changes are deleted each time ClaudeCodeToys starts."}>
+      <Row title="Keep history for" description={keepDays === null ? undefined : "Older changes are deleted each time ClaudeCodeToys starts."}>
         {#snippet control()}
           <Select type="single" value={keepValue} onValueChange={setKeep}>
-            <SelectTrigger aria-label="Keep changes" class="w-52">{choices.find((choice) => choice.value === keepValue)?.label}</SelectTrigger>
+            <SelectTrigger aria-label="Keep history for" class="w-52">{choices.find((choice) => choice.value === keepValue)?.label}</SelectTrigger>
             <SelectContent>
               {#each choices as choice (choice.value)}
                 <SelectItem value={choice.value} label={choice.label}>{choice.label}</SelectItem>

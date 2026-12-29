@@ -241,6 +241,10 @@
           </Command>
         </PopoverContent>
       </Popover>
+      <!-- What the chosen command does stands with the choice of it. -->
+      {#if command && plain(command.description)}
+        <p class="text-fg-muted max-w-[68ch] basis-full text-xs">{plain(command.description)}</p>
+      {/if}
     {/if}
   {/snippet}
 
@@ -269,7 +273,8 @@
     <div bind:clientHeight={composerHeight} class="bg-sheet top-0 z-10 -mx-1 -my-2 px-1 py-2 in-data-slim:top-(--page-bar) [@media(min-height:44rem)]:sticky">
       <div class="bg-surface rounded-surface shadow-control px-row-x py-row-y flex flex-col gap-3 border-[length:var(--border-w)]" data-composer>
         <div class="flex items-start gap-3">
-          <pre class="bg-sunken text-fg rounded-control min-h-8 min-w-0 flex-1 px-3 py-1.5 font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap">{composed.data?.commandLine ?? `claude${commandKey ? ` ${commandKey}` : ""}`}</pre>
+          <!-- The clear border is what forced colours draws round the command. -->
+          <pre class="bg-sunken text-fg rounded-control border-[length:var(--border-w)] border-transparent min-h-8 min-w-0 flex-1 px-3 py-1.5 font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap">{composed.data?.commandLine ?? `claude${commandKey ? ` ${commandKey}` : ""}`}</pre>
           <!-- Nothing to copy while the command is being built or could not be. -->
           <CopyButton text={composed.data?.commandLine ?? ""} label="Copy" variant="default" size="default" disabled={!composed.data} />
         </div>
@@ -327,7 +332,7 @@
             <p class="text-fg-muted mt-1 text-xs">It may not exist in the installed version. Choose another command above.</p>
           </Card>
         {:else}
-          <Section title="Options" count={visible.length} description={plain(command.description) || undefined} plain>
+          <Section title="Options" count={visible.length} plain>
             <div class="px-row-x flex flex-wrap items-center gap-3">
               <div class="relative min-w-48 flex-1">
                 <Search class="text-fg-icon size-icon-sm pointer-events-none absolute top-1/2 left-3 -translate-y-1/2" aria-hidden="true" />
@@ -366,9 +371,13 @@
                   </div>
                 {/snippet}
                 {const code = $derived(entry.value?.placeholder ?? undefined)}
+                {const said = $derived(plain(entry.description))}
+                {const unlisted = $derived(!helpSource(entry))}
+                {#snippet source()}
+                  <p class="text-fg-muted text-xs">Listed in Anthropic's documentation, not in your Claude Code's help. It may be hidden, or belong to a newer version.</p>
+                {/snippet}
                 {const extra = $derived(
                   (entry.value?.default !== undefined && entry.value.default !== null) ||
-                    !helpSource(entry) ||
                     !!entry.deprecated ||
                     entry.status === "experimental" ||
                     entry.securitySensitive ||
@@ -381,11 +390,6 @@
                 {/snippet}
                 {#snippet meta()}
                   {#if entry.value?.default !== undefined && entry.value.default !== null}<Chip>Default: {String(entry.value.default)}</Chip>{/if}
-                  {#if !helpSource(entry)}
-                    <Chip title="Described in Anthropic's documentation but not listed by your installed version's --help. It may be hidden, or belong to a newer version.">
-                      Found in the documentation only
-                    </Chip>
-                  {/if}
                   {#if entry.deprecated}<Chip tone="warning" title={entry.deprecated}>Deprecated</Chip>{/if}
                   {#if entry.status === "experimental"}<Chip>Experimental</Chip>{/if}
                   {#if entry.securitySensitive}<Chip tone="warning" title="This option affects what Claude may do without asking">Affects safety</Chip>{/if}
@@ -397,7 +401,8 @@
                   joined
                   title={entry.name}
                   mono
-                  description={plain(entry.description)}
+                  description={said || (unlisted ? "No description yet. Listed in Anthropic's documentation, not in your Claude Code's help." : undefined)}
+                  details={unlisted && said ? source : undefined}
                   titleAside={chosen || entry.aliases.length > 0 ? word : undefined}
                   meta={extra ? meta : undefined}
                   below={kind === "list" && (chosen || listsOpen[entry.id]) ? listEditor : undefined}

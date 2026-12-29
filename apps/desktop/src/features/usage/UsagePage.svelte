@@ -4,7 +4,9 @@
   import { compact, count } from "@/lib/format";
   import type { TokenTotals } from "@/lib/ipc";
   import { useCommand } from "@/lib/query";
+  import { projectName } from "@/lib/project-name";
   import { router } from "@/navigation/router.svelte";
+  import { useProjects } from "@/stores/context.svelte";
   import { session } from "@/stores/session.svelte";
   import { toast } from "svelte-sonner";
   import { BackendError } from "@/lib/ipc";
@@ -19,6 +21,7 @@
   ] as const;
   const range = $derived(ranges.find((option) => option.value === router.location.query.days)?.value ?? "30");
 
+  const projects = useProjects();
   const usage = useCommand("usage_summary", () => ({ environment: session.environment, days: Number(range) }), { staleTime: 60_000 });
 
   const sum = (tokens: TokenTotals) => tokens.input + tokens.output + tokens.cacheRead + tokens.cacheWrite;
@@ -135,7 +138,7 @@
 
     <Section title="Tokens per day" plain>
       {#snippet aside()}
-        <Button variant="ghost" size="sm" aria-pressed={asTable} onclick={() => (asTable = !asTable)}>{asTable ? "Show as chart" : "Show as table"}</Button>
+        <Button variant="outline" size="sm" aria-pressed={asTable} onclick={() => (asTable = !asTable)}>{asTable ? "Show as chart" : "Show as table"}</Button>
       {/snippet}
       <div class="bg-surface rounded-surface shadow-control px-row-x py-row-y border-[length:var(--border-w)]">
         {#if asTable}
@@ -188,8 +191,12 @@
 
     <Section title="By project" count={usage.data.projects.length} description="Grouped by the folder each session ran in.">
       {#each usage.data.projects as project (project.path)}
+        {const name = $derived(project.path ? projectName(project.path, projects.data) : undefined)}
         <div class="px-row-x flex flex-wrap items-center gap-x-4 gap-y-1 py-3">
-          <code class="text-fg min-w-0 flex-1 basis-40 truncate text-xs" title={project.path}>{project.path || "(unknown folder)"}</code>
+          <span class="flex min-w-0 flex-1 basis-40 items-baseline gap-x-2">
+            {#if name}<span class="text-fg truncate font-medium">{name}</span>{/if}
+            <code class={["min-w-0 truncate text-xs", name ? "text-fg-muted" : "text-fg"]} title={project.path}>{project.path || "(unknown folder)"}</code>
+          </span>
           <span class="text-fg-muted text-xs tabular-nums">{count(project.sessions)} {project.sessions === 1 ? "session" : "sessions"}</span>
           {#if project.recordedCostUsd !== null && project.recordedCostUsd !== undefined}
             <span class="text-fg-muted w-20 text-right text-xs tabular-nums" title="Claude Code's own estimate at list price. Not a bill.">~{money.format(project.recordedCostUsd)}</span>

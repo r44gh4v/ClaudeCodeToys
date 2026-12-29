@@ -5,6 +5,7 @@
   import type { Finding, Severity } from "@/lib/ipc";
   import { relativeTime } from "@/lib/format";
   import { queryClient, useCommand } from "@/lib/query";
+  import { connectionChecks } from "@/stores/connection-checks.svelte";
   import { useProjects } from "@/stores/context.svelte";
   import { session } from "@/stores/session.svelte";
 
@@ -24,6 +25,9 @@
   const mcp = useCommand("mcp_list", () => ({ environment: session.environment, projectRoot: project?.path ?? null }), {
     enabled: () => !projects.isPending,
   });
+
+  // A check run on the MCP page since the app started: these checks take none of it in.
+  const connections = $derived(connectionChecks.latest(session.environment, project?.path ?? null));
 
   // Notes are quiet: their dot takes no colour of its own.
   const groups: { severity: Severity; title: string; class?: string }[] = [
@@ -58,7 +62,7 @@
 <Page title="Diagnostics" description="Looks for common problems. Nothing is changed.">
   {#snippet actions()}
     <!-- Never disabled: a check also starts on returning to the window, and that would take the keyboard off it. -->
-    <Button onclick={() => report.refetch()}>
+    <Button variant="outline" onclick={() => report.refetch()}>
       <RefreshCw class={report.isFetching ? "animate-spin" : ""} /> Check again
     </Button>
     {#if report.data}<CopyButton text={asText} label="Copy report" variant="outline" size="default" />{/if}
@@ -109,7 +113,10 @@
       {#if (mcp.data?.servers.length ?? 0) > 0}
         <!-- Wrapped, so that its button stands at the card's edge and not before the room of an arrow. -->
         <div class="*:rounded-[inherit]">
-          <Row title="MCP servers are not contacted">
+          <Row
+            title={connections ? `MCP servers were checked ${relativeTime(connections.checkedAt)}` : "MCP servers have not been checked yet"}
+            description={connections ? "The MCP servers page shows what was found." : undefined}
+          >
             {#snippet control()}<Button variant="outline" href="#/mcp">Check connections</Button>{/snippet}
           </Row>
         </div>

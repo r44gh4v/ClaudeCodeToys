@@ -889,7 +889,7 @@ test("choose how long history is kept, and delete it after being told it cannot 
 
   await openPage(app, "History");
   // Kept until deleted unless the user chooses otherwise.
-  const keep = app.getByLabel("Keep changes");
+  const keep = app.getByLabel("Keep history for");
   await expect(keep).toContainText("Until you delete them");
   expect(await retention()).toBeUndefined();
   await keep.click();

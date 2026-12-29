@@ -8,7 +8,7 @@ class BackendError extends Error {
 }
 vi.mock("@/lib/ipc", () => ({ BackendError, backend: { call: (...args: unknown[]) => call(...args) as unknown } }));
 
-const { connectionChecks } = await import("./checks.svelte");
+const { connectionChecks } = await import("./connection-checks.svelte");
 
 describe("a connection check", () => {
   it("is cancelled by its name, and stopping it is not reported as a failure", async () => {

@@ -28,9 +28,10 @@ export function winsWords(scope: ConfigScope, project: string | null): string {
     case "user":
       return "Your own value is used instead";
     case "project":
-      return `${project ?? "This project"}'s own value is used instead`;
+      // "The project" first: a bare name such as "App" reads as this app.
+      return `${project ? `The project ${project}` : "This project"} has its own value, which is used instead`;
     case "local":
-      return `Your value for ${named(project)} is used instead`;
+      return `Your value for ${project ? `the project ${project}` : "this project"} is used instead`;
     case "managed":
       return "Your organisation's value is used instead";
   }
