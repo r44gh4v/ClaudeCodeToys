@@ -14,15 +14,20 @@ trial("\"System\" follows the computer again after another choice", { skip: proc
   t.after(() => system.setSystemTheme(before === null ? null : before === 1));
   const app = await launch(t, sandbox("system-theme"));
   await app.ui.open("Settings");
+  const follows = async (when) => {
+    await drawn(app, "light", when);
+    await system.setSystemTheme(false);
+    await drawn(app, "dark", `${when}, the computer set to dark`);
+    await system.setSystemTheme(true);
+    await drawn(app, "light", `${when}, the computer set back to light`);
+  };
+  // First before anything is chosen: a failure here is not the choice's doing.
+  await follows("before any choice in the app");
   // Both ways round: the choice may differ from the computer or agree with it.
   for (const chosen of ["Dark", "Light"]) {
     await choose(app, chosen);
-    await drawn(app, chosen.toLowerCase());
+    await drawn(app, chosen.toLowerCase(), `with ${chosen} chosen`);
     await choose(app, "System");
-    await drawn(app, "light");
-    await system.setSystemTheme(false);
-    await drawn(app, "dark");
-    await system.setSystemTheme(true);
-    await drawn(app, "light");
+    await follows(`"System" after ${chosen}`);
   }
 });

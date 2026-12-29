@@ -6,8 +6,8 @@ What has been measured, against what target, and how to measure it again.
 
 | Target | Result |
 |---|---|
-| Window visible in under 1.5 s | Met on Linux: the window was there after 0.1 s (below). Windows and macOS: see the Desktop workflow's job summary |
-| First Overview data in under 3 s, with what discovery found already stored | Met on Linux: the backend's part is about 0.3 s for the large setup below, and on a second start the real window named Claude Code's version on the Overview 1.3 s after the program was started, with a small setup, the driving script's own attaching included. Windows: not measured yet. macOS: not measured, since no driver reaches its web view |
+| Window visible in under 1.5 s | Met: the window was there after 0.1 s on Linux and 0.2 s on Windows (below), and after 0.7 s on GitHub's macOS runner |
+| First Overview data in under 3 s, with what discovery found already stored | Met on Linux and Windows: the backend's part is about 0.3 s for the large setup below (Linux), and on a second start the real window named Claude Code's version on the Overview 1.3 s after the program was started on Linux and 1.1 s on GitHub's Windows runner, with a small setup, the driving script's own attaching included. macOS: not measured, since no driver reaches its web view |
 | Idle processor use near zero, no polling | Met: a browser journey runs ten minutes of the page's clock and counts no request, and the real app on Linux used less than 0.1 % of one core over 30 s |
 | Installer under 15 MB | Met: the built bundles were 6.8 MB (Windows), 10 MB (macOS) and 11 MB (Linux, `.deb` and `.rpm` together), as the compressed sizes GitHub reports for the build's artifacts |
 | Nothing blocks the interface | Backend commands run off the window's thread. Drawing was measured only in a browser, below |
@@ -83,6 +83,15 @@ One run on Linux (the machine above, a virtual screen without graphics accelerat
 | Window there after | 130 ms |
 | Resident memory of the app and its web view (3 processes, shared pages counted in each) | 424 MB |
 | Processor use while idle, over 30 s | 0.0 % of one core |
+
+One run on Windows (GitHub's Windows Server 2025 runner, a debug build, a stand-in for `claude`, a small setup, a data folder used once before):
+
+| Figure | Value |
+|---|---:|
+| Claude Code's version on the Overview after, second start, the script's attaching included | 1.1 s |
+| Window there after | 160 ms |
+| Resident memory of the app and its web view (7 processes, shared pages counted in each) | 378 MB |
+| Processor use while idle, over 30 s | 0.2 % of one core |
 
 "Window there" is when the system lists it, which can be a moment before its first paint.
 

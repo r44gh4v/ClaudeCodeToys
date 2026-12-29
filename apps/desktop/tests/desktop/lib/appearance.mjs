@@ -11,10 +11,17 @@ export async function choose(app, name) {
   await until(async () => (await app.ui.attribute("aria-checked", ["radio", name])) === "true", `the choice ${name}`);
 }
 
-/** Waits until the title bar and the page are both drawn so. */
-export async function drawn(app, wanted) {
+/** Waits until the title bar and the page are both drawn so. A failure says what each was, and `when`. */
+export async function drawn(app, wanted, when = "") {
+  let bar, page;
   await until(
-    async () => (await titleBar(app)) === wanted && (await app.driver.evaluate(() => document.documentElement.dataset.mode)) === wanted,
+    async () => {
+      bar = await titleBar(app);
+      page = await app.driver.evaluate(() => document.documentElement.dataset.mode);
+      return bar === wanted && page === wanted;
+    },
     `a ${wanted} title bar and page`,
-  );
+  ).catch((error) => {
+    throw new Error(`${error.message}${when && `, ${when}`}: the title bar is ${bar}, the page ${page}`);
+  });
 }

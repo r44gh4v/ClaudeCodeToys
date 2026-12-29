@@ -45,11 +45,31 @@ test("the folder auto memory is read from keeps its start and its end", async ({
     });
   await expect.poll(ends).toEqual({ start: true, end: true, shortened: true });
 
-  // Copying it gives the path, not the line as it was cut.
-  const copied = await path.evaluate((line) => {
-    const data = new DataTransfer();
-    line.dispatchEvent(new ClipboardEvent("copy", { clipboardData: data, bubbles: true, cancelable: true }));
-    return data.getData("text/plain");
-  });
-  expect(copied).toBe(folder);
+  // What a copy of each selection puts on the clipboard in place of the selection:
+  // nothing where the browser's own copy is left alone.
+  const copied = (what: "the whole line" | "across the cut" | "a part of the end" | "on into other text") =>
+    path.evaluate((line, what) => {
+      const drawn = line.querySelector("span[aria-hidden]:not(.invisible)")?.firstChild as Text;
+      const cut = drawn.data.indexOf("…");
+      const range = document.createRange();
+      range.setStart(drawn, what === "a part of the end" ? drawn.length - "memory".length : Math.max(0, cut - 3));
+      range.setEnd(drawn, what === "across the cut" ? cut + 4 : drawn.length);
+      if (what === "the whole line") range.selectNodeContents(line);
+      const other = document.createTextNode("other text");
+      if (what === "on into other text") {
+        line.after(other);
+        range.setEnd(other, "other".length);
+      }
+      getSelection()?.removeAllRanges();
+      getSelection()?.addRange(range);
+      const data = new DataTransfer();
+      line.dispatchEvent(new ClipboardEvent("copy", { clipboardData: data, bubbles: true, cancelable: true }));
+      other.remove();
+      return data.getData("text/plain");
+    }, what);
+  // Copying across the cut gives the path, not the line as it was cut.
+  expect(await copied("the whole line")).toBe(folder);
+  expect(await copied("across the cut")).toBe(folder);
+  expect(await copied("a part of the end")).toBe("");
+  expect(await copied("on into other text")).toBe("");
 });

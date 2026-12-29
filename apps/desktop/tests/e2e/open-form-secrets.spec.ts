@@ -56,6 +56,10 @@ test("the status line form stays masked when the file changes under it", async (
   await form.getByRole("button", { name: /Show and edit/ }).click();
   await expect(form.locator("textarea")).toHaveValue(SECOND);
   await changeOutside(app, backend, statusLine(THIRD));
+  // Nobody asked to see the newer one, so comparing does not print it.
+  await form.getByRole("button", { name: "Compare" }).click();
+  await expect(form.getByLabel("The new version")).toContainText("./third.sh --password");
+  await nowhere(app, [VALUES[2] as string]);
   await form.getByRole("button", { name: "Keep mine" }).click();
   await expect(masked).toContainText("./third.sh");
   await expect(form.locator("textarea")).toHaveCount(0);

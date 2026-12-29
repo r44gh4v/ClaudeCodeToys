@@ -7,8 +7,9 @@ import { trial } from "../lib/trial.mjs";
 import { until } from "../lib/wait.mjs";
 
 const SETTINGS = "config/settings.json";
-// The window asks about a change that lets Claude Code do more, and calls any other a review.
-const review = ["dialog", /^(Review before saving|Save this with less protection\?)$/];
+// The window asks about a change that lets Claude Code do more, a hook by naming
+// what it will do by itself, and calls any other change a review.
+const review = ["dialog", /^(Review before saving|Save this with less protection\?|Let a hook run this command by itself\?)$/];
 
 /** Ticks "I understand" when the review asks for it, then confirms. */
 async function confirm(ui, label) {

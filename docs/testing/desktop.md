@@ -23,7 +23,7 @@ Every trial has its own `CLAUDE_CONFIG_DIR`, `CCT_DATA_DIR` and project folder, 
 | `trials/theme` | The title bar takes the light or dark chosen in the app, at the change and at the next start, and goes back to the computer's: read from the window on Windows and Linux |
 | `trials/performance` | Records start time, first Overview, memory and idle processor use, with generous limits ([figures](performance.md)) |
 | `ci-only/app-data` | Windows only, because no other system had an earlier place: moving an earlier data folder, and a half-finished move. Both systems: Remove app data, and its failure dialog |
-| `ci-only/system-theme` | Windows only: after Light or Dark, "System" follows a change of the computer's light or dark again, title bar and page |
+| `ci-only/system-theme` | Windows only: "System" follows a change of the computer's light or dark, title bar and page, before any choice in the app and again after Light and after Dark |
 
 ## How to start it
 

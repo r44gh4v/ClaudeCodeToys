@@ -162,10 +162,12 @@
   // Null until it is known, and masked until then.
   const filledShown = $derived(filledAssessed.data?.find((item) => item.command === filledFrom)?.shown ?? null);
   const hidden = $derived(!revealed && filledFrom !== null && draft[COMMAND] === filledFrom && filledShown !== filledFrom);
-  // "Compare" prints the new version, with its command masked until the person asked to see it.
+  // "Compare" prints the new version. Its command is masked unless it is the very one the
+  // person asked to see: another program may have written a different one since.
   const newVersion = $derived.by(() => {
     if (value === undefined) return "";
-    const printed = revealed || !isRecord(value) || command === null ? value : { ...value, [COMMAND]: assessment?.shown ?? "…" };
+    const asked = revealed && command === filledFrom;
+    const printed = asked || !isRecord(value) || command === null ? value : { ...value, [COMMAND]: assessment?.shown ?? "…" };
     return JSON.stringify(printed, null, 2);
   });
 
