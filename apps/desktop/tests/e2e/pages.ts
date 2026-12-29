@@ -13,6 +13,8 @@ export const declared = [...registry.matchAll(/path: "([^"]*)",\s+title: "([^"]+
 /** Waits until a page has drawn what it loads. */
 export async function settled(page: Page): Promise<void> {
   await expect(page.locator('main [aria-busy="true"]')).toHaveCount(0);
+  // The version of Claude Code, in the bar above every page.
+  await expect(page.getByRole("banner")).not.toContainText("checking…");
   await expect(async () => {
     const count = await page.locator("main *").count();
     await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));

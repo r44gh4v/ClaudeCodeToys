@@ -12,8 +12,11 @@
 //! cargo run -p cct-devbridge -- --fake --windows  # the sample computer runs Windows
 //! cargo run -p cct-devbridge -- --fake --channel winget  # as if winget had installed it
 //! ```
+//!
+//! With `--fake`, a request may name a session and gets sample data of its own (see `sessions`).
 
 mod fake;
+mod sessions;
 mod windows;
 
 use std::net::SocketAddr;
@@ -32,6 +35,7 @@ use cct_contracts::dto::{AppInfo, InstallChannel, InstallInfo};
 use cct_contracts::stream::{StreamEvent, StreamRequest};
 use cct_contracts::{ApiError, CONTRACT_VERSION, dispatch};
 use serde_json::json;
+use sessions::Sessions;
 use tokio_stream::StreamExt;
 use tokio_stream::wrappers::UnboundedReceiverStream;
 
@@ -93,8 +97,26 @@ fn parse_options(repo_root: &std::path::Path) -> Options {
 
 #[derive(Clone)]
 struct Bridge {
-    api: Arc<AppApi>,
+    backend: Backend,
     token: Arc<str>,
+}
+
+/// What answers the calls.
+#[derive(Clone)]
+enum Backend {
+    /// This machine. There is one, whoever asks.
+    Real(Arc<AppApi>),
+    /// Sample data, a separate copy for each session a request names.
+    Sample(Arc<Sessions>),
+}
+
+impl Bridge {
+    async fn api(&self, headers: &HeaderMap) -> Arc<AppApi> {
+        match &self.backend {
+            Backend::Real(api) => api.clone(),
+            Backend::Sample(sessions) => sessions.get(headers).await,
+        }
+    }
 }
 
 async fn require_token(State(bridge): State<Bridge>, headers: HeaderMap, request: Request, next: Next) -> Response {
@@ -104,27 +126,28 @@ async fn require_token(State(bridge): State<Bridge>, headers: HeaderMap, request
 
 /// `POST /call` with a contract `Request`; answers `{ "ok": value }` or
 /// `{ "error": ApiError }`. Both are HTTP 200: the error is part of the API.
-async fn call(State(bridge): State<Bridge>, Json(body): Json<serde_json::Value>) -> Json<serde_json::Value> {
+async fn call(State(bridge): State<Bridge>, headers: HeaderMap, Json(body): Json<serde_json::Value>) -> Json<serde_json::Value> {
     let request = match serde_json::from_value(body) {
         Ok(request) => request,
         Err(error) => {
             return Json(json!({ "error": ApiError::invalid("The request was not understood.").with_detail(error.to_string()) }));
         }
     };
-    match dispatch(&*bridge.api, request).await {
+    match dispatch(&*bridge.api(&headers).await, request).await {
         Ok(value) => Json(json!({ "ok": value })),
         Err(error) => Json(json!({ "error": error })),
     }
 }
 
 /// `POST /stream` with a `StreamRequest`; answers one JSON event per line.
-async fn stream(State(bridge): State<Bridge>, Json(request): Json<StreamRequest>) -> Response {
+async fn stream(State(bridge): State<Bridge>, headers: HeaderMap, Json(request): Json<StreamRequest>) -> Response {
+    let api = bridge.api(&headers).await;
     let (sender, receiver) = tokio::sync::mpsc::unbounded_channel::<StreamEvent>();
     tokio::spawn(async move {
         let emit = move |event: StreamEvent| {
             let _ = sender.send(event);
         };
-        bridge.api.run_stream(request, &emit).await;
+        api.run_stream(request, &emit).await;
     });
     let lines = UnboundedReceiverStream::new(receiver).map(|event| {
         let mut line = serde_json::to_string(&event).unwrap_or_else(|_| "{}".to_owned());
@@ -177,21 +200,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
     let options = parse_options(&repo_root);
 
-    let api = if options.fake && options.windows {
-        windows::build(app_info(&options.data_dir, true, true, options.channel), &repo_root).await
-    } else if options.fake {
-        fake::build(app_info(&options.data_dir, true, false, options.channel), &repo_root).await
+    let backend = if options.fake {
+        let info = |windows| app_info(&options.data_dir, true, windows, options.channel);
+        Backend::Sample(Arc::new(Sessions::new(info(false), info(true), options.windows, repo_root)))
     } else {
         let (ports, outcome) = cct_infrastructure::build_ports(&options.data_dir).await?;
         if let cct_infrastructure::OpenOutcome::Degraded { reason, .. } = outcome {
             tracing::warn!(%reason, "database unavailable, using memory");
         }
-        AppApi::new(app_info(&options.data_dir, false, false, options.channel), ports)
+        let api = AppApi::new(app_info(&options.data_dir, false, false, options.channel), ports);
+        api.start_up().await;
+        Backend::Real(Arc::new(api))
     };
-    api.start_up().await;
 
     let token: Arc<str> = std::env::var("CCT_BRIDGE_TOKEN").unwrap_or_else(|_| uuid::Uuid::new_v4().simple().to_string()).into();
-    let bridge = Bridge { api: Arc::new(api), token: token.clone() };
+    let bridge = Bridge { backend, token: token.clone() };
     let router = Router::new()
         .route("/call", post(call))
         .route("/stream", post(stream))

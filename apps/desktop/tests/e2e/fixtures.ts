@@ -36,6 +36,11 @@ export const USER_SETTINGS = "/home/me/.claude/settings.json";
 export const SAMPLE_SECRET = "ghp_sample";
 
 export const test = base.extend<{ backend: Backend; app: Page }>({
+  // Sample data of this test's own: it starts untouched, and no other test sees what this one saves.
+  extraHTTPHeaders: async ({ extraHTTPHeaders }, use, { testId, retry, repeatEachIndex }) => {
+    await use({ ...extraHTTPHeaders, "x-cct-session": `${testId}-${retry}-${repeatEachIndex}` });
+  },
+
   backend: async ({ request }, use) => {
     const backend = new Backend(request);
     // These tests save and delete things. They must only ever run against
@@ -47,7 +52,7 @@ export const test = base.extend<{ backend: Backend; app: Page }>({
 
   app: async ({ page, backend }, use) => {
     await backend.call("prefs_set", { key: "welcome", value: { seen: true } });
-    // One backend serves the whole run, so each test starts from the same place.
+    // The same place for every test, whatever the app would choose by itself.
     await backend.call("prefs_set", { key: "session", value: { environment: "host", projects: {}, advanced: false } });
     await page.goto("/");
     await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();

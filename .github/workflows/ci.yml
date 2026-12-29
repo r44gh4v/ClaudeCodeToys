@@ -153,18 +153,16 @@ jobs:
 
       # Compiled here, so that the wait for the server in playwright.config.ts covers only its start.
       - name: Build the sample-data backend
-        run: cargo build --locked -p cct-devbridge
+        run: cargo build --locked --profile e2e -p cct-devbridge
 
-      # Starts the sample-data backend and the dev server on their own ports, and runs this part of
-      # the user journeys and the accessibility audits. `pnpm e2e` runs all of them.
+      # Starts the sample-data backend and the built interface on their own ports, and runs this part
+      # of the user journeys and the accessibility audits, as many at once as there are processors.
+      # `pnpm e2e` runs all of them.
       - name: Journeys and accessibility audit
         shell: bash
         env:
           PART: ${{ matrix.part }}
-        run: |
-          chosen=$(node scripts/journey-part.mjs "$PART" 6)
-          mapfile -t tests <<< "$chosen"
-          pnpm --filter @cct/desktop exec playwright test "${tests[@]}"
+        run: pnpm --filter @cct/desktop exec playwright test --shard="$PART/6"
 
       - name: Keep the report when something failed
         if: failure()
