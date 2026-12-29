@@ -7,7 +7,7 @@
   import HiddenCredential from "@/components/HiddenCredential.svelte";
   import ComplexValue from "@/components/value/ComplexValue.svelte";
   import InlineValue from "@/components/value/InlineValue.svelte";
-  import { editorKind, isInline, valueWords } from "@/components/value/describe";
+  import { editorKind, isInline, valueWords, withFound } from "@/components/value/describe";
   import { Button, Chip, CodeText, Row, RowMenu, scopeMeta } from "@/design-system";
   import { cn } from "@/lib/cn";
   import type { JsonValue, ProfileFinding, RuleList, Severity } from "@/lib/ipc";
@@ -35,6 +35,8 @@
   // An emptied number box keeps being a number box, though nothing in it is a number.
   const kind = $derived(unfilled ? editorKind(entry?.value, entry?.understood ?? false) : editorFor(entry, row.value));
   const inline = $derived(isInline(kind));
+  // A box whose usual values are known by name is chosen from, as on Claude settings.
+  const offered = $derived(kind === "text" && suggestions && entry?.value ? withFound(entry.value, suggestions) : null);
 
   // As on the Settings page, a credential stays hidden until asked for.
   const MASK = "••••••••";
@@ -167,8 +169,8 @@
     <span class="text-fg-muted">{MASK}</span>
     <Button variant="outline" aria-label={`Show ${row.title}, including the credential`} onclick={() => (revealed = true)}>Show</Button>
   {:else if inline && editable}
-    <!-- The same words as on the settings pages. A text with usual values stays a box here. -->
-    <InlineValue {kind} spec={entry?.value} value={row.value} label={row.title} words={kind === "choice"} onchange={commit} />
+    <!-- The same words as on the settings pages. A text with usual values stays a box here, unless its names are found on this computer. -->
+    <InlineValue {kind} spec={offered ?? entry?.value} value={offered && row.value === "" ? undefined : row.value} label={row.title} words={kind === "choice" || offered !== null} onchange={commit} />
   {:else if inline}
     <span class="text-fg min-w-0 wrap-anywhere">{plainValue}</span>
   {/if}

@@ -11,7 +11,7 @@
   import { fileWords, fromWords, levelName, winsWords } from "@/components/levels";
   import ComplexValue from "@/components/value/ComplexValue.svelte";
   import InlineValue from "@/components/value/InlineValue.svelte";
-  import { editorKind, isInline, memberNoun } from "@/components/value/describe";
+  import { editorKind, isInline, memberNoun, withFound } from "@/components/value/describe";
   import { Button, Chip, CodeText, DetailList, Row, ScopeStack } from "@/design-system";
   import { cn } from "@/lib/cn";
   import type { ConfigScope, FileRef, JsonValue } from "@/lib/ipc";
@@ -121,14 +121,7 @@
   // "manual" is another name for asking first: offered only where a file has it already.
   const spec = $derived.by(() => {
     const value = entry?.value;
-    if (value && kind === "text" && suggestions) {
-      // The names found on this computer follow the built-in ones, each once.
-      const builtIn = value.accepted.map((option) => option.value);
-      const found = suggestions
-        .filter((one, at) => !builtIn.includes(one.name) && suggestions.findIndex((other) => other.name === one.name) === at)
-        .map((one) => ({ value: one.name, description: one.description }));
-      return { ...value, accepted: [...value.accepted, ...found] };
-    }
+    if (value && kind === "text" && suggestions) return withFound(value, suggestions);
     if (!value || item.key !== "permissions.defaultMode" || item.here === "manual" || item.effective === "manual") return value;
     return { ...value, accepted: value.accepted.filter((option) => option.value !== "manual") };
   });
