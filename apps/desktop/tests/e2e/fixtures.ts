@@ -37,8 +37,8 @@ export const SAMPLE_SECRET = "ghp_sample";
 
 export const test = base.extend<{ backend: Backend; app: Page }>({
   // Sample data of this test's own: it starts untouched, and no other test sees what this one saves.
-  extraHTTPHeaders: async ({ extraHTTPHeaders }, use, { testId, retry, repeatEachIndex }) => {
-    await use({ ...extraHTTPHeaders, "x-cct-session": `${testId}-${retry}-${repeatEachIndex}` });
+  extraHTTPHeaders: async ({ extraHTTPHeaders }, use, { parallelIndex, testId, retry, repeatEachIndex }) => {
+    await use({ ...extraHTTPHeaders, "x-cct-session": `${parallelIndex}/${testId}-${retry}-${repeatEachIndex}` });
   },
 
   backend: async ({ request }, use) => {

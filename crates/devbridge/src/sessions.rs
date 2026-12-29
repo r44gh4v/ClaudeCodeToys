@@ -4,8 +4,12 @@
 //! so it starts from untouched sample data and cannot meet what another test does at the same
 //! time. `x-cct-sample: windows` asks for the sample computer that runs Windows. A request that
 //! names no session shares one with every other such request, as when a person looks at the sample.
+//!
+//! A session is named `<runner>/<test>`. A runner does one test after another, so a new test of
+//! the same runner is what ends an older one. A test that asks nothing for a long time keeps its
+//! data, however many others start and finish meanwhile.
 
-use std::collections::VecDeque;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -14,12 +18,18 @@ use cct_application::AppApi;
 use cct_contracts::dto::AppInfo;
 use tokio::sync::{Mutex, OnceCell};
 
-/// How many sessions are kept. A finished test never comes back, so the one unused for longest goes.
-const KEPT: usize = 32;
+/// How many sessions of one runner are kept: the test it is doing, and the one before, of which a
+/// last request may still be on its way.
+const KEPT: usize = 2;
 
-type Key = (String, bool);
 /// Empty until its first request has built it.
 type Session = Arc<OnceCell<Arc<AppApi>>>;
+
+struct Test {
+    name: String,
+    windows: bool,
+    session: Session,
+}
 
 pub struct Sessions {
     linux: AppInfo,
@@ -27,30 +37,34 @@ pub struct Sessions {
     /// The sample a request gets when it does not name one.
     windows_by_default: bool,
     repo_root: PathBuf,
-    /// The most recently used last.
-    open: Mutex<VecDeque<(Key, Session)>>,
+    /// The tests of each runner, the newest last.
+    open: Mutex<HashMap<String, Vec<Test>>>,
 }
 
 impl Sessions {
     pub fn new(linux: AppInfo, windows: AppInfo, windows_by_default: bool, repo_root: PathBuf) -> Self {
-        Self { linux, windows, windows_by_default, repo_root, open: Mutex::new(VecDeque::new()) }
+        Self { linux, windows, windows_by_default, repo_root, open: Mutex::default() }
     }
 
     pub async fn get(&self, headers: &HeaderMap) -> Arc<AppApi> {
         let header = |name| headers.get(name).and_then(|value| value.to_str().ok());
         let windows = header("x-cct-sample").map_or(self.windows_by_default, |sample| sample == "windows");
-        let session = self.session((header("x-cct-session").unwrap_or_default().to_owned(), windows)).await;
+        let session = self.session(header("x-cct-session").unwrap_or_default(), windows).await;
         // Built outside the lock: sessions that start together do not wait for each other.
         session.get_or_init(|| self.build(windows)).await.clone()
     }
 
-    async fn session(&self, key: Key) -> Session {
+    async fn session(&self, name: &str, windows: bool) -> Session {
+        let (runner, test) = name.split_once('/').unwrap_or(("", name));
         let mut open = self.open.lock().await;
-        let known = open.iter().position(|(known, _)| *known == key).and_then(|at| open.remove(at));
-        let (key, session) = known.unwrap_or_else(|| (key, Arc::default()));
-        open.push_back((key, session.clone()));
-        if open.len() > KEPT {
-            open.pop_front();
+        let tests = open.entry(runner.to_owned()).or_default();
+        if let Some(known) = tests.iter().find(|known| known.name == test && known.windows == windows) {
+            return known.session.clone();
+        }
+        let session = Session::default();
+        tests.push(Test { name: test.to_owned(), windows, session: session.clone() });
+        if tests.len() > KEPT {
+            tests.remove(0);
         }
         session
     }
@@ -88,23 +102,23 @@ mod tests {
     #[tokio::test]
     async fn a_session_keeps_its_own_copy() {
         let sessions = sessions();
-        let first = sessions.get(&asks("one", None)).await;
-        assert!(Arc::ptr_eq(&first, &sessions.get(&asks("one", None)).await));
-        assert!(!Arc::ptr_eq(&first, &sessions.get(&asks("two", None)).await));
-        assert!(!Arc::ptr_eq(&first, &sessions.get(&asks("one", Some("windows"))).await));
+        let first = sessions.get(&asks("0/one", None)).await;
+        assert!(Arc::ptr_eq(&first, &sessions.get(&asks("0/one", None)).await));
+        assert!(!Arc::ptr_eq(&first, &sessions.get(&asks("1/one", None)).await));
+        assert!(!Arc::ptr_eq(&first, &sessions.get(&asks("0/one", Some("windows"))).await));
         assert!(Arc::ptr_eq(&sessions.get(&HeaderMap::new()).await, &sessions.get(&HeaderMap::new()).await));
     }
 
     #[tokio::test]
-    async fn the_session_unused_for_longest_goes_first() {
+    async fn only_later_tests_of_the_same_runner_end_a_session() {
         let sessions = sessions();
-        let cell = |name: String| sessions.session((name, false));
-        let (kept, gone) = (cell("kept".to_owned()).await, cell("gone".to_owned()).await);
-        for n in 0..KEPT - 1 {
-            assert!(Arc::ptr_eq(&kept, &cell("kept".to_owned()).await));
-            cell(n.to_string()).await;
+        let first = sessions.session("0/first", false).await;
+        for n in 0..100 {
+            sessions.session(&format!("1/{n}"), false).await;
         }
-        assert!(Arc::ptr_eq(&kept, &cell("kept".to_owned()).await));
-        assert!(!Arc::ptr_eq(&gone, &cell("gone".to_owned()).await));
+        sessions.session("0/second", false).await;
+        assert!(Arc::ptr_eq(&first, &sessions.session("0/first", false).await), "a last request finds the test before");
+        sessions.session("0/third", false).await;
+        assert!(!Arc::ptr_eq(&first, &sessions.session("0/first", false).await));
     }
 }

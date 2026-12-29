@@ -6,7 +6,8 @@ import { USER_SETTINGS, chooseLevel, expect, openCategory, openPage, openRowMenu
 
 test("Diagnostics checks again when it is opened, whatever the Overview found before", async ({ app, backend }) => {
   const checked = app.waitForResponse((response) => (response.request().postDataJSON() as { cmd?: string } | null)?.cmd === "diagnostics_run");
-  await openPage(app, "Overview");
+  // The first load may have its answer already.
+  await app.reload();
   await checked;
   const original = await backend.file(USER_SETTINGS);
   try {

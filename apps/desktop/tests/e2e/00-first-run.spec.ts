@@ -1,6 +1,6 @@
 /**
- * Journey 1: first run. This file runs first, while the sample backend has
- * never recorded that the welcome was seen.
+ * Journey 1: first run. The sample data has never recorded that the welcome
+ * was seen; the `app` fixture of the other journeys does that.
  */
 import { expect, test } from "./fixtures";
 

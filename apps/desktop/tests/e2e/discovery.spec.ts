@@ -65,10 +65,4 @@ test("allow downloading, update, and see what changed", async ({ app, backend })
   await openPage(app, "Settings");
   await allow.click();
   await expect(app.getByText("Using the copy that came with the app")).toBeVisible();
-
-  // Leave the sample as it was for the tests after this one.
-  await backend.call("registry_get", { environment: "host", kinds: [] });
-  for (const notice of await backend.call<{ id: string }[]>("registry_changes", { environment: "host", refresh: false })) {
-    await backend.call("registry_acknowledge", { id: notice.id });
-  }
 });

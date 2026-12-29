@@ -68,6 +68,8 @@ test("change a keyboard shortcut: refused while taken, works at once and after a
 
   // After a restart it still works, also while typing in a box.
   await app.reload();
+  // The keys are read from the backend as the app starts.
+  await app.waitForLoadState("networkidle");
   await heading(app, "Overview");
   await app.keyboard.press("Control+Shift+P");
   await heading(app, "Claude settings");
