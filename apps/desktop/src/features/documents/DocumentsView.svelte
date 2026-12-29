@@ -382,7 +382,7 @@
     {#if memory}
       <div class="text-fg-muted flex min-w-0 flex-col gap-1 text-xs">
         <p>Auto memory is read from</p>
-        <MiddlePath path={memory.folder} class="text-fg" />
+        <MiddlePath path={memory.folder} />
         {#if memory.after}<p class="wrap-anywhere">{memory.after}</p>{/if}
       </div>
     {:else}
@@ -440,40 +440,43 @@
             {#snippet more()}
               <RowMenu label={`More for ${label?.plural.toLowerCase()}`} items={importing(kind)} />
             {/snippet}
-            <Section title={only ? `All ${label?.plural.toLowerCase()}` : label?.plural} count={members.length} aside={add}>
+            <!-- The heading keeps to one line beside its buttons. -->
+            <Section title={only ? `All ${label?.plural.toLowerCase()}` : label?.plural} count={members.length} aside={add} class="[&_h2]:whitespace-nowrap">
               {#if members.length === 0}
                 <p class="text-fg-muted px-row-x py-row-y text-xs">{wanted ? "Nothing matches." : label?.hint}</p>
               {/if}
               {#each members as item (item.file.path)}
-                {const errors = $derived(item.problems.filter((problem) => problem.level === "error").length + item.imports.filter((imported) => !imported.exists && !imported.elsewhere).length)}
+                {const broken = $derived(item.problems.filter((problem) => problem.level === "error").length)}
+                <!-- A missing import is skipped and nothing else fails: a warning, as on the Overview. -->
+                {const errors = $derived(broken + item.imports.filter((imported) => !imported.exists && !imported.elsewhere).length)}
                 {const current = $derived(item.file.path === selectedPath)}
                 {const own = $derived(item.owner === "user" || item.owner === "project")}
                 <!-- Without words of its own, a second line would only repeat the level beside the name. -->
                 {const about = $derived(item.description || item.note || (own ? "" : scopeMeta[item.scope].affects))}
                 <!-- One ground for the entry and what is said under it. -->
                 <div class={cn("flex flex-col overflow-hidden transition-colors", current ? "bg-selected" : "hover:bg-hover")}>
-                  <!-- The level stands beside the name, and is read after what the thing is for. -->
+                  <!-- The level stands beside the name, as "Changed" does in a setting's row. -->
                   <button
                     type="button"
                     aria-current={current ? "true" : undefined}
                     onclick={() => select(item)}
-                    class={cn(
-                      "px-row-x py-row-y grid w-full items-baseline gap-x-3 rounded-[inherit] text-left -outline-offset-2",
-                      side ? "grid-cols-[minmax(0,1fr)_auto]" : "grid-cols-[minmax(0,1fr)_auto_auto]",
-                      item.shadowedBy && "pb-2",
-                    )}
+                    class={cn("px-row-x py-row-y flex w-full items-center gap-x-3 rounded-[inherit] text-left -outline-offset-2", item.shadowedBy && "pb-2")}
                   >
-                    <span class="text-fg col-start-1 row-start-1 min-w-0 truncate font-medium">{item.name}</span>
-                    {#if about}<span class="text-fg-muted col-span-2 row-start-2 mt-0.75 min-w-0 truncate text-xs">{about}</span>{/if}
-                    {#if !own}
-                      <span class="text-fg-subtle text-caption col-start-2 row-start-1 whitespace-nowrap" title={ownerMeta[item.owner].why}>{ownerMeta[item.owner].label}</span>
-                    {:else}
-                      <span class="text-fg-subtle text-caption col-start-2 row-start-1 whitespace-nowrap" title={scopeMeta[item.scope].affects}>{placeWord[item.scope]}</span>
-                    {/if}
-                    {#if errors > 0}
-                      <span class="col-span-2 row-start-3 mt-1.5"><Chip tone="danger">{errors} {errors === 1 ? "problem" : "problems"}</Chip></span>
-                    {/if}
-                    {#if !side}<ChevronRight class="text-fg-icon size-icon col-start-3 row-span-3 row-start-1 self-center" aria-hidden="true" />{/if}
+                    <span class="flex min-w-0 flex-1 flex-col items-start">
+                      <span class="flex w-full min-w-0 items-baseline gap-x-2">
+                        <span class="text-fg min-w-0 truncate font-medium">{item.name}</span>
+                        {#if !own}
+                          <span class="text-fg-subtle text-caption whitespace-nowrap" title={ownerMeta[item.owner].why}>{ownerMeta[item.owner].label}</span>
+                        {:else}
+                          <span class="text-fg-subtle text-caption whitespace-nowrap" title={scopeMeta[item.scope].affects}>{placeWord[item.scope]}</span>
+                        {/if}
+                      </span>
+                      {#if about}<span class="text-fg-muted mt-0.75 w-full truncate text-xs">{about}</span>{/if}
+                      {#if errors > 0}
+                        <span class="mt-1.5"><Chip tone={broken > 0 ? "danger" : "warning"}>{errors} {errors === 1 ? "problem" : "problems"}</Chip></span>
+                      {/if}
+                    </span>
+                    {#if !side}<ChevronRight class="text-fg-icon size-icon shrink-0" aria-hidden="true" />{/if}
                   </button>
                   {#if item.shadowedBy}
                     {const winner = $derived(item.shadowedBy)}

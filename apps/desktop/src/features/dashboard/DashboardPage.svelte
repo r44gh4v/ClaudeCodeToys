@@ -533,14 +533,14 @@
               </span>
             {/snippet}
             {#snippet control()}
-              <Button variant="outline" size="sm" aria-label={`Undo: ${entry.summary}`} disabled={changes.busy} onclick={() => changes.undo(entry.id)}>Undo</Button>
+              <Button variant="outline" aria-label={`Undo: ${entry.summary}`} disabled={changes.busy} onclick={() => changes.undo(entry.id)}>Undo</Button>
             {/snippet}
           </Row>
         {:else}
           <!-- One change of several files. Undoing one of its steps would leave it half done, so all of it is undone in History. -->
           <Row title={item.title} description={`${relativeTime(item.at)} · ${stepCount(item.steps.length)}`}>
             {#snippet control()}
-              <Button variant="outline" size="sm" onclick={() => router.navigate("history", { batch: item.batch })}>Open in History</Button>
+              <Button variant="outline" onclick={() => router.navigate("history", { batch: item.batch })}>Open in History</Button>
             {/snippet}
           </Row>
         {/if}

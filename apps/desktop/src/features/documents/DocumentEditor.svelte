@@ -401,7 +401,7 @@
               {:else if imported.exists}
                 <Chip tone="success">Found</Chip>
               {:else}
-                <Chip tone="danger" title={`Looked for ${imported.resolved}`}>Not found</Chip>
+                <Chip tone="warning" title={`Looked for ${imported.resolved}`}>Not found</Chip>
               {/if}
             {/snippet}
             {#snippet control()}

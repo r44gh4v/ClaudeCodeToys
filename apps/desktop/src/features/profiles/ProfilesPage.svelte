@@ -272,14 +272,17 @@
 >
   {#snippet actions()}
     {#if !none}<Button variant={headVariant} onclick={newProfile}><Plus /> New profile</Button>{/if}
-    <Button variant="outline" onclick={capture} title={`Start a profile from ${targetWords.charAt(0).toLowerCase()}${targetWords.slice(1)}, with credentials left out`}>
-      From current settings
-    </Button>
-    <RowMenu
-      label="More for profiles"
-      boxed
-      items={[{ label: "Import from a file", icon: Upload, hint: "Nothing is saved or applied yet", onselect: () => fileInput?.click() }]}
-    />
+    <!-- One group, so that the menu never wraps to a line of its own. -->
+    <div class="flex items-center gap-2">
+      <Button variant="outline" onclick={capture} title={`Start a profile from ${targetWords.charAt(0).toLowerCase()}${targetWords.slice(1)}, with credentials left out`}>
+        From current settings
+      </Button>
+      <RowMenu
+        label="More for profiles"
+        boxed
+        items={[{ label: "Import from a file", icon: Upload, hint: "Nothing is saved or applied yet", onselect: () => fileInput?.click() }]}
+      />
+    </div>
   {/snippet}
   {#snippet level()}
     <LevelSentence value={target} scopes={["user", "project", "local"]} onchange={(next) => (target = next as ConfigScope)} />

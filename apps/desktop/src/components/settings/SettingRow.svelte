@@ -201,7 +201,7 @@
   {#if item.ignoredReason}
     <!-- The combined view has no "here": the chip says that a file holds a value that is not used. -->
     {#if item.state !== "ignored"}<Chip tone="warning">A value is ignored</Chip>{/if}
-    <p class="text-fg-muted basis-full pl-3.75 text-xs"><CodeText text={item.ignoredReason} /></p>
+    <p class="text-fg-muted basis-full text-xs"><CodeText text={item.ignoredReason} /></p>
   {/if}
   {#if item.needs}
     <p class="text-fg-muted basis-full text-xs">

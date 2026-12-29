@@ -29,7 +29,7 @@ test("open a subfolder's instruction file, and a file that one imports", async (
     await list.getByRole("button", { name: /packages\/api\/CLAUDE\.md/ }).click();
     await expect(app.getByRole("textbox", { name: "Contents" })).toHaveValue("# API rules\n");
 
-    await list.getByRole("button", { name: /CLAUDE\.md My rules/ }).click();
+    await list.getByRole("button", { name: /CLAUDE\.md\s*Yours\s*My rules/ }).click();
     await app.getByRole("button", { name: "Open notes/style.md" }).click();
     await expect(app.getByRole("textbox", { name: "Contents" })).toHaveValue("# Style notes\n");
   } finally {
@@ -158,7 +158,7 @@ test("a credential in a document is shown only when asked for, and a copy keeps 
     await create(backend, source, text);
     await openPage(app, "Skills and commands");
     const list = app.getByRole("navigation", { name: "Skills and commands" });
-    await list.getByRole("button", { name: /^publish Publish/ }).click();
+    await list.getByRole("button", { name: /^publish\s*Yours\s*Publish/ }).click();
     await expect(app.getByTestId("hidden-credential")).toBeVisible();
     await expect(app.locator("body")).not.toContainText(SAMPLE_SECRET);
     await expect(app.locator("body")).not.toContainText("plain-value-1");

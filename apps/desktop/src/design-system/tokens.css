@@ -331,7 +331,7 @@
   --layout-frame-gap: 0.5rem; /* 8px: the sheet's distance from the window */
   --layout-column: 50rem; /* 800px: the reading width */
   --layout-content-max: var(--layout-column);
-  --layout-list-w: 18rem; /* 288px: the list beside an editor */
+  --layout-list-w: 19.25rem; /* 308px: the list beside an editor, room for its longest heading and its buttons */
   --layout-split-min: 68.75rem; /* 1100px: a narrower window shows the list and the editor one after the other */
   --layout-sidebar-w-narrow: 14.25rem; /* 228px: the sidebar in a narrower window */
 }
