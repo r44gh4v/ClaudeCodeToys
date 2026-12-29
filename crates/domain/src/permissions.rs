@@ -316,6 +316,44 @@ pub fn analyse_rule(text: &str, list: RuleList) -> RuleAnalysis {
     analysis
 }
 
+/// For an allow rule that is `risky_to_allow`: what it lets happen, said for
+/// someone who does not read rules, and what that can lead to.
+pub fn broad_allow_words(analysis: &RuleAnalysis) -> (String, &'static str) {
+    const HARM: &str = "It can delete files or send data.";
+    let tool = analysis.tool.as_str();
+    let may = |what: String| format!("Claude may {what} without asking");
+    if let Some(rest) = tool.strip_prefix("mcp__") {
+        let server = rest.split_once("__").map_or(rest, |(server, _)| server);
+        return if server == "*" {
+            (may("use every tool of every MCP server".to_owned()), "It can change whatever your servers can reach.")
+        } else {
+            (may(format!("use every tool of the MCP server \"{server}\"")), "It can change whatever that server can reach.")
+        };
+    }
+    let specifier = analysis.specifier.as_deref().filter(|spec| !is_wild(spec));
+    match (tool, specifier) {
+        ("*", _) => (may("use every tool".to_owned()), HARM),
+        ("Bash", None) => (may("run any terminal command".to_owned()), HARM),
+        ("PowerShell", None) => (may("run any PowerShell command".to_owned()), HARM),
+        ("Bash" | "PowerShell", Some(spec)) => {
+            let open = spec.ends_with('*');
+            let start = spec.strip_suffix(":*").unwrap_or_else(|| spec.trim_end_matches('*')).trim_end();
+            let what = if start.contains('*') {
+                format!("run commands like \"{spec}\"")
+            } else if open {
+                format!("run any \"{start}\" command")
+            } else {
+                format!("run \"{spec}\"")
+            };
+            (may(what), HARM)
+        }
+        ("Edit" | "Write", _) => (may("change any file".to_owned()), "It can overwrite or empty your files."),
+        ("WebFetch", _) => (may("open any web page".to_owned()), "It can send data to any website."),
+        ("Agent" | "Task", _) => (may("start any subagent".to_owned()), "A subagent works on its own."),
+        _ => (may(format!("use {tool}")), HARM),
+    }
+}
+
 /// A full sentence describing a rule in a list.
 pub fn explain_rule(analysis: &RuleAnalysis, list: RuleList) -> String {
     if !analysis.valid {
@@ -389,6 +427,37 @@ mod tests {
             "Bash(rmdir-safe x)",
         ] {
             assert!(!analyse(safe).risky_to_allow, "{safe} should not be risky");
+        }
+    }
+
+    #[test]
+    fn every_tool_that_is_risky_to_allow_is_named_in_plain_words() {
+        for (rule, title, harm) in [
+            ("*", "Claude may use every tool without asking", "delete files or send data"),
+            ("Bash", "Claude may run any terminal command without asking", "delete files or send data"),
+            ("Bash(*)", "Claude may run any terminal command without asking", "delete files or send data"),
+            ("Bash(docker compose *)", "Claude may run any \"docker compose\" command without asking", "delete files or send data"),
+            ("Bash(sudo:*)", "Claude may run any \"sudo\" command without asking", "delete files or send data"),
+            ("Bash(curl*)", "Claude may run any \"curl\" command without asking", "delete files or send data"),
+            ("Bash(git push * main)", "Claude may run commands like \"git push * main\" without asking", "delete files or send data"),
+            ("Bash(rm -rf build)", "Claude may run \"rm -rf build\" without asking", "delete files or send data"),
+            ("PowerShell", "Claude may run any PowerShell command without asking", "delete files or send data"),
+            ("PowerShell(del *)", "Claude may run any \"del\" command without asking", "delete files or send data"),
+            ("Edit", "Claude may change any file without asking", "overwrite"),
+            ("Edit(**)", "Claude may change any file without asking", "overwrite"),
+            ("Write", "Claude may change any file without asking", "overwrite"),
+            ("WebFetch", "Claude may open any web page without asking", "send data"),
+            ("Agent", "Claude may start any subagent without asking", "subagent"),
+            ("Task", "Claude may start any subagent without asking", "subagent"),
+            ("mcp__*", "Claude may use every tool of every MCP server without asking", "your servers can reach"),
+            ("mcp__github", "Claude may use every tool of the MCP server \"github\" without asking", "that server can reach"),
+            ("mcp__github__*", "Claude may use every tool of the MCP server \"github\" without asking", "that server can reach"),
+        ] {
+            let analysis = analyse(rule);
+            assert!(analysis.risky_to_allow, "{rule} should be risky");
+            let (said, leads_to) = broad_allow_words(&analysis);
+            assert_eq!(said, title, "{rule}");
+            assert!(leads_to.contains(harm), "{rule}: {leads_to}");
         }
     }
 

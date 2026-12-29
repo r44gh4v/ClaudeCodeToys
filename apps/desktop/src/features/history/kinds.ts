@@ -1,13 +1,12 @@
-/** How each kind of recorded change is labelled and drawn. */
-import FilePlus from "@lucide/svelte/icons/file-plus";
-import FileX from "@lucide/svelte/icons/file-x";
-import Pencil from "@lucide/svelte/icons/pencil";
-import Undo2 from "@lucide/svelte/icons/undo-2";
+/** How each kind of recorded change is named. */
 import type { HistoryKind } from "@/lib/ipc";
 
-export const kindMeta: Record<HistoryKind, { label: string; icon: typeof Pencil }> = {
-  created: { label: "Created", icon: FilePlus },
-  modified: { label: "Changed", icon: Pencil },
-  deleted: { label: "Deleted", icon: FileX },
-  restored: { label: "Restored", icon: Undo2 },
+export const kindMeta: Record<HistoryKind, { label: string }> = {
+  created: { label: "Created" },
+  modified: { label: "Changed" },
+  deleted: { label: "Deleted" },
+  restored: { label: "Restored" },
 };
+
+/** The kind worth saying in a list: that a file came or went. "Changed" on every row says nothing. */
+export const kindNamed = (kind: HistoryKind): string | null => (kind === "created" || kind === "deleted" ? kindMeta[kind].label : null);

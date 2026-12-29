@@ -14,7 +14,7 @@ The app does not run it. You can keep a command you use often under **Saved comm
 
 A project is a folder you work in. Add it on the **Projects** page, under **Add a project**. The app switches to it, and can then show and change the settings, skills and servers that belong to that folder. Later, **Use** switches between your projects. Folders Claude Code already knows are listed under **Found in Claude Code's records**.
 
-Removing a project from the list leaves its folder as it is.
+The … button of a project has **Add to favourites**, **Show in the file manager**, **Rename** and **Remove from the list**. Removing a project from the list leaves its folder as it is.
 
 ## Profiles
 

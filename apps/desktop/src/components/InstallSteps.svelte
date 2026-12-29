@@ -51,32 +51,29 @@
 {/snippet}
 
 <div class="flex flex-col gap-3">
-  <ol class="text-fg-muted flex list-decimal flex-col gap-3 pl-5">
+  <ol class="text-fg-muted flex list-decimal flex-col gap-3 pl-5 text-xs">
     <li><span class="text-fg font-medium">Open a terminal.</span> {terminal}</li>
     <li>
       <span class="text-fg font-medium">Paste this command and press Enter.</span> It is Anthropic's own installer.
       {@render copyable(command, "Copy the install command")}
       {#if other}
-        <p class="mt-2 text-xs">Or, if you prefer {other.name}:</p>
+        <p class="mt-2">Or, if you prefer {other.name}:</p>
         {@render copyable(other.command, `Copy the ${other.name} command`)}
       {:else}
-        <p class="mt-2 text-xs">There are also packages for apt, dnf or apk, described on the setup page.</p>
+        <p class="mt-2">There are also packages for apt, dnf or apk, described on the setup page.</p>
       {/if}
       {#if env.os === "windows"}
-        <p class="mt-2 text-xs">Git for Windows is recommended too. With it Claude Code can use Bash; without it, it uses PowerShell.</p>
+        <p class="mt-2">Git for Windows is recommended too. With it Claude Code can use Bash; without it, it uses PowerShell.</p>
       {/if}
     </li>
     <li>
-      <span class="text-fg font-medium">Sign in.</span> When the installer has finished, open a new terminal, run <code class="text-fg">claude</code> and follow what it says.
-      Claude Code needs a paid Claude plan or a Console account, or access through a cloud provider; the free plan does not include it.
-      <p class="mt-2 text-xs">
-        If the terminal says that <code class="text-fg">claude</code> is not found, the folder it was installed in is not on your PATH, the list of folders a terminal
-        looks in. Press Check again: the Diagnostics page then says where it is, and the official setup page explains how to add the folder.
-      </p>
+      <span class="text-fg font-medium">Sign in.</span> Open a new terminal, run <code class="text-fg">claude</code> and follow it. A paid plan or Console account is needed.
+      <p class="mt-2">If <code class="text-fg">claude</code> is not found, press Check again. Diagnostics then says where it is.</p>
     </li>
   </ol>
   <div class="flex flex-wrap gap-2">
-    <Button variant="outline" size="sm" onclick={openSetupPage}>Official setup page <ExternalLink /></Button>
-    <Button variant="outline" size="sm" disabled={checking} onclick={oncheck}><RefreshCw class={checking ? "animate-spin" : ""} /> Check again</Button>
+    <Button variant="outline" onclick={openSetupPage}>Official setup page <ExternalLink /></Button>
+    <!-- Not disabled while it reads: that would take the keyboard off it. -->
+    <Button variant="outline" aria-disabled={checking} onclick={() => !checking && oncheck()}><RefreshCw class={checking ? "animate-spin" : ""} /> Check again</Button>
   </div>
 </div>

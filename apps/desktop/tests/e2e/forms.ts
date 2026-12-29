@@ -5,7 +5,7 @@
  * small-window, keyboard and less-motion checks all work through this list.
  */
 import type { Page } from "@playwright/test";
-import { type Backend, USER_SETTINGS, expect, openAsText, openPage, writeOutside } from "./fixtures";
+import { type Backend, USER_SETTINGS, deleteHistory, expect, openAsText, openPage, writeOutside } from "./fixtures";
 
 export interface Form {
   name: string;
@@ -109,6 +109,18 @@ export const forms: Form[] = [
     },
   },
   {
+    name: "one change in History",
+    part: "main",
+    show: async (app, backend) => {
+      settingsBefore = await backend.file(USER_SETTINGS);
+      await writeOutside(backend, USER_SETTINGS, settingsBefore.replace('"opus"', '"sonnet"'));
+      await openPage(app, "History");
+      await app.getByRole("list", { name: "Changes, newest first" }).getByRole("link").first().click();
+      await expect(app.getByRole("button", { name: "Restore the version before this" })).toBeVisible();
+    },
+    restore: async (backend) => writeOutside(backend, USER_SETTINGS, settingsBefore),
+  },
+  {
     name: "a change of several files in History",
     part: "main",
     show: async (app, backend) => {
@@ -161,7 +173,7 @@ export const forms: Form[] = [
       settingsBefore = await backend.file(USER_SETTINGS);
       await writeOutside(backend, USER_SETTINGS, settingsBefore.replace('"opus"', '"sonnet"'));
       await openPage(app, "History");
-      await app.getByRole("button", { name: "Delete history…" }).click();
+      await deleteHistory(app);
       const dialog = app.getByRole("dialog");
       await dialog.getByRole("radio", { name: "All of them" }).click();
       await expect(dialog).toContainText("can no longer be undone");

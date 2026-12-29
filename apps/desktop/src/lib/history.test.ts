@@ -47,7 +47,7 @@ describe("batchTitle", () => {
 
 describe("stepLabel", () => {
   it("leaves out the title of the change", () => {
-    expect(stepLabel(`${RENAME}: added scripts/run.sh`, RENAME)).toBe("added scripts/run.sh");
+    expect(stepLabel(`${RENAME}: added scripts/run.sh`, RENAME)).toBe("Added scripts/run.sh");
     expect(stepLabel("Edited CLAUDE.md", RENAME)).toBe("Edited CLAUDE.md");
     expect(stepLabel(`${RENAME}: `, RENAME)).toBe(`${RENAME}: `);
   });

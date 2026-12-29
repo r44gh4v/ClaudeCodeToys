@@ -190,7 +190,8 @@ test("button labels keep 4.5:1 contrast under the pointer in every theme and mod
   // A real confirm dialog. Its filled and outline buttons are not the Button component.
   await setLook(app, before.theme, before.mode);
   await openPage(app, "Projects");
-  await app.getByRole("button", { name: /^Remove .+ from the list$/ }).first().click();
+  await app.getByRole("button", { name: /^More for / }).first().click();
+  await app.getByRole("menuitem", { name: "Remove from the list" }).click();
   const dialogButtons = app.getByRole("alertdialog").getByRole("button");
   await expect(dialogButtons).toHaveCount(2);
   await measureEveryLook(dialogButtons);

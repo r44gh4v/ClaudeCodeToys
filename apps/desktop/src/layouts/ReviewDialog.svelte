@@ -22,7 +22,9 @@
   const hasDanger = $derived(preview?.warnings.some((warning) => warning.severity === "danger") ?? false);
 
   const loosens = $derived(!blocked && (preview?.loosensProtection ?? false));
-  const title = $derived(blocked ? "This change cannot be saved" : loosens ? (pending?.question ?? "Save this with less protection?") : "Review before saving");
+  const title = $derived(
+    blocked ? "This change cannot be saved" : loosens ? (pending?.question ?? "Save this with less protection?") : (pending?.heading ?? "Review before saving"),
+  );
 
   let acknowledged = $state(false);
   $effect(() => {

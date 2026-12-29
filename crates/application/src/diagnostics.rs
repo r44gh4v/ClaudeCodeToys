@@ -12,14 +12,14 @@ use cct_contracts::dto::{
     SettingsQuery, Severity, SupportStatus,
 };
 use cct_contracts::error::ApiResult;
-use cct_domain::permissions::{analyse_rule, needs_version, version_note};
+use cct_domain::permissions::{analyse_rule, broad_allow_words, needs_version, version_note};
 use serde_json::Value as Json;
 
 use crate::documents::DocumentService;
 use crate::documents::sharing::IN_SUBFOLDER;
 use crate::environments::EnvironmentService;
 use crate::hooks::HookService;
-use crate::knowledge::Knowledge;
+use crate::knowledge::{Knowledge, setting_texts};
 use crate::mcp::McpService;
 use crate::plugins::PluginService;
 use crate::ports::Clock;
@@ -68,15 +68,13 @@ impl Report {
             "Missing programs" => Some("environments"),
             _ => None,
         };
-        self.add(
-            "diagnostics.check-failed",
-            Severity::Warning,
-            area,
-            format!("Some checks of {area} could not run"),
-            format!("Not checked: {}. {}", names.join(", "), error.message),
-            page.map(str::to_owned),
-            page.map(|_| "Open"),
-        );
+        // The one that happens on an ordinary computer is said in its own words.
+        let (title, detail) = if area == "Missing programs" {
+            ("Programs could not be looked for".to_owned(), error.message.clone())
+        } else {
+            (format!("Some checks for {} could not run", inside_a_sentence(area)), format!("Not run: “{}”. {}", names.join("”, “"), error.message))
+        };
+        self.add("diagnostics.check-failed", Severity::Warning, area, title, detail, page.map(str::to_owned), page.map(open_label));
     }
 
     /// Every finding passes through here, so this is where secrets are
@@ -126,12 +124,73 @@ fn route_to(page: &str, query: &[(&str, &str)]) -> Option<String> {
     Some(format!("{page}?{}", pairs.join("&")))
 }
 
+/// What the button of a finding says when it only leads to a page.
+fn open_label(page: &str) -> &'static str {
+    match page {
+        "agents" => "Open agents",
+        "environments" => "Open environments",
+        "hooks" => "Open hooks",
+        "instructions" => "Open instructions",
+        "mcp" => "Open MCP servers",
+        "permissions" => "Open permissions",
+        "plugins" => "Open plugins",
+        "skills" => "Open skills",
+        "statusline" => "Open status line",
+        _ => "Open settings",
+    }
+}
+
+/// An area's name in the middle of a sentence: "Missing programs" becomes
+/// "missing programs", and "MCP servers" stays as it is.
+fn inside_a_sentence(area: &str) -> String {
+    let mut letters = area.chars();
+    match letters.next() {
+        Some(first) if !letters.clone().next().is_some_and(char::is_uppercase) => first.to_lowercase().chain(letters).collect(),
+        _ => area.to_owned(),
+    }
+}
+
 fn scope_name(scope: ConfigScope) -> &'static str {
     match scope {
         ConfigScope::User => "user",
         ConfigScope::Project => "project",
         ConfigScope::Local => "local",
         ConfigScope::Managed => "managed",
+    }
+}
+
+/// What a rule of this list does, for the title of a finding about one.
+fn does(list: RuleList) -> &'static str {
+    match list {
+        RuleList::Allow => "allows",
+        RuleList::Ask => "asks first",
+        RuleList::Deny => "blocks",
+    }
+}
+
+/// A settings file in plain words, as the interface names the levels.
+fn settings_file(scope: ConfigScope) -> &'static str {
+    match scope {
+        ConfigScope::User => "your settings file",
+        ConfigScope::Project => "this project's settings file",
+        ConfigScope::Local => "your settings file for this project",
+        ConfigScope::Managed => "your organisation's settings file",
+    }
+}
+
+/// The same at the start of a title.
+fn settings_file_title(scope: ConfigScope) -> String {
+    let words = settings_file(scope);
+    words[..1].to_uppercase() + &words[1..]
+}
+
+/// Where a setting that is ignored has no effect.
+fn without_effect(scope: ConfigScope) -> &'static str {
+    match scope {
+        ConfigScope::User => "in your settings",
+        ConfigScope::Project => "for this project",
+        ConfigScope::Local => "in your settings for this project",
+        ConfigScope::Managed => "in your organisation's settings",
     }
 }
 
@@ -188,7 +247,7 @@ impl DiagnosticsService {
                 Severity::Warning,
                 "Installation",
                 format!("Claude Code is not installed in {}", env.label),
-                "No claude executable was found on your PATH or in the usual install folders. Settings can still be edited, but nothing can run until it is installed.",
+                "You can still view and edit settings.",
                 route.clone(),
                 Some("Show how to install"),
             );
@@ -199,7 +258,7 @@ impl DiagnosticsService {
                 Severity::Warning,
                 "Installation",
                 "An installation did not report its version",
-                format!("{} was found but did not answer --version: {}", broken.path, broken.problem.as_deref().unwrap_or("no details")),
+                format!("{} did not answer when asked for its version.", broken.path),
                 route.clone(),
                 Some("Show installations"),
             );
@@ -213,9 +272,9 @@ impl DiagnosticsService {
                 "Installation",
                 format!("{} installations of Claude Code were found", working.len()),
                 if versions.len() > 1 {
-                    "They are different versions. Only the first one on your PATH runs when you type claude, which can make behaviour differ from what you expect. Removing the extra ones avoids this."
+                    "They are different versions, and your terminal runs only one of them."
                 } else {
-                    "They are the same version. Only the first one on your PATH runs when you type claude."
+                    "They are the same version, and your terminal runs only one of them."
                 },
                 route.clone(),
                 Some("Show installations"),
@@ -230,7 +289,7 @@ impl DiagnosticsService {
                 Severity::Warning,
                 "Installation",
                 "Claude Code is installed but not on your PATH",
-                format!("It was found at {}, but typing claude in a terminal will not find it. Add its folder to your PATH.", active.path),
+                format!("Typing claude does not find {}. Add its folder to your PATH.", active.path),
                 route.clone(),
                 Some("Show installations"),
             );
@@ -243,7 +302,7 @@ impl DiagnosticsService {
                     Severity::Warning,
                     "Installation",
                     format!("{} runs on WSL 1", distro.name),
-                    format!("Claude Code's sandbox needs WSL 2. Convert the distribution in PowerShell with: {}", sandbox::convert_to_wsl_2(&distro.name)),
+                    format!("The sandbox needs WSL 2. In PowerShell: {}", sandbox::convert_to_wsl_2(&distro.name)),
                     route,
                     None,
                 );
@@ -268,21 +327,18 @@ impl DiagnosticsService {
                     "settings.invalid-json",
                     Severity::Danger,
                     "Settings",
-                    format!("The {} settings file is not valid JSON", scope_name(layer.scope)),
-                    format!(
-                        "{} has an error on line {}: {}. Claude Code ignores the whole file until it is fixed.",
-                        layer.file.path, problem.line, problem.message
-                    ),
+                    format!("{} has a mistake on line {}", settings_file_title(layer.scope), problem.line),
+                    "Claude Code ignores the file until it is fixed.",
                     settings_route(layer.scope, true),
-                    Some("Fix it"),
+                    Some("Edit as text"),
                 );
             } else if layer.lenient {
                 report.add(
                     "settings.not-strict-json",
                     Severity::Warning,
                     "Settings",
-                    format!("The {} settings file has comments or trailing commas", scope_name(layer.scope)),
-                    "Claude Code requires strict JSON and may reject the file.",
+                    format!("{} has comments or trailing commas", settings_file_title(layer.scope)),
+                    "Claude Code reads strict JSON only and may reject the file.",
                     settings_route(layer.scope, true),
                     Some("Open the file"),
                 );
@@ -292,11 +348,13 @@ impl DiagnosticsService {
         report.check("No setting is placed where Claude Code ignores it");
         for resolution in &overview.effective.resolutions {
             for ignored in &resolution.ignored {
+                // The plain title where there is one; the key stands in the line below.
+                let named = setting_texts().get(&resolution.key).map_or_else(|| format!("`{}`", resolution.key), |text| format!("“{}”", text.title));
                 report.add(
                     "settings.ignored-here",
                     Severity::Warning,
                     "Settings",
-                    format!("\"{}\" in {} settings has no effect", resolution.key, scope_name(ignored.scope)),
+                    format!("{named} has no effect {}", without_effect(ignored.scope)),
                     ignored.reason.clone(),
                     route_to("settings", &[("scope", scope_name(ignored.scope)), ("key", &resolution.key)]),
                     Some("Show the setting"),
@@ -355,7 +413,7 @@ impl DiagnosticsService {
                     Severity::Info,
                     "Settings",
                     format!("\"{key}\" is not a setting Claude Code documents"),
-                    "It may be a typing mistake, or a setting newer than the documentation this app knows. Claude Code ignores keys it does not recognise. It is kept as it is.",
+                    "A typing mistake, or newer than this app. It is kept.",
                     route_to("settings", &[("scope", scope_name(layer.scope)), ("key", key)]),
                     Some("Show the setting"),
                 );
@@ -376,7 +434,7 @@ impl DiagnosticsService {
                 Severity::Danger,
                 "Settings",
                 "The transcript retention period is 0 days",
-                "Zero is not a valid value for cleanupPeriodDays. The smallest allowed value is 1.",
+                "The smallest value `cleanupPeriodDays` allows is 1.",
                 route_to("settings", &[("scope", "effective"), ("key", "cleanupPeriodDays")]),
                 Some("Show the setting"),
             );
@@ -388,7 +446,7 @@ impl DiagnosticsService {
                 Severity::Warning,
                 "Permissions",
                 "The sandbox is turned on, but it does not work on Windows",
-                "Claude Code's command sandbox is available on macOS, Linux and WSL 2 only. On native Windows this setting has no effect, so commands are not isolated.",
+                "Commands are not isolated. The sandbox needs macOS, Linux or WSL 2.",
                 Some("permissions".to_owned()),
                 Some("Open permissions"),
             );
@@ -403,7 +461,7 @@ impl DiagnosticsService {
                 Severity::Danger,
                 "Permissions",
                 "Sessions start with all permission checks off",
-                "The default mode is bypassPermissions: Claude runs any command and edits any file without asking. This is only safe inside a sandbox with no internet access.",
+                "Claude runs and edits anything unasked. Only safe without internet access.",
                 Some("permissions".to_owned()),
                 Some("Open permissions"),
             );
@@ -419,8 +477,8 @@ impl DiagnosticsService {
                 Some("Show the setting"),
             );
         }
-        for (list, key) in [(RuleList::Allow, "allow"), (RuleList::Ask, "ask"), (RuleList::Deny, "deny")] {
-            for rule in strings(permissions.and_then(|p| p.get(key))) {
+        for list in [RuleList::Allow, RuleList::Ask, RuleList::Deny] {
+            for rule in strings(permissions.and_then(|p| p.get(list.key()))) {
                 let mut analysis = analyse_rule(rule, list);
                 let route = Some("permissions".to_owned());
                 // A form newer than some versions: the installed one decides.
@@ -437,8 +495,8 @@ impl DiagnosticsService {
                         "permissions.invalid-rule",
                         Severity::Warning,
                         "Permissions",
-                        format!("The {key} rule `{rule}` needs a newer Claude Code"),
-                        format!("Claude Code {} skips it, so it protects nothing. Update to {least} or later.", installed.as_deref().unwrap_or_default()),
+                        format!("A rule that {} needs a newer Claude Code", does(list)),
+                        format!("`{rule}` · Claude Code {} skips it. Update to {least} or later.", installed.as_deref().unwrap_or_default()),
                         route,
                         Some("Open permissions"),
                     );
@@ -447,28 +505,21 @@ impl DiagnosticsService {
                         "permissions.invalid-rule",
                         Severity::Warning,
                         "Permissions",
-                        format!("The {key} rule `{rule}` is not valid"),
-                        format!("Claude Code skips it, so it protects nothing. {}", analysis.notes.join(" ")),
+                        format!("A rule that {} does nothing", does(list)),
+                        format!("`{rule}` · Claude Code skips it. {}", analysis.notes.join(" ")),
                         route,
                         Some("Open permissions"),
                     );
                 } else if list == RuleList::Allow && analysis.risky_to_allow {
-                    report.add(
-                        "permissions.broad-allow",
-                        Severity::Warning,
-                        "Permissions",
-                        format!("The allow rule `{rule}` is very broad"),
-                        format!("It lets Claude use {} without asking, which is enough to delete files or send data elsewhere.", analysis.covers),
-                        route,
-                        Some("Open permissions"),
-                    );
+                    let (may, harm) = broad_allow_words(&analysis);
+                    report.add("permissions.broad-allow", Severity::Warning, "Permissions", may, format!("`{rule}` · {harm}"), route, Some("Open permissions"));
                 } else if !analysis.notes.is_empty() {
                     report.add(
                         "permissions.rule-pitfall",
                         Severity::Info,
                         "Permissions",
-                        format!("The {key} rule `{rule}` may not do what you expect"),
-                        analysis.notes.join(" "),
+                        format!("A rule that {} may not do what you expect", does(list)),
+                        format!("`{rule}` · {}", analysis.notes.join(" ")),
                         route,
                         Some("Open permissions"),
                     );
@@ -550,7 +601,7 @@ impl DiagnosticsService {
                     format!("The {label} \"{}\" has a problem", item.name),
                     problem.message.clone(),
                     route.clone(),
-                    Some("Open it"),
+                    Some(open_label(page)),
                 );
             }
             for import in item.imports.iter().filter(|import| !import.exists && !import.elsewhere) {
@@ -559,9 +610,9 @@ impl DiagnosticsService {
                     Severity::Warning,
                     "Instructions",
                     format!("{} imports a file that does not exist", item.name),
-                    format!("Line {} refers to @{}, which resolves to {}. Claude Code skips imports it cannot find.", import.line, import.raw, import.resolved),
+                    format!("Line {} names @{}. Claude Code skips it.", import.line, import.raw),
                     route.clone(),
-                    Some("Open it"),
+                    Some(open_label(page)),
                 );
             }
             let every_session = !item.note.as_deref().is_some_and(|note| note.ends_with(IN_SUBFOLDER));
@@ -571,9 +622,9 @@ impl DiagnosticsService {
                     Severity::Info,
                     "Instructions",
                     format!("{} is large (about {} tokens)", item.name, item.approx_tokens),
-                    "Instruction files are loaded into every session, so a large one uses context that could go to your work. Consider moving detail into rules that load only for matching files. The size is an estimate.",
+                    "Every session loads it. Move detail into rules. The size is an estimate.",
                     route.clone(),
-                    Some("Open it"),
+                    Some(open_label(page)),
                 );
             }
         }
@@ -624,7 +675,7 @@ impl DiagnosticsService {
                     Severity::Info,
                     "MCP servers",
                     format!("The project server \"{}\" is waiting for your approval", server.name),
-                    "Claude Code asks before starting servers a project defines. It will ask the next time you start a session in this project, or you can decide here.",
+                    "Claude Code asks you the next time you start it here.",
                     route.clone(),
                     Some("Open MCP servers"),
                 );
@@ -654,7 +705,7 @@ impl DiagnosticsService {
                 Severity::Warning,
                 "Plugins",
                 format!("The plugin \"{id}\" is turned on but not installed"),
-                "Settings turn it on, but Claude Code has no installed copy, so it does nothing. Install it or remove it from settings.",
+                "It does nothing. Install it, or turn it off in settings.",
                 route.clone(),
                 Some("Open plugins"),
             );
@@ -665,7 +716,7 @@ impl DiagnosticsService {
                 Severity::Warning,
                 "Plugins",
                 format!("The files of the plugin \"{}\" are missing", plugin.id),
-                format!("Claude Code records it as installed at {}, but that folder is gone. Reinstall the plugin.", plugin.install_path),
+                format!("The folder {} is gone. Install the plugin again.", plugin.install_path),
                 route.clone(),
                 Some("Open plugins"),
             );

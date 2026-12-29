@@ -165,7 +165,8 @@ test("arrange the Overview: move a section up, hide one, and reset", async ({ ap
   await expect.poll(sections).toEqual(expect.arrayContaining(["Where your settings come from", "Recent changes"]));
 
   // The Overview links to its own arrangement.
-  await app.getByRole("button", { name: "Arrange", exact: true }).click();
+  await app.getByRole("button", { name: "More for the Overview" }).click();
+  await app.getByRole("menuitem", { name: /^Arrange/ }).click();
   await heading(app, "Settings");
   await expect(app.getByRole("list", { name: "Sections of the Overview" })).toBeInViewport();
 

@@ -49,6 +49,15 @@ async function within(app: Page, page: string, first: string | RegExp): Promise<
   return dialog;
 }
 
+/** The "..." menu of the first project, opened. */
+async function projectMenu(app: Page): Promise<Locator> {
+  await openPage(app, "Projects");
+  await button(app, /^More for /).first().click();
+  const menu = app.getByRole("menu");
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
 async function skill(app: Page, action: string): Promise<Locator> {
   await openPage(app, "Skills and commands");
   await app.getByRole("navigation", { name: "Skills and commands" }).getByRole("button", { name: /review-pr/ }).click();
@@ -105,6 +114,7 @@ const RUNNER_FILES = {
 
 const forDeleting = changedSettings();
 const forCopying = changedSettings();
+const forMenu = changedSettings();
 let comparedProfile: string | null = null;
 
 export const overlays: Overlay[] = [
@@ -224,7 +234,8 @@ export const overlays: Overlay[] = [
     name: "a command that worked",
     source: "layouts/RunDialog.svelte Dialog 1",
     part: "dialog",
-    title: /^Updating Claude Code in /,
+    // The title says that it is running, then that it is done.
+    title: /^(Updating Claude Code in |Claude Code in .+ is up to date$)/,
     opener: async (app) => {
       await openPage(app, "Environments");
       await button(app, "Update Claude Code…").first().click();
@@ -569,14 +580,34 @@ export const overlays: Overlay[] = [
     source: "features/projects/ProjectsPage.svelte Dialog 1",
     part: "dialog",
     title: /^Rename the project/,
-    opener: async (app) => (await openPage(app, "Projects"), button(app, /^Rename /).first()),
+    opener: async (app) => {
+      const menu = await projectMenu(app);
+      return menu.getByRole("menuitem", { name: "Rename" });
+    },
+    returnsTo: (app) => button(app, /^More for /).first(),
   },
   {
     name: "removing a project from the list",
     source: "features/projects/ProjectsPage.svelte AlertDialog 1",
     part: "alertdialog",
     title: /from the list\?$/,
-    opener: async (app) => (await openPage(app, "Projects"), button(app, /^Remove .+ from the list$/).first()),
+    opener: async (app) => {
+      const menu = await projectMenu(app);
+      return menu.getByRole("menuitem", { name: "Remove from the list" });
+    },
+    returnsTo: (app) => button(app, /^More for /).first(),
+  },
+  {
+    name: "the menu of a project",
+    source: "features/projects/ProjectsPage.svelte RowMenu 1",
+    part: "menu",
+    opener: async (app) => (await openPage(app, "Projects"), button(app, /^More for /).first()),
+  },
+  {
+    name: "the menu of the Overview",
+    source: "features/dashboard/DashboardPage.svelte RowMenu 1",
+    part: "menu",
+    opener: async (app) => (await openPage(app, "Overview"), button(app, "More for the Overview")),
   },
   {
     name: "the list of what a profile can be compared with",
@@ -608,9 +639,17 @@ export const overlays: Overlay[] = [
     opener: async (app, backend) => {
       await forDeleting.make(backend);
       await openPage(app, "History");
-      return button(app, "Delete history…");
+      await button(app, "More for History").click();
+      return app.getByRole("menuitem", { name: "Delete history…" });
     },
+    returnsTo: (app) => button(app, "More for History"),
     restore: forDeleting.restore,
+  },
+  {
+    name: "the menu of History",
+    source: "features/history/HistoryPage.svelte RowMenu 1",
+    part: "menu",
+    opener: async (app) => (await openPage(app, "History"), button(app, "More for History")),
   },
   {
     name: "saving a copy of a version that holds a secret",
@@ -621,9 +660,23 @@ export const overlays: Overlay[] = [
       await forCopying.make(backend);
       await openPage(app, "History");
       await app.getByRole("list", { name: "Changes, newest first" }).getByRole("link").first().click();
-      return button(app, "Save a copy of the earlier version");
+      await button(app, "More for this change").click();
+      return app.getByRole("menuitem", { name: "Save a copy of the earlier version" });
     },
+    returnsTo: (app) => button(app, "More for this change"),
     restore: forCopying.restore,
+  },
+  {
+    name: "the menu of a recorded change",
+    source: "features/history/EntryView.svelte RowMenu 1",
+    part: "menu",
+    opener: async (app, backend) => {
+      await forMenu.make(backend);
+      await openPage(app, "History");
+      await app.getByRole("list", { name: "Changes, newest first" }).getByRole("link").first().click();
+      return button(app, "More for this change");
+    },
+    restore: forMenu.restore,
   },
   {
     name: "recording a shortcut",

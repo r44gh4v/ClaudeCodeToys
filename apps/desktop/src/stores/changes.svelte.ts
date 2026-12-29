@@ -64,6 +64,8 @@ interface PendingReview {
   title: string;
   confirmLabel: string;
   question?: string;
+  /** The title when nothing is loosened or in the way, instead of the general one. */
+  heading?: string;
   resolve: (confirmed: boolean) => void;
 }
 
@@ -81,10 +83,10 @@ class ChangeFlow {
     return this.running > 0;
   }
 
-  private review(preview: ChangePreview, title: string, confirmLabel: string, question?: string): Promise<boolean> {
+  private review(preview: ChangePreview, title: string, confirmLabel: string, question?: string, heading?: string): Promise<boolean> {
     this.pending?.resolve(false);
     return new Promise((resolve) => {
-      this.pending = { preview, title, confirmLabel, question, resolve };
+      this.pending = { preview, title, confirmLabel, question, heading, resolve };
     });
   }
 
@@ -208,9 +210,8 @@ class ChangeFlow {
       const moved = seen === undefined ? detail.changedSince : (detail.currentRevision ?? null) !== seen;
       // Undoing a safety improvement loosens things again, so it is reviewed.
       if (moved || preview.requiresConfirmation || preview.problems.length > 0) {
-        const plain = preview.loosensProtection ? "" : "Restore the earlier version";
-        const line = moved ? "This file changed afterwards. Restoring takes those changes back too" : plain;
-        const confirmed = await this.review(preview, line, "Restore", "Restore a version with less protection?");
+        const line = moved ? "This file changed afterwards. Restoring takes those changes back too" : "";
+        const confirmed = await this.review(preview, line, "Restore", "Restore a version with less protection?", "Restore the earlier version?");
         if (!confirmed || preview.problems.length > 0) return false;
       }
       const notice = this.saving("Restoring…");
@@ -265,9 +266,14 @@ class ChangeFlow {
       }
       if (detail.requiresConfirmation) {
         // The review dialog shows one file, so each is restored on its own instead.
-        toast.error("This change needs a closer look before it is undone.", {
-          description: "Open its steps in History and restore them one at a time, so you can review each.",
-        });
+        // Only the History page shows the files, so it alone has a state to pass.
+        if (shownState === undefined) {
+          toast.error("This change needs a closer look before it is undone.", {
+            description: "Open its steps in History and restore them one at a time, so you can review each.",
+          });
+        } else {
+          toast.error("Undo these one at a time", { description: "Open each step below and restore it." });
+        }
         return false;
       }
       const notice = this.saving("Restoring…");

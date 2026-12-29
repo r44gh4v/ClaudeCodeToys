@@ -17,6 +17,10 @@
     whether it is open, the arrow is for the pointer only, and the words open
     it too. `bind:open`, or pass `open` and `onopenchange`.
   - `below`: always shown under the row, such as an editor or a warning.
+  - `mark`: a dot in the margin for a row that needs a look. It is read out as
+    a word before the title.
+  - `backquoted`: the title and description come from the backend, which puts
+    technical names between backquotes (see `CodeText`).
   - `href`: the whole row is one link with an arrow. Give it no control, menu
     or details: a link holds nothing else to press. `current` marks the one
     whose editor is open beside a list (`ListDetail`).
@@ -26,11 +30,14 @@
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import type { Snippet } from "svelte";
   import { cn } from "@/lib/cn";
+  import CodeText from "./CodeText.svelte";
 
   interface Props {
     title: string;
     description?: string;
     code?: string;
+    mark?: "warning" | "danger" | "info";
+    backquoted?: boolean;
     /** Small leading element, such as an icon or the scope stack. */
     leading?: Snippet;
     /** A quiet word beside the title, such as "Changed". */
@@ -58,6 +65,8 @@
     title,
     description,
     code,
+    mark,
+    backquoted = false,
     leading,
     titleAside,
     meta,
@@ -94,21 +103,33 @@
     cn("min-h-row px-row-x py-row-y grid content-center items-center", ended ? "grid-cols-[minmax(0,1fr)_auto] gap-x-2" : "grid-cols-[minmax(0,1fr)]", className),
   );
   const titleTone = $derived(muted ? "text-fg-muted" : "text-fg");
+  const marks = {
+    warning: { word: "Warning:", dot: "bg-warning" },
+    danger: { word: "Problem:", dot: "bg-danger" },
+    info: { word: "Note:", dot: "bg-info" },
+  };
 </script>
+
+{#snippet text(value: string)}{#if backquoted}<CodeText text={value} />{:else}{value}{/if}{/snippet}
 
 {#snippet words()}
   {#if leading}<span class="flex shrink-0 pt-0.5">{@render leading()}</span>{/if}
   <!-- A muted row is quieter through its text colours, never through opacity: fading text takes it below readable contrast. -->
   <span class="block min-w-0 flex-1 wrap-anywhere">
-    <span class={cn("flex flex-wrap items-baseline gap-x-2 font-medium", titleTone, mono && "font-mono")}>
+    <span class={cn("relative flex flex-wrap items-baseline gap-x-2 font-medium", titleTone, mono && "font-mono")}>
+      {#if mark}
+        <!-- In the margin, so that marked and unmarked rows keep one left edge. -->
+        <span class={cn("rounded-pill absolute -start-3.5 top-[calc(0.5lh-var(--spacing)*0.75)] size-1.5", marks[mark].dot)} aria-hidden="true" data-dot></span>
+        <span class="sr-only">{marks[mark].word}</span>
+      {/if}
       {#if details}
-        <button type="button" data-row-title class="-my-px inline-flex min-h-6 items-center rounded-xs text-left font-medium" aria-expanded={open} aria-controls={open ? id : undefined} onclick={toggle}>{title}</button>
+        <button type="button" data-row-title class="-my-px inline-flex min-h-6 items-center rounded-xs text-left font-medium" aria-expanded={open} aria-controls={open ? id : undefined} onclick={toggle}>{@render text(title)}</button>
       {:else}
-        <span data-row-title>{title}</span>
+        <span data-row-title>{@render text(title)}</span>
       {/if}
       {#if titleAside}<span class="text-fg-subtle text-caption font-sans font-normal whitespace-nowrap">{@render titleAside()}</span>{/if}
     </span>
-    {#if description}<span class={cn("mt-0.75 block max-w-[68ch] text-xs text-pretty", muted ? "text-fg-subtle" : "text-fg-muted")}>{description}</span>{/if}
+    {#if description}<span class={cn("mt-0.75 block max-w-[68ch] text-xs text-pretty", muted ? "text-fg-subtle" : "text-fg-muted")}>{@render text(description)}</span>{/if}
     {#if code}<code class="text-fg-subtle mt-0.75 block text-xs">{code}</code>{/if}
     {#if meta}<span class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">{@render meta()}</span>{/if}
   </span>

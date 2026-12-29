@@ -55,9 +55,11 @@ class Runner {
 
   /**
    * Starts any streaming operation of the backend and shows its output. The
-   * backend reports the command lines it runs, with secrets masked.
+   * backend reports the command lines it runs, with secrets masked. `ended`
+   * gives the title to show once the command is over, where the running one
+   * ("Updating ...") would then read as unfinished.
    */
-  async start(title: string, commandLine: string, request: StreamRequest): Promise<boolean> {
+  async start(title: string, commandLine: string, request: StreamRequest, ended?: { succeeded: string; failed: string }): Promise<boolean> {
     if (this.busy) return false;
     // Stopping an MCP change between removing and adding would lose the server,
     // and stopping an update can leave claude unable to start: neither has a
@@ -124,6 +126,7 @@ class Runner {
       live.status = "failed";
       live.error = "The command ended without reporting a result.";
     }
+    if (ended) live.title = ended[live.status === "succeeded" ? "succeeded" : "failed"];
     await refreshAll();
     if (live.status === "succeeded") keepFocus(focused);
     return live.status === "succeeded";

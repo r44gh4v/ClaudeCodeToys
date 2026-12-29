@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Finding, HistoryEntry } from "@/lib/ipc";
-import { furtherFindings, wasUndone } from "./attention";
+import { attentionCard, furtherFindings, invalidFileTitle, wasUndone } from "./attention";
 
 const finding = (id: string, route: string | null = null, severity = "warning") => ({ id, route, severity }) as Finding;
 const entry = (summary: string, at: string, path = "/a") => ({ summary, at, file: { environment: "host", path } }) as HistoryEntry;
@@ -22,6 +22,34 @@ describe("what the Overview adds from Diagnostics", () => {
   it("keeps what has none", () => {
     expect(furtherFindings(found, { notInstalled: false, invalidFile: false, ignoredKeys: [] })).toHaveLength(4);
   });
+
+  it("leaves out a copy without a version where the status card says so", () => {
+    const silent = [finding("install.unreadable")];
+    expect(furtherFindings(silent, { notInstalled: false, noVersion: true, invalidFile: false, ignoredKeys: [] })).toEqual([]);
+    expect(furtherFindings(silent, { notInstalled: false, invalidFile: false, ignoredKeys: [] })).toHaveLength(1);
+  });
+});
+
+describe("the rows of Needs a look", () => {
+  it("lists at most three in all, and counts every one once", () => {
+    expect(attentionCard(["history"], true, ["a", "b", "c"], 2)).toEqual({ failed: ["history"], install: true, problems: ["a"], total: 7, more: true });
+  });
+
+  it("needs no link when everything is listed", () => {
+    expect(attentionCard([], false, ["a", "b", "c"], 0)).toMatchObject({ problems: ["a", "b", "c"], total: 3, more: false });
+  });
+
+  it("links to what is only counted", () => {
+    expect(attentionCard([], false, [], 1)).toEqual({ failed: [], install: false, problems: [], total: 1, more: true });
+  });
+
+  it("keeps to three when the reads that failed fill them", () => {
+    expect(attentionCard([1, 2, 3, 4], true, ["a"], 0)).toEqual({ failed: [1, 2, 3], install: false, problems: [], total: 6, more: true });
+  });
+});
+
+it("names a settings file that does not parse as the Diagnostics page does", () => {
+  expect(invalidFileTitle("user", 3)).toBe("Your settings file has a mistake on line 3");
 });
 
 describe("whether the last profile applied was undone", () => {

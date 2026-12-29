@@ -14,13 +14,8 @@ export function severalNote(installations: readonly Installation[]): string | nu
   if (installations.length < 2) return null;
   const typed = typedCopy(installations);
   const used = installations.find((installation) => installation.active);
-  let runs: string;
-  if (!typed) {
-    runs = `None of them is on your PATH, so typing claude finds none of them.${used ? ` ClaudeCodeToys uses ${used.path}.` : ""}`;
-  } else if (used && used !== typed) {
-    runs = `Typing claude runs the one at ${typed.path}, which did not report a version. ClaudeCodeToys uses ${used.path}.`;
-  } else {
-    runs = `Typing claude runs the one at ${typed.path}.`;
-  }
-  return `${runs} The order of the folders on your PATH decides which one runs. Keeping only one avoids confusion about which version you get.`;
+  if (!typed) return `None is on your PATH, so typing claude finds none.${used ? ` This app uses ${used.path}.` : ""}`;
+  const runs = `Your terminal runs ${typed.path}`;
+  if (used && used !== typed) return `${runs}, which did not report a version. This app uses ${used.path}.`;
+  return `${runs}. Keeping only one avoids mix-ups.`;
 }

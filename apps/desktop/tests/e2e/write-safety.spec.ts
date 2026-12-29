@@ -3,7 +3,7 @@
  * holds empty entries, and putting back an earlier version that the app
  * would not accept as an edit.
  */
-import { type Backend, SAMPLE_SECRET, USER_SETTINGS, chooseLevel, expect, openPage, reviewDialog, test } from "./fixtures";
+import { type Backend, SAMPLE_SECRET, USER_SETTINGS, chooseLevel, expect, openNewestChange, openPage, reviewDialog, saveEarlierCopy, test } from "./fixtures";
 
 const WEBSITE_SETTINGS = "/work/website/.claude/settings.json";
 
@@ -48,8 +48,9 @@ test("put back an earlier version that has a problem, and save a copy of it", as
   await save(backend, WEBSITE_SETTINGS, '{\n  "cleanupPeriodDays": 60\n}\n');
 
   await openPage(app, "History");
+  await openNewestChange(app);
   await expect(app.getByText("The earlier version has a problem that it would bring back")).toBeVisible();
-  await app.getByRole("button", { name: "Save a copy of the earlier version" }).click();
+  await saveEarlierCopy(app);
   await expect(app.getByText("Saved a copy of the earlier version")).toBeVisible();
 
   await app.getByRole("button", { name: "Restore the version before this" }).click();
@@ -64,7 +65,8 @@ test("a copy of a version holding a token is saved only after a second yes", asy
   await save(backend, USER_SETTINGS, before.replace('"opus"', '"sonnet"'));
 
   await openPage(app, "History");
-  await app.getByRole("button", { name: "Save a copy of the earlier version" }).click();
+  await openNewestChange(app);
+  await saveEarlierCopy(app);
   const question = app.getByRole("alertdialog");
   await expect(question).toContainText("password or token");
   await expect(app.getByText("Saved a copy of the earlier version")).toBeHidden();

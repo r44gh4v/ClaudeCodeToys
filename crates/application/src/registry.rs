@@ -451,11 +451,7 @@ fn unparsed_note(lines: usize) -> String {
 }
 
 fn failed_note(commands: usize) -> String {
-    if commands == 1 {
-        "1 command did not answer --help and was skipped.".to_owned()
-    } else {
-        format!("{commands} commands did not answer --help and were skipped.")
-    }
+    if commands == 1 { "1 command gave no help text and was left out.".to_owned() } else { format!("{commands} commands gave no help text and were left out.") }
 }
 
 /// Whether a list holds options that this command's own help gave.
@@ -509,8 +505,8 @@ mod tests {
     fn notes_about_the_help_count_in_words_that_agree() {
         assert!(unparsed_note(1).starts_with("1 help line could"));
         assert!(unparsed_note(2).starts_with("2 help lines could"));
-        assert!(failed_note(1).contains("1 command did not answer --help and was skipped"));
-        assert!(failed_note(3).contains("3 commands did not answer --help and were skipped"));
+        assert!(failed_note(1).contains("1 command gave no help text and was left out"));
+        assert!(failed_note(3).contains("3 commands gave no help text and were left out"));
     }
 
     #[test]

@@ -132,7 +132,7 @@ trial("what the app keeps for itself is still there after a restart", async (t) 
   await app.exited();
   app = await launch(t, box);
   await app.ui.open("Projects");
-  await app.ui.see(["button", /^Rename project$/]);
+  await app.ui.see(["button", /^More for project$/]);
   await app.ui.open("Profiles");
   await app.ui.see(["navigation", "Profiles"], ["link", /Trial profile/]);
   await app.ui.open("Launch options");

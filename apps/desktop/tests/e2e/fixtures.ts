@@ -150,6 +150,26 @@ export async function openRowMenu(scope: Page | Locator, label: string | RegExp)
   return menu;
 }
 
+/** History: asks to delete recorded changes, through the page's menu. */
+export async function deleteHistory(page: Page): Promise<void> {
+  await (await openRowMenu(page, "More for History")).getByRole("menuitem", { name: "Delete history…" }).click();
+}
+
+/** History, one change open: saves a copy of the version before it, through the change's menu. */
+export async function saveEarlierCopy(page: Page): Promise<void> {
+  await (await openRowMenu(page, "More for this change")).getByRole("menuitem", { name: "Save a copy of the earlier version" }).click();
+}
+
+/** History: opens the newest change of the list. */
+export async function openNewestChange(page: Page): Promise<void> {
+  await page.getByRole("list", { name: "Changes, newest first" }).getByRole("link").first().click();
+}
+
+/** History: from one change back to the list. */
+export async function allChanges(page: Page): Promise<void> {
+  await page.getByRole("link", { name: "All changes" }).click();
+}
+
 /** The dialog that shows a change before it is saved. */
 export function reviewDialog(page: Page) {
   return page.getByRole("dialog");

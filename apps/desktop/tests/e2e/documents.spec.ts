@@ -190,7 +190,7 @@ test("a link from Diagnostics opens the right file, whatever characters its name
     await openPage(app, "Diagnostics");
     const main = app.getByRole("main");
     const finding = 'The agent "odd-name" asks for the skill "no-such-skill", which was not found';
-    await main.locator("div").filter({ has: app.getByText(finding) }).getByRole("link", { name: "Open it" }).last().click();
+    await main.locator("div").filter({ has: app.getByText(finding) }).getByRole("link", { name: "Open agents" }).last().click();
     await expect(app.getByRole("heading", { level: 1, name: "Agents", exact: true })).toBeVisible();
     await expect(app.getByRole("textbox", { name: "The whole file" })).toHaveValue(/The odd one\./);
   } finally {

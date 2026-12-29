@@ -7,13 +7,16 @@ import {
   type Backend,
   SAMPLE_SECRET,
   USER_SETTINGS,
+  allChanges,
   chooseLevel,
   chooseModel,
   closeText,
+  deleteHistory,
   expect,
   filterSettings,
   modelControl,
   openAsText,
+  openNewestChange,
   openPage,
   openRowMenu,
   reviewDialog,
@@ -91,9 +94,11 @@ test("change a setting, then undo it from History, leaving the file exactly as i
   await openPage(app, "History");
   const changes = app.getByRole("list", { name: "Changes, newest first" });
   await expect(changes.getByRole("link").first()).toContainText("Fast mode");
+  await openNewestChange(app);
   await app.getByRole("button", { name: "Restore the version before this" }).click();
 
   await expect.poll(() => backend.file(USER_SETTINGS)).toBe(before);
+  await allChanges(app);
   await expect(changes.getByRole("link").first()).toContainText("Undid");
 });
 
@@ -149,8 +154,8 @@ test("build a launch command from the options the installed version offers", asy
 
 test("diagnose: findings are explained and lead to the page that fixes them", async ({ app }) => {
   await openPage(app, "Diagnostics");
-  await expect(app.getByRole("heading", { name: "What was checked" })).toBeVisible();
-  await expect(app.getByRole("heading", { level: 2 }).first()).toContainText(/attention|looks right|Nothing is wrong/);
+  await expect(app.getByRole("button", { name: "What was checked" })).toBeVisible();
+  await expect(app.getByRole("heading", { level: 2 }).first()).toContainText(/Fix these|Needs a look|looks right|Nothing is wrong/);
 
   const action = app.getByRole("main").getByRole("link").first();
   await expect(action).toBeVisible();
@@ -239,6 +244,7 @@ test("manage a skill: duplicate it, rename the copy, delete it, and get it back 
   await openPage(app, "History");
   const changes = app.getByRole("list", { name: "Changes, newest first" });
   await expect(changes.getByRole("link").first()).toContainText('Deleted the skill "pr-check"');
+  await openNewestChange(app);
   await app.getByRole("button", { name: "Restore the version before this" }).click();
   await expect.poll(() => exists(`${skills}/pr-check/SKILL.md`)).toBe(true);
   expect(await backend.file(`${skills}/pr-check/SKILL.md`)).toBe(renamed);
@@ -293,18 +299,19 @@ test("rename a skill with the files in its folder, then undo all of it from Hist
   await expect(app.getByRole("heading", { level: 2, name: 'Renamed the skill "release-notes" to "changelog"' })).toBeVisible();
   const steps = app.getByRole("list", { name: "Steps of this change, oldest first" });
   await expect(steps.getByRole("link")).toHaveCount(6);
-  await expect(steps.getByRole("link").first()).toContainText("added scripts/collect.sh");
-  await expect(steps.getByRole("link").nth(3)).toContainText("removed SKILL.md from the old folder");
-  await expect(steps.getByRole("link").last()).toContainText("removed template.md from the old folder");
+  await expect(steps.getByRole("link").first()).toContainText("Added scripts/collect.sh");
+  await expect(steps.getByRole("link").nth(3)).toContainText("Removed SKILL.md from the old folder");
+  await expect(steps.getByRole("link").last()).toContainText("Removed template.md from the old folder");
 
   // Undo all brings every file back, byte for byte, and takes the new folder away.
   await app.getByRole("button", { name: "Undo all" }).click();
   await expect.poll(() => skillFileExists(backend, "release-notes", "SKILL.md")).toBe(true);
   expect(await skillFiles(backend, "release-notes")).toEqual(before);
   for (const file of SKILL_FILES) expect(await skillFileExists(backend, "changelog", file)).toBe(false);
-  await expect(changes.getByRole("link").first()).toContainText('Undid: Renamed the skill "release-notes" to "changelog"');
   await expect(app.getByRole("button", { name: "Undo all" })).toBeDisabled();
   await expect(app.getByText("so there is nothing to undo")).toBeVisible();
+  await allChanges(app);
+  await expect(changes.getByRole("link").first()).toContainText('Undid: Renamed the skill "release-notes" to "changelog"');
 });
 
 test("duplicate a skill with the files in its folder: all are copied at once, and undone together", async ({ app, backend }) => {
@@ -392,16 +399,17 @@ test("an editor's save bar stays on top of what scrolls under it and never cover
 test("rename a project: only the name shown in the app changes", async ({ app, backend }) => {
   type Listed = { id: string; name: string; path: string };
   await openPage(app, "Projects");
-  const first = app.getByRole("button", { name: /^Rename / }).first();
-  const shownName = ((await first.getAttribute("aria-label")) ?? "").replace(/^Rename /, "");
+  const main = app.getByRole("main");
+  const first = main.getByRole("button", { name: /^More for / }).first();
+  const shownName = ((await first.getAttribute("aria-label")) ?? "").replace(/^More for /, "");
   const project = (await backend.call<Listed[]>("projects_list", { environment: null })).find((item) => item.name === shownName);
   if (!project) throw new Error(`no project named ${shownName}`);
-  await first.click();
+  await (await openRowMenu(main, `More for ${project.name}`)).getByRole("menuitem", { name: "Rename" }).click();
   const dialog = app.getByRole("dialog");
   await expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue(project.name);
   await dialog.getByRole("textbox", { name: "Name" }).fill("Renamed sample");
   await dialog.getByRole("button", { name: "Rename", exact: true }).click();
-  await expect(app.getByRole("button", { name: "Rename Renamed sample" })).toBeVisible();
+  await expect(main.getByRole("button", { name: "More for Renamed sample" })).toBeVisible();
   const after = await backend.call<Listed[]>("projects_list", { environment: null });
   expect(after.find((item) => item.id === project.id)).toMatchObject({ name: "Renamed sample", path: project.path });
 
@@ -879,7 +887,7 @@ test("choose how long history is kept, and delete it after being told it cannot 
   await expect.poll(retention).toBeUndefined();
 
   // Nothing is old enough yet; then everything, after saying it cannot be undone.
-  await app.getByRole("button", { name: "Delete history…" }).click();
+  await deleteHistory(app);
   const dialog = app.getByRole("dialog");
   await expect(dialog).toContainText("No recorded change is that old.");
   await expect(dialog.getByRole("button", { name: "Delete", exact: true })).toBeDisabled();
@@ -890,7 +898,7 @@ test("choose how long history is kept, and delete it after being told it cannot 
   await expect(dialog).toContainText("can no longer be undone");
   await dialog.getByRole("button", { name: count === 1 ? "Delete 1 step" : `Delete ${count} steps` }).click();
 
-  await expect(app.getByRole("heading", { name: "No changes yet" })).toBeVisible();
+  await expect(app.getByRole("main").getByText("No changes yet")).toBeVisible();
   expect(await backend.call<unknown[]>("history_list", { limit: 10 })).toEqual([]);
   expect(await backend.file(USER_SETTINGS), "the files themselves are not touched").toBe(settings);
   expect(await backend.file(instructions)).toBe(`${text}- Keep history tidy.\n`);

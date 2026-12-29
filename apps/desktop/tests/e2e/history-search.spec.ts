@@ -2,7 +2,7 @@
  * Finding things again: older changes, search, the Overview, past
  * conversations and comparing profiles.
  */
-import { type Backend, SAMPLE_SECRET, USER_SETTINGS, expect, openPage, test, writeOutside, failing } from "./fixtures";
+import { type Backend, SAMPLE_SECRET, USER_SETTINGS, deleteHistory, expect, openPage, test, writeOutside, failing } from "./fixtures";
 
 async function change(backend: Backend, key: string, value: unknown) {
   const state = await backend.call<{ revision: string }>("config_read", { environment: "host", path: USER_SETTINGS });
@@ -49,7 +49,7 @@ test("changes older than the first 300 can be reached and searched", async ({ ap
   await expect(rows.first()).toContainText("Set language");
   await expect(rows.filter({ hasText: "Set model" })).toHaveCount(0);
 
-  await app.getByRole("button", { name: "Delete history…" }).click();
+  await deleteHistory(app);
   await app.getByRole("radio", { name: "All of them" }).click();
   await expect(app.getByRole("dialog")).toContainText(/covers all environments \(.+: \d+/);
 });
@@ -143,8 +143,8 @@ test("the Overview says when its history and checks cannot be read", async ({ ap
   await failing(app, "history_list");
   await failing(app, "diagnostics_run");
   await app.reload();
-  await expect(app.getByText("Diagnostics could not be checked.", { exact: false })).toBeVisible();
-  await expect(app.getByText("No answer to history_list.").first()).toBeVisible();
+  await expect(app.getByText("Diagnostics could not be checked", { exact: false })).toBeVisible();
+  await expect(app.getByText("No answer to history_list").first()).toBeVisible();
   await expect(app.getByText("Could not be read from History.")).toBeVisible();
 });
 
@@ -163,7 +163,7 @@ test("the Overview shows a broken server and the profile applied last", async ({
     await backend.call("prefs_set", { key: "session", value: { environment: "host", projects: { host: project.id }, advanced: false } });
     await app.reload();
     await expect(app.getByText('The MCP server "half-made" has a problem')).toBeVisible();
-    await expect(app.getByText(/\d+ configured, 1 with a problem/)).toBeVisible();
+    await expect(app.getByRole("main").getByRole("link", { name: /MCP servers/ })).toHaveText(/^\s*\d+\s*MCP servers\s*1 with a problem\s*$/);
     await expect(app.getByText("Last profile applied")).toBeVisible();
   } finally {
     await writeOutside(backend, mcp, servers);

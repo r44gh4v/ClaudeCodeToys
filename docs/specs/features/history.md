@@ -26,14 +26,14 @@ Record every change the app makes to a configuration file, and put any of them b
 
 3. The page lists the changes of the active environment, newest first, 300 steps at a time with "Show older changes". The steps of a batch are one row with their number and line totals. A batch is never cut by the limit.
 4. A search box finds changes by file or description. The backend searches, so changes not listed yet are found.
-5. The open change is kept in the address (`?id=` or `?batch=`).
+5. A row opens its change in place of the list, with "All changes" to go back; the list keeps its search and length, and the keyboard returns to the row. The open change is kept in the address (`?id=` or `?batch=`).
 
 ### One change
 
-6. The page shows the summary, kind, time, part of the app and path, what the change did as a diff, and what restoring it would do to the file as it is now.
+6. The page shows the summary (a step of a larger change without the words of the whole change), kind, time (the part of the app on hover) and path, what the change did as a diff, and what restoring it would do to the file as it is now. When that is only the change the other way round, it waits behind its row.
 7. "Restore the version before this" writes the earlier content back through the write path, and records that as a change too ("Undid: …"). It is reviewed first when the file changed since, when it would loosen protection, or when there is a problem to show. A change that created a file is undone by deleting it. The button is off when the file already matches, or when the version cannot be put back; the page says why.
 8. An earlier version that has a problem a new edit could not have (comments, invalid JSON, a value out of range) can be put back after a confirmation.
-9. "Save a copy of the earlier version" writes the content from before the change where the user chooses, exactly as it was. One that holds what looks like a password or token needs a second confirmation. It is not offered for a change that created the file.
+9. "Save a copy of the earlier version", in the change's "..." menu, writes the content from before the change where the user chooses, exactly as it was. One that holds what looks like a password or token needs a second confirmation. It is not offered for a change that created the file.
 
 ### A change of several files
 
@@ -42,8 +42,8 @@ Record every change the app makes to a configuration file, and put any of them b
 
 ### Keeping and deleting
 
-12. "Delete history…" deletes changes older than a number of days (1 to 3650), or all of them, across all environments. The number is counted and shown per environment before anything is deleted. A batch with a step newer than the cut is kept whole. Files are not touched.
-13. "Keep changes" is "Until you delete them" (the default), 30 days, 90 days or a year. A limit is applied each time the app starts.
+12. "Delete history…", in the "..." menu of the list, deletes changes older than a number of days (1 to 3650), or all of them, across all environments. The number is counted and shown per environment before anything is deleted. A batch with a step newer than the cut is kept whole. Files are not touched.
+13. "Keep changes", in a row below the list, is "Until you delete them" (the default), 30 days, 90 days or a year. A limit is applied each time the app starts.
 
 ## Non-functional requirements
 

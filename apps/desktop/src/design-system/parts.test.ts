@@ -59,6 +59,22 @@ describe("Row", () => {
   });
 });
 
+describe("Row that needs a look", () => {
+  it("says its mark in words and shows technical names without their backquotes", () => {
+    render(Row, { title: "The allow rule `Bash` is very broad", description: "It covers every `Bash` command.", mark: "warning", backquoted: true });
+    const row = document.querySelector("[data-row]")!;
+    expect(row).toHaveTextContent("Warning: The allow rule Bash is very broad");
+    expect(row.textContent).not.toContain("`");
+    expect([...row.querySelectorAll("code")].map((name) => name.textContent)).toEqual(["Bash", "Bash"]);
+    expect(row.querySelector("[data-dot]")).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("leaves backquotes of a title the person wrote", () => {
+    render(Row, { title: "Run `date` first" });
+    expect(screen.getByText("Run `date` first")).toBeInTheDocument();
+  });
+});
+
 describe("RowMenu", () => {
   it("names its button, keeps what removes last and says why an item cannot be chosen", async () => {
     const user = userEvent.setup();

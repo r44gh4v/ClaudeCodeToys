@@ -2,11 +2,9 @@
   import ArrowUpDown from "@lucide/svelte/icons/arrow-up-down";
   import FolderOpen from "@lucide/svelte/icons/folder-open";
   import FolderPlus from "@lucide/svelte/icons/folder-plus";
-  import Pencil from "@lucide/svelte/icons/pencil";
-  import Star from "@lucide/svelte/icons/star";
-  import Trash2 from "@lucide/svelte/icons/trash-2";
   import { toast } from "svelte-sonner";
   import ArrangeList from "@/components/ArrangeList.svelte";
+  import FailedRow from "@/components/FailedRow.svelte";
   import {
     AlertDialog,
     AlertDialogAction,
@@ -17,9 +15,9 @@
     AlertDialogHeader,
     AlertDialogTitle,
     Button,
+    Card,
     Chip,
-    EmptyState,
-    ErrorState,
+    DetailList,
     Dialog,
     DialogContent,
     DialogDescription,
@@ -29,17 +27,18 @@
     Input,
     Label,
     LoadingRows,
-    Notice,
     Page,
     Row,
+    RowMenu,
+    type RowMenuItem,
     Section,
   } from "@/design-system";
-  import { cn } from "@/lib/cn";
   import { BackendError, type EnvironmentInfo, type Project, backend } from "@/lib/ipc";
   import { relativeTime } from "@/lib/format";
   import { inDesktopApp, pickFolder } from "@/lib/native";
   import { moveId, sortBySaved } from "@/lib/ordering";
   import { refresh, useCommand } from "@/lib/query";
+  import { fileName, middle } from "@/lib/short-path";
   import { openProject, useEnvironmentStatus, useEnvironments, useProjects } from "@/stores/context.svelte";
   import { preferences } from "@/stores/preferences.svelte";
   import { drafts } from "@/stores/drafts.svelte";
@@ -190,42 +189,66 @@
   async function select(project: Project) {
     if (await drafts.confirmLeave()) openProject(project.id);
   }
+
+  function reveal(project: Project) {
+    backend.call("reveal_path", { environment: project.environment, path: project.path }).catch((error) => report(error, "The folder could not be opened."));
+  }
+
+  /** What is used seldom, in the "..." menu of a project's row. */
+  function actionsFor(project: Project): RowMenuItem[] {
+    return [
+      { label: project.favorite ? "Remove from favourites" : "Add to favourites", onselect: () => void update(project, { favorite: !project.favorite }) },
+      { label: "Show in the file manager", onselect: () => reveal(project), unavailable: project.exists ? undefined : "The folder was not found." },
+      {
+        label: "Rename",
+        onselect: () => {
+          newName = project.name;
+          renaming = project;
+        },
+      },
+      { label: "Remove from the list", onselect: () => (removing = project), danger: true },
+    ];
+  }
+
+  /** What a project's folder holds. */
+  const holds = (project: Project) => [project.hasClaudeDir && ".claude", project.hasClaudeMd && "CLAUDE.md", project.hasMcpJson && ".mcp.json"].filter(Boolean).join(", ");
 </script>
 
-<Page
-  title="Projects"
-  description="Folders you use Claude Code in. Choosing one shows its project and local settings, skills, agents and MCP servers alongside your own."
->
+<Page title="Projects" description="Folders you use Claude Code in.">
   <Section
     title="Add a project"
     description={env?.wsl ? `${inDesktopApp() ? "Browse to the folder, or type" : "Type"} its path as it appears inside ${env.wsl.name}, for example /home/you/app.` : undefined}
     plain
   >
-    <form
-      class="flex gap-2"
-      onsubmit={(event) => {
-        event.preventDefault();
-        void add(path);
-      }}
-    >
-      <Input bind:value={path} aria-label="Project folder path" placeholder={env?.pathStyle === "windows" ? "C:\\Users\\you\\code\\app" : "/home/you/code/app"} class="flex-1 font-mono text-xs" spellcheck={false} />
-      {#if inDesktopApp()}
-        <Button type="button" variant="outline" onclick={browse} disabled={adding || browsing}><FolderOpen /> Browse…</Button>
+    <Card>
+      <form
+        class="flex flex-wrap gap-2"
+        onsubmit={(event) => {
+          event.preventDefault();
+          void add(path);
+        }}
+      >
+        <Input bind:value={path} aria-label="Project folder path" placeholder={env?.pathStyle === "windows" ? "C:\\Users\\you\\code\\app" : "/home/you/code/app"} class="min-w-48 flex-1 font-mono text-xs" spellcheck={false} />
+        {#if inDesktopApp()}
+          <Button type="button" variant="outline" onclick={browse} disabled={adding || browsing}><FolderOpen /> Browse…</Button>
+        {/if}
+        <Button type="submit" disabled={adding || !path.trim()}><FolderPlus /> Add</Button>
+      </form>
+      {#if offer}
+        <div role="status" class="border-line-subtle mt-3 flex flex-wrap items-center gap-x-8 gap-y-2 border-t-[length:var(--border-w)] pt-3">
+          <div class="min-w-0 flex-1 basis-60">
+            <div class="text-fg font-medium">That folder is inside {offer.there.label}</div>
+            <p class="text-fg-muted mt-0.75 text-xs">Claude Code works with it there, so it belongs to that environment.</p>
+          </div>
+          <Button variant="outline" disabled={adding} onclick={() => addThere(offer)}>Add it in {offer.there.label}</Button>
+        </div>
       {/if}
-      <Button type="submit" disabled={adding || !path.trim()}><FolderPlus /> Add</Button>
-    </form>
-    {#if offer}
-      <Notice tone="info" title={`That folder is inside ${offer.there.label}`} class="mt-2">
-        Claude Code works with it there, so it belongs to that environment.
-        {#snippet actions()}
-          <Button variant="outline" size="sm" disabled={adding} onclick={() => addThere(offer)}>Add it in {offer.there.label}</Button>
-        {/snippet}
-      </Notice>
-    {/if}
+    </Card>
   </Section>
 
   <Section
     title="Your projects"
+    count={ordered.length > 0 ? ordered.length : undefined}
     description={ordered.length < 2
       ? undefined
       : arranging
@@ -233,85 +256,68 @@
         : savedOrder.length > 0
           ? "In the order you chose. Projects you add later go at the end."
           : "Favourites first, then the ones you used most recently."}
+    plain={projects.isPending}
   >
     {#snippet aside()}
       {#if arranging}
         {#if savedOrder.length > 0}
-          <Button variant="ghost" size="sm" onclick={() => preferences.setProjectOrder(session.environment, [])}>Use the automatic order</Button>
+          <Button variant="ghost" onclick={() => preferences.setProjectOrder(session.environment, [])}>Use the automatic order</Button>
         {/if}
-        <Button size="sm" onclick={() => (arranging = false)}>Done</Button>
+        <Button onclick={() => (arranging = false)}>Done</Button>
       {:else if ordered.length > 1}
-        <Button variant="outline" size="sm" onclick={() => (arranging = true)}><ArrowUpDown /> Change order</Button>
+        <Button variant="outline" onclick={() => (arranging = true)}><ArrowUpDown /> Change order</Button>
       {/if}
     {/snippet}
     {#if projects.isPending}
       <LoadingRows rows={2} label="Loading projects" />
     {:else if projects.error}
-      <div class="p-4"><ErrorState message={projects.error.message} detail={projects.error.detail} onretry={() => projects.refetch()} /></div>
+      <FailedRow title={projects.error.message} detail={projects.error.detail} onretry={() => projects.refetch()} />
     {:else if (projects.data ?? []).length === 0}
-      <EmptyState
-        icon={FolderPlus}
-        title="No projects yet"
-        description="Add a folder above, or pick one Claude Code has already been used in from the list below."
-      />
+      <Row title="No projects yet" description="Add a folder above." />
     {:else if arranging}
       <ArrangeList
-        items={ordered.map((project) => ({ id: project.id, title: project.name, description: project.path }))}
+        items={ordered.map((project) => ({ id: project.id, title: project.name, code: middle(project.path) }))}
         label="Your projects, in order"
         onmove={moveProject}
+        roomy
       />
     {:else}
       {#each ordered as project (project.id)}
         {const active = $derived(project.id === session.projectId)}
-        <Row title={project.name} class={cn(active && "bg-selected")}>
-          {#snippet meta()}
-            <code class="text-fg-muted text-xs break-all">{project.path}</code>
-            {#if !project.exists}<Chip tone="danger" title="The folder was moved or deleted">Folder not found</Chip>{/if}
-            {#if project.hasClaudeDir}<Chip>.claude</Chip>{/if}
-            {#if project.hasClaudeMd}<Chip>CLAUDE.md</Chip>{/if}
-            {#if project.hasMcpJson}<Chip>.mcp.json</Chip>{/if}
-            {#if project.lastOpenedAt}<span class="text-fg-subtle text-xs">opened {relativeTime(project.lastOpenedAt)}</span>{/if}
-            {#if onNetworkShare(project.path)}
-              <span class="text-warning-fg basis-full text-xs">On a network share. If Claude Code was installed with npm, its commands cannot run here: connect the share as a drive letter and add that folder instead.</span>
+        {const held = $derived(holds(project))}
+        {const short = $derived(middle(project.path))}
+        {#snippet about()}
+          <DetailList compact>
+            <dt>Folder</dt>
+            <dd><code class="wrap-anywhere">{project.path}</code></dd>
+            {#if held}
+              <dt>Holds</dt>
+              <dd>{held}</dd>
             {/if}
-          {/snippet}
-          {#snippet control()}
-            {#if active}<Chip tone="brand">Active</Chip>{:else}
-              <Button variant="outline" size="sm" disabled={!project.exists} onclick={() => select(project)}>Use</Button>
+            {#if project.lastOpenedAt}
+              <dt>Opened</dt>
+              <dd>{relativeTime(project.lastOpenedAt)}</dd>
             {/if}
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={project.favorite ? `Remove ${project.name} from favourites` : `Add ${project.name} to favourites`}
-              aria-pressed={project.favorite}
-              onclick={() => update(project, { favorite: !project.favorite })}
-            >
-              <Star class={project.favorite ? "fill-warning text-warning" : ""} />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={`Show ${project.name} in the file manager`}
-              disabled={!project.exists}
-              onclick={() => backend.call("reveal_path", { environment: project.environment, path: project.path }).catch((error) => report(error, "The folder could not be opened."))}
-            >
-              <FolderOpen />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={`Rename ${project.name}`}
-              title="Rename"
-              onclick={() => {
-                newName = project.name;
-                renaming = project;
-              }}
-            >
-              <Pencil />
-            </Button>
-            <Button variant="ghost" size="icon-sm" aria-label={`Remove ${project.name} from the list`} title="Remove from the list" onclick={() => (removing = project)}><Trash2 /></Button>
-          {/snippet}
-        </Row>
+          </DetailList>
+        {/snippet}
+        <div title={project.path} class="*:rounded-[inherit]">
+          <!-- Every row has details, so that every control of the card has one right edge. -->
+          <Row title={project.name} code={short} details={about}>
+            {#snippet titleAside()}{#if project.favorite}Favourite{/if}{/snippet}
+            {#snippet control()}
+              {#if !project.exists}<Chip tone="danger" title="The folder was moved or deleted">Folder not found</Chip>{/if}
+              {#if active}<Chip tone="success">Active</Chip>{:else if project.exists}
+                <Button variant="outline" onclick={() => select(project)}>Use</Button>
+              {/if}
+            {/snippet}
+            {#snippet menu()}<RowMenu label={`More for ${project.name}`} items={actionsFor(project)} />{/snippet}
+            {#snippet below()}
+              {#if onNetworkShare(project.path)}
+                <p class="text-warning-fg text-xs">On a network share. If Claude Code was installed with npm, its commands cannot run here: connect the share as a drive letter and add that folder instead.</p>
+              {/if}
+            {/snippet}
+          </Row>
+        </div>
       {/each}
     {/if}
   </Section>
@@ -319,22 +325,19 @@
   {#if discovered.isPending}
     <LoadingRows rows={1} label="Looking for folders Claude Code has been used in" />
   {:else if discovered.error}
-    <ErrorState
-      message={`Claude Code's records could not be read, so folders are not suggested. ${discovered.error.message}`}
-      detail={discovered.error.detail}
-      onretry={() => discovered.refetch()}
-    />
+    <Section title="Found in Claude Code's records">
+      <FailedRow title="Folders could not be suggested" message={discovered.error.message} detail={discovered.error.detail} onretry={() => discovered.refetch()} />
+    </Section>
   {:else if candidates.length > 0}
-    <Section title="Found in Claude Code's records" description="Folders Claude Code has been used in. Add the ones you want to manage here.">
+    <Section title="Found in Claude Code's records" count={candidates.length} description="Folders Claude Code has been used in. Add the ones you want to manage here.">
       {#each candidates as candidate (candidate.path)}
-        <Row title={candidate.path.split(/[\\/]/).filter(Boolean).pop() ?? candidate.path}>
-          {#snippet meta()}
-            <code class="text-fg-muted text-xs break-all">{candidate.path}</code>
-          {/snippet}
-          {#snippet control()}
-            <Button variant="outline" size="sm" disabled={adding} onclick={() => add(candidate.path)}>Add</Button>
-          {/snippet}
-        </Row>
+        <div title={candidate.path} class="*:rounded-[inherit]">
+          <Row title={fileName(candidate.path) || candidate.path} code={middle(candidate.path)}>
+            {#snippet control()}
+              <Button variant="outline" disabled={adding} onclick={() => add(candidate.path)}>Add</Button>
+            {/snippet}
+          </Row>
+        </div>
       {/each}
     </Section>
   {/if}
