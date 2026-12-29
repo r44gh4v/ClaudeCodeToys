@@ -215,7 +215,9 @@ async fn a_settings_file_that_does_not_parse_is_named_in_plain_words() {
     let report = report(&h).await;
     let finding = found(&report, "settings.invalid-json")[0];
     assert!(finding.title.starts_with("Your settings file has a mistake on line "), "{}", finding.title);
-    assert_eq!(finding.detail, "Claude Code ignores the file until it is fixed.");
+    // The file and what the reader of it found stand before what that means.
+    assert!(finding.detail.starts_with(&format!("{USER}: ")), "{}", finding.detail);
+    assert!(finding.detail.ends_with(". Claude Code ignores the file until it is fixed."), "{}", finding.detail);
     assert_eq!(finding.action_label.as_deref(), Some("Edit as text"));
 }
 
@@ -483,6 +485,16 @@ async fn a_server_file_that_tells_nothing_is_not_counted_as_checked() {
         assert!(found(&unreadable, "diagnostics.check-failed").iter().any(|finding| finding.detail.contains(file)), "{file}");
         assert_eq!(passed(&unreadable), 0, "{file}");
     }
+}
+
+#[tokio::test]
+async fn the_mode_that_asks_nothing_is_warned_of_with_where_it_is_safe() {
+    let h = harness().await;
+    h.fs.put(&h.env, USER, r#"{"permissions":{"defaultMode":"bypassPermissions"}}"#);
+    let report = report(&h).await;
+    let detail = &found(&report, "permissions.bypass-mode")[0].detail;
+    // Both conditions: cut off from the internet is not enough by itself.
+    assert!(detail.contains("sandbox") && detail.contains("no internet access"), "{detail}");
 }
 
 #[tokio::test]

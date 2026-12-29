@@ -67,7 +67,7 @@
       {/if}
     </li>
     <li>
-      <span class="text-fg font-medium">Sign in.</span> Open a new terminal, run <code class="text-fg">claude</code> and follow it. A paid plan or Console account is needed.
+      <span class="text-fg font-medium">Sign in.</span> Open a new terminal, run <code class="text-fg">claude</code> and follow it. You need a paid Claude plan, a Console account or a cloud provider. The free plan does not include it.
       <p class="mt-2">If <code class="text-fg">claude</code> is not found, press Check again. Diagnostics then says where it is.</p>
     </li>
   </ol>

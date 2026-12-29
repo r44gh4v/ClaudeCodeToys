@@ -332,7 +332,7 @@ impl DiagnosticsService {
                     Severity::Danger,
                     "Settings",
                     format!("{} has a mistake on line {}", settings_file_title(layer.scope), problem.line),
-                    "Claude Code ignores the file until it is fixed.",
+                    format!("{}: {}. Claude Code ignores the file until it is fixed.", layer.file.path, problem.message.trim_end_matches('.')),
                     settings_route(layer.scope, true),
                     Some("Edit as text"),
                 );
@@ -465,7 +465,7 @@ impl DiagnosticsService {
                 Severity::Danger,
                 "Permissions",
                 "Sessions start with all permission checks off",
-                "Claude runs and edits anything unasked. Only safe without internet access.",
+                "Claude runs and edits anything unasked. Only safe inside a sandbox with no internet access.",
                 Some("permissions".to_owned()),
                 Some("Open permissions"),
             );

@@ -61,7 +61,7 @@ describe("the steps to install Claude Code", () => {
     const user = userEvent.setup();
     const oncheck = vi.fn();
     render(InstallSteps, { env: linux, checking: false, oncheck });
-    expect(said()).toContain("A paid plan or Console account is needed.");
+    expect(said()).toContain("a Console account or a cloud provider. The free plan does not include it.");
     expect(call).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Official setup page" }));
     expect(call).toHaveBeenCalledWith("open_external", { url: "https://code.claude.com/docs/en/setup" });
