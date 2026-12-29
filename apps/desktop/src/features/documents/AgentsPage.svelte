@@ -8,7 +8,7 @@
 
 <DocumentsView
   title="Agents"
-  description="Subagents Claude can delegate to. Each has its own instructions and can be limited to certain tools or a different model."
+  description="Helpers Claude can hand work to, each with its own instructions."
   kinds={["agent"]}
   {labels}
 />

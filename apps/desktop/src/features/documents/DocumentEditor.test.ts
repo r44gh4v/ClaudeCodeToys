@@ -200,3 +200,29 @@ it("leaves a credential the user typed on screen after saving it", async () => {
   expect(editor()?.value).toContain("typed-by-hand-456");
   expect(show()).toBeNull();
 });
+
+it("says a note as a remark, not as a fault", () => {
+  replies.set("config_read", { ...read, text: CLEAN, holdsCredentials: false });
+  replies.set("docs_inspect", { ...inspected, masked: null, problems: [{ level: "note", message: "A made-up remark." }] });
+  render(DocumentEditor, { ...props, item });
+  expect(screen.getByText("A made-up remark.").closest("[role]")?.getAttribute("role")).toBe("status");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("shows what a document that cannot be changed says as text, and folds what it leaves empty", async () => {
+  const user = userEvent.setup();
+  replies.set("config_read", { ...read, text: CLEAN, holdsCredentials: false, writable: false });
+  replies.set("docs_inspect", { ...inspected, masked: null });
+  const fields = [
+    { key: "name", label: "Name", help: "What it is called.", shape: "text", choices: [], required: false, primary: true },
+    { key: "model", label: "Model", help: "What it runs on.", shape: "text", choices: [], required: false, primary: true },
+  ];
+  render(DocumentEditor, { ...props, item: { ...item, owner: "plugin" as const, note: "From the plugin sample" }, fields: fields as never });
+  expect(screen.getByText("From the plugin sample")).not.toBeNull();
+  expect(screen.queryByText("Yours")).toBeNull();
+  expect(screen.getByText("deploy", { selector: "[data-field-value]" })).not.toBeNull();
+  expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
+  expect(screen.queryByText("What it runs on.")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Show 1 more field" }));
+  expect(screen.getByText("Not set")).not.toBeNull();
+});

@@ -4,7 +4,7 @@
  * sample backend answers at once, so answers are held back here.
  */
 import type { Page, Route } from "@playwright/test";
-import { expect, modelControl, openPage, test } from "./fixtures";
+import { expect, modelControl, openPage, openRowMenu, test } from "./fixtures";
 
 const command = (route: Route) => (route.request().postDataJSON() as { cmd: string }).cmd;
 
@@ -103,7 +103,7 @@ test("settings say when the installed version could not be read, and try again",
 test("duplicating a skill says it is done before the views are read again", async ({ app }) => {
   await openPage(app, "Skills and commands");
   await app.getByRole("navigation", { name: "Skills and commands" }).getByRole("button", { name: /release-notes/ }).click();
-  await app.getByRole("button", { name: "Duplicate this skill" }).click();
+  await (await openRowMenu(app, "More for this skill")).getByRole("menuitem", { name: "Duplicate" }).click();
   const dialog = app.getByRole("dialog");
   await dialog.getByRole("textbox").fill("notes-again");
   const reread = await hold(app, "docs_list");

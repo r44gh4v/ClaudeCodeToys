@@ -12,7 +12,7 @@ Find a recent conversation and continue it in a terminal.
 2. Transcripts are `<configuration folder>/projects/<folder>/<session>.jsonl`. Subagent transcripts are not listed.
 3. A row holds the session id, the folder it ran in, when it was last written, the model of its latest response, its size, and the command that continues it.
 4. The command changes to the folder and then runs `claude --resume <id>`, quoted for PowerShell, Command Prompt or a POSIX shell. There is none when the folder is not known, is not a full path, or the id holds anything but letters, digits, hyphens and underscores.
-5. The page shows 50 rows and adds 50 at a time.
+5. The page shows 50 rows and adds 50 at a time. A row on screen is the project's folder name and the time, the model and the folder below it, and "Copy command"; the command itself and the size are in the row's details.
 6. A projects folder that cannot be read is an error. A project folder or file inside it that cannot be read is counted, and the page says the list may be incomplete.
 7. When only the end of a transcript names a folder, it is used only if that folder, or one above it, matches the name of the transcript's `projects` folder.
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fill } from "./positionals";
+import { fill, positionalWords } from "./positionals";
 
 const add = [
   { name: "name", required: true, repeatable: false },
@@ -18,5 +18,11 @@ describe("positional values", () => {
 
   it("notices a value that would slide into an earlier place", () => {
     expect(fill(add, { commandOrUrl: "npx" }).gaps).toEqual(["name"]);
+  });
+});
+
+describe("the words for a value taken by position", () => {
+  it("puts code words plainly and spells out any other name", () => {
+    expect(["name", "commandOrUrl", "args", "plugin-id"].map(positionalWords)).toEqual(["Name", "Command or web address", "Extra arguments", "Plugin id"]);
   });
 });

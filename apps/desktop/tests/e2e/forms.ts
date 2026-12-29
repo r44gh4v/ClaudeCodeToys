@@ -5,7 +5,16 @@
  * small-window, keyboard and less-motion checks all work through this list.
  */
 import type { Page } from "@playwright/test";
-import { type Backend, USER_SETTINGS, deleteHistory, expect, openAsText, openPage, writeOutside } from "./fixtures";
+import {
+  type Backend,
+  USER_SETTINGS,
+  deleteHistory,
+  expect,
+  openAsText,
+  openPage,
+  openRowMenu,
+  writeOutside,
+} from "./fixtures";
 
 export interface Form {
   name: string;
@@ -66,6 +75,15 @@ export const forms: Form[] = [
       await dialog.getByRole("button", { name: "Continue" }).click();
       await expect(dialog).toHaveCount(0);
       await expect(app.getByRole("main").getByRole("heading", { level: 2, name: "New skill" })).toBeVisible();
+    },
+  },
+  {
+    name: "the box for naming a set of launch choices",
+    part: "main",
+    show: async (app) => {
+      await openPage(app, "Launch options");
+      await app.getByRole("button", { name: "Save these choices" }).click();
+      await expect(app.getByRole("textbox", { name: "Name for these choices" })).toBeFocused();
     },
   },
   {
@@ -212,7 +230,7 @@ export const forms: Form[] = [
     show: async (app) => {
       await openPage(app, "Skills and commands");
       const chooser = app.waitForEvent("filechooser");
-      await app.getByRole("navigation", { name: "Skills and commands" }).getByRole("button", { name: "Import command from a file" }).click();
+      await (await openRowMenu(app, "More for commands")).getByRole("menuitem", { name: "Import from a file" }).click();
       const text = "---\ndescription: Deploy\n---\nSend `Authorization: Bearer plain-value-1`\n";
       await (await chooser).setFiles({ name: "deploy-held.md", mimeType: "text/markdown", buffer: Buffer.from(text) });
       await app.getByRole("dialog", { name: "Import command" }).getByRole("button", { name: "Continue" }).click();

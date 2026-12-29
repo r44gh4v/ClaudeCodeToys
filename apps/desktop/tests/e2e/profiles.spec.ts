@@ -3,7 +3,7 @@
  * JSON, the values that are refused, and being asked before one is deleted.
  */
 import type { Page } from "@playwright/test";
-import { type Backend, expect, openPage, test } from "./fixtures";
+import { type Backend, expect, openPage, openRowMenu, test } from "./fixtures";
 
 interface Saved {
   id: string;
@@ -54,11 +54,12 @@ test("a profile is made from nothing without seeing JSON", async ({ app, backend
 
   await addSetting(app, "permissions.allow");
   await expect(setting(app, "permissions.allow").getByRole("textbox")).toBeFocused();
-  await expect(setting(app, "permissions.allow")).toContainText("Applying the profile adds these to the list in the file.");
+  await expect(setting(app, "permissions.allow")).toContainText("Nothing is in it yet, so applying the profile changes nothing here.");
   await setting(app, "permissions.allow").getByRole("textbox").fill("Bash(git status)");
   // Typed and not added: it would be lost, so saving waits.
   await expect(save(app)).toBeDisabled();
   await setting(app, "permissions.allow").getByRole("button", { name: "Add" }).click();
+  await expect(setting(app, "permissions.allow")).toContainText("Applying the profile adds these to the list in the file.");
 
   // A setting that only organisations may set is not offered.
   await app.getByRole("searchbox", { name: "Add a setting" }).fill("allowManagedHooksOnly");
@@ -68,7 +69,8 @@ test("a profile is made from nothing without seeing JSON", async ({ app, backend
   // What weakens protection is marked while editing.
   await addSetting(app, "sandbox.enabled");
   await expect(setting(app, "sandbox.enabled")).toContainText(/sandbox/i);
-  await setting(app, "sandbox.enabled").getByRole("button", { name: /^Take .+ out of the profile$/ }).click();
+  const actions = await openRowMenu(setting(app, "sandbox.enabled"), /^More for /);
+  await actions.getByRole("menuitem", { name: "Take out of the profile" }).click();
   await expect(setting(app, "sandbox.enabled")).toHaveCount(0);
   // With nothing below it, the focus goes back to the search.
   await expect(app.getByRole("searchbox", { name: "Add a setting" })).toBeFocused();
@@ -77,8 +79,9 @@ test("a profile is made from nothing without seeing JSON", async ({ app, backend
   await save(app).click();
   await expect.poll(async () => (await mine(backend)).map((profile) => profile.settings)).toEqual([{ model: "opus", permissions: { allow: ["Bash(git status)"] } }]);
   // Looked at again, it is the same form, with nothing to change.
-  await expect(setting(app, "model").getByRole("textbox")).toBeDisabled();
-  await expect(app.getByRole("button", { name: /out of the profile$/ })).toHaveCount(0);
+  await expect(setting(app, "model")).toContainText("opus");
+  await expect(setting(app, "model").getByRole("textbox")).toHaveCount(0);
+  await expect(app.getByRole("main").locator("[data-setting]").getByRole("button", { name: /^More for / })).toHaveCount(0);
 });
 
 test("the form and the JSON view show one draft, and a key nothing describes stays", async ({ app, backend }) => {
@@ -178,7 +181,8 @@ test("emptying a box keeps the setting, in either view, until it is filled or ta
   await expect(setting(app, "cleanupPeriodDays").getByRole("alert")).toHaveCount(0);
 
   // Taking one out puts the focus on the setting that takes its place.
-  await setting(app, "model").getByRole("button", { name: /out of the profile$/ }).press("Enter");
+  await setting(app, "model").getByRole("button", { name: /^More for / }).press("Enter");
+  await app.getByRole("menuitem", { name: "Take out of the profile" }).press("Enter");
   await expect(setting(app, "model")).toHaveCount(0);
   await expect(setting(app, "spinnerTipsEnabled")).toBeFocused();
   await save(app).click();
@@ -191,14 +195,14 @@ test("deleting a profile asks first, offers to export it, and can be undone", as
   await openPage(app, "Profiles");
   await app.getByRole("navigation", { name: "Profiles" }).getByRole("link", { name: /Keep me/ }).click();
 
-  await app.getByRole("button", { name: "Delete the profile Keep me" }).click();
+  await (await openRowMenu(app, "More for Keep me")).getByRole("menuitem", { name: "Delete" }).click();
   const question = app.getByRole("alertdialog");
   await expect(question).toContainText('Delete the profile "Keep me"?');
   await question.getByRole("button", { name: "Keep it" }).click();
   await expect(question).toBeHidden();
   expect(await mine(backend)).toHaveLength(1);
 
-  await app.getByRole("button", { name: "Delete the profile Keep me" }).click();
+  await (await openRowMenu(app, "More for Keep me")).getByRole("menuitem", { name: "Delete" }).click();
   const [download] = await Promise.all([app.waitForEvent("download"), question.getByRole("button", { name: "Export first" }).click()]);
   expect(download.suggestedFilename()).toBe("keep-me.profile.json");
   // Exporting is not deleting: the question stays.

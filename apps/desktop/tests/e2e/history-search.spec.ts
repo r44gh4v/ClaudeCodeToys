@@ -182,15 +182,17 @@ test("choosing a project in the top bar counts as opening it", async ({ app, bac
 
 test("past conversations can be picked up again, without showing what was said", async ({ app }) => {
   await openPage(app, "Conversations");
-  await expect(app.getByText("claude --resume sample-0", { exact: false })).toBeVisible();
   await expect(app.getByRole("button", { name: "Copy command" }).first()).toBeVisible();
+  // The command itself is in the details of its row.
+  await app.getByRole("main").locator("button[data-row-title]").last().click();
+  await expect(app.getByText("claude --resume sample-0", { exact: false })).toBeVisible();
   await expect(app.getByText("private", { exact: false })).toHaveCount(0);
 });
 
 test("a profile can be compared with the current settings", async ({ app }) => {
   await openPage(app, "Profiles");
   await app.getByRole("link", { name: /Plan first/ }).click();
-  await app.getByRole("button", { name: "Show comparison" }).click();
+  await app.getByRole("button", { name: "Compare", exact: true }).click();
   const compare = app.getByRole("region", { name: "Compare" });
   await expect(compare.getByRole("rowheader", { name: "permissions.defaultMode" })).toBeVisible();
   await expect(compare.getByRole("status")).toContainText("Applying this profile would change");

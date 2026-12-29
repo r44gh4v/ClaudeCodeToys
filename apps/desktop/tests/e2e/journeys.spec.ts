@@ -206,7 +206,7 @@ test("manage a skill: duplicate it, rename the copy, delete it, and get it back 
   await list.getByRole("button", { name: /review-pr/ }).click();
 
   // Duplicate: the copy opens unsaved, and nothing exists until it is created.
-  await app.getByRole("button", { name: "Duplicate this skill" }).click();
+  await (await openRowMenu(app, "More for this skill")).getByRole("menuitem", { name: "Duplicate" }).click();
   const dialog = app.getByRole("dialog");
   await expect(dialog.getByRole("textbox", { name: "Name of the copy" })).toHaveValue("review-pr-copy");
   await dialog.getByRole("button", { name: "Continue" }).click();
@@ -218,7 +218,7 @@ test("manage a skill: duplicate it, rename the copy, delete it, and get it back 
 
   // Rename the copy: the list follows, and the old name is gone from disk.
   await expect(app.getByRole("heading", { level: 2, name: "review-pr-copy" })).toBeVisible();
-  await app.getByRole("button", { name: "Rename this skill" }).click();
+  await (await openRowMenu(app, "More for this skill")).getByRole("menuitem", { name: "Rename" }).click();
   await dialog.getByRole("textbox", { name: "New name" }).fill("pr-check");
   await dialog.getByRole("button", { name: "Rename", exact: true }).click();
   await expect(app.getByRole("heading", { level: 2, name: "pr-check" })).toBeVisible();
@@ -228,14 +228,14 @@ test("manage a skill: duplicate it, rename the copy, delete it, and get it back 
   expect(renamed).toBe(original.replace("name: review-pr", "name: pr-check"));
 
   // A name that is taken is refused, and says so.
-  await app.getByRole("button", { name: "Rename this skill" }).click();
+  await (await openRowMenu(app, "More for this skill")).getByRole("menuitem", { name: "Rename" }).click();
   await dialog.getByRole("textbox", { name: "New name" }).fill("review-pr");
   await dialog.getByRole("button", { name: "Rename", exact: true }).click();
   await expect(app.getByText('"review-pr" already exists there', { exact: false })).toBeVisible();
   await dialog.getByRole("button", { name: "Cancel" }).click();
 
   // Delete, after being asked.
-  await app.getByRole("button", { name: "Delete this skill" }).click();
+  await (await openRowMenu(app, "More for this skill")).getByRole("menuitem", { name: "Delete" }).click();
   await app.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
   await expect.poll(() => exists(`${skills}/pr-check/SKILL.md`)).toBe(false);
   await expect(list.getByRole("button", { name: /pr-check/ })).toHaveCount(0);
@@ -278,7 +278,7 @@ test("rename a skill with the files in its folder, then undo all of it from Hist
 
   await openPage(app, "Skills and commands");
   await app.getByRole("navigation", { name: "Skills and commands" }).getByRole("button", { name: /release-notes/ }).click();
-  await app.getByRole("button", { name: "Rename this skill" }).click();
+  await (await openRowMenu(app, "More for this skill")).getByRole("menuitem", { name: "Rename" }).click();
   const dialog = app.getByRole("dialog");
   await expect(dialog).toContainText("Every file in the skill's folder moves");
   await dialog.getByRole("textbox", { name: "New name" }).fill("changelog");
@@ -319,7 +319,7 @@ test("duplicate a skill with the files in its folder: all are copied at once, an
 
   await openPage(app, "Skills and commands");
   await app.getByRole("navigation", { name: "Skills and commands" }).getByRole("button", { name: /release-notes/ }).click();
-  await app.getByRole("button", { name: "Duplicate this skill" }).click();
+  await (await openRowMenu(app, "More for this skill")).getByRole("menuitem", { name: "Duplicate" }).click();
   const dialog = app.getByRole("dialog");
   await expect(dialog.getByRole("textbox", { name: "Name of the copy" })).toHaveValue("release-notes-copy");
   await dialog.getByRole("button", { name: "Continue" }).click();
@@ -495,13 +495,14 @@ test("share a profile: export it to a file, undo a delete, and import a file wit
   await app.getByRole("navigation", { name: "Profiles" }).getByRole("link", { name: /Team defaults/ }).click();
 
   // Export: a file with a name made from the profile's, holding exactly the profile.
-  const [download] = await Promise.all([app.waitForEvent("download"), app.getByRole("button", { name: "Export" }).click()]);
+  const actions = await openRowMenu(app, "More for Team defaults");
+  const [download] = await Promise.all([app.waitForEvent("download"), actions.getByRole("menuitem", { name: "Export to a file" }).click()]);
   expect(download.suggestedFilename()).toBe("team-defaults.profile.json");
   const exported = fs.readFileSync(await download.path(), "utf8");
   expect(JSON.parse(exported)).toEqual({ kind: "claudecodetoys.profile", formatVersion: 1, name: "Team defaults", description: "Shared with the team", settings });
 
   // Delete, and take it back.
-  await app.getByRole("button", { name: "Delete the profile Team defaults" }).click();
+  await (await openRowMenu(app, "More for Team defaults")).getByRole("menuitem", { name: "Delete" }).click();
   await app.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
   await expect.poll(async () => (await mine()).length).toBe(0);
   await app.getByRole("button", { name: "Undo" }).click();

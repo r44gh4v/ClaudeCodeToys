@@ -1,6 +1,23 @@
 import { describe, expect, it } from "vitest";
 import type { CapabilityEntry, ProfileFinding, ValueSpec, ValueType } from "@/lib/ipc";
-import { catalogue, credentialsAt, editorFor, findSettings, findingsAt, firstValue, holdsList, onceEach, parseSettings, profileRows, stillEmpty, withValue } from "./model";
+import {
+  catalogue,
+  choiceWord,
+  comparedLines,
+  credentialsAt,
+  editorFor,
+  findSettings,
+  findingsAt,
+  firstValue,
+  holdsList,
+  onceEach,
+  parseSettings,
+  profileRows,
+  settingTitle,
+  settingsOfWords,
+  stillEmpty,
+  withValue,
+} from "./model";
 
 function setting(name: string, type: ValueType["type"], extra: Partial<CapabilityEntry> = {}, spec: Partial<ValueSpec> = {}): CapabilityEntry {
   const valueType = (
@@ -116,6 +133,29 @@ describe("adding a setting", () => {
   });
 });
 
+describe("comparing", () => {
+  it("names a setting plainly, or the group it is in", () => {
+    expect(settingTitle(known, "model")).toBe("Model");
+    expect(settingTitle(known, "model.added.later")).toBe("Model");
+    expect(settingTitle(known, "aKeyFromTheFuture")).toBe("A key from the future");
+  });
+
+  it("writes a list one entry to a line, without brackets and quotes", () => {
+    expect(comparedLines('["Bash(git status)","Read(./.env)"]')).toEqual(["Bash(git status)", "Read(./.env)"]);
+    expect(comparedLines('"plan"')).toEqual(["plan"]);
+    expect(comparedLines('""')).toEqual(['""']);
+    expect(comparedLines("false")).toEqual(["false"]);
+    expect(comparedLines("[]")).toEqual(["empty list"]);
+    expect(comparedLines(null)).toEqual(["not set"]);
+  });
+
+  it("calls a settings file by whose it is", () => {
+    expect(settingsOfWords("user", "App")).toBe("Your settings, in every project");
+    expect(settingsOfWords("local", "App")).toBe("Your settings, in App only");
+    expect(settingsOfWords("project", "App")).toBe("Settings for everyone on App");
+  });
+});
+
 describe("showing a value", () => {
   const entry = (name: string) => known.entries.get(name) ?? null;
 
@@ -157,4 +197,11 @@ describe("showing a value", () => {
     expect(parseSettings("{").error).toMatch(/^Not valid JSON: /);
     expect(parseSettings("{}").settings).toEqual({});
   });
+});
+
+it("puts a value of a closed list in words", () => {
+  expect(choiceWord("acceptEdits")).toBe("Accept edits");
+  expect(choiceWord("default")).toBe("Default");
+  expect(choiceWord("dontAsk")).toBe("Don't ask");
+  expect(choiceWord("user-invocable-only")).toBe("User invocable only");
 });

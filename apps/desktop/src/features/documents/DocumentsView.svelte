@@ -18,11 +18,11 @@
 </script>
 
 <script lang="ts">
-  import CircleAlert from "@lucide/svelte/icons/circle-alert";
-  import FilePlus from "@lucide/svelte/icons/file-plus";
   import Plus from "@lucide/svelte/icons/plus";
+  import Search from "@lucide/svelte/icons/search";
   import Upload from "@lucide/svelte/icons/upload";
   import { toast } from "svelte-sonner";
+  import SplitLoading from "@/components/SplitLoading.svelte";
   import {
     AlertDialog,
     AlertDialogAction,
@@ -33,25 +33,31 @@
     AlertDialogHeader,
     AlertDialogTitle,
     Button,
+    Card,
     Chip,
+    CodeText,
     Dialog,
     DialogContent,
     DialogDescription,
     DialogFooter,
     DialogHeader,
     DialogTitle,
-    EmptyState,
     ErrorState,
     Input,
     Label,
-    LoadingRows,
+    ListDetail,
     Page,
-    Segmented,
+    RadioGroup,
+    RadioGroupItem,
+    RowMenu,
+    type RowMenuItem,
+    Section,
     scopeMeta,
   } from "@/design-system";
   import { ownerMeta } from "@/components/OwnerChip.svelte";
   import { cn } from "@/lib/cn";
   import { returnFocus } from "@/lib/focus-return";
+  import { withArticle } from "@/lib/format";
   import { showHidden } from "@/lib/hidden";
   import { BackendError, type ConfigScope, type CopyDocArgs, type DocItem, type FileRef, backend } from "@/lib/ipc";
   import { refreshAll, useCommand } from "@/lib/query";
@@ -61,7 +67,8 @@
   import { useProjects } from "@/stores/context.svelte";
   import { session } from "@/stores/session.svelte";
   import DocumentEditor from "./DocumentEditor.svelte";
-  import { replacedBy, suggestName } from "./model";
+  import MiddlePath from "./MiddlePath.svelte";
+  import { memoryNote, placeChoice, placeWord, replacedBy, suggestName } from "./model";
   import NameWarnings from "./NameWarnings.svelte";
   import SaveTemplateDialog from "./SaveTemplateDialog.svelte";
   import TemplatePicker, { STARTER_KEY, templateKey } from "./TemplatePicker.svelte";
@@ -132,6 +139,30 @@
     creating = null;
     router.replaceQuery({ file: item.file.path });
   }
+
+  /** The way back to the list, where the list and the editor do not fit side by side. */
+  async function close() {
+    if (!(await drafts.confirmLeave())) return;
+    creating = null;
+    router.replaceQuery({ file: undefined });
+  }
+
+  const importing = (kind: DocKind): RowMenuItem[] => [{ label: "Import from a file", icon: Upload, onselect: () => chooseFile(kind) }];
+  /** A page of one kind has its buttons in the head; with several kinds, each group has its own. */
+  const only = $derived(kinds.length === 1 ? kinds[0]! : null);
+  /** A search that fits nothing is said once, not once in every group. */
+  const nothingFound = $derived(wanted !== "" && found.data !== undefined && !found.error && !found.isPlaceholderData && items.length > 0 && shown.length === 0);
+  /** Nothing of any kind here: one card says so, in place of the list and the editor. */
+  const none = $derived(!docs.isPending && !docs.error && items.length === 0 && selected === null && !showingNew);
+  // With no groups on screen, what their buttons offer is in the head's menu.
+  const headActions = $derived<RowMenuItem[]>(
+    only
+      ? importing(only)
+      : [
+          ...kinds.slice(1).map((kind) => ({ label: `New ${labels[kind]?.noun}`, icon: Plus, onselect: () => openDialog(kind) })),
+          ...kinds.map((kind, index) => ({ label: `Import ${withArticle(labels[kind]?.noun ?? "file")} from a file`, icon: Upload, group: index === 0, onselect: () => chooseFile(kind) })),
+        ],
+  );
 
   // New document dialog.
   let dialogOpen = $state(false);
@@ -316,81 +347,138 @@
 
 <input bind:this={fileInput} type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" hidden aria-label="File to import" onchange={importFile} />
 
-<Page {title} {description} wide>
+<!-- Who a new document is for. A line each, so that a long project name has room. -->
+{#snippet where(value: ConfigScope, choices: readonly ConfigScope[], onchange: (scope: ConfigScope) => void)}
+  <RadioGroup {value} onValueChange={(next) => onchange(next as ConfigScope)} aria-label="Where" class="gap-1">
+    {#each choices as scope (scope)}
+      <div class="hover:bg-hover rounded-control flex items-center gap-2.5 px-2 py-1.5">
+        <RadioGroupItem value={scope} id={`where-${scope}`} />
+        <Label for={`where-${scope}`} class="min-w-0 flex-1 font-normal wrap-anywhere">{placeChoice(scope, project?.name ?? null)}</Label>
+      </div>
+    {/each}
+  </RadioGroup>
+{/snippet}
+
+{#snippet notes()}
+  {#each docs.data?.notes ?? [] as note (note)}
+    {const memory = $derived(memoryNote(note))}
+    {#if memory}
+      <div class="text-fg-muted flex min-w-0 flex-col gap-1 text-xs">
+        <p>Auto memory is read from</p>
+        <MiddlePath path={memory.folder} class="text-fg" />
+        {#if memory.after}<p class="wrap-anywhere">{memory.after}</p>{/if}
+      </div>
+    {:else}
+      <p class="text-fg-muted text-xs break-words"><CodeText text={note} /></p>
+    {/if}
+  {/each}
+{/snippet}
+
+<Page {title} {description} split>
   {#snippet actions()}
-    {#if kinds.length === 1}
-      <Button onclick={() => openDialog(kinds[0]!)}><Plus /> New {labels[kinds[0]!]?.noun}</Button>
+    {#if only && !none}
+      <Button onclick={() => openDialog(only)}>New {labels[only]?.noun}</Button>
+    {/if}
+    <!-- A page of one kind has its menu on the group, once there is something to list. -->
+    {#if none}
+      <RowMenu label={`More for ${only ? labels[only]?.plural.toLowerCase() : title.toLowerCase()}`} items={headActions} boxed />
     {/if}
   {/snippet}
 
   {#if docs.isPending}
-    <LoadingRows rows={5} label={`Loading ${title.toLowerCase()}`} />
+    <SplitLoading label={`Loading ${title.toLowerCase()}`} />
   {:else if docs.error}
     <ErrorState message={docs.error.message} detail={docs.error.detail} onretry={() => docs.refetch()} />
+  {:else if none}
+    <div class="flex flex-col gap-3">
+      <Card class="flex flex-col items-center gap-4 py-12 text-center">
+        <p class="text-fg-muted max-w-[48ch]">No {title.toLowerCase()} yet: each one is a plain Markdown file you can also edit by hand.</p>
+        <Button variant="outline" onclick={() => openDialog(kinds[0]!)}>New {labels[kinds[0]!]?.noun}</Button>
+      </Card>
+      {#if (docs.data?.notes.length ?? 0) > 0}
+        <div class="px-row-x flex flex-col gap-2">{@render notes()}</div>
+      {/if}
+    </div>
   {:else}
-    <!-- One above the other where there is no room for both side by side. -->
-    <div class="flex flex-col gap-6 md:flex-row md:items-start">
-      <nav aria-label={title} class="flex w-full shrink-0 flex-col gap-5 md:w-[19rem]">
-        <Input type="search" aria-label="Search this list" placeholder="Search names and text" bind:value={search} />
-        {#if wanted && found.error}<p class="text-fg-muted px-1 text-xs" role="status">The search did not work, so everything is shown. {found.error.message}</p>{/if}
-        {#each kinds as kind (kind)}
-          {const label = $derived(labels[kind])}
-          {const members = $derived(shown.filter((item) => item.kind === kind))}
-          <div>
-            <div class="flex items-center gap-2 px-1 pb-1.5">
-              <h2 class="text-fg flex-1 text-base">{label?.plural}</h2>
-              <span class="text-fg-subtle text-xs tabular-nums">{members.length}</span>
-              <Button variant="ghost" size="icon-xs" aria-label={`Import ${label?.noun} from a file`} title="Import from a file" onclick={() => chooseFile(kind)}><Upload /></Button>
-              <Button variant="ghost" size="icon-xs" aria-label={`New ${label?.noun}`} onclick={() => openDialog(kind)}><Plus /></Button>
+    <ListDetail chosen={selected !== null || showingNew} backLabel={`All ${title.toLowerCase()}`} onback={close}>
+      {#snippet list()}
+        <nav aria-label={title} class="gap-section flex min-w-0 flex-col">
+          <div class="px-row-x flex flex-col gap-2">
+            <div class="relative">
+              <Search class="text-fg-icon size-icon-sm pointer-events-none absolute top-1/2 left-3 -translate-y-1/2" aria-hidden="true" />
+              <Input type="search" aria-label="Search this list" placeholder="Search names and text" class="bg-surface pl-9" bind:value={search} />
             </div>
-            {#if members.length === 0}
-              <p class="text-fg-subtle px-1 text-xs">{wanted ? "Nothing matches." : label?.hint}</p>
-            {:else}
-              <ul class="bg-surface rounded-surface divide-line-subtle shadow-raised divide-y border-[length:var(--border-w)]">
-                {#each members as item (item.file.path)}
-                  {const errors = $derived(item.problems.filter((problem) => problem.level === "error").length + item.imports.filter((imported) => !imported.exists && !imported.elsewhere).length)}
-                  <li>
-                    <button
-                      type="button"
-                      aria-current={item.file.path === selectedPath ? "true" : undefined}
-                      onclick={() => select(item)}
-                      class={cn("flex w-full items-start gap-2.5 px-3 py-2 text-left transition-colors", item.file.path === selectedPath ? "bg-selected" : "hover:bg-hover")}
-                    >
-                      <span class={cn("mt-1.5 size-2 shrink-0 rounded-full", scopeMeta[item.scope].dot)} title={`${scopeMeta[item.scope].label}: ${scopeMeta[item.scope].affects}`}></span>
-                      <span class="min-w-0 flex-1">
-                        <span class="text-fg block truncate font-medium">{item.name}</span>
-                        <span class="text-fg-muted block truncate text-xs">{item.description || item.note || scopeMeta[item.scope].label}</span>
-                      </span>
-                      {#if item.owner !== "user" && item.owner !== "project"}
-                        <span class="text-fg-subtle mt-0.5 shrink-0 text-xs" title={ownerMeta[item.owner].why}>{ownerMeta[item.owner].label}</span>
-                      {/if}
-                      {#if errors > 0}
-                        <CircleAlert class="text-danger mt-0.5 size-4 shrink-0" aria-label={`${errors} ${errors === 1 ? "problem" : "problems"}`} />
-                      {/if}
-                    </button>
-                    {#if item.shadowedBy}
-                      {const winner = $derived(item.shadowedBy)}
-                      {const used = $derived(items.find((other) => other.file.path === winner.path))}
-                      <div class="flex flex-col items-start gap-1 pr-3 pb-2 pl-[1.625rem]">
-                        <Chip tone="warning" title={winner.why}>{replacedBy(item.kind, winner)}</Chip>
-                        <p class="text-fg-muted text-xs">{winner.why}</p>
-                        {#if used}
-                          <button type="button" class="text-brand-fg text-left text-xs font-medium hover:underline" aria-label={`Open ${used.name}, used instead of this ${label?.noun}`} onclick={() => select(used)}>
-                            Open the one that is used
-                          </button>
-                        {/if}
-                      </div>
-                    {/if}
-                  </li>
-                {/each}
-              </ul>
-            {/if}
+            {#if wanted && found.error}<p class="text-fg-muted text-xs" role="status">The search did not work, so everything is shown. {found.error.message}</p>{/if}
           </div>
-        {/each}
-        {#each docs.data?.notes ?? [] as note (note)}<p class="text-fg-muted px-1 text-xs break-words">{note}</p>{/each}
-      </nav>
+          {#if nothingFound}
+            <Card class="flex flex-col items-center gap-3 py-8 text-center">
+              <p class="text-fg-muted max-w-full wrap-anywhere" role="status">Nothing matches "{wanted}".</p>
+              <Button variant="outline" size="sm" onclick={() => (search = "")}>Clear search</Button>
+            </Card>
+          {/if}
+          {#each nothingFound ? [] : kinds as kind (kind)}
+            {const label = $derived(labels[kind])}
+            {const members = $derived(shown.filter((item) => item.kind === kind))}
+            {#snippet add()}
+              <Button variant="outline" size="sm" aria-label={`New ${label?.noun}`} onclick={() => openDialog(kind)}>New</Button>
+              {@render more()}
+            {/snippet}
+            {#snippet more()}
+              <RowMenu label={`More for ${label?.plural.toLowerCase()}`} items={importing(kind)} />
+            {/snippet}
+            <Section title={only ? `All ${label?.plural.toLowerCase()}` : label?.plural} count={members.length} aside={only ? more : add}>
+              {#if members.length === 0}
+                <p class="text-fg-muted px-row-x py-row-y text-xs">{wanted ? "Nothing matches." : label?.hint}</p>
+              {/if}
+              {#each members as item (item.file.path)}
+                {const errors = $derived(item.problems.filter((problem) => problem.level === "error").length + item.imports.filter((imported) => !imported.exists && !imported.elsewhere).length)}
+                {const current = $derived(item.file.path === selectedPath)}
+                {const own = $derived(item.owner === "user" || item.owner === "project")}
+                <!-- Without words of its own, a second line would only repeat the level beside the name. -->
+                {const about = $derived(item.description || item.note || (own ? "" : scopeMeta[item.scope].affects))}
+                <!-- One ground for the entry and what is said under it. -->
+                <div class={cn("flex flex-col overflow-hidden transition-colors", current ? "bg-selected" : "hover:bg-hover")}>
+                  <!-- The level stands beside the name, and is read after what the thing is for. -->
+                  <button
+                    type="button"
+                    aria-current={current ? "true" : undefined}
+                    onclick={() => select(item)}
+                    class={cn("px-row-x py-row-y grid w-full grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 rounded-[inherit] text-left -outline-offset-2", item.shadowedBy && "pb-2")}
+                  >
+                    <span class="text-fg col-start-1 row-start-1 min-w-0 truncate font-medium">{item.name}</span>
+                    {#if about}<span class="text-fg-muted col-span-2 row-start-2 mt-0.75 min-w-0 truncate text-xs">{about}</span>{/if}
+                    {#if !own}
+                      <span class="text-fg-subtle text-caption col-start-2 row-start-1 whitespace-nowrap" title={ownerMeta[item.owner].why}>{ownerMeta[item.owner].label}</span>
+                    {:else}
+                      <span class="text-fg-subtle text-caption col-start-2 row-start-1 whitespace-nowrap" title={scopeMeta[item.scope].affects}>{placeWord[item.scope]}</span>
+                    {/if}
+                    {#if errors > 0}
+                      <span class="col-span-2 row-start-3 mt-1.5"><Chip tone="danger">{errors} {errors === 1 ? "problem" : "problems"}</Chip></span>
+                    {/if}
+                  </button>
+                  {#if item.shadowedBy}
+                    {const winner = $derived(item.shadowedBy)}
+                    {const used = $derived(items.find((other) => other.file.path === winner.path))}
+                    <div class="px-row-x pb-row-y flex flex-col items-start gap-1">
+                      <Chip tone="warning" class="items-baseline whitespace-normal" title={winner.why}>{replacedBy(item.kind, winner)}</Chip>
+                      {#if used}
+                        <button type="button" class="text-fg min-h-6 text-left text-xs underline" title={winner.why} aria-label={`Open ${used.name}, used instead of this ${label?.noun}`} onclick={() => select(used)}>
+                          Open the one that is used
+                        </button>
+                      {/if}
+                    </div>
+                  {/if}
+                </div>
+              {/each}
+            </Section>
+          {/each}
+          {#if (docs.data?.notes.length ?? 0) > 0}
+            <div class="px-row-x flex flex-col gap-2">{@render notes()}</div>
+          {/if}
+        </nav>
+      {/snippet}
 
-      <div class="w-full min-w-0 md:flex-1">
+      {#snippet detail()}
         {#if showingNew && creating}
           {#key creating.file.path}
             <DocumentEditor
@@ -434,16 +522,10 @@
             />
           {/key}
         {:else}
-          <div class="bg-surface rounded-surface border-[length:var(--border-w)]">
-            <EmptyState
-              icon={FilePlus}
-              title={items.length === 0 ? `No ${title.toLowerCase()} yet` : "Choose one from the list"}
-              description={items.length === 0 ? "Create one to get started. Each is a plain Markdown file you can also edit by hand." : "Its settings and contents open here."}
-            />
-          </div>
+          <Card class="text-fg-muted py-12 text-center">Choose one from the list. Its settings and contents open here.</Card>
         {/if}
-      </div>
-    </div>
+      {/snippet}
+    </ListDetail>
   {/if}
 </Page>
 
@@ -471,13 +553,7 @@
         {#if scopesFor.length === 0}
           <p class="text-fg-muted">Choose a project to create one there.</p>
         {:else}
-          <Segmented
-            label="Where"
-            value={newScope}
-            options={scopesFor.map((scope) => ({ value: scope, label: scopeMeta[scope].label, title: scopeMeta[scope].affects }))}
-            onchange={(scope) => (newScope = scope)}
-          />
-          <p class="text-fg-muted text-xs">{scopeMeta[newScope].affects}.</p>
+          {@render where(newScope, scopesFor, (scope) => (newScope = scope))}
         {/if}
       </div>
       {#if needsName}
@@ -531,13 +607,7 @@
             {#if actingScopes.length === 0}
               <p class="text-fg-muted">Choose a project to make a copy there.</p>
             {:else}
-              <Segmented
-                label="Where"
-                value={actingScope}
-                options={actingScopes.map((scope) => ({ value: scope, label: scopeMeta[scope].label, title: scopeMeta[scope].affects }))}
-                onchange={(scope) => (actingScope = scope)}
-              />
-              <p class="text-fg-muted text-xs">{scopeMeta[actingScope].affects}.</p>
+              {@render where(actingScope, actingScopes, (scope) => (actingScope = scope))}
             {/if}
           </div>
         {/if}

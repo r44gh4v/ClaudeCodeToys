@@ -41,12 +41,13 @@
   }
 </script>
 
-<div class="relative pt-2 pl-12">
+<!-- A narrow gutter: the figures start on the card's inset, and 30 days keep 24 px each to point at. -->
+<div class="relative pt-2 pl-7.5">
   <!-- Gridlines and their labels sit behind the bars and stay quiet. -->
   <div class="pointer-events-none absolute inset-x-0 top-2 h-44" aria-hidden="true">
     {#each [1, 0.5, 0] as fraction (fraction)}
       <div class="absolute inset-x-0 flex items-center" style:top={`${(1 - fraction) * 100}%`}>
-        <span class="text-fg-subtle w-10 -translate-y-1/2 pr-2 text-right text-xs tabular-nums">{fraction === 0 ? "0" : compact(ceiling * fraction)}</span>
+        <span class="text-fg-subtle w-7.5 -translate-y-1/2 text-xs whitespace-nowrap tabular-nums">{fraction === 0 ? "0" : compact(ceiling * fraction)}</span>
         <span class={cn("h-px flex-1", fraction === 0 ? "bg-line-strong" : "bg-line-subtle")}></span>
       </div>
     {/each}
@@ -69,8 +70,8 @@
       >
         <span
           class={cn(
-            "w-full max-w-6 rounded-t-[4px] transition-colors",
-            value === 0 ? "bg-line-strong" : active === index ? "bg-brand-hover" : "bg-brand",
+            "forced-color-adjust-none w-full max-w-6 rounded-t-[4px] transition-colors",
+            value === 0 ? "bg-line-strong" : active === index ? "bg-fg" : "bg-fg-icon",
             "group-focus-visible:outline-focus group-focus-visible:outline-2 group-focus-visible:outline-offset-2",
           )}
           style:height={value === 0 ? "1px" : `max(2px, ${(value / ceiling) * 100}%)`}
@@ -86,7 +87,7 @@
         role="status"
       >
         <div class="font-medium">{label(shown.date, longFormat)}</div>
-        <div class="font-display mt-1 text-lg font-semibold tabular-nums">{count(total(shown))} <span class="text-fg-muted text-xs font-normal">tokens</span></div>
+        <div class="mt-1 text-lg font-semibold tabular-nums">{count(total(shown))} <span class="text-fg-muted text-xs font-normal">tokens</span></div>
         <dl class="text-fg-muted mt-2 grid grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 tabular-nums">
           <dt>Input</dt><dd class="text-fg text-right">{count(shown.tokens.input)}</dd>
           <dt>Output</dt><dd class="text-fg text-right">{count(shown.tokens.output)}</dd>

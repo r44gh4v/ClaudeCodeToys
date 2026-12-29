@@ -11,7 +11,7 @@ import type { Page } from "@playwright/test";
  * are not to be broken (WCAG 1.4.10).
  */
 export async function faults(page: Page, scope: string): Promise<string[]> {
-  return page.evaluate((scope) => {
+  return page.evaluate(async (scope) => {
     const root = [...document.querySelectorAll<HTMLElement>(scope)].at(-1);
     if (!root) return [`nothing matches ${scope}`];
     const problems = new Set<string>();
@@ -111,7 +111,15 @@ export async function faults(page: Page, scope: string): Promise<string[]> {
       if (!shown(element) || element.matches(":disabled")) continue;
       element.scrollIntoView({ block: "center", inline: "nearest" });
       const box = element.getBoundingClientRect();
-      const at = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      const under = () => document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      let at = under();
+      // The slim title bar answers a scroll a frame later and then fades: it is given that time to get out of the way.
+      const bar = at?.closest("[data-slim-bar]");
+      if (bar) {
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        await Promise.all(bar.getAnimations().map((animation) => animation.finished.catch(() => undefined)));
+        at = under();
+      }
       // A box of text taller than the window is read by scrolling, so only its width has to fit,
       // and its middle, which is where it was just scrolled to.
       const tall = element.matches("textarea") && box.height > window.innerHeight;
