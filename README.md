@@ -6,6 +6,12 @@ A desktop toolbox for Claude Code: see what is installed, change settings safely
 
 > **Status: in development, not released.** Nothing can be downloaded yet. Every page has been exercised in a browser against sample data. The automated checks pass on Windows, macOS and Linux. On GitHub, automated runs have tried the real window on Windows and Linux, and a trial of the release workflow built an installer for each system and installed, started and removed it on a throwaway machine. By hand, the app has been used on Windows only. The table under Platforms says what has actually been run.
 
+![The Claude settings page in the light look. A sentence says the settings apply to you in every project on this computer, and each setting has a plain title, one sentence about it and its own control, such as Default model set to Opus.](docs/images/claude-settings-light.png)
+
+![The Overview page in the dark look. It shows the Claude Code version that was found, three things that need a look, each with a button that leads to them, and the files the settings come from.](docs/images/overview-dark.png)
+
+The pictures show sample data, not anyone's real setup.
+
 ## What it does
 
 - **Shows your setup.** Which Claude Code is installed where (including inside WSL distributions), its version, and what your settings add up to once user, project, local and organisation files are combined, with the source of every value.
