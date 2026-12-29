@@ -161,6 +161,14 @@ test("build a launch command from the options the installed version offers", asy
   await expect(command).not.toContainText("--verbose");
 });
 
+test("launch options name a starting mode plainly and write its value", async ({ app }) => {
+  await openPage(app, "Launch options");
+  await app.getByRole("searchbox", { name: "Filter options" }).fill("permission-mode");
+  await app.getByRole("main").getByRole("combobox", { name: "--permission-mode", exact: true }).click();
+  await app.getByRole("option", { name: "Accept edits", exact: true }).click();
+  await expect(app.locator("pre").first()).toContainText("--permission-mode acceptEdits");
+});
+
 test("diagnose: findings are explained and lead to the page that fixes them", async ({ app }) => {
   await openPage(app, "Diagnostics");
   await expect(app.getByRole("button", { name: "What was checked" })).toBeVisible();
@@ -829,8 +837,8 @@ test("a settings file that does not parse still asks before the text view shows 
   await app.reload();
   await expect(app.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
   await openPage(app, "Claude settings");
-  await expect(app.getByRole("alert").filter({ hasText: "This file is not valid JSON" })).toBeVisible();
-  await app.getByRole("button", { name: "Fix it as text" }).click();
+  await expect(app.getByRole("alert").filter({ hasText: "This settings file is not valid JSON" })).toBeVisible();
+  await app.getByRole("link", { name: "Fix it as text" }).click();
 
   // The app cannot find credentials in text it cannot read, so it asks as if there were some.
   await expect(app.getByRole("alert").filter({ hasText: "This file may hold credentials" })).toBeVisible();

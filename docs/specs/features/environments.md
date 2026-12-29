@@ -125,7 +125,7 @@ The page shows a failed check per environment with a retry.
 | 8 | `fs.rs::wsl_paths_map_to_the_share`; `process.rs::wsl_commands_use_exec_and_never_a_shell_string` |
 | 9 | `domain/src/scope.rs::windows_paths`, `wsl_paths_and_config_dir_override` |
 | 10 | Journey "work across environments", against sample data |
-| 11 | No test. Writes into WSL are implemented and have not been tried for real |
+| 11 | `infrastructure/tests/wsl_files.rs::a_save_keeps_owner_and_permissions_and_leaves_nothing_behind`, which needs a real distribution and runs only when asked for; it has been run against Ubuntu |
 | 12 | Journey "each WSL distribution has its own settings, and a stopped one is left alone until asked" (`windows.spec.ts`) |
 
 Requirement 10: `features/environments/what-is-known.test.ts`, and `probe.rs::the_folders_reported_as_searched_are_the_ones_searched` for the WSL list.

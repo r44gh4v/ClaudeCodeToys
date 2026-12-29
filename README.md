@@ -6,6 +6,12 @@ A desktop toolbox for Claude Code: see what is installed, change settings safely
 
 > **Status: in development, not released.** Nothing can be downloaded yet. Every page has been exercised in a browser against sample data. The automated checks pass on Windows, macOS and Linux. On GitHub, automated runs have tried the real window on Windows and Linux, and a trial of the release workflow built an installer for each system and installed, started and removed it on a throwaway machine. By hand, the app has been used on Windows only. The table under Platforms says what has actually been run.
 
+![The Claude settings page in the light look. A sentence says the settings apply to you in every project on this computer, and each setting has a plain title, one sentence about it and its own control, such as Default model set to Opus.](docs/images/claude-settings-light.png)
+
+![The Overview page in the dark look. It shows the Claude Code version that was found, three things that need a look, each with a button that leads to them, and the files the settings come from.](docs/images/overview-dark.png)
+
+The pictures show sample data, not anyone's real setup.
+
 ## What it does
 
 - **Shows your setup.** Which Claude Code is installed where (including inside WSL distributions), its version, and what your settings add up to once user, project, local and organisation files are combined, with the source of every value.
@@ -33,7 +39,7 @@ The app works entirely on your computer. It has no telemetry, and it makes no ne
 | Windows 11 | Developed here. On GitHub, automated runs have installed, started and uninstalled the installer on x64 and ARM64 (with and without deleting the data from the uninstaller), and tried the real window on x64: pages, saves and their undo, unsaved text, running commands, the system's dialogs and removing the app's data |
 | Linux | On GitHub, automated runs have installed, started and removed the `.deb` and `.rpm` packages (Ubuntu 22.04, Debian 13, Fedora; Arch on x64), and tried the real window of a development build on a virtual screen (Ubuntu 24.04, x64). Nobody has used it on a Linux desktop |
 | macOS | On GitHub, automated runs have installed the disk image and started it on Apple silicon and Intel, and started and quit a development build. No page or save has been tried on a Mac |
-| WSL2 | Discovery, saving and links tried from Windows against Ubuntu. The desktop window has not been tried against it since |
+| WSL2 | Discovery, saving and following links have been tried from Windows against Ubuntu, not through the desktop window |
 
 All four are meant to be supported equally. A platform will be called supported once the app has been installed and used on it. Tests that apply only to Unix systems, such as those for file permissions, run on GitHub's macOS and Linux machines. What the automated runs of the app try, and what they do not, is in [docs/testing/desktop.md](docs/testing/desktop.md).
 
@@ -60,7 +66,7 @@ What will be there, for 64-bit x64 and ARM64 computers:
 
 The builds are not signed, so Windows and macOS warn before the first start. Claude Code inside WSL is managed from the Windows app. The app does not update itself. To delete what it stored, use "Remove app data" on the Settings page before uninstalling; Claude Code's own files are never touched.
 
-What has been tried so far: on Windows 11, an x64 installer of an earlier design was installed, started, installed over and uninstalled in Windows Sandbox. In a trial of the release workflow, automated jobs on GitHub built the installers above and installed, started and removed them on throwaway x64 and ARM64 machines. No file has been published, and none has been used by a person on macOS, Linux or an ARM64 computer.
+What has been tried so far: on Windows 11, an x64 installer of an earlier design was installed, started, installed over and uninstalled in Windows Sandbox. In the latest trial of the release workflow, on 29 December 2026, automated jobs on GitHub built the installers above, installed, started and removed them on throwaway x64 and ARM64 machines (Arch on x64 only), and made a draft release with checksums and a record of where each file was built. The draft was deleted. The pages of the app have been redrawn since that run; a release builds and tries the installers again. No file has been published, and none has been used by a person on macOS, Linux or an ARM64 computer.
 
 Homebrew and winget are prepared for after the first release. How a release is made: [docs/distribution/releasing.md](docs/distribution/releasing.md).
 

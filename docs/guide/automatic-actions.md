@@ -25,7 +25,7 @@ A hook runs with your permissions, without asking each time. Never add a command
 
 The hooks you have are listed by the moment they run at. To change, duplicate or remove one, open the three-dot menu on its row.
 
-Turn off **Run hooks** to stop hooks for a while without deleting them.
+Turn off **Run hooks** to stop hooks for a while without deleting them. This stops the status line too.
 
 ## The status line
 

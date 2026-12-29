@@ -10,7 +10,7 @@ An MCP server is a program or web service that offers Claude extra tools, such a
 
 1. Open **MCP servers** and press **Add server**.
 2. Give it a name.
-3. Under **Who is it for**, choose **You, in every project**, everyone on the open project (shared with your team), or you in that project only.
+3. Under **Who is it for**, choose **You, everywhere**. With a project chosen in the bar at the top, you can also choose everyone on that project (the server is then shared with your team), or yourself in that project only.
 4. Under **Kind**, choose **A program on this computer** or **A web address**.
 5. Fill in what the server's own instructions tell you, then press **Add server**.
 

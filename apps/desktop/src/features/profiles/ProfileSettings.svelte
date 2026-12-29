@@ -6,6 +6,7 @@
   import Search from "@lucide/svelte/icons/search";
   import { tick } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
+  import { useAnswerStyles } from "@/components/settings/answerStyles.svelte";
   import { Card, Chip, CodeText, ErrorState, Input, LoadingRows } from "@/design-system";
   import type { JsonValue, ProfileFinding } from "@/lib/ipc";
   import { useCommand } from "@/lib/query";
@@ -31,6 +32,7 @@
   const known = $derived(catalogue(registry.data?.entries ?? []));
   const variables = $derived((registry.data?.entries ?? []).filter((entry) => entry.kind === "env-var").map((entry) => ({ name: entry.name, description: entry.description })));
   const rows = $derived(profileRows(settings, known));
+  const styles = useAnswerStyles();
 
   let search = $state("");
   const found = $derived(findSettings(known, settings, search));
@@ -98,7 +100,7 @@
             findings={findingsAt(findings, row.path)}
             unfilled={unfilled.has(row.key) && row.value === ""}
             draftKey={draftPrefix + row.id}
-            suggestions={row.key === "env" ? variables : undefined}
+            suggestions={row.key === "env" ? variables : row.key === "outputStyle" ? styles.found : undefined}
             onchange={(value) => change(row, value)}
             onempty={() => empty(row)}
             onremove={() => void remove(row)}

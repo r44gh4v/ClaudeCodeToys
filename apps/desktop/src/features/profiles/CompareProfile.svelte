@@ -3,6 +3,7 @@
   values come from the backend with credentials masked.
 -->
 <script lang="ts">
+  import { modeWord } from "@/components/value/describe";
   import { Chip, ErrorState, Label, LoadingRows, Row, Select, SelectContent, SelectItem, SelectTrigger } from "@/design-system";
   import type { ConfigScope, Profile } from "@/lib/ipc";
   import { useCommand } from "@/lib/query";
@@ -83,7 +84,15 @@
                     </th>
                     {#each [row.left, row.right] as side, place (place)}
                       <td class="py-1.5 pr-4 font-mono wrap-anywhere">
-                        {#each comparedLines(side) as line, index (index)}<span class="block">{line}</span>{/each}
+                        {#each comparedLines(side) as line, index (index)}
+                          <!-- A starting mode in its plain name, with the value the file holds under it. -->
+                          {#if row.setting === "permissions.defaultMode" && modeWord(line) !== line}
+                            <span class="block font-sans">{modeWord(line)}</span>
+                            <code class="text-fg-subtle block">{line}</code>
+                          {:else}
+                            <span class="block">{line}</span>
+                          {/if}
+                        {/each}
                       </td>
                     {/each}
                     <td class="py-1.5"><Chip tone={row.differs ? "warning" : "neutral"}>{row.differs ? "Differs" : "Same"}</Chip></td>

@@ -3,8 +3,10 @@
   import Search from "@lucide/svelte/icons/search";
   import X from "@lucide/svelte/icons/x";
   import { tick } from "svelte";
+  import BrokenFile from "@/components/BrokenFile.svelte";
   import LevelSentence from "@/components/LevelSentence.svelte";
   import RawFileEditor from "@/components/RawFileEditor.svelte";
+  import { useAnswerStyles } from "@/components/settings/answerStyles.svelte";
   import ReadError from "@/components/settings/ReadError.svelte";
   import { ownWords } from "@/components/levels";
   import { Button, Card, Chip, EmptyState, Input, LoadingRows, Notice, Page, Row, RowMenu, type RowMenuItem, Section, Switch } from "@/design-system";
@@ -18,6 +20,7 @@
   import {
     type ScopeView,
     type SettingItem,
+    brokenFiles,
     buildItems,
     categorySlug,
     categoryTitle,
@@ -59,13 +62,7 @@
   });
   const known = $derived(registry.data ?? bundled.data);
   const variables = $derived((known?.entries ?? []).filter((entry) => entry.kind === "env-var").map((entry) => ({ name: entry.name, description: entry.description })));
-  // The answer styles of this person and this project are offered beside the built-in ones.
-  const documents = useCommand(
-    "docs_list",
-    () => ({ environment: session.environment, projectRoot: project?.path ?? null, kinds: ["output-style"] }),
-    { enabled: () => !projects.isPending },
-  );
-  const styles = $derived((documents.data?.items ?? []).map((style) => ({ name: style.name, description: style.description })));
+  const styles = useAnswerStyles();
 
   // The view is kept in the address so links and the palette can target it.
   const query = $derived(router.location.query);
@@ -77,6 +74,10 @@
   });
   const comparing = $derived(query.view === "compare");
   const view = $derived(query.view === "raw" && scope !== "effective" ? "raw" : "form");
+  // The comparison shows every file, so it names every one it cannot read.
+  const unread = $derived(overview.data ? brokenFiles(overview.data, comparing ? "effective" : scope) : []);
+  // A level whose file cannot be read has no list: nothing is known to be set or not.
+  const unknown = $derived(!comparing && view === "form" && scope !== "effective" && unread.length > 0);
   const listing = $derived(view === "form" && !comparing);
   const focusKey = $derived(query.key ?? null);
 
@@ -163,6 +164,8 @@
       ? globalRows(known?.entries ?? [], overview.data.globalValues, { search, onlySet, focusKey })
       : [],
   );
+  // The settings Claude Code keeps in its own file, where that file cannot be read.
+  const globalUnread = $derived((scope === "user" || scope === "effective") && overview.data?.globalValues === null);
 
   /** Said once for a group that only an organisation can set, instead of on every row. */
   const organisationNote = (members: readonly SettingItem[]) =>
@@ -339,7 +342,7 @@
       {editable}
       project={project?.name ?? null}
       organisationSaid={said}
-      suggestions={item.key === "env" ? variables : item.key === "outputStyle" ? styles : undefined}
+      suggestions={item.key === "env" ? variables : item.key === "outputStyle" ? styles.found : undefined}
       highlighted={item.key === focusKey}
       onchange={change}
     />
@@ -434,18 +437,16 @@
         >
       </div>
     {/if}
+    <BrokenFile files={unread} {unknown} link={view !== "raw"} />
+    {#if globalUnread && !comparing && view === "form"}
+      <Notice tone="danger" title="Claude Code's own settings file could not be read">
+        Some settings are kept in <code>~/.claude.json</code>, so what it holds is not known. It also holds sign-in data, so the app does not open it: correct it
+        in a text editor.
+      </Notice>
+    {/if}
     {#if comparing && overview.data}
       <CompareScopes overview={overview.data} entries={known?.entries ?? []} project={project?.name ?? null} />
     {:else}
-      {#if scope !== "effective" && scope !== "managed" && layer?.parseProblem}
-        <Notice tone="danger" title="This file is not valid JSON, so the form is read-only">
-          Line {layer.parseProblem.line}: {layer.parseProblem.message}. Claude Code ignores the file until it is fixed.
-          {#snippet actions()}
-            {#if view === "form"}<Button variant="outline" size="sm" onclick={() => router.replaceQuery({ view: "raw" })}>Fix it as text</Button>{/if}
-          {/snippet}
-        </Notice>
-      {/if}
-
       {#if view === "raw" && layer}
         <Section title="Edit as text" plain>
           {#if !showRaw}
@@ -477,10 +478,12 @@
             {/each}
           {/if}
         </Section>
+      {:else if unknown}
+        <!-- What is said above stands in for the list. -->
       {:else if groups.length === 0 && globals.length === 0}
         <Card>
           <EmptyState
-            title={search ? "No settings match" : "Nothing is set here"}
+            title={search ? "No settings match" : unread.length > 0 || globalUnread ? "Nothing is set in the files that can be read" : "Nothing is set here"}
             description={search ? "Try another word, or the name of the setting." : "Turn off \"Only what is set\" to see every available setting."}
           >
             {#snippet actions()}

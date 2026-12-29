@@ -4,7 +4,7 @@ Claude Code reads its settings from small text files. The app reads and writes t
 
 ## Where a setting can be kept
 
-A page that changes these files says at the top whose settings you are changing, and on which computer: "Applying settings for you, in every project on This computer". Both parts of that sentence are menus. The first one offers:
+A page that changes these files says at the top whose settings you are changing, and on which computer: "Applying settings for you, in every project on Windows", or macOS or Linux, whichever the computer runs. Both parts of that sentence are menus. The first one offers:
 
 | Choice | Who it applies to | The name in Claude Code |
 |---|---|---|
@@ -51,7 +51,7 @@ Some changes can reduce your protection, for example allowing Claude to run any 
 
 - A setting the app does not know is shown and kept. Nothing is thrown away.
 - Your layout and the order of the entries are kept.
-- A file that cannot be read as settings is never written over.
+- A file that cannot be read as settings is never written over. A page that needs it says which file it is. For one of Claude Code's settings files, or a project's `.mcp.json`, **Fix it as text** opens it; your organisation's file can only be viewed. Until it is fixed, the page does not claim that nothing is set.
 - A settings file with comments is left alone until you remove them, because Claude Code does not accept comments there.
 - If the file changed on disk since the app read it, the app does not save over it. Look again and repeat your change.
 

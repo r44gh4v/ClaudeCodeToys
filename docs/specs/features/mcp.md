@@ -23,7 +23,8 @@ The page lists servers in groups by whom they belong to (yours in every project,
 9. Before one of your own servers is added, changed or copied with a credential written out on macOS, Linux or WSL, or with characters that cannot be seen, the app says so and waits for a second press.
 10. A server the check reports as needing a sign-in shows `claude mcp login <name>` ready to copy, the name quoted for the shell of the chosen environment (PowerShell on Windows, a POSIX shell elsewhere). The command is in the server's details, which "Sign in" on its row opens. The folder to run it in is added for a server of a project, and for WSL says that it is typed inside the distribution. Servers the check found that the page does not list get the same command.
 11. A server reached over HTTP or SSE has **Sign out**, which runs `claude mcp logout <name>` after a dialog says that the stored sign-in is deleted. It is not offered for a replaced server, or for one with an `Authorization` header of its own.
-12. A name that starts with a hyphen is refused when a server is added or imported. For such a name already in a file, the backend runs no `claude` command that takes it, because it would be read as an option.
+12. A file that cannot be read is named, with the way to it: a settings file (which decides what is approved) by "Fix it as text" on the Claude settings page, the project's `.mcp.json` by the same button, which opens its text on this page. `~/.claude.json` is named without a button, because it holds sign-in data and is not opened as text. An empty list then says "No servers in the files that can be read."
+13. A name that starts with a hyphen is refused when a server is added or imported. For such a name already in a file, the backend runs no `claude` command that takes it, because it would be read as an option.
 
 ## Data contracts
 
@@ -41,7 +42,8 @@ The page lists servers in groups by whom they belong to (yours in every project,
 | 8, 9 | `tests_commands` |
 | 7 | `tests_mcp_hooks::exported_servers_leave_credentials_out_and_read_back`; journey "servers from a file are listed without credentials and added" |
 | 10, 11 | `features/mcp/signin.test.ts`; `api.rs` test `management_allow_list`; journey "check MCP connections: the servers are named first, then each shows its result" |
-| 12 | `tests_mcp_hooks::a_name_that_reads_as_an_option_is_never_passed_to_claude`; `mcp.rs` test `checks_entries` |
+| 12 | Journeys in `broken-files.spec.ts` |
+| 13 | `tests_mcp_hooks::a_name_that_reads_as_an_option_is_never_passed_to_claude`; `mcp.rs` test `checks_entries` |
 
 ## Not built
 

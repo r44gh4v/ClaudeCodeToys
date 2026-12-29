@@ -3,6 +3,7 @@
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import Search from "@lucide/svelte/icons/search";
   import { toast } from "svelte-sonner";
+  import { isModeList, valueWords } from "@/components/value/describe";
   import InlineValue from "@/components/value/InlineValue.svelte";
   import {
     Button,
@@ -389,7 +390,7 @@
                   {#if chosen}<span class={cn(entry.aliases.length > 0 && "ml-2")}>Chosen</span>{/if}
                 {/snippet}
                 {#snippet meta()}
-                  {#if entry.value?.default !== undefined && entry.value.default !== null}<Chip>Default: {String(entry.value.default)}</Chip>{/if}
+                  {#if entry.value?.default !== undefined && entry.value.default !== null}<Chip>Default: {isModeList(entry.value.accepted) ? valueWords(String(entry.value.default), entry.value.accepted) : String(entry.value.default)}</Chip>{/if}
                   {#if entry.deprecated}<Chip tone="warning" title={entry.deprecated}>Deprecated</Chip>{/if}
                   {#if entry.status === "experimental"}<Chip>Experimental</Chip>{/if}
                   {#if entry.securitySensitive}<Chip tone="warning" title="This option affects what Claude may do without asking">Affects safety</Chip>{/if}
@@ -444,6 +445,7 @@
                           spec={entry.value ? { ...entry.value, placeholder: null } : entry.value}
                           {value}
                           label={entry.name}
+                          words={isModeList(entry.value?.accepted ?? [])}
                           onchange={(next) => set(entry.id, next)}
                         />
                       </span>

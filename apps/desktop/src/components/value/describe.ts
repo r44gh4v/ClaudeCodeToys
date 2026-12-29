@@ -92,7 +92,7 @@ const WORDS: Record<string, string> = {
  * which tells a starting mode from another setting's "default" or "auto".
  */
 export function valueWords(value: string, among: readonly AcceptedValue[] = []): string {
-  if (among.some((other) => other.value === "bypassPermissions") && Object.hasOwn(MODE_WORDS, value)) return MODE_WORDS[value]!;
+  if (isModeList(among) && Object.hasOwn(MODE_WORDS, value)) return MODE_WORDS[value]!;
   // A setting whose one value is "disable" blocks something. "Disable" beside "Block ..." would read as the block turned off.
   if (value === "disable" && among.length === 1) return "Blocked";
   if (Object.hasOwn(WORDS, value)) return WORDS[value]!;
@@ -102,6 +102,21 @@ export function valueWords(value: string, among: readonly AcceptedValue[] = []):
   const words = value.replace(/([A-Z])/g, " $1").replace(/[-_]/g, " ").toLowerCase();
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
+
+/**
+ * The usual values of a box, followed by the names found on this computer,
+ * each once.
+ */
+export function withFound(spec: ValueSpec, found: readonly { name: string; description: string }[]): ValueSpec {
+  const usual = spec.accepted.map((option) => option.value);
+  const others = found
+    .filter((one, at) => !usual.includes(one.name) && found.findIndex((other) => other.name === one.name) === at)
+    .map((one) => ({ value: one.name, description: one.description }));
+  return { ...spec, accepted: [...spec.accepted, ...others] };
+}
+
+/** Whether these are the ways a session can start, which have names of their own. */
+export const isModeList = (options: readonly { value: string }[]) => options.some((option) => option.value === "bypassPermissions");
 
 /** What one member of a list or a map is called, judged from the setting's name. */
 export function memberNoun(key: string): readonly [string, string] {

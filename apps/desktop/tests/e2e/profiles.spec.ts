@@ -214,3 +214,22 @@ test("deleting a profile asks first, offers to export it, and can be undone", as
   await app.getByRole("button", { name: "Undo" }).click();
   await expect.poll(async () => await mine(backend)).toEqual([expect.objectContaining({ id: saved.id, name: "Keep me", settings })]);
 });
+
+test("the answer styles found on this computer are offered", async ({ app }) => {
+  await newProfile(app, "Short answers");
+  await addSetting(app, "outputStyle");
+  await setting(app, "outputStyle").getByRole("combobox", { name: "Answer style", exact: true }).click();
+  await app.getByRole("option", { name: "Terse", exact: true }).click();
+  await view(app, "JSON").click();
+  await expect(json(app)).toHaveValue(/"outputStyle": "Terse"/);
+});
+
+test("a starting mode is compared in its plain name, with the value beside it", async ({ app }) => {
+  await openPage(app, "Profiles");
+  const main = app.getByRole("main");
+  await main.getByText("Fewer prompts for edits", { exact: true }).first().click();
+  await main.getByRole("button", { name: "Compare", exact: true }).click();
+  const row = main.getByRole("row", { name: /permissions\.defaultMode/ });
+  await expect(row.getByRole("cell").first()).toContainText("Accept edits");
+  await expect(row.getByRole("cell").first().locator("code")).toHaveText("acceptEdits");
+});

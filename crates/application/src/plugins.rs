@@ -103,11 +103,19 @@ impl PluginService {
         Self { environments, fs, settings, projects }
     }
 
-    /// One of Claude Code's own records about plugins.
-    async fn read_json(&self, env: &EnvironmentInfo, path: &str) -> Option<Result<Json, JsonDocError>> {
-        let projects = self.projects.list(Some(&env.id)).await.ok()?;
-        let Checked::Content(bytes, _) = read_checked(self.fs.as_ref(), env, &projects, path, MAX_RECORD_BYTES).await else { return None };
-        Some(parse_json(&String::from_utf8_lossy(&bytes)).map(|parsed| parsed.value))
+    /// One of Claude Code's own records about plugins. `None` when there is no
+    /// such file; `list` names it in what is said when it cannot be read.
+    async fn read_record(&self, env: &EnvironmentInfo, path: &str, list: &str, again: &str) -> Result<Option<Json>, String> {
+        let unread = || format!("Claude Code's list of {list} could not be read: {path} could not be opened.");
+        let projects = self.projects.list(Some(&env.id)).await.map_err(|_| unread())?;
+        match read_checked(self.fs.as_ref(), env, &projects, path, MAX_RECORD_BYTES).await {
+            Checked::Content(bytes, _) => {
+                parse_json(&String::from_utf8_lossy(&bytes)).map(|parsed| Some(parsed.value)).map_err(|error| unreadable(list, path, &error, again))
+            }
+            // A file that could not be opened also reads as missing.
+            Checked::Missing if self.fs.stat(env, path).await.is_ok_and(|stat| !stat.exists) => Ok(None),
+            _ => Err(unread()),
+        }
     }
 
     async fn count(&self, env: &EnvironmentInfo, dir: &str, folders: bool) -> u32 {
@@ -143,13 +151,12 @@ impl PluginService {
         let mut overview = PluginsOverview { plugins: Vec::new(), marketplaces: Vec::new(), missing: Vec::new(), notes: Vec::new() };
 
         let record = join(style, &plugins_dir, &["installed_plugins.json"]);
-        let installed = match self.read_json(&env, &record).await {
-            Some(Ok(value)) => value,
-            Some(Err(error)) => {
-                overview.notes.push(unreadable("installed plugins", &record, &error, "install your plugins again"));
-                Json::Null
+        let (installed, listed) = match self.read_record(&env, &record, "installed plugins", "install your plugins again").await {
+            Ok(installed) => (installed.unwrap_or_default(), true),
+            Err(note) => {
+                overview.notes.push(note);
+                (Json::Null, false)
             }
-            None => Json::Null,
         };
 
         // Claude Code records the folder it ran in with links followed, while a
@@ -248,7 +255,9 @@ impl PluginService {
         }
         overview.plugins.sort_by_key(|a| a.name.to_lowercase());
 
-        if let Some(Ok(known)) = self.read_json(&env, &join(style, &plugins_dir, &["known_marketplaces.json"])).await {
+        // What is wrong with this list is said by the catalogue.
+        let record = join(style, &plugins_dir, &["known_marketplaces.json"]);
+        if let Ok(Some(known)) = self.read_record(&env, &record, "marketplaces", "add your marketplaces again").await {
             for (name, entry) in known.as_object().into_iter().flatten() {
                 overview.marketplaces.push(MarketplaceInfo {
                     name: name.clone(),
@@ -260,8 +269,10 @@ impl PluginService {
             overview.marketplaces.sort_by_key(|a| a.name.to_lowercase());
         }
 
-        // Turned on in settings but not installed: Claude Code skips these.
-        for (id, value) in settings.effective.merged.get("enabledPlugins").and_then(Json::as_object).into_iter().flatten() {
+        // Turned on in settings but not installed: Claude Code skips these. Without
+        // the list of installed plugins, which those are is not known.
+        let turned_on = settings.effective.merged.get("enabledPlugins").and_then(Json::as_object).filter(|_| listed);
+        for (id, value) in turned_on.into_iter().flatten() {
             let on = enablement(value).is_some_and(|found| found.on);
             let installed_here = overview.plugins.iter().any(|plugin| plugin.id == *id && plugin.installs.iter().any(|install| install.applies));
             // A `@builtin` one is part of Claude Code and is never installed.
@@ -437,13 +448,13 @@ impl PluginService {
         let plugins_dir = ClaudePaths::new(&env).plugins_dir();
         let mut catalog = PluginCatalog { plugins: Vec::new(), notes: Vec::new() };
         let record = join(style, &plugins_dir, &["known_marketplaces.json"]);
-        let known = match self.read_json(&env, &record).await {
-            Some(Ok(known)) => known,
-            Some(Err(error)) => {
-                catalog.notes.push(unreadable("marketplaces", &record, &error, "add your marketplaces again"));
+        let known = match self.read_record(&env, &record, "marketplaces", "add your marketplaces again").await {
+            Ok(Some(known)) => known,
+            Ok(None) => return Ok(catalog),
+            Err(note) => {
+                catalog.notes.push(note);
                 return Ok(catalog);
             }
-            None => return Ok(catalog),
         };
         for (name, entry) in known.as_object().into_iter().flatten() {
             if !is_plugin_name(name) {

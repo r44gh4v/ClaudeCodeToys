@@ -4,6 +4,7 @@
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import { toast } from "svelte-sonner";
   import FailedRow from "@/components/FailedRow.svelte";
+  import { hooksIncomplete, pluginListUnread, serversIncomplete } from "@/components/incomplete";
   import InstallSteps from "@/components/InstallSteps.svelte";
   import { levelName } from "@/components/levels";
   import { Button, Chip, EmptyState, LoadingRows, Page, Row, RowMenu, type RowMenuItem, Section } from "@/design-system";
@@ -249,15 +250,28 @@
 
   const counted = <Item,>(items: readonly Item[] | undefined, of: (item: Item) => boolean) => (items ?? []).filter(of).length;
 
-  // What is added to Claude Code, each with the page that lists it.
+  // What is added to Claude Code, each with the page that lists it. `partial`:
+  // a file was left out of the list, so how many there are is not known.
   const tiles = $derived(
     [
-      { page: "mcp", label: "MCP servers", query: servers, count: servers.data?.servers.length, note: brokenServers.length > 0 ? `${brokenServers.length} with a problem` : "" },
-      { page: "skills", label: "Skills", query: documents, count: documents.data && counted(documents.data.items, (item) => item.kind === "skill"), note: "" },
-      { page: "agents", label: "Agents", query: documents, count: documents.data && counted(documents.data.items, (item) => item.kind === "agent"), note: "" },
-      { page: "hooks", label: "Hooks", query: hooks, count: hooks.data?.hooks.length, note: "" },
-      { page: "plugins", label: "Plugins", query: plugins, count: plugins.data?.plugins.length, note: "" },
-    ].map((tile) => ({ ...tile, href: router.href(tile.page) })),
+      {
+        page: "mcp",
+        label: "MCP servers",
+        query: servers,
+        partial: servers.data !== undefined && serversIncomplete(servers.data),
+        count: servers.data?.servers.length,
+        note: brokenServers.length > 0 ? `${brokenServers.length} with a problem` : "",
+      },
+      { page: "skills", label: "Skills", query: documents, partial: false, count: documents.data && counted(documents.data.items, (item) => item.kind === "skill"), note: "" },
+      { page: "agents", label: "Agents", query: documents, partial: false, count: documents.data && counted(documents.data.items, (item) => item.kind === "agent"), note: "" },
+      { page: "hooks", label: "Hooks", query: hooks, partial: hooks.data !== undefined && hooksIncomplete(hooks.data), count: hooks.data?.hooks.length, note: "" },
+      { page: "plugins", label: "Plugins", query: plugins, partial: pluginListUnread(plugins.data?.notes, "installed plugins"), count: plugins.data?.plugins.length, note: "" },
+    ].map((tile) => ({
+      ...tile,
+      href: router.href(tile.page),
+      unknown: Boolean(tile.query.error) || tile.partial,
+      note: tile.query.error ? "" : tile.partial ? "A file could not be read" : tile.note,
+    })),
   );
   const unreadable = $derived(
     [
@@ -444,6 +458,7 @@
         {const layers = $derived((settings.data?.layers ?? []).filter((layer) => layer.scope === scope))}
         {const present = $derived(layers.filter((layer) => layer.exists))}
         {const count = $derived(layerKeys(scope))}
+        {const broken = $derived(layers.some((layer) => layer.parseProblem))}
         {#if layers.length === 0}
           <!-- Without a project its two levels have no file: one row says so for both. -->
           {#if scope === "project"}<Row title="Project settings" description="Choose a project to see them." muted />{/if}
@@ -464,7 +479,7 @@
             >
               {#snippet control()}
                 {#if present.length > 0}
-                  <span class="text-fg-muted text-xs tabular-nums">{count} {count === 1 ? "setting" : "settings"}</span>
+                  <span class="text-fg-muted text-xs tabular-nums">{broken ? "Not known" : `${count} ${count === 1 ? "setting" : "settings"}`}</span>
                 {/if}
               {/snippet}
             </Row>
@@ -480,11 +495,11 @@
     {#each tiles as tile (tile.page)}
       <!-- Wrapped, so that each row keeps its own address and count whatever stands beside it. -->
       <div class="*:rounded-[inherit]">
-        <Row title={tile.label} description={!tile.query.error && tile.note ? tile.note : undefined} mark={!tile.query.error && tile.note ? "warning" : undefined} href={tile.href}>
+        <Row title={tile.label} description={tile.note || undefined} mark={tile.note ? "warning" : undefined} href={tile.href}>
           {#snippet control()}
             <span class="text-fg-muted text-xs tabular-nums">
-              <!-- What went wrong, and the way to try again, is a row under the counts. -->
-              {#if tile.query.error}<span aria-hidden="true">–</span><span class="sr-only">Unknown</span>{:else if tile.query.isPending}<span aria-busy="true">…</span>{:else}{tile.count ?? 0}{/if}
+              <!-- For a list that failed, what went wrong and the way to try again is a row under the counts. -->
+              {#if tile.unknown}<span aria-hidden="true">–</span><span class="sr-only">Unknown</span>{:else if tile.query.isPending}<span aria-busy="true">…</span>{:else}{tile.count ?? 0}{/if}
             </span>
           {/snippet}
         </Row>

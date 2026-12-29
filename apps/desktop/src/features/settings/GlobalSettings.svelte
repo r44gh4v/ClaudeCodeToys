@@ -19,6 +19,7 @@
 
   let { rows, values, focusKey }: Props = $props();
 
+  // `null`: the file is there and cannot be read, so nothing is known about these.
   const stored = $derived((typeof values === "object" && values !== null && !Array.isArray(values) ? values : {}) as Record<string, JsonValue>);
 
   const reveal = (wanted: boolean) => (node: HTMLElement) => {
@@ -34,7 +35,7 @@
 
 {#each rows as entry (entry.name)}
   {const words = $derived(rowWords(entry))}
-  {const value = $derived(valueText(stored[entry.name], entry, entry.name))}
+  {const value = $derived(values === null ? "Not known" : valueText(stored[entry.name], entry, entry.name))}
   <div {@attach reveal(entry.name === focusKey)} class="transition-colors duration-700" data-setting={entry.name}>
     <Row title={entry.title ?? titleFromKey(entry.name)} description={words.description || undefined} code={session.advanced ? entry.name : undefined}>
       {#snippet control()}

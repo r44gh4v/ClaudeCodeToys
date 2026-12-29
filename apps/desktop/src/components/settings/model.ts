@@ -173,6 +173,16 @@ export function layerFor(overview: SettingsOverview, scope: ScopeView): Settings
   return overview.layers.find((layer) => layer.scope === scope);
 }
 
+/** The files of the level shown that cannot be read; for the combined view, all of them. */
+export function brokenFiles(overview: SettingsOverview, scope: ScopeView): SettingsLayerInfo[] {
+  return overview.layers.filter((layer) => layer.parseProblem && (scope === "effective" || layer.scope === scope));
+}
+
+/** Whether the organisation has a settings file here, whether or not it can be read. */
+export function organisationHasFile(overview: SettingsOverview): boolean {
+  return overview.layers.some((layer) => layer.scope === "managed" && layer.exists);
+}
+
 /** The value a scope holds for a path. Managed files are combined in order. */
 function valueInScope(overview: SettingsOverview, scope: ScopeView, path: string[], resolution: Resolution | undefined): JsonValue | undefined {
   if (scope === "effective") return undefined;

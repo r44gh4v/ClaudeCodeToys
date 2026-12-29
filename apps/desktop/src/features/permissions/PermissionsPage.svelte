@@ -11,7 +11,7 @@
   import { useEnvironments, useProjects } from "@/stores/context.svelte";
   import { session } from "@/stores/session.svelte";
   import { fromWords } from "@/components/levels";
-  import { type SettingItem, buildItems, layerFor } from "@/components/settings/model";
+  import { type SettingItem, buildItems, layerFor, brokenFiles, organisationHasFile } from "@/components/settings/model";
   import SettingRow from "@/components/settings/SettingRow.svelte";
   import ChangeRuleDialog from "./ChangeRuleDialog.svelte";
   import { type RuleTarget, aRule, changeSummary, lists, loosening, removeEdit, ruleEdits, rulesByPlace, rulesIn, theRule } from "./rules";
@@ -37,7 +37,8 @@
   const scope = $derived(scopeFromQuery(router.location.query.scope, project !== undefined, ["user", "project", "local", "managed", "effective"]));
   const layer = $derived(overview.data ? layerFor(overview.data, scope) : undefined);
   // A file that does not parse says nothing: no list or value of its level is shown as if it did.
-  const broken = $derived(scope !== "effective" && (overview.data?.layers.some((each) => each.scope === scope && each.parseProblem) ?? false));
+  const unread = $derived(overview.data ? brokenFiles(overview.data, scope) : []);
+  const broken = $derived(scope !== "effective" && unread.length > 0);
   const editable = $derived(scope !== "effective" && scope !== "managed" && (layer?.writable ?? false) && !broken);
 
   interface ShownRule {
@@ -221,7 +222,7 @@
   // What a level that cannot be changed says under the sentence.
   const levelNote = $derived.by((): string | false | undefined => {
     if (scope === "effective") return "All your files together: a block wins over always-ask, and always-ask over allow. Choose a level above to change something.";
-    if (scope === "managed") return layer?.exists ? undefined : "Read only. Your organisation has set nothing on this computer.";
+    if (scope === "managed") return overview.data && organisationHasFile(overview.data) ? undefined : "Read only. Your organisation has set nothing on this computer.";
     if (layer && !layer.parseProblem && !layer.writable) return layer.readOnlyReason ?? "This file cannot be changed here.";
     return false;
   });
@@ -239,9 +240,8 @@
   {:else if registry.error}
     <ErrorState message={registry.error.message} detail={registry.error.detail} onretry={() => registry.refetch()} />
   {:else}
-    {#if broken}
-      <BrokenFile managed={scope === "managed"} />
-    {:else}
+    <BrokenFile files={unread} unknown={broken} />
+    {#if !broken}
     {#if modeItems.length > 0}
       <Section title="How sessions start">
         {#each modeItems as item (`${layer?.file.path ?? scope}:${item.key}`)}
@@ -287,7 +287,7 @@
       <div data-rules={group.list}>
         <Section title={group.title} count={members.length} description={group.description}>
           {#if members.length === 0}
-            <p class="text-fg-muted min-h-row px-row-x py-row-y flex items-center text-xs">{scope === "effective" ? group.empty.replace(" at this level", "") : group.empty}</p>
+            <p class="text-fg-muted min-h-row px-row-x py-row-y flex items-center text-xs">{scope === "effective" ? (unread.length > 0 ? "None in the files that can be read." : group.empty.replace(" at this level", "")) : group.empty}</p>
           {/if}
           {#each members as entry (`${entry.index ?? ""}:${entry.rule}`)}
             {const id = $derived(`${place}:${entry.list}:${entry.rule}`)}

@@ -106,12 +106,19 @@ impl SettingsService {
 
     /// The settings Claude Code keeps in `~/.claude.json`. Only the named keys
     /// the references list are taken from it, masked like any other value.
+    /// `null` means the file is there and could not be read, so that nothing
+    /// is known about those settings.
     async fn global_values(&self, env: &EnvironmentInfo, paths: &ClaudePaths<'_>, rules: &ScopeRules) -> Json {
         let mut values = serde_json::Map::new();
-        let Ok(Some(bytes)) = self.fs.read(env, &paths.global_config_file()).await else {
-            return Json::Object(values);
+        let bytes = match self.fs.read(env, &paths.global_config_file()).await {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => return Json::Object(values),
+            Err(_) => return Json::Null,
         };
-        let file: Json = serde_json::from_slice(&bytes).unwrap_or_default();
+        let Ok(parsed) = parse_json(&String::from_utf8_lossy(&bytes)) else {
+            return Json::Null;
+        };
+        let file = parsed.value;
         for key in &rules.global_config_keys {
             if let Some(value) = key.split('.').try_fold(&file, |value, part| value.get(part)) {
                 // Judged under its own name, which is what tells a credential apart.

@@ -25,10 +25,11 @@ test("every kind of field in an agent's form writes its own line", async ({ app 
   await main.getByLabel("Run in background", { exact: true }).click();
   await expect(file).toHaveValue(/background: true/);
   await main.getByLabel("Permission mode", { exact: true }).click();
-  const option = app.getByRole("option").nth(1);
-  const mode = (await option.innerText()).trim();
+  // A mode reads in its plain name, with the value the file holds beside it.
+  const option = app.getByRole("option", { name: "Accept edits acceptEdits" });
   await option.click();
-  await expect(file).toHaveValue(new RegExp(`permissionMode: ${mode}`));
+  await expect(main.getByLabel("Permission mode", { exact: true })).toContainText("Accept edits");
+  await expect(file).toHaveValue(/permissionMode: acceptEdits/);
   // The body below the fields is left as it was.
   await expect(file).toHaveValue(/You write small, readable unit tests/);
 });
